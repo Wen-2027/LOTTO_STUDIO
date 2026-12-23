@@ -3,6 +3,8 @@
 本檔只是啟動索引，不是另一份治理或授權。
 
 ## 開工必讀
+`main` 尚未發布治理文件前，一律先切到 `next`。
+
 1. [CONSTITUTION](CONSTITUTION.md)
 2. [CHECKPOINT](CHECKPOINT.md)（目前狀態與任務池）
 3. [Issue #1](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1) 最新留言
@@ -15,4 +17,5 @@
 ## 檢查指令
 ```bash
 python3 tools/check_repo.py
+python3 -m unittest discover -s tests/unit
 ```
