@@ -1,8 +1,8 @@
-"""Repository gate: file allowlist, document limits, local links, secret patterns.
+"""Repository gate: file allowlist, document limits, local links, secrets, session links.
 
 Standard library only. Checks git-tracked files; exit code 1 on any violation.
-It is a safety net, not a secret scanner: history and commit messages are not
-read, and draw data pasted into an allowed text file is not detected.
+It is a safety net, not a secret scanner: only commit messages are read from
+history, and draw data pasted into an allowed text file is not detected.
 """
 from __future__ import annotations
 
@@ -47,11 +47,19 @@ SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"AIza[0-9A-Za-z_-]{35}"),
     re.compile(r"xox[abprs]-[0-9A-Za-z-]{20,}"),
     re.compile(r"eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}"),
-    re.compile(r"(?i)(api[_-]?key|password|secret|token)\s*[:=]\s*[\"'][^\"'\s]{12,}[\"']"),
+    re.compile(r"(?i)(api[_-]?key|password|secret|token)[\"']?\s*[:=]\s*[\"'][^\"'\s]{12,}[\"']"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
 )
 LINK = re.compile(r"\]\(\s*<?([^)\s>]+)")
 FENCE = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
+SESSION_LINK = re.compile(r"claude\.ai/code/session_[0-9A-Za-z]+")
+# Published before D-011; history is not rewritten. Never extend without an Owner ruling.
+KNOWN_LINK_COMMITS: frozenset[str] = frozenset(
+    {
+        "3e30a74ccebfd91fde5f4c5e582c2033f37ff9d0",
+        "c6a8c57851eb4c95bd1b0d1a85b5e3a3ca2547f0",
+    }
+)
 MAX_BYTES = 200_000
 MAX_TOTAL_BYTES = 5_000_000
 
@@ -61,6 +69,24 @@ def tracked_files(root: Path) -> list[Path]:
         ["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True, timeout=60
     ).stdout
     return [root / name for name in out.decode("utf-8", "surrogateescape").split("\0") if name]
+
+
+def scan_messages(log: str) -> list[str]:
+    """Scan `git log -z --format=%H%n%B` output for session links."""
+    errors: list[str] = []
+    for record in filter(None, log.split("\0")):
+        sha, _, message = record.partition("\n")
+        if sha not in KNOWN_LINK_COMMITS and SESSION_LINK.search(message):
+            errors.append(f"commit {sha[:7]}: session link in message")
+    return errors
+
+
+def commit_log(root: Path) -> str:
+    out = subprocess.run(
+        ["git", "log", "-z", "--format=%H%n%B"],
+        cwd=root, check=True, capture_output=True, timeout=60,
+    ).stdout
+    return out.decode("utf-8", "replace")
 
 
 def is_allowed(rel: str) -> bool:
@@ -98,6 +124,8 @@ def check_file(root: Path, path: Path) -> list[str]:
         return [f"{rel}: not UTF-8 text"]
 
     errors = [f"{rel}: possible secret" for p in SECRET_PATTERNS if p.search(text)]
+    if SESSION_LINK.search(text):
+        errors.append(f"{rel}: session link")
     limit = LINE_LIMITS.get(rel)
     lines = len(text.splitlines())
     if limit is not None and lines > limit:
@@ -110,11 +138,16 @@ def check_file(root: Path, path: Path) -> list[str]:
 def check_settings(root: Path) -> list[str]:
     path = root / ".claude" / "settings.json"
     try:
-        deny = set(json.loads(path.read_text(encoding="utf-8"))["permissions"]["deny"])
+        data = json.loads(path.read_text(encoding="utf-8"))
+        deny = set(data["permissions"]["deny"])
     except (OSError, ValueError, KeyError, TypeError):
         return [".claude/settings.json: unreadable or missing permissions.deny"]
     missing = sorted(REQUIRED_DENY - deny)
-    return [f".claude/settings.json: deny list lost {m}" for m in missing]
+    errors = [f".claude/settings.json: deny list lost {m}" for m in missing]
+    attribution = data.get("attribution")
+    if not isinstance(attribution, dict) or attribution.get("sessionUrl") is not False:
+        errors.append(".claude/settings.json: attribution.sessionUrl must be false")
+    return errors
 
 
 def main() -> int:
@@ -124,6 +157,7 @@ def main() -> int:
     present = {f.relative_to(root).as_posix() for f in files}
     errors += [f"{name}: required file missing" for name in REQUIRED if name not in present]
     errors += check_settings(root)
+    errors += scan_messages(commit_log(root))
     total = sum(f.stat().st_size for f in files if f.is_file() and not f.is_symlink())
     if total > MAX_TOTAL_BYTES:
         errors.append(f"tracked files total {total} bytes exceeds {MAX_TOTAL_BYTES}")

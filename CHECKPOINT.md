@@ -25,6 +25,8 @@
 | L-A04 | 啟用（工程主會話） |
 | L-A07 | 啟用中，見 Issue #1 |
 | L-A00 | 通道 NOT VERIFIED |
+
+通訊實測（2026-12-23）：跨會話 L-A04↔L-A07 通過；會話內具名子代理互傳通過。原生 Agent Teams 建團、teammate、共用清單、自領 FAIL；額度中斷與容器重啟 NOT VERIFIED。證據在 Issue #1。
 | 其他 | 未啟用，依 [AGENT_ASSIGNMENT](AGENT_ASSIGNMENT.md) 時機啟用 |
 
 ## 自主續工

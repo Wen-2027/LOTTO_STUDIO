@@ -1,5 +1,11 @@
 {
   "permissions": {
-    "deny": ["mcp__Gemini", "mcp__Zapier"]
+    "deny": [
+      "mcp__Gemini",
+      "mcp__Zapier"
+    ]
+  },
+  "attribution": {
+    "sessionUrl": false
   }
 }

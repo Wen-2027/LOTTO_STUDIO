@@ -30,6 +30,24 @@ class GateTest(unittest.TestCase):
             with self.subTest(sample=sample[:4]):
                 self.assertTrue(self.check("s.md", sample.encode()))
 
+    def test_quoted_key_and_session_link(self) -> None:
+        self.assertTrue(self.check("k.md", ('{"api_' + 'key": "' + "d" * 32 + '"}').encode()))
+        link = "https://claude.ai/code/" + "session_" + "0" * 12
+        self.assertTrue(self.check("u.md", link.encode()))
+        self.assertTrue(check_repo.scan_messages("a" * 40 + "\nmsg " + link + "\0"))
+        known = next(iter(check_repo.KNOWN_LINK_COMMITS))
+        self.assertEqual(check_repo.scan_messages(known + "\n" + link + "\0"), [])
+        self.assertEqual(check_repo.scan_messages(""), [])
+
+    def test_settings(self) -> None:
+        good = '{"permissions":{"deny":["mcp__Gemini","mcp__Zapier"]},"attribution":{"sessionUrl":false}}'
+        for body, ok in ((good, True), (good.replace("false", "true"), False),
+                         (good.replace('"mcp__Zapier"', '"x"'), False), ("[]", False), ("", False)):
+            with self.subTest(body=body[:30]), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / ".claude").mkdir()
+                (Path(tmp) / ".claude" / "settings.json").write_text(body, encoding="utf-8")
+                self.assertEqual(check_repo.check_settings(Path(tmp)) == [], ok)
+
     def test_links(self) -> None:
         for bad in (b"[a](missing.md)", b'[a](missing.md "t")', b"[a](<missing.md>)", b"[a](../x.md)"):
             with self.subTest(bad=bad):
