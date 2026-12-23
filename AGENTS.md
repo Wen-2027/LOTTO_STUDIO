@@ -1,0 +1,18 @@
+# AGENTS｜AI 入口
+
+本檔只是啟動索引，不是另一份治理或授權。
+
+## 開工必讀
+1. [CONSTITUTION](CONSTITUTION.md)
+2. [CHECKPOINT](CHECKPOINT.md)（目前狀態與任務池）
+3. [Issue #1](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1) 最新留言
+4. [GOVERNANCE](GOVERNANCE.md)、[AGENT_ASSIGNMENT](AGENT_ASSIGNMENT.md)
+5. 依任務讀 [SPEC](SPEC.md)、[BLUEPRINT](BLUEPRINT.md)、[ARCHITECTURE](ARCHITECTURE.md)、[UI_UX](UI_UX.md)、[DECISION_LOG](DECISION_LOG.md)
+
+## 回報格式
+角色、基準 SHA、實讀檔案、結果、證據、未驗項、阻塞、下一步。分開寫事實、推論、未核實。一律繁體中文。
+
+## 檢查指令
+```bash
+python3 tools/check_repo.py
+```
