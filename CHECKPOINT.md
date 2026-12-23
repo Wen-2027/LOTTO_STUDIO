@@ -8,7 +8,7 @@
 ## 任務池（唯一）
 | ID | 任務 | 角色 | 狀態 | 可寫路徑 | 依賴／解除條件 | 驗收 |
 |---|---|---|---|---|---|---|
-| T-01 | 治理初始化併入 `next` | L-A04 | REWORK | 根目錄文件、`tools/`、`tests/`、`.github/`、`.claude/` | L-A07 複核 PASS | CI＋指定 SHA 稽核 |
+| T-01 | 治理初始化併入 `next` | L-A04 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/2#issuecomment-8013582151)） | 根目錄文件、`tools/`、`tests/`、`.github/`、`.claude/` | L-A07 複核 PASS | CI＋指定 SHA 稽核 |
 | T-02 | L-A00 雙向通訊核證 | L-A00 | BLOCKED | Issue #1 | 回覆 ACK `LS-7Q4M` | 回覆含讀到的 SHA |
 | T-03 | `main`／`next` 分支保護 | Owner | BLOCKED | GitHub 設定 | 須 Owner 操作 | API 顯示 protected |
 | T-04 | SPEC、UI_UX | L-A00、L-A01 | BLOCKED | `SPEC.md`、`UI_UX.md` | T-02 或 Owner 轉達規格 | Owner 確認 |
