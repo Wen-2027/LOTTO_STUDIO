@@ -207,6 +207,10 @@ class EngineStrategy:
     bound the search with `node_limit` when that must not happen. In `auto_relax` the
     search for fewer relaxation steps also has a fixed cap of its own (SPEC 5.5), which
     these settings cannot raise; periods that reached it are in `refine_limited`.
+
+    One instance keeps the engine's history-independent filter bitmaps between periods
+    (at most about 55 MB, released with the instance). It only saves time, which can let
+    a period finish that would otherwise have reached a time limit.
     """
 
     def __init__(self, settings: Mapping[str, Any]) -> None:
@@ -215,6 +219,7 @@ class EngineStrategy:
         if type(settings.get("seed")) is not int:
             raise ValueError("a back-test needs a fixed integer seed")
         self.settings = dict(settings)
+        self._bitmaps: dict = {}           # filled by the engine, opaque here
         self.statuses: Counter[str] = Counter()
         self.time_limited: list[str] = []
         self.refine_limited: list[str] = []
@@ -223,7 +228,8 @@ class EngineStrategy:
         response = generate({
             **self.settings, "seed": period_seed(self.settings["seed"], period),
             "history": [{"period": d.period, "date": d.date, "main": list(d.main),
-                         "extra": d.extra} for d in past]})
+                         "extra": d.extra} for d in past]},
+            shared_bitmaps=self._bitmaps)
         if response.status is Status.INVALID_REQUEST:
             raise ValueError(f"engine rejected the settings: {response.diagnostics.messages}")
         self.statuses[response.status.value] += 1

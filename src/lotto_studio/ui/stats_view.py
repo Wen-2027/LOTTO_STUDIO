@@ -8,6 +8,7 @@ import streamlit as st
 from ..domain.games import GAMES
 from ..domain.models import Draw
 from ..stats import DEFAULT_EXTRA_PARAMS, ExtraStats, extra_statistics
+from . import local_data
 from .messages import translate
 from .texts import NO_DATA, NOT_ENABLED
 from .widgets import init, window_input
@@ -16,8 +17,9 @@ PANELS = {"L": "大樂透特別號", "P": "威力彩第二區"}
 
 
 def history(game: str) -> Sequence[Draw]:
-    """Quality-checked draws. None are available yet."""
-    return ()
+    """Latest verified segment of the local private data; empty when there is none."""
+    data = local_data.current(game)
+    return () if data is None else data.draws
 
 
 def _show(stats: ExtraStats) -> None:

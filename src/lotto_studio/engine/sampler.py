@@ -26,6 +26,17 @@ Candidates = list[np.ndarray]
 Excluded = list[list[int]]        # per bucket, sorted indices
 FIRST_RESTART_BUDGET = 64
 FILTER_BLOCK = 1 << 16             # rows per step, caps temporary memory
+# Filters whose predicate reads only the pool size and its own params, never the history
+# or the previous draw, so a pass bitmap is the same for every period. Only these may be
+# shared between requests.
+HISTORY_FREE = frozenset({"S02", "S03", "S04", "S05", "S08", "S09", "S10", "S11", "S12"})
+# one fixed set of settings and its relax steps needs at most 31 (about 1.75 MB each, C(49,6))
+SHARED_MAX_ENTRIES = 32
+
+# (condition, per-block pass bitmaps, rows passing)
+_Entry = tuple[Condition, list[np.ndarray], int]
+# owned by a caller that makes many requests; see CandidateBuilder
+SharedBitmaps = dict[tuple[object, ...], _Entry]
 
 
 class LimitHit(Exception):
@@ -104,19 +115,28 @@ class CandidateBuilder:
     A relaxation step therefore evaluates only the condition it changed. At most two
     bitmaps per condition are held (about 1.75 MB each for C(49,6)): the first
     version seen, which going back to an earlier stage mostly needs, and the latest.
+
+    `shared` (optional) outlives the request and holds HISTORY_FREE filters only, keyed
+    by pool size, condition ID and the whole Condition value, up to SHARED_MAX_ENTRIES.
+    It changes how fast F is built, never which rows F holds.
     """
 
-    def __init__(self, ctx: Context) -> None:
+    def __init__(self, ctx: Context, shared: SharedBitmaps | None = None) -> None:
         self.ctx = ctx
-        self._first: dict[str, tuple[Condition, list[np.ndarray], int]] = {}
-        self._latest: dict[str, tuple[Condition, list[np.ndarray], int]] = {}
+        self.shared = shared
+        self._first: dict[str, _Entry] = {}
+        self._latest: dict[str, _Entry] = {}
 
-    def _cached(self, cid: str, condition: Condition
-                ) -> tuple[Condition, list[np.ndarray], int] | None:
+    def _shared_key(self, cid: str, c: Condition) -> tuple[object, ...]:
+        return self.ctx.n, cid, c.enabled, c.locked, tuple(sorted(c.params.items()))
+
+    def _cached(self, cid: str, condition: Condition) -> _Entry | None:
         for store in (self._first, self._latest):
             entry = store.get(cid)
             if entry is not None and entry[0] == condition:
                 return entry
+        if self.shared is not None and cid in HISTORY_FREE:
+            return self.shared.get(self._shared_key(cid, condition))
         return None
 
     def build(self, conditions: Mapping[str, Condition], deadline: float) -> Candidate:
@@ -154,6 +174,12 @@ class CandidateBuilder:
             entry = known[cid] = (condition, fresh[cid], passed_rows[cid])
             if self._first.setdefault(cid, entry) is not entry:
                 self._latest[cid] = entry
+            # reached only after a whole pass, so a stopped build shares nothing
+            if (self.shared is not None and cid in HISTORY_FREE
+                    and len(self.shared) < SHARED_MAX_ENTRIES):
+                for block in entry[1]:
+                    block.setflags(write=False)
+                self.shared[self._shared_key(cid, condition)] = entry
         buckets: Candidates = []
         for k in range(len(weights)):
             buckets.append(np.concatenate(parts[k]) if parts[k] else np.empty(0, np.uint64))
