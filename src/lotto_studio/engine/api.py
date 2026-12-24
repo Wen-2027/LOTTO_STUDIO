@@ -10,6 +10,7 @@ from typing import Any, Iterator, Mapping
 
 import numpy as np
 
+from .. import release_free_memory
 from ..domain.conditions import Condition
 from ..domain.games import PICK
 from ..domain.models import (PassCounts, RelaxationEntry, Request, RequestError, Response,
@@ -108,6 +109,7 @@ def generate(payload: Mapping[str, Any]) -> Response:
         response.diagnostics.messages.append("out of memory")
     finally:
         turn.close()
+        release_free_memory()   # the solver and its candidate arrays are gone by now
     return response
 
 
@@ -141,6 +143,7 @@ def count_passes(payload: Mapping[str, Any]) -> PassCounts:
         return PassCounts(Status.UNKNOWN, messages=["out of memory"])
     finally:
         _COUNT_LOCK.release()
+        release_free_memory()
     return PassCounts(None, comb(request.game.n, PICK), counts, joint, suspended=suspended)
 
 
