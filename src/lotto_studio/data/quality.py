@@ -26,6 +26,7 @@ class Source:
     official: bool
     analysis_confirmed: bool  # download, keep locally, analyse
     redistribution_confirmed: bool = False  # repository, UI export, deployment
+    download_confirmed: bool = False  # Owner confirmation to fetch the files
     basis: str = ""  # evidence and scope of the two flags
 
 
@@ -35,12 +36,11 @@ SOURCES: dict[str, Source] = {
         official=True,
         analysis_confirmed=True,
         redistribution_confirmed=False,
+        download_confirmed=False,  # 年度檔：Owner 確認前不得下載
         basis=(
-            "Owner approval 2026-12-24: download to the local machine for verification "
-            "and analysis only. Agency reply of 2026-05-25 on data.gov.tw/dataset/72921 "
-            "says the draw numbers are available for download and use; it does not say "
-            "the open data licence covers the linked files. Raw files and per-draw "
-            "derived data must not be committed, exported or deployed."
+            "D-029 L-A04 工程推定（僅本機下載、保存、分析），待 Owner 確認。"
+            "依據：國庫署 2026-05-25 於 data.gov.tw/dataset/72921 回覆開獎號碼可供下載應用；"
+            "未明寫開放授權適用連結檔。原始檔與逐期衍生資料不得入庫、匯出或部署。"
         ),
     ),
 }

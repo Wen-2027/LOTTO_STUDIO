@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import lzma
 import zipfile
 import zlib
 
@@ -43,5 +44,6 @@ def read_members(raw: bytes) -> dict[str, bytes]:
                     raise ArchiveError("uncompressed size over the limit")
                 out[info.filename] = content
             return out
-    except (zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError) as exc:
+    except (zipfile.BadZipFile, zlib.error, lzma.LZMAError, OSError,  # bz2: OSError
+            NotImplementedError, EOFError) as exc:
         raise ArchiveError(f"not a usable ZIP: {exc}") from exc
