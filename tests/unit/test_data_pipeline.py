@@ -9,6 +9,7 @@ import contextlib
 import http.client
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -21,9 +22,11 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tools"))
 
 import pandas as pd  # noqa: E402
 
+import check_repo  # noqa: E402
 import data_cli  # noqa: E402
 
 from lotto_studio.data import (  # noqa: E402
@@ -42,8 +45,8 @@ def row(seq: int, numbers=("6", "5", "4", "3", "2", "1"), extra="7") -> tuple[st
     return (f"999{seq:06d}", day.isoformat(), *numbers, extra)
 
 
-OK_SOURCES = {"abstract-test": quality.Source(official=True, rights_confirmed=True),
-              "abstract-other": quality.Source(official=False, rights_confirmed=True)}
+OK_SOURCES = {"abstract-test": quality.Source(official=True, analysis_confirmed=True),
+              "abstract-other": quality.Source(official=False, analysis_confirmed=True)}
 
 
 def report(frame: pd.DataFrame, **kwargs: object) -> dict[str, object]:
@@ -324,7 +327,10 @@ class QuarantineTest(unittest.TestCase):
                 self.assertIn("BLOCKED", result["status"])
 
     def test_real_registry(self) -> None:
-        self.assertTrue(quality.SOURCES["tlc:72921-linked-zip"].rights_confirmed)
+        source = quality.SOURCES[download.SOURCE_ID]
+        self.assertTrue(source.analysis_confirmed)
+        self.assertFalse(source.redistribution_confirmed)
+        self.assertIn("must not be committed", source.basis)
         frame = dated("999000001", "2000-01-03", source="abstract-unregistered")
         self.assertEqual(quality.assess(frame)[1]["verified_rows"], 0)
 
@@ -444,6 +450,26 @@ class DownloadTest(unittest.TestCase):
                     f"https://u@{fetch.CDN_HOST}/robots.txt"):
             with self.subTest(url=url), self.assertRaises(fetch.AccessDenied):
                 fetch.check_url(url)
+
+
+class NoRedistributionTest(unittest.TestCase):
+    """Until redistribution is confirmed, no draw data may leave the local data/."""
+
+    def test_no_source_allows_redistribution(self) -> None:
+        self.assertEqual([k for k, s in quality.SOURCES.items() if s.redistribution_confirmed], [])
+
+    def test_repository_refuses_data_files(self) -> None:
+        self.assertIn("/data/", (ROOT / ".gitignore").read_text("utf-8").splitlines())
+        for rel in ("data/raw/x.bin", "data/canonical/draws_L.csv", "data/x.py", "x.zip"):
+            with self.subTest(rel=rel):
+                self.assertFalse(check_repo.is_allowed(rel))
+
+    def test_app_does_not_read_the_data_layer(self) -> None:
+        pattern = re.compile(r"lotto_studio\.data\b|from \.+data\b|from \.+ import [^\n]*\bdata\b")
+        files = [ROOT / "streamlit_app.py", *(ROOT / "src" / "lotto_studio").rglob("*.py")]
+        users = [f.name for f in files
+                 if f.parent.name != "data" and pattern.search(f.read_text("utf-8"))]
+        self.assertEqual(users, [])
 
 
 class StoreTest(unittest.TestCase):

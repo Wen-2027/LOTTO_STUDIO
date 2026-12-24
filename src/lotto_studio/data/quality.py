@@ -21,17 +21,28 @@ STALE_DAYS = 7
 
 @dataclass(frozen=True)
 class Source:
+    """Rights are per use; confirming one never implies the other."""
+
     official: bool
-    rights_confirmed: bool  # use AND storage rights; changing this needs a ruling
+    analysis_confirmed: bool  # download, keep locally, analyse
+    redistribution_confirmed: bool = False  # repository, UI export, deployment
+    basis: str = ""  # evidence and scope of the two flags
 
 
-# Unregistered source ids count as unofficial with unconfirmed rights.
+# Unregistered source ids count as unofficial with no confirmed rights.
 SOURCES: dict[str, Source] = {
-    # Yearly ZIPs linked from dataset 72921. Owner approval of 2026-12-24: local
-    # storage and analysis only, on the agency's 2026-05-25 reply that the data
-    # is available for download and use. The licence does not name linked files;
-    # publishing the files stays NOT authorised.
-    "tlc:72921-linked-zip": Source(official=True, rights_confirmed=True),
+    "tlc:72921-linked-zip": Source(
+        official=True,
+        analysis_confirmed=True,
+        redistribution_confirmed=False,
+        basis=(
+            "Owner approval 2026-12-24: download to the local machine for verification "
+            "and analysis only. Agency reply of 2026-05-25 on data.gov.tw/dataset/72921 "
+            "says the draw numbers are available for download and use; it does not say "
+            "the open data licence covers the linked files. Raw files and per-draw "
+            "derived data must not be committed, exported or deployed."
+        ),
+    ),
 }
 
 
@@ -108,7 +119,7 @@ def resolve(observations: pd.DataFrame,
     official = rest["source_id"].map(
         lambda s: s in sources and sources[s].official).astype(bool)
     rights = rest["source_id"].map(
-        lambda s: s in sources and sources[s].rights_confirmed).astype(bool)
+        lambda s: s in sources and sources[s].analysis_confirmed).astype(bool)
     # Only sources with confirmed rights count, both as evidence and as backup.
     usable = pd.DataFrame({
         "period": keys[~conflict],
