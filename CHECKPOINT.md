@@ -1,6 +1,6 @@
 # CHECKPOINT｜唯一交接入口
 
-更新：2026-12-24 UTC。階段：**S2＋S4 平行施工**（[BLUEPRINT](BLUEPRINT.md)）。引擎已併入 `next`；部署 0。
+更新：2026-12-24 UTC。階段：**S2 受阻、S4 選號頁已併入**（[BLUEPRINT](BLUEPRINT.md)）。引擎已併入 `next`；部署 0。
 
 ## 基準
 [SPEC](SPEC.md) v1.1 施工基準。`main`＝7667446。最新 SHA 以 git 為準。
@@ -19,20 +19,20 @@
 | T-09 | S0 稽核後續（#6）；秘密樣式 P2 已併入 | L-A04 | READY | `tools/`、`tests/`、`.github/` | — | 負向測試＋L-A07 |
 | T-10 | S2 歷史資料（#9） | L-A02 | BLOCKED | `src/lotto_studio/data/`、`scripts/`、`tests/unit/test_data_*`、`/data/`（僅限權利已確認） | 解除：Owner 提供官方索引 CSV | 日期、筆數、缺期；L-A07 |
 | T-11 | S3a 選號引擎（#10） | L-A05 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/15#issuecomment-8017789585)） | `src/lotto_studio/domain/`、`engine/`、`tests/unit/test_engine_*` | — | 性質測試＋L-A07 |
-| T-12 | S4 Streamlit UI（#16） | L-A06 | LEASED | `src/lotto_studio/ui/`、`streamlit_app.py`、`.streamlit/`、`requirements.txt`、`tests/unit/test_ui_*` | 引擎介面已驗收 | 手機寬度可操作；L-A07 |
+| T-12 | S4 Streamlit UI（#16） | L-A06 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/18#issuecomment-8018417438)） | `src/lotto_studio/ui/`、`streamlit_app.py`、`.streamlit/`、`requirements.txt`、`tests/unit/test_ui_*` | — | 手機寬度可操作；L-A07 |
+| T-13 | 上傳總量上限（#16，T-12 稽核 P2） | L-A04 | REVIEW | `src/lotto_studio/ui/`、`tests/unit/test_ui_*` | 公開部署前須併入 | 實測超量被拒；L-A07 |
 
 原 T-05 併入 T-10。S3b 待 SPEC 第 8 節 G-DATA，啟動前向 L-A00 核對 Q11（單一來源）裁示內容。匯入真實資料前另須處理 #9 所列 P3。
 
 ## 發布前置（只擋進 `main`，不擋開發，D-021）
-L-A00 對 SPEC 八項全文驗收（D-022）；L-A00 對治理文件 ACK；Owner 確認 CONSTITUTION；`main`／`next` 分支保護（Owner 設定）。
+L-A00 對 SPEC 八項全文驗收（D-022）；L-A00 對治理文件 ACK；Owner 確認 CONSTITUTION；`main`／`next` 分支保護（Owner 設定）；公開部署前併入 T-13。
 
 ## Agent 啟用
 | 角色 | 狀態 |
 |---|---|
-| L-A01、L-A06 | 啟用（子代理） |
 | L-A02 | 待命（資料受阻） |
 | L-A04 | 啟用（工程主會話） |
-| L-A05、L-A08 | 本輪任務完成 |
+| L-A01、L-A05、L-A06、L-A08 | 本輪任務完成 |
 | L-A07 | 按需啟用（稽核時） |
 | L-A00 | 裁示由 Owner 轉達；GitHub 通道 NOT VERIFIED |
 
@@ -42,4 +42,4 @@ L-A00 對 SPEC 八項全文驗收（D-022）；L-A00 對治理文件 ACK；Owner
 事件驅動：PR 事件、跨會話訊息、Issue 指示喚醒後，依 [GOVERNANCE](GOVERNANCE.md) 第 6 節恢復，取第一個可做的 `READY`。額度中斷後的自動恢復未核證。
 
 ## 下一步
-T-12 交付 → L-A07 稽核；取得官方索引後恢復 T-10。
+T-13 稽核併入；取得官方索引後恢復 T-10。
