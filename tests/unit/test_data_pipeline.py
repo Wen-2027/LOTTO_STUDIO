@@ -30,7 +30,7 @@ import check_repo  # noqa: E402
 import data_cli  # noqa: E402
 
 from lotto_studio.data import (  # noqa: E402
-    archive, download, draws, fetch, index, quality, store)
+    archive, download, draws, fetch, index, quality, robots, store)
 
 COLS = ("period", "draw_date", *draws.MAIN, "extra")
 MAPPING = {c: c for c in COLS}
@@ -330,7 +330,9 @@ class QuarantineTest(unittest.TestCase):
         source = quality.SOURCES[download.SOURCE_ID]
         self.assertTrue(source.analysis_confirmed)
         self.assertFalse(source.redistribution_confirmed)
-        self.assertIn("must not be committed", source.basis)
+        self.assertFalse(source.download_confirmed)
+        self.assertIn("D-029", source.basis)
+        self.assertIn("待 Owner 確認", source.basis)
         frame = dated("999000001", "2000-01-03", source="abstract-unregistered")
         self.assertEqual(quality.assess(frame)[1]["verified_rows"], 0)
 
@@ -470,6 +472,98 @@ class NoRedistributionTest(unittest.TestCase):
         users = [f.name for f in files
                  if f.parent.name != "data" and pattern.search(f.read_text("utf-8"))]
         self.assertEqual(users, [])
+
+
+class RobotsTest(unittest.TestCase):
+    URL = DownloadTest.BASE + "2999.zip"
+
+    def allowed(self, text: str, url: str = URL) -> bool:
+        return robots.Robots(text.encode(), fetch.USER_AGENT).can_fetch(url)
+
+    def test_cases_the_standard_library_lets_through(self) -> None:
+        for rules in ("Disallow: /app/*.zip$", "Disallow: /*/FilesForDownload/",
+                      "Allow: /\nDisallow: /app/"):
+            with self.subTest(rules=rules):
+                self.assertFalse(self.allowed(f"User-agent: *\n{rules}\n"))
+
+    def test_longest_match_tie_and_anchor(self) -> None:
+        self.assertTrue(self.allowed("User-agent: *\nDisallow: /app/\nAllow: /app/*.zip$"))
+        self.assertTrue(self.allowed("User-agent: *\nDisallow: /app/\nAllow: /app/"))
+        self.assertTrue(self.allowed("User-agent: *\nDisallow: /app/*.zi$"))
+        self.assertFalse(self.allowed("User-agent: *\nDisallow: /%61pp/"))  # %61 = a
+        self.assertTrue(self.allowed("User-agent: *\nDisallow:\n"))
+        self.assertTrue(self.allowed(""))
+
+    def test_groups(self) -> None:
+        own = "User-agent: other\nUser-agent: Lotto-Studio-Data\nDisallow: /app/\n"
+        self.assertFalse(self.allowed(own + "User-agent: *\nAllow: /\n"))
+        self.assertTrue(self.allowed("User-agent: other\nDisallow: /\n"))
+        split = "User-agent: *\nAllow: /x\nSitemap: s\nUser-agent: *\nDisallow: /app/\n"
+        self.assertFalse(self.allowed(split))
+
+    def test_unreadable_is_refused(self) -> None:
+        for text in ("<html>error</html>", "Disallow: /\n", "User-agent: *\nDisalow: /\n",
+                     "User-agent: *\nDisallow: app\n", "User-agent: *\nDisallow: /a$b\n"):
+            with self.subTest(text=text), self.assertRaises(robots.RobotsError):
+                self.allowed(text)
+        with self.assertRaises(robots.RobotsError):
+            robots.Robots("規則".encode("big5"), fetch.USER_AGENT)
+
+    def test_many_wildcards_finish(self) -> None:
+        self.assertTrue(self.allowed("User-agent: *\nDisallow: /" + "*a" * 200 + "b$\n"))
+
+
+class HostAndArchiveBindingTest(unittest.TestCase):
+    def test_every_host_is_checked_before_any_file(self) -> None:
+        fake = DownloadTest.Fake(b"")
+        links = {"998": DownloadTest.BASE + "2998.zip",
+                 "999": "https://data.gov.tw/abstract.zip"}
+        with tempfile.TemporaryDirectory() as tmp:
+            download.download_years(fake, links, Path(tmp), frozenset())
+        self.assertEqual([u.endswith("robots.txt") for u in fake.calls],
+                         [True, True, False, False])
+
+    def test_damaged_lzma_and_bzip2(self) -> None:
+        for method in (zipfile.ZIP_LZMA, zipfile.ZIP_BZIP2):
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w", method) as out:
+                out.writestr("a", b"abstract" * 100)
+            raw = bytearray(buffer.getvalue())
+            raw[31 + 9:31 + 30] = b"\xff" * 21  # inside the compressed stream
+            with self.subTest(method=method), self.assertRaises(archive.ArchiveError):
+                archive.read_members(bytes(raw))
+
+    def cli(self, tmp: str, *extra: str) -> int:
+        mapping = Path(tmp) / "m.json"
+        mapping.write_text(json.dumps(MAPPING), "utf-8")
+        with contextlib.redirect_stderr(io.StringIO()), \
+                contextlib.redirect_stdout(io.StringIO()):
+            return data_cli.main(["--data-dir", str(Path(tmp) / "d"), "import", "--game", "L",
+                                  "--mapping", str(mapping), "--date-format", "%Y-%m-%d",
+                                  *extra])
+
+    def test_official_id_needs_a_download_record(self) -> None:
+        content = table(row(1)).to_csv(index=False).encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            loose = Path(tmp) / "a.csv"
+            loose.write_bytes(content)
+            self.assertEqual(self.cli(tmp, "--file", str(loose), "--source-id",
+                                      download.SOURCE_ID), 1)
+            data = Path(tmp) / "d"
+            unbound = store.save_raw(data, zipped(a=content), download.SOURCE_ID, "upload")
+            self.assertEqual(self.cli(tmp, "--archive", unbound.stem, "--member", "a"), 1)
+            bound = store.save_raw(data, zipped(a=content, b=b"x"), download.SOURCE_ID,
+                                   DownloadTest.BASE + "2999.zip")
+            self.assertEqual(self.cli(tmp, "--archive", bound.stem, "--member", "a"), 0)
+            bound.write_bytes(zipped(a=content))  # altered after download
+            self.assertEqual(self.cli(tmp, "--archive", bound.stem, "--member", "a"), 1)
+
+    def test_years_refused_until_owner_confirms(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(data_cli, "Fetcher") as fetcher, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(data_cli.main(["--data-dir", tmp, "years"]), 2)
+        fetcher.assert_not_called()
 
 
 class StoreTest(unittest.TestCase):

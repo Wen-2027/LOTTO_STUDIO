@@ -5,9 +5,10 @@
                              download (or read) the 72921 index; default is the
                              data.gov.tw converted copy
   years [--years 96-115] [--refresh 115]
-                             download the yearly ZIPs (robots.txt first)
-  import --game L --file CSV --mapping JSON --date-format FMT --source-id ID
-         [--first-period YYYNNNNNN]
+                             download the yearly ZIPs (robots.txt first); refused
+                             until the Owner confirms (quality.SOURCES)
+  import --game L (--archive SHA256 --member NAME | --file CSV --source-id ID)
+         --mapping JSON --date-format FMT [--first-period YYYNNNNNN]
                              validate one authorised draw file, add it to the
                              observations, rebuild canonical and quarantine
 
@@ -68,8 +69,12 @@ def index(args: argparse.Namespace) -> int:
 
 
 def years(args: argparse.Namespace) -> int:
-    from lotto_studio.data.download import MIN_INTERVAL, download_years
+    from lotto_studio.data import quality
+    from lotto_studio.data.download import MIN_INTERVAL, SOURCE_ID, download_years
     from lotto_studio.data.index import parse_index
+
+    if not quality.SOURCES[SOURCE_ID].download_confirmed:
+        raise AccessDenied("yearly files: awaiting Owner confirmation (D-029); not downloading")
 
     first, _, last = args.years.partition("-")
     wanted = range(int(first), int(last or first) + 1)
@@ -84,20 +89,40 @@ def years(args: argparse.Namespace) -> int:
     return 0
 
 
+def _import_input(args: argparse.Namespace) -> tuple[bytes, str, str]:
+    """Registered (official) ids only for bytes this program downloaded."""
+    from lotto_studio.data import quality
+    from lotto_studio.data.archive import read_members
+    from lotto_studio.data.download import SOURCE_ID, read_downloaded
+
+    if args.archive:
+        if args.file or args.source_id or not args.member:
+            raise ValueError("--archive takes --member only (no --file / --source-id)")
+        members = read_members(read_downloaded(args.data_dir, args.archive))
+        if args.member not in members:
+            raise ValueError(f"no member {args.member!r}; has {sorted(members)}")
+        return members[args.member], SOURCE_ID, f"{args.archive}!{args.member}"
+    if not args.file or not args.source_id or args.member:
+        raise ValueError("give --archive with --member, or --file with --source-id")
+    if args.source_id in quality.SOURCES:
+        raise ValueError(f"{args.source_id} is reserved for downloaded archives")
+    return args.file.read_bytes(), args.source_id, args.file.name
+
+
 def import_draws(args: argparse.Namespace) -> int:
     from lotto_studio.data import draws, quality
 
-    raw = args.file.read_bytes()
+    raw, source_id, origin = _import_input(args)
     mapping = json.loads(args.mapping.read_text(encoding="utf-8"))
     incoming = draws.normalise(draws.read_csv(raw), args.game, mapping, args.date_format,
-                               args.source_id, now_utc())
+                               source_id, now_utc())
     name = f"draws_{args.game}.csv"
     log = args.data_dir / "observations" / name
     existing = draws.load_canonical(log.read_bytes()) if log.exists() else None
     observations = quality.union(existing, incoming)
     # May reject the arguments, so it runs before any write.
     resolved, report = quality.assess(observations, first_period=args.first_period)
-    save_raw(args.data_dir, raw, args.source_id, args.file.name)
+    save_raw(args.data_dir, raw, source_id, origin)
     for folder, frame in (("observations", observations), ("quarantine", resolved.quarantine),
                           ("canonical", resolved.clean[list(draws.CANONICAL)])):
         write_atomic(args.data_dir / folder / name, frame.to_csv(index=False).encode("utf-8"))
@@ -119,10 +144,12 @@ def main(argv: list[str] | None = None) -> int:
     yrs.add_argument("--refresh", action="append", default=[], help="download this year again")
     imp = sub.add_parser("import")
     imp.add_argument("--game", choices=("L", "P"), required=True)
-    imp.add_argument("--file", type=Path, required=True)
+    imp.add_argument("--file", type=Path)
+    imp.add_argument("--archive", help="sha256 of a downloaded ZIP")
+    imp.add_argument("--member", help="file name inside the ZIP")
     imp.add_argument("--mapping", type=Path, required=True)
     imp.add_argument("--date-format", required=True)
-    imp.add_argument("--source-id", required=True)
+    imp.add_argument("--source-id")
     imp.add_argument("--first-period", help="launch period; without it: GAP_UNVERIFIED")
     args = parser.parse_args(argv)
     try:
