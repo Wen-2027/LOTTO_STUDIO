@@ -45,7 +45,7 @@
 | D-039 | L-A00（Owner 轉達，2026-12-24） | 巡檢續工 v2.0：互斥與防重複派工、心跳不以 ACK 代替、通知標記保留歷史、優先級、立即循環、完成附證據、不支援者明確標示、Beta 優先（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8031642667)） |
 | D-040 | L-A00（Owner 轉達，2026-12-24） | 建立 M0～M8 路線圖與完整任務池（BLUEPRINT、CHECKPOINT），未滿足依賴標等待前置；優先級 P0～P4；Beta 與歷史資料工作不等規劃完成（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8031642942)） |
 | D-041 | Owner 2026-12-24 | 正式產品交付策略：取消現階段建立公開 Beta APP；Beta 為內部里程碑；T-29 延至正式發布且不阻塞；依賴雲端任務改內部測試、不可替代者留發布驗收；優先真實歷史資料、NAS 永久儲存、Streamlit 安全資料介接；正式版含完整功能；L-A07 稽核與 L-A00 發布前驗收後才通知 Owner 部署，雲端實測通過才算交付（原文見下；取代 D-034 之 Beta 部署時點） |
-| D-042 | L-A04 工程解讀（L-A00／Owner 可改） | 依 D-041 第 6、7 點，T-45 採方案 A：資料層守門測試僅放行 `ui/local_data.py`，須設環境變數且伺服器綁定本機位址才載入，經 L-A07 稽核。Owner 未逐字回答選項 A／B |
+| D-042 | L-A04 工程解讀（L-A00／Owner 可改） | 依 D-041 第 6、7 點，T-45 採方案 A：資料層守門測試僅放行 `ui/local_data.py`，須設環境變數且伺服器綁定本機位址才載入，經 L-A07 稽核。Owner 未逐字回答選項 A／B；併入 `main` 前須 L-A00 或 Owner 明確確認 |
 
 D-007 取代初始化指令中「支援 Windows、NAS」作為必要部署目標的要求。
 
