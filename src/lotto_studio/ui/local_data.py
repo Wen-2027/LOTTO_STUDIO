@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import streamlit as st
 
@@ -22,6 +22,33 @@ ENV_VAR = "LOTTO_STUDIO_DATA_DIR"
 LOOPBACK = ("localhost", "127.0.0.1", "::1")
 NOT_LOOPBACK = ("只在伺服器限定本機位址時載入（server.address 須為 localhost、127.0.0.1 或 ::1）。"
                 "請用 `streamlit run streamlit_app.py --server.address localhost` 啟動。")
+
+
+@dataclass(frozen=True)
+class Health:
+    """Health report of one game's observation file (SPEC 8), or `problem` and nothing else.
+
+    Unlike LocalData it is filled in even when no verified segment exists.
+    """
+    status: tuple[str, ...] = ()  # quality.assess flags, or ("OK",)
+    rows: int = 0                 # periods outside quarantine
+    verified_rows: int = 0        # ... inside verified segments
+    single_source_rows: int = 0
+    owner_supplied_rows: int = 0
+    missing_extra: int = 0
+    earliest: str = ""
+    latest: str = ""
+    years: tuple[int, ...] = ()   # ROC years that have a period, quarantined ones included
+    missing: tuple[str, ...] | None = None  # None: period format gives no sequence
+    unverified_boundaries: tuple[int, ...] | None = None  # ROC years not joined to the next
+    segments: tuple[dict[str, Any], ...] = ()
+    quarantined_periods: tuple[str, ...] = ()
+    integrity_errors: tuple[str, ...] = ()
+    sources: tuple[tuple[str, int], ...] = ()  # (source id, observation rows)
+    dataset_72921: bool = False   # some rows come from the files linked by dataset 72921
+    calendar_version: str = ""
+    notes: tuple[str, ...] = ()
+    problem: str = ""
 
 
 @dataclass(frozen=True)
@@ -58,29 +85,50 @@ def current(game: str) -> LocalData | None:
     return load(root, game)
 
 
+def current_health(game: str) -> Health | None:
+    """Same rules as current()."""
+    root = configured()
+    if not root:
+        return None
+    if st.get_option("server.address") not in LOOPBACK:
+        return Health(problem=NOT_LOOPBACK)
+    return load_health(root, game)
+
+
 def load(root: str, game: str) -> LocalData:
     """Never raises."""
+    result, problem = _guarded(_read, root, game)
+    return LocalData(problem=problem) if result is None else result
+
+
+def load_health(root: str, game: str) -> Health:
+    """Never raises."""
+    result, problem = _guarded(_read_health, root, game)
+    return Health(problem=problem) if result is None else result
+
+
+def _guarded(read: Callable[[Path, str], Any], root: str, game: str) -> tuple[Any, str]:
+    """(result, "") or (None, reason to show)."""
     # imported here so that an unconfigured app never loads the data modules
     from ..data.draws import DataError
 
     try:
-        return _read(Path(root).expanduser(), game)
+        return read(Path(root).expanduser(), game), ""
     except _Unusable as exc:
-        return LocalData(problem=str(exc))
+        return None, str(exc)
     except DataError as exc:
         kind = "內容雜湊不符" if "row hashes" in str(exc) else "檔案格式不符"
-        return LocalData(problem=f"壞檔：{kind}。")
+        return None, f"壞檔：{kind}。"
     except RequestError:
-        return LocalData(problem="壞檔：開獎資料內容未通過格式檢查。")
+        return None, "壞檔：開獎資料內容未通過格式檢查。"
     except OSError:
-        return LocalData(problem="資料檔無法讀取。")
+        return None, "資料檔無法讀取。"
     except Exception:  # boundary: a damaged private file must never reach the page
-        return LocalData(problem="壞檔：內容無法解讀。")
+        return None, "壞檔：內容無法解讀。"
 
 
-def _read(root: Path, game: str) -> LocalData:
-    import pandas as pd
-
+def _assess(root: Path, game: str) -> tuple[Any, Any, dict[str, Any]]:
+    """(observations, resolved, health report) of one game's observation file."""
     from ..data import draws, quality
 
     if not root.is_dir():
@@ -95,6 +143,43 @@ def _read(root: Path, game: str) -> LocalData:
     if set(observations["game"]) != {game}:
         raise _Unusable("壞檔：資料檔含有其他彩種的列。")
     resolved, report = quality.assess(observations)
+    return observations, resolved, report
+
+
+def _read_health(root: Path, game: str) -> Health:
+    from ..data import quality
+
+    observations, _, report = _assess(root, game)
+    sources = observations["source_id"].astype("string").fillna("").value_counts()
+    years = {int(p[:-6]) for p in observations["period"].astype("string").fillna("")
+             if len(p) == 9 and p.isascii() and p.isdigit()}
+    missing, boundaries = report["missing"], report["unverified_boundaries"]
+    return Health(
+        status=tuple(report["status"]), rows=int(report["rows"]),
+        verified_rows=int(report["verified_rows"]),
+        single_source_rows=int(report["single_source_rows"]),
+        owner_supplied_rows=int(report["owner_supplied_rows"]),
+        missing_extra=int(report["missing_extra"]),
+        earliest=report["earliest"] or "" if report["rows"] else "",
+        latest=report["latest"] or "" if report["rows"] else "",
+        years=tuple(sorted(years)),
+        missing=None if missing is None else tuple(missing),
+        unverified_boundaries=None if boundaries is None else tuple(boundaries),
+        segments=tuple(report["segments"]),
+        quarantined_periods=tuple(report["quarantined_periods"]),
+        integrity_errors=tuple(report["integrity_errors"]),
+        sources=tuple(sorted((str(k), int(v)) for k, v in sources.items())),
+        dataset_72921=any(getattr(quality.SOURCES.get(str(k)), "origin", "") == "tlc:72921"
+                          for k in sources.index),
+        calendar_version=str(report["calendar_version"]), notes=tuple(report["notes"]))
+
+
+def _read(root: Path, game: str) -> LocalData:
+    import pandas as pd
+
+    from ..data import draws
+
+    observations, resolved, report = _assess(root, game)
     if not report["segments"]:
         raise _Unusable("沒有已驗證的連續區段。")
     segment = report["segments"][-1]

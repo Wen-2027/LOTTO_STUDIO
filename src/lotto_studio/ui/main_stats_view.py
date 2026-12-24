@@ -19,7 +19,7 @@ from .widgets import init
 TOP_PAIRS = 10
 
 
-def data_problem(data: local_data.LocalData) -> None:
+def data_problem(data: local_data.LocalData | local_data.Health) -> None:
     """Why a configured data directory gives no figures."""
     st.warning(f"本機資料未載入：{data.problem}")
     st.info(f"{NOT_ENABLED}（{NO_DATA}）。")

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from . import local_data, main_stats_view, stats_view
+from . import health_view, local_data, main_stats_view, stats_view
 from .texts import NO_DATA, NOT_ENABLED
 
 
@@ -23,4 +23,7 @@ def backtest() -> None:
 
 def data_health() -> None:
     st.header("資料健康")
-    st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
+    if local_data.configured():
+        health_view.render()
+    else:
+        st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
