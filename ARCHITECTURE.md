@@ -55,6 +55,9 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - 依賴檔為根目錄 `requirements.txt` 並鎖版本；只放 `pyproject.toml` 會被當 Poetry 處理。
 - Beta 為內部里程碑，不公開部署（D-041，取代 D-034 之部署時點）；正式版通過發布 Gate 後才由 Owner 部署。
 - 本機私人資料：僅在設定 `LOTTO_STUDIO_DATA_DIR` 且伺服器位址為本機時讀取（D-042；擋不住反向代理或通訊埠轉發）。
+- 正式版優先候選：Streamlit 私人 APP＋NAS 永久儲存，保留手機與外出使用（D-044）；第三方雲端處理權利未確認前不傳輸任何歷史資料。
+- Tailscale 僅為備用研究方案，未經裁示不得安裝或啟用（D-044）。
+- 工程容器不保存真實開獎資料；真實資料匯入與驗收在 Owner 私人電腦或 NAS 執行（D-044）。
 - 正式版部署自 `main`。預覽版部署自 `next`（不同子網域）**文件上可行、尚未實測**，列 S5 驗收項。
 - 本機檔案與 SQLite 一律視為暫存，不承諾保存。
 - 個人選號只放 `st.session_state`，以下載／匯入保存；不得進 `st.cache_data`（預設跨使用者共用）、不寫伺服器檔案、不寫 GitHub。

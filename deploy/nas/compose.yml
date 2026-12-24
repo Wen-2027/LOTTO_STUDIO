@@ -1,0 +1,53 @@
+# NAS 更新工作（說明見 README.md）。不開任何連接埠，只掛專用資料夾 ${LOTTO_ROOT}。
+name: lotto-studio-nas
+
+x-common: &common
+  image: python:3.12-slim  # 建議改用 image@sha256 固定（未驗）
+  user: "${LOTTO_UID:?}:${LOTTO_GID:?}"
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  mem_limit: 1g
+  cpus: 1.0
+  pids_limit: 128
+
+services:
+  setup:  # 只在安裝或升級相依套件時手動執行一次
+    <<: *common
+    profiles: [setup]
+    environment:
+      HOME: /tmp
+    command:
+      - sh
+      - -c
+      - >-
+        python /app/deploy/nas/nas_run.py --data-requirements > /tmp/req.txt &&
+        python -m venv /deps/venv &&
+        /deps/venv/bin/pip install --no-cache-dir --only-binary=:all:
+        --require-hashes -r /tmp/req.txt
+    volumes:
+      - "${LOTTO_ROOT:?}/code:/app:ro"
+      - "${LOTTO_ROOT:?}/deps:/deps"
+
+  updater:
+    <<: *common
+    restart: unless-stopped
+    command: ["/deps/venv/bin/python", "-I", "-B", "/app/deploy/nas/nas_run.py"]
+    environment:
+      HOME: /tmp
+      LOTTO_DATA_DIR: /data
+      # 開獎時間官方出處未核實，由 Owner 設定；執行時刻 = 此時間 + 延遲（Asia/Taipei）。
+      LOTTO_DRAW_TIME: "${LOTTO_DRAW_TIME:?}"
+      LOTTO_DELAY_HOURS: "${LOTTO_DELAY_HOURS:-4}"
+      LOTTO_CODE_SHA: "${LOTTO_CODE_SHA:?}"
+      LOTTO_CODE_DIGEST: "${LOTTO_CODE_DIGEST:?}"
+      # T-38 定出欄位對應後才啟用：
+      # LOTTO_IMPORT_PLAN: /data/import-plan.json
+    volumes:
+      - "${LOTTO_ROOT:?}/code:/app:ro"
+      - "${LOTTO_ROOT:?}/data:/data"
+      - "${LOTTO_ROOT:?}/deps:/deps:ro"

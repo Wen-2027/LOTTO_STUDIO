@@ -210,7 +210,7 @@ class CompletenessTest(unittest.TestCase):
                 mock.patch.object(data_cli, "Fetcher", lambda: fetcher), \
                 contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(data_cli.main(["--data-dir", tmp, "index"]), 1)
-            self.assertEqual(list(Path(tmp).iterdir()), [])
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], [".lock"])
 
 
 class GapTest(unittest.TestCase):
