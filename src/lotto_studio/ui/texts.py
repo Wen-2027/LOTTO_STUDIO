@@ -1,0 +1,75 @@
+"""User-facing wording (Traditional Chinese, Taiwan). No Streamlit, no engine calls."""
+from __future__ import annotations
+
+from typing import Any, Mapping
+
+FOOTER = "本工具供統計與娛樂，不保證中獎、不提高單注中獎率，請理性投注。"
+NO_DATA = "尚無通過品質檢查的資料"
+USER_INPUT = "使用者輸入"
+
+GAME_NAMES = {"L": "大樂透", "P": "威力彩"}
+MODE_NAMES = {"strict": "嚴格", "auto_relax": "自動放寬"}
+
+# id -> (name, one-line plain explanation)
+CONDITIONS: dict[str, tuple[str, str]] = {
+    "S01": ("上期鄰號加權", "讓靠近上一期號碼的號碼在抽樣時較常出現；只改抽樣偏好，不影響中獎機率。"),
+    "S02": ("奇偶", "限制一注裡奇數號碼的個數。"),
+    "S03": ("和值", "限制一注 6 個號碼加起來的總和。"),
+    "S04": ("連號", "限制最長可以連續幾個號碼（例如 7、8、9 是 3 連號）。"),
+    "S05": ("大小比例", "限制一注裡大於分界值的號碼個數。"),
+    "S06": ("冷熱號", "依最近幾期的出現次數分出熱號與冷號，再限制各選幾個。需要歷史資料。"),
+    "S07": ("遺漏期數", "限制一注裡「很久沒開出」的號碼個數。需要歷史資料。"),
+    "S08": ("AC 值", "限制號碼兩兩差值的多樣程度，數值越大代表間隔越不規則。"),
+    "S09": ("同尾數", "限制個位數相同的號碼最多幾個（例如 3、13、23）。"),
+    "S10": ("區段分布", "依 1–10、11–20……分段，限制單段最多幾個、至少要分散到幾段。"),
+    "S11": ("跨度", "限制最大號碼減最小號碼的差距。"),
+    "S12": ("間距", "限制由小到大相鄰兩號之間的最小與最大差距。"),
+    "S13": ("歷史共現", "排除在最近幾期裡太常一起開出的號碼配對。需要歷史資料。"),
+    "S14": ("上期重號數", "限制與上一期重複的號碼個數。需要上期號碼。"),
+}
+
+NEEDS_HISTORY = ("S06", "S07", "S13")
+
+PARAM_NAMES: dict[tuple[str, str], str] = {
+    ("S01", "r"): "鄰號距離",
+    ("S01", "beta"): "加權強度（0 等於不加權）",
+    ("S02", "range"): "奇數個數",
+    ("S03", "range"): "總和範圍",
+    ("S04", "c"): "最長連號數",
+    ("S05", "tau"): "大小分界值（大於此值算大號）",
+    ("S05", "range"): "大號個數",
+    ("S06", "W"): "統計期數",
+    ("S06", "h"): "熱號／冷號各取幾名",
+    ("S06", "hot_range"): "熱號個數",
+    ("S06", "cold_range"): "冷號個數",
+    ("S07", "theta"): "幾期以上未開出算遺漏",
+    ("S07", "range"): "遺漏號個數",
+    ("S08", "range"): "AC 值範圍",
+    ("S09", "M"): "同尾數最多幾個",
+    ("S10", "u"): "單一區段最多幾個",
+    ("S10", "v"): "至少分散幾個區段",
+    ("S11", "range"): "跨度範圍",
+    ("S12", "p"): "相鄰最小間距",
+    ("S12", "q"): "相鄰最大間距",
+    ("S13", "W"): "統計期數",
+    ("S13", "cmax"): "配對共現次數上限",
+    ("S14", "range"): "重號個數",
+}
+
+
+def condition_label(cid: str) -> str:
+    return f"{cid} {CONDITIONS[cid][0]}" if cid in CONDITIONS else cid
+
+
+def format_value(value: Any) -> str:
+    if isinstance(value, (list, tuple)):
+        return f"{value[0]}～{value[1]}"
+    return f"{value:g}" if isinstance(value, float) else str(value)
+
+
+def format_condition(cid: str, condition: Mapping[str, Any]) -> str:
+    """Readable form of a Condition.to_dict() mapping."""
+    if not condition["enabled"]:
+        return "停用"
+    return "；".join(f"{PARAM_NAMES.get((cid, key), key)} {format_value(value)}"
+                    for key, value in condition["params"].items())

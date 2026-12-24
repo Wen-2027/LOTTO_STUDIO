@@ -1,0 +1,228 @@
+"""The user's own records: export and validated import. No Streamlit, no file I/O.
+
+Records live only in the caller's session. Uploaded content is untrusted: sizes are
+capped, every field is checked against a fixed form and nothing free-text is kept.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import re
+from typing import Any, Mapping, Sequence
+
+from ..domain.games import GAMES, PICK
+from ..domain.models import RequestError, parse_request
+
+MAX_BYTES = 1_048_576
+MAX_ROWS = 1000
+FORMAT = "lotto_studio_records"
+CSV_COLUMNS = ("game", *(f"n{i}" for i in range(1, PICK + 1)), "second", "seed",
+               "rng_version", "history_hash", "previous_draw", "previous_source")
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n", "＝", "＋", "－", "＠")
+_SETTING_KEYS = frozenset({"m", "mode", "h4_disjoint", "h6_second_disjoint", "conditions"})
+_RECORD_KEYS = frozenset({"game", "main", "second", "seed", "rng_version", "history_hash",
+                          "previous_draw", "previous_source", "settings"})
+_RNG = re.compile(r"[A-Za-z][A-Za-z0-9._/-]{0,63}")
+_HASH = re.compile(r"[0-9a-f]{64}")
+_INT = re.compile(r"[0-9]{1,10}")
+
+Record = dict[str, Any]
+
+
+class RecordError(ValueError):
+    """Message is shown to the user."""
+
+
+def from_result(request: Mapping[str, Any], response: Any) -> list[Record]:
+    settings = {k: v for k, v in request.items() if k in _SETTING_KEYS}
+    previous = request.get("previous_draw")
+    return [{
+        "game": request["game"], "main": list(t.main), "second": t.second,
+        "seed": response.seed, "rng_version": response.rng_version,
+        "history_hash": response.history_hash,
+        "previous_draw": list(previous["main"]) if previous else None,
+        "previous_source": response.previous_source, "settings": settings,
+    } for t in response.tickets]
+
+
+def to_json(records: Sequence[Record]) -> str:
+    """Identical settings are stored once and referenced, to stay within the import limit."""
+    settings: list[str] = []
+    rows = []
+    for record in records:
+        row = {k: v for k, v in record.items() if k != "settings"}
+        if record.get("settings") is not None:
+            text = json.dumps(record["settings"], sort_keys=True, separators=(",", ":"))
+            if text not in settings:
+                settings.append(text)
+            row["settings_ref"] = settings.index(text)
+        rows.append(row)
+    return json.dumps({"format": FORMAT, "version": 1,
+                       "settings": [json.loads(s) for s in settings], "records": rows},
+                      ensure_ascii=False, separators=(",", ":"))
+
+
+def safe_cell(value: Any) -> str:
+    """Neutralise spreadsheet formulas (CSV injection)."""
+    text = "" if value is None else str(value)
+    return "'" + text if text.startswith(FORMULA_PREFIXES) else text
+
+
+def to_csv(records: Sequence[Record]) -> str:
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\r\n")
+    writer.writerow(CSV_COLUMNS)
+    for r in records:
+        previous = r.get("previous_draw")
+        writer.writerow([safe_cell(x) for x in (
+            r["game"], *r["main"], r.get("second"), r.get("seed"), r.get("rng_version"),
+            r.get("history_hash"), " ".join(map(str, previous)) if previous else "",
+            r.get("previous_source"))])
+    return out.getvalue()
+
+
+def _numbers(game: str, value: Any, name: str) -> list[int]:
+    try:  # reuse the engine contract: six distinct integers within the game's pool
+        request = parse_request({"game": game, "m": 1, "previous_draw": {"main": value}})
+    except (RequestError, TypeError) as exc:
+        raise RecordError(f"{name}必須是 {PICK} 個 1～{GAMES[game].n} 且不重複的整數") from exc
+    return list(request.previous_draw or ())
+
+
+def _validate(raw: Mapping[str, Any]) -> Record:
+    game = raw.get("game")
+    if not isinstance(game, str) or game not in GAMES:
+        raise RecordError("game 必須是 L 或 P")
+    main = _numbers(game, raw.get("main"), "第一區號碼")
+    second, top = raw.get("second"), GAMES[game].second_n
+    if top:
+        if type(second) is not int or not 1 <= second <= top:
+            raise RecordError(f"第二區必須是 1～{top} 的整數")
+    elif second is not None:
+        raise RecordError("大樂透不需填第二區")
+    seed = raw.get("seed")
+    if seed is not None and (type(seed) is not int or not 0 <= seed < 2**32):
+        raise RecordError("種子超出範圍")
+    record: Record = {"game": game, "main": main, "second": second, "seed": seed}
+    for key, pattern in (("rng_version", _RNG), ("history_hash", _HASH)):
+        value = raw.get(key)
+        if value is not None and (not isinstance(value, str) or not pattern.fullmatch(value)):
+            raise RecordError(f"{key} 格式不符")
+        record[key] = value
+    previous = raw.get("previous_draw")
+    record["previous_draw"] = None if previous is None else _numbers(game, previous, "上期號碼")
+    source = raw.get("previous_source")
+    if source not in (None, "user", "history"):
+        raise RecordError("previous_source 格式不符")
+    record["previous_source"] = source
+    settings = raw.get("settings")
+    if settings is not None:
+        if not isinstance(settings, Mapping) or set(settings) - _SETTING_KEYS:
+            raise RecordError("settings 欄位不符")
+        try:
+            parse_request({**settings, "game": game})
+        except (RequestError, ValueError, TypeError, OverflowError, RecursionError) as exc:
+            raise RecordError("settings 內容不符合引擎格式") from exc
+    record["settings"] = settings
+    return record
+
+
+def _check_rows(count: int) -> None:
+    if count > MAX_ROWS:
+        raise RecordError(f"超過 {MAX_ROWS} 列上限，整個檔案未匯入")
+
+
+def _from_json(text: str) -> tuple[list[Record], list[str]]:
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError) as exc:
+        raise RecordError("不是有效的 JSON") from exc
+    if not isinstance(data, dict) or data.get("format") != FORMAT or data.get("version") != 1 \
+            or not isinstance(data.get("records"), list) \
+            or not isinstance(data.get("settings", []), list):
+        raise RecordError("不是本工具匯出的紀錄格式")
+    rows, settings = data["records"], data.get("settings", [])
+    _check_rows(len(rows))
+    records, errors = [], []
+    for index, row in enumerate(rows, 1):
+        try:
+            if not isinstance(row, dict) or set(row) - (_RECORD_KEYS - {"settings"}) - {"settings_ref"}:
+                raise RecordError("欄位不符")
+            raw = dict(row)
+            ref = raw.pop("settings_ref", None)
+            if ref is not None:
+                if type(ref) is not int or not 0 <= ref < len(settings):
+                    raise RecordError("settings_ref 不存在")
+                raw["settings"] = settings[ref]
+            records.append(_validate(raw))
+        except RecordError as exc:
+            errors.append(f"第 {index} 筆：{exc}")
+    return records, errors
+
+
+def _cell_int(text: str, name: str) -> int | None:
+    if not text:
+        return None
+    if not _INT.fullmatch(text):
+        raise RecordError(f"{name} 必須是整數")
+    return int(text)
+
+
+def _from_row(cells: list[str]) -> Record:
+    if len(cells) != len(CSV_COLUMNS):
+        raise RecordError(f"欄數應為 {len(CSV_COLUMNS)}")
+    if any(c.startswith(FORMULA_PREFIXES) for c in cells):
+        raise RecordError("儲存格以公式字元開頭（= + - @ 等），已拒絕")
+    row = dict(zip(CSV_COLUMNS, cells))
+    previous = row["previous_draw"].split()
+    return _validate({
+        "game": row["game"],
+        "main": [_cell_int(row[f"n{i}"], f"n{i}") for i in range(1, PICK + 1)],
+        "second": _cell_int(row["second"], "second"),
+        "seed": _cell_int(row["seed"], "seed"),
+        "rng_version": row["rng_version"] or None,
+        "history_hash": row["history_hash"] or None,
+        "previous_draw": [_cell_int(x, "previous_draw") for x in previous] if previous else None,
+        "previous_source": row["previous_source"] or None,
+    })
+
+
+def _from_csv(text: str) -> tuple[list[Record], list[str]]:
+    try:
+        reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+        if tuple(next(reader, ())) != CSV_COLUMNS:
+            raise RecordError("標題列必須是：" + ",".join(CSV_COLUMNS))
+        rows = []
+        for cells in reader:
+            if cells:
+                rows.append((reader.line_num, cells))
+                _check_rows(len(rows))
+    except csv.Error as exc:
+        raise RecordError("CSV 格式無法解析") from exc
+    records, errors = [], []
+    for line, cells in rows:
+        try:
+            records.append(_from_row(cells))
+        except RecordError as exc:
+            errors.append(f"第 {line} 列：{exc}")
+    return records, errors
+
+
+def parse_upload(filename: str, data: bytes) -> tuple[list[Record], list[str]]:
+    """Return (valid records, problems). A file-level problem yields no records."""
+    try:
+        if len(data) > MAX_BYTES:
+            raise RecordError("檔案超過 1 MB 上限")
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise RecordError("檔案不是 UTF-8 文字") from exc
+        suffix = filename.lower().rsplit(".", 1)[-1]
+        if suffix == "json":
+            return _from_json(text)
+        if suffix == "csv":
+            return _from_csv(text)
+        raise RecordError("只接受 .json 或 .csv")
+    except RecordError as exc:
+        return [], [str(exc)]

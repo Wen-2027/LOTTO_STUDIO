@@ -1,0 +1,67 @@
+"""Records section. Data stays in st.session_state only (no cache, no files)."""
+from __future__ import annotations
+
+import streamlit as st
+
+from .records import MAX_ROWS, Record, parse_upload, to_csv, to_json
+from .texts import GAME_NAMES, USER_INPUT
+
+SHOWN_ERRORS = 100
+
+
+def records() -> list[Record]:
+    return st.session_state.setdefault("records", [])
+
+
+def add(new: list[Record]) -> int:
+    """Append up to the session cap; returns how many were kept."""
+    kept = new[:MAX_ROWS - len(records())]
+    records().extend(kept)
+    return len(kept)
+
+
+def _import() -> None:
+    upload = st.file_uploader("匯入紀錄檔（JSON 或 CSV，上限 1 MB、1,000 列）",
+                              type=["json", "csv"], max_upload_size=1, key="import_file")
+    if upload is not None and st.button("匯入這個檔案"):
+        valid, errors = parse_upload(upload.name, upload.getvalue())
+        st.session_state["import_report"] = (add(valid), len(valid), errors)
+        st.rerun()
+    if report := st.session_state.get("import_report"):
+        kept, valid_count, errors = report
+        st.info(f"上次匯入：成功 {kept} 筆，問題 {len(errors)} 項。")
+        if kept < valid_count:
+            st.warning(f"本工作階段最多保存 {MAX_ROWS} 筆，有 {valid_count - kept} 筆未匯入。")
+        if errors:
+            more = len(errors) - SHOWN_ERRORS
+            st.error("\n".join(f"- {e}" for e in errors[:SHOWN_ERRORS])
+                     + (f"\n- 另有 {more} 項未列出" if more > 0 else ""))
+
+
+def _clear() -> None:
+    st.session_state["records"] = []
+    st.session_state.pop("import_report", None)
+    st.session_state.pop("saved_result", None)
+
+
+def render() -> None:
+    st.subheader("我的紀錄")
+    st.caption("只存在這次瀏覽的工作階段，重新整理或離開後就會消失；需要保存請下載。")
+    rows = records()
+    if rows:
+        st.dataframe([{
+            "彩種": GAME_NAMES[r["game"]],
+            "第一區": " ".join(f"{x:02d}" for x in r["main"]),
+            "第二區": "" if r["second"] is None else f"{r['second']:02d}",
+            "種子": "" if r["seed"] is None else str(r["seed"]),
+            "上期來源": USER_INPUT if r["previous_source"] == "user" else r["previous_source"] or "",
+        } for r in rows], hide_index=True)
+        st.download_button("下載 JSON（含產生設定）", to_json(rows), "lotto_records.json",
+                           "application/json", on_click="ignore")
+        # BOM so that spreadsheet programs read UTF-8
+        st.download_button("下載 CSV", to_csv(rows).encode("utf-8-sig"), "lotto_records.csv",
+                           "text/csv", on_click="ignore")
+        st.button("清除本次紀錄", on_click=_clear)
+    else:
+        st.write("目前沒有紀錄。")
+    _import()
