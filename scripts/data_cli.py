@@ -130,7 +130,7 @@ def import_draws(args: argparse.Namespace) -> int:
 
     raw, source_id, origin = _import_input(args)
     mapping = json.loads(args.mapping.read_text(encoding="utf-8"))
-    report = import_csv(args.data_dir, args.game, raw, source_id, origin, mapping,
+    report, _ = import_csv(args.data_dir, args.game, raw, source_id, origin, mapping,
                         args.date_format, args.first_period)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
@@ -140,11 +140,11 @@ def update(args: argparse.Namespace) -> int:
     from lotto_studio.data.download import MIN_INTERVAL
     from lotto_studio.data.update import load_plan, log_run, parse_years, run_update
 
-    plan = load_plan(args.import_plan.read_bytes()) if args.import_plan else None
-    wanted = parse_years(args.years) if args.years else None
-    # One attempt per request: on a server error the run is logged and ends.
-    fetcher = Fetcher(attempts=1, min_interval=MIN_INTERVAL)
-    try:
+    try:  # a bad plan or year range is logged too, before anything goes online
+        plan = load_plan(args.import_plan.read_bytes()) if args.import_plan else None
+        wanted = parse_years(args.years) if args.years else None
+        # One attempt per request: on a server error the run is logged and ends.
+        fetcher = Fetcher(attempts=1, min_interval=MIN_INTERVAL)
         summary = run_update(fetcher, args.data_dir, wanted, plan)
     except (AccessDenied, FetchError, OSError, ValueError) as exc:
         log_run(args.data_dir, "denied" if isinstance(exc, AccessDenied) else "failed", str(exc))
