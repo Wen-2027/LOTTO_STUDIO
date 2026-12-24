@@ -26,7 +26,7 @@
 需要 Python 3.12，在專案根目錄執行：
 
 ```bash
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.txt
 ```
 
 ```bash

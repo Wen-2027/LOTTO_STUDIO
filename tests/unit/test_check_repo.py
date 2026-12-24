@@ -176,6 +176,13 @@ class CiWorkflowTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertRegex(step.group(0), r"(?m)^ +" + re.escape(line) + "$")
 
+    def test_install_verifies_hashes(self) -> None:
+        installs = re.findall(r"(?m)^.*\bpip install\b.*$", self.text)
+        self.assertTrue(installs)
+        for line in installs:
+            with self.subTest(line=line):
+                self.assertIn("--require-hashes -r requirements.txt", line)
+
     def test_actions_are_pinned_to_full_commit_sha(self) -> None:
         uses = re.findall(r"uses:\s*(\S+)", self.text)
         self.assertTrue(uses)
@@ -185,15 +192,24 @@ class CiWorkflowTest(unittest.TestCase):
 
 
 class LockTest(unittest.TestCase):
-    lines = [
-        line for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    # One entry per requirement: backslash continuations (the hash lines) are joined first.
+    entries = [
+        line for line in (ROOT / "requirements.txt").read_text(encoding="utf-8")
+        .replace("\\\n", " ").splitlines()
         if line and not line.startswith("#")
     ]
+    lines = [entry.split(" --hash=")[0].rstrip() for entry in entries]
 
     def test_every_requirement_is_an_exact_pin(self) -> None:
         for line in self.lines:
             with self.subTest(line=line):
                 self.assertRegex(line, r"^[A-Za-z0-9._-]+==[0-9][0-9A-Za-z.+]*( ; .+)?$")
+
+    def test_every_requirement_has_only_sha256_hashes(self) -> None:
+        self.assertTrue(self.entries)
+        for entry, line in zip(self.entries, self.lines):
+            with self.subTest(line=line):
+                self.assertRegex(entry[len(line):], r"^( +--hash=sha256:[0-9a-f]{64})+ *$")
 
     def test_lock_covers_installed_dependency_closure(self) -> None:
         try:
