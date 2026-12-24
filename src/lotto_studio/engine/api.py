@@ -23,7 +23,7 @@ from .sampler import (Candidate, CandidateBuilder, LimitHit, Search, SharedBitma
                       check_deadline, iter_filtered, size)
 from .verify import verify_tickets
 
-RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-3"
+RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-4"
 _PARSE_ERRORS = (RequestError, ValueError, TypeError, OverflowError, RecursionError)
 _SECOND_STREAM = 2  # second zone uses its own stream: independent of the first-zone search
 # added to shortfall_reason when the least relaxed stage could not be confirmed

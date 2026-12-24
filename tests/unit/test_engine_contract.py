@@ -176,7 +176,7 @@ class DataTest(unittest.TestCase):
         data = json.loads(json.dumps(response.to_dict(), allow_nan=False))
         self.assertEqual(data["status"], "FEASIBLE")
         self.assertTrue(0 <= data["seed"] < 2**32)
-        self.assertTrue(data["rng_version"].endswith("/PCG64/engine-3"))
+        self.assertTrue(data["rng_version"].endswith("/PCG64/engine-4"))
         self.assertEqual((data["requested"], data["shortfall_reason"]), (2, None))
         self.assertEqual([s["condition"] for s in data["suspended"]], ["S06", "S07", "S13"])
         self.assertEqual(data["applied_conditions"]["S05"]["params"]["big"], [2, 3, 4])
