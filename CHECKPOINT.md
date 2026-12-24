@@ -34,7 +34,7 @@
 | T-24 | PR #29 稽核 P2（部署前：放寬精修上限；首次 `register` 前：D-030）與 P3 | L-A05、L-A02、L-A04 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/30#issuecomment-8025058521)） | `src/lotto_studio/`、`tests/unit/`、`SPEC.md`、紀錄檔 | 已併入 `next` | L-A07 |
 | T-25 | 官方獎級規則、開獎日程、Streamlit 條款原文查證（D-031） | L-A08 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/33#issuecomment-8027747994)） | `ARCHITECTURE.md`、`SPEC.md`、`domain/prizes.py`、`data/` 日程 | 已併入 `next`；113 年起獎級原文未取得 | 原文出處；L-A07 |
 | T-26 | 主求解持鎖最長 30 秒，影響併發請求 | L-A05 | BLOCKED | `src/lotto_studio/engine/`、`tests/unit/test_engine_*`（[Issue](https://github.com/Wen-2027/LOTTO_STUDIO/issues/32)） | 程式已併入 `next`；解除：D-034 裁示 | 併發實測；L-A07 |
-| T-27 | UI 顯示版本化獎級（[Issue](https://github.com/Wen-2027/LOTTO_STUDIO/issues/34)） | L-A06 | LEASED | `src/lotto_studio/ui/`、`tests/unit/test_ui_*` | — | 360px；L-A07 |
+| T-27 | UI 顯示版本化獎級（[Issue](https://github.com/Wen-2027/LOTTO_STUDIO/issues/34)） | L-A06 | REVIEW | `src/lotto_studio/ui/`、`tests/unit/test_ui_*` | — | 360px；L-A07 |
 
 原 T-05 併入 T-10。S3b 待 SPEC 第 8 節 G-DATA（Q11 見 D-024）。#9 匯入前 P3 已修。跨年缺期採方案 A（D-025）。回測另需版本化官方獎級規則。
 
@@ -56,5 +56,5 @@ L-A00 對 SPEC 八項全文驗收（D-022）；L-A00 對治理文件 ACK；Owner
 事件驅動：PR 事件、跨會話訊息、Issue 指示喚醒後，依 [GOVERNANCE](GOVERNANCE.md) 第 6 節恢復，取第一個可做的 `READY`。額度中斷後的自動恢復未核證。
 
 ## 下一步
-T-27（UI 獎級）→ CI＋L-A07 → 併 `next`。T-10：robots.txt 可讀即下載 115 起並回報。D-034 待裁示。
+本批 PR（T-27、D-034 紀錄）→ CI＋L-A07 → 併 `next`。T-10：robots.txt 可讀即下載 115 起並回報。D-034 待裁示。
 仍缺：113 年起獎級規則原文、真實開獎資料（T-23 回測）。
