@@ -41,7 +41,14 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 | 權限 | 部署者需具 repo 管理權限 |
 | 資料位置 | 美國 |
 
-服務條款：**NOT VERIFIED**（streamlit.io 在研究環境無法解析，僅搜尋摘要）。公開發布前須讀原文；不阻塞開發。
+服務條款（[Terms of Use](https://streamlit.io/terms-of-use) 2025-11 版、[Community Guidelines](https://streamlit.io/community-guidelines)，2026-12-24 實讀；非法律意見）：兩頁未見賭博、樂透條款。部署限制：
+- 帳號持有人須滿 18 歲。
+- 上傳內容授權平台廣泛使用（含再授權），且使用者須擁有授權所需權利 → 官方開獎資料不得入庫或部署。
+- 禁以自動化程式存取服務 → 不做防休眠定時請求。
+- 平台得移除其認有法律、安全或聲譽風險的內容 → 保留備援。
+- 不處理金融、健康、生物辨識等資料（不加投注金額或花費紀錄）；處理個資時限個人及非商業用途。公開 APP 任何人可看。
+- 守則禁違法或誤導、詐欺內容 → 不得有預測或提高中獎率的宣稱。
+- 未讀：條款指向的 Snowflake 隱私聲明。
 免費備援（未實測）：stlite＋GitHub Pages，或 stlite＋Hugging Face Static Space。
 
 設計規則：
@@ -74,6 +81,6 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - `GITHUB_TOKEN` 產生的事件原則上不觸發其他 workflow，有例外（[do-not-trigger](https://github.com/github/docs/blob/4810584f/data/reusables/actions/actions-do-not-trigger-workflows.md)）。
 
 ## 5. 未驗證
-- 部署：Streamlit 服務條款、樂透內容適用性、`next` 預覽 APP、喚醒耗時、手機實機表現、stlite 相容性。
+- 部署：Snowflake 隱私聲明、`next` 預覽 APP、喚醒耗時、手機實機表現、stlite 相容性。
 - 引擎：雲端實機時間與記憶體（含整次請求 30 秒預算是否足夠）、以真實歷史執行 S06／S07／S13、真實高緊度條件下回溯最壞時間。
-- 資料：第 4 節未確認項、真實開獎檔解析、真實下載成功路徑、`gaze.nta.gov.tw` 連線失敗原因、歷年開獎日／加開／停開日程、官方獎級規則。
+- 資料：第 4 節未確認項、真實開獎檔解析、真實下載成功路徑、`gaze.nta.gov.tw` 連線失敗原因、停開／延期之官方明示紀錄、113 年起獎級規則原文。
