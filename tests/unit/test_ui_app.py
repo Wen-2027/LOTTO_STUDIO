@@ -120,9 +120,49 @@ class AppTestCase(unittest.TestCase):
                      if n.type == "markdown" and n.value.startswith("**第 "))
         self.assertLess(table, first)
 
+    def test_disabled_condition_shows_locked_out_controls(self) -> None:
+        app = start()
+        self.assertFalse(app.checkbox(key="w_L_S09_locked").value)
+        self.assertTrue(app.checkbox(key="w_L_S09_locked").disabled)
+        self.assertTrue(app.number_input(key="w_L_S09_M").disabled)
+        self.assertFalse(app.number_input(key="w_L_S01_r").disabled)
+        app.toggle(key="w_L_S09_enabled").set_value(True).run()
+        self.assert_clean(app)
+        self.assertFalse(app.checkbox(key="w_L_S09_locked").disabled)
+        self.assertFalse(app.number_input(key="w_L_S09_M").disabled)
+
+    def test_prize_check_uses_only_typed_numbers(self) -> None:
+        app = start()
+        app.radio(key="w_page").set_value("對獎").run()
+        self.assert_clean(app)
+        self.assert_footer(app)
+        self.assertEqual(app.multiselect(key="w_prize_L_main").value, [])
+        self.assertIsNone(app.selectbox(key="w_prize_L_extra").value)
+        self.assertEqual(len(app.table), 0)
+        # abstract tickets and an abstract "draw", not draw records
+        app.session_state["records"] = [
+            {"game": "L", "main": [1, 2, 3, 4, 5, 6], "second": None,
+             "seed": None, "previous_source": None},
+            {"game": "P", "main": [1, 2, 3, 4, 5, 6], "second": 1,
+             "seed": None, "previous_source": None},
+        ]
+        app.multiselect(key="w_prize_L_main").set_value([1, 2, 3, 10, 11, 12]).run()
+        self.assertEqual(len(app.table), 0)
+        app.selectbox(key="w_prize_L_extra").set_value(4).run()
+        self.assert_clean(app)
+        shown = app.table[0].value.to_dict("records")
+        self.assertEqual(shown, [{"注": 1, "號碼": "01 02 03 04 05 06", "第一區命中": 3,
+                                  "含特別號": "是", "獎級": "獎級規則尚未驗證"}])
+        # the typed numbers survive a visit to another page
+        app.radio(key="w_page").set_value("統計").run()
+        app.radio(key="w_page").set_value("對獎").run()
+        self.assert_clean(app)
+        self.assertEqual(app.selectbox(key="w_prize_L_extra").value, 4)
+        self.assertEqual(len(app.table), 1)
+
     def test_other_pages_have_no_figures(self) -> None:
         app = start()
-        for page in ("統計", "回測", "對獎", "資料健康"):
+        for page in ("統計", "回測", "資料健康"):
             with self.subTest(page=page):
                 app.radio(key="w_page").set_value(page).run()
                 self.assert_clean(app)

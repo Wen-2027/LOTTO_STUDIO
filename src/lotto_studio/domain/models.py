@@ -13,7 +13,7 @@ from .conditions import (CONDITION_IDS, Condition, RequestError, as_bool, as_int
 from .games import GAMES, PICK, GameSpec
 
 __all__ = ["Status", "Draw", "Request", "Ticket", "RelaxationEntry", "Diagnostics",
-           "Response", "RequestError", "history_hash", "parse_request"]
+           "Response", "PassCounts", "RequestError", "history_hash", "parse_request"]
 
 DEFAULT_NODE_LIMIT = 2_000_000
 DEFAULT_TIME_LIMIT_MS = 30_000
@@ -118,6 +118,25 @@ class Response:
             "rng_version": self.rng_version,
             "history_hash": self.history_hash,
         }
+
+
+@dataclass
+class PassCounts:
+    """Pass counts of the enabled conditions (UI condition panel).
+
+    `error` is None when counting completed; otherwise INVALID_REQUEST,
+    DATA_UNAVAILABLE or UNKNOWN (time limit) and every count is empty.
+    """
+    error: Status | None = None
+    total_count: int | None = None      # C(n, 6)
+    pass_count_by_condition: dict[str, int] = field(default_factory=dict)  # each alone
+    joint_count: int | None = None      # all enabled filters together, |F|
+    messages: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        out = asdict(self)
+        out["error"] = self.error.value if self.error else None
+        return out
 
 
 def history_hash(history: Sequence[Draw]) -> str:
