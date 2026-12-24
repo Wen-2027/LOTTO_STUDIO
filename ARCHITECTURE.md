@@ -53,6 +53,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 設計規則：
 - 依賴檔為根目錄 `requirements.txt` 並鎖版本；只放 `pyproject.toml` 會被當 Poetry 處理。
+- Beta（D-034）：Community Cloud 由 `next` 分支、入口 `streamlit_app.py`、Python 3.12 部署，不需 secrets；不含開獎資料。
 - 正式版部署自 `main`。預覽版部署自 `next`（不同子網域）**文件上可行、尚未實測**，列 S5 驗收項。
 - 本機檔案與 SQLite 一律視為暫存，不承諾保存。
 - 個人選號只放 `st.session_state`，以下載／匯入保存；不得進 `st.cache_data`（預設跨使用者共用）、不寫伺服器檔案、不寫 GitHub。
