@@ -25,7 +25,7 @@
 | T-15 | Q11 落實與紀錄更正 | L-A04 | REVIEW | `SPEC.md`、`DECISION_LOG.md`、`CHECKPOINT.md` | T-13 併入 | 無文件稱推薦值已核准；L-A07 |
 | T-16 | 引擎：條件通過比例 API | L-A05 | LEASED | `src/lotto_studio/domain/`、`engine/`、`tests/unit/test_engine_*` | — | 同種子輸出不變；L-A07 |
 | T-17 | UI：對獎命中、條件面板差額 | L-A06 | LEASED | `src/lotto_studio/ui/`、`tests/unit/test_ui_*` | 獎級表待 T-18 | 360px；L-A07 |
-| T-18 | 替代資料來源與獎級規則查證（#9） | L-A02 | LEASED | 工作 Issue | — | 網址、授權、可達性證據 |
+| T-18 | 替代資料來源與獎級規則查證（#9） | L-A02 | DONE（[回報](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8018904254)） | 工作 Issue | 無權利已確認的替代來源；獎級規則 NOT VERIFIED | 網址、授權、可達性證據 |
 | T-19 | 規格差額與引擎重新獨立驗收 | L-A07 | BLOCKED | PR 留言 | T-14～T-17 | 基準為裁示原文 |
 
 原 T-05 併入 T-10。S3b 待 SPEC 第 8 節 G-DATA（Q11 見 D-024）。匯入真實資料前另須處理 #9 所列 P3。
@@ -36,7 +36,8 @@ L-A00 對 SPEC 八項全文驗收（D-022）；L-A00 對治理文件 ACK；Owner
 ## Agent 啟用
 | 角色 | 狀態 |
 |---|---|
-| L-A02、L-A05、L-A06 | 啟用（T-18、T-16、T-17） |
+| L-A05、L-A06 | 啟用（T-16、T-17） |
+| L-A02 | 待命（資料受阻） |
 | L-A04 | 啟用（工程主會話） |
 | L-A01、L-A08 | 本輪任務完成 |
 | L-A07 | 按需啟用（稽核時） |
@@ -48,4 +49,4 @@ L-A00 對 SPEC 八項全文驗收（D-022）；L-A00 對治理文件 ACK；Owner
 事件驅動：PR 事件、跨會話訊息、Issue 指示喚醒後，依 [GOVERNANCE](GOVERNANCE.md) 第 6 節恢復，取第一個可做的 `READY`。額度中斷後的自動恢復未核證。
 
 ## 下一步
-T-13 併入 → T-15 稽核；T-16～T-18 交付後稽核整合；取得 Q1～Q10 原文啟動 T-14；取得官方索引恢復 T-10。
+T-13 併入 → T-15 稽核；T-16、T-17 交付後稽核整合；取得 Q1～Q10 原文啟動 T-14；取得官方索引恢復 T-10；取得官方遊戲規則 PDF 後建獎級表。
