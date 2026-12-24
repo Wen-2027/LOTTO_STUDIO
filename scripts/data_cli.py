@@ -3,6 +3,7 @@
   probe                      test that the official endpoints answer (saves nothing)
   index [--file PATH]        download (or read an Owner-downloaded) 72921 index
   import --game L --file CSV --mapping JSON --date-format FMT --source-id ID
+         [--first-period YYYNNNNNN]
                              validate and merge one authorised draw file
 
 The same ``import`` command does the first load and every incremental update.
@@ -59,9 +60,10 @@ def import_draws(args: argparse.Namespace) -> int:
     target = args.data_dir / "canonical" / f"draws_{args.game}.csv"
     existing = draws.load_canonical(target.read_bytes()) if target.exists() else None
     merged = draws.merge(existing, incoming)
+    report = draws.health(merged, first_period=args.first_period)  # may reject: before writes
     save_raw(args.data_dir, raw, args.source_id, args.file.name)
     write_atomic(target, merged.to_csv(index=False).encode("utf-8"))
-    print(json.dumps(draws.health(merged), ensure_ascii=False, indent=2))
+    print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -78,6 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     imp.add_argument("--mapping", type=Path, required=True)
     imp.add_argument("--date-format", required=True)
     imp.add_argument("--source-id", required=True)
+    imp.add_argument("--first-period", help="launch period; without it: GAP_UNVERIFIED")
     args = parser.parse_args(argv)
     try:
         if args.command == "probe":
