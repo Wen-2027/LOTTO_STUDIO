@@ -413,7 +413,7 @@ class DownloadTest(unittest.TestCase):
 
     class Fake:
         def __init__(self, robots: object) -> None:
-            self.robots, self.calls = robots, []
+            self.robots, self.calls, self.min_interval = robots, [], 0.0
 
         def get(self, url: str) -> bytes:
             self.calls.append(url)
@@ -509,6 +509,25 @@ class RobotsTest(unittest.TestCase):
         with self.assertRaises(robots.RobotsError):
             robots.Robots("規則".encode("big5"), fetch.USER_AGENT)
 
+    def test_crawl_delay(self) -> None:
+        def delay(text: str) -> float:
+            return robots.Robots(text.encode(), fetch.USER_AGENT).crawl_delay
+
+        self.assertEqual(delay("User-agent: *\nCrawl-delay: 12\n"), 12.0)
+        self.assertEqual(delay("User-agent: other\nCrawl-delay: 30\nDisallow: /x\n"), 0.0)
+        for bad in ("x", "-1", "nan", "inf"):
+            with self.subTest(bad=bad), self.assertRaises(robots.RobotsError):
+                delay(f"User-agent: *\nCrawl-delay: {bad}\n")
+        for seconds, expected in ((1, 5.0), (12, 12.0)):
+            fake = DownloadTest.Fake(f"User-agent: *\nCrawl-delay: {seconds}\n".encode())
+            with self.subTest(seconds=seconds), tempfile.TemporaryDirectory() as tmp:
+                download.download_years(fake, {"999": self.URL}, Path(tmp), frozenset())
+                self.assertEqual(fake.min_interval, expected)
+        fake = DownloadTest.Fake(b"User-agent: *\nCrawl-delay: 3600\n")
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(fetch.AccessDenied):
+            download.download_years(fake, {"999": self.URL}, Path(tmp), frozenset())
+        self.assertEqual(len(fake.calls), 1)
+
     def test_many_wildcards_finish(self) -> None:
         self.assertTrue(self.allowed("User-agent: *\nDisallow: /" + "*a" * 200 + "b$\n"))
 
@@ -568,6 +587,7 @@ class HostAndArchiveBindingTest(unittest.TestCase):
 
 class OwnerSuppliedTest(unittest.TestCase):
     URL = DownloadTest.BASE + "2999.zip"  # abstract year
+    DECISION = "https://github.com/Wen-2027/LOTTO_STUDIO/issues/999#issuecomment-1"  # abstract
 
     def run_cli(self, data: Path, *argv: str) -> int:
         with mock.patch.object(data_cli, "Fetcher") as fetcher, \
@@ -587,7 +607,8 @@ class OwnerSuppliedTest(unittest.TestCase):
             mapping = Path(tmp) / "m.json"
             mapping.write_text(json.dumps(MAPPING), "utf-8")
             self.assertEqual(self.run_cli(data, "register", "--zip", str(source), "--url",
-                                          self.URL, "--owner-supplied"), 0)
+                                          self.URL, "--owner-supplied", "--decision",
+                                          self.DECISION), 0)
             entry = json.loads((data / "manifest.jsonl").read_text("utf-8"))
             self.assertEqual(
                 (entry["source_id"], entry["acquired_by"], entry["claimed_url"],
@@ -599,6 +620,26 @@ class OwnerSuppliedTest(unittest.TestCase):
                 "--mapping", str(mapping), "--date-format", "%Y-%m-%d"), 0)
             log = (data / "observations" / "draws_L.csv").read_text("utf-8")
             self.assertIn(download.OWNER_SOURCE_ID, log)
+            self.assertEqual(entry["decision"], self.DECISION)
+
+    def test_record_without_decision_is_not_bound(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            for extra in ({}, {"decision": "https://example.invalid/x"}):
+                path = store.save_raw(data, zipped(a=str(extra).encode()),
+                                      download.OWNER_SOURCE_ID, f"owner_supplied:{self.URL}",
+                                      **extra)
+                with self.subTest(extra=extra), self.assertRaises(ValueError):
+                    download.read_recorded(data, path.stem)
+
+    def test_health_lists_owner_supplied_rows(self) -> None:
+        owner = dated("999000001", "2000-01-03", source=download.OWNER_SOURCE_ID)
+        result = quality.assess(owner)[1]
+        self.assertEqual((result["owner_supplied_rows"], result["notes"]),
+                         (1, [quality.CLAIMED_ORIGIN_NOTE]))
+        both = observed(owner, dated("999000001", "2000-01-03", source=download.SOURCE_ID))
+        result = quality.assess(both)[1]
+        self.assertEqual((result["owner_supplied_rows"], result["notes"]), (0, []))
 
     def test_flag_url_and_content_are_required(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -607,12 +648,21 @@ class OwnerSuppliedTest(unittest.TestCase):
             bad.write_bytes(b"abstract")
             self.assertEqual(self.run_cli(data, "register", "--zip", str(good),
                                           "--url", self.URL), 2)
+            for decision in (None, "", "https://github.com/other/repo/issues/1#issuecomment-1",
+                             "https://github.com/Wen-2027/LOTTO_STUDIO/issues/1",
+                             self.DECISION + "\n"):
+                extra = [] if decision is None else ["--decision", decision]
+                with self.subTest(decision=decision):
+                    self.assertNotEqual(self.run_cli(
+                        data, "register", "--zip", str(good), "--url", self.URL,
+                        "--owner-supplied", *extra), 0)
             for zip_path, url in ((good, "https://example.invalid/2999.zip"),
                                   (good, f"https://{fetch.CDN_HOST}/robots.txt"),
                                   (good, "https://data.gov.tw/2999.zip"), (bad, self.URL)):
                 with self.subTest(url=url, zip=zip_path.name):
-                    self.assertNotEqual(self.run_cli(data, "register", "--zip", str(zip_path),
-                                                     "--url", url, "--owner-supplied"), 0)
+                    self.assertNotEqual(self.run_cli(
+                        data, "register", "--zip", str(zip_path), "--url", url,
+                        "--owner-supplied", "--decision", self.DECISION), 0)
             self.assertFalse((data / "manifest.jsonl").exists())
 
     def test_same_origin_is_not_a_second_source(self) -> None:
