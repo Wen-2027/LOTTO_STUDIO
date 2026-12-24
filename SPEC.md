@@ -1,6 +1,6 @@
-# SPEC｜產品規格（v1.0｜施工基準）
+# SPEC｜產品規格（v1.1｜施工基準）
 
-> 狀態：**v1.0｜施工基準**。Q1～Q11 經 Owner 裁示（L-A00 2026-12-24 轉達，D-019）；逐題內容未隨訊息提供，本版依推薦方案施工，Owner 指正即改。L-A00 對八項全文的驗收為進 `main` 前置（D-022）。
+> 狀態：**v1.1｜施工基準**。v1.1 回寫引擎工程解讀（[D-023](DECISION_LOG.md)，L-A00 可改）。Q1～Q11 經 Owner 裁示（L-A00 2026-12-24 轉達，D-019）；逐題內容未隨訊息提供，本版依推薦方案施工，Owner 指正即改。L-A00 對八項全文的驗收為進 `main` 前置（D-022）。
 > 依據：初始化指令與 [D-014～D-022](DECISION_LOG.md)。
 > 裁示給定者以 D-014～D-021 為準；其餘參數、範圍、門檻與流程為 L-A04 提案，列入施工基準，非 Owner 親定。`〔Qn〕` 對應第 9 節重點取捨。硬限制見 [CONSTITUTION](CONSTITUTION.md)。
 
@@ -54,7 +54,9 @@
 未在裁示中給定預設者（S06～S14）一律預設關閉〔Q4〕。
 
 規則：
-- 排序同分（S06）：次數相同者，最近出現者排前；再同分依號碼小者。
+- 排序同分（S06）：次數相同者，最近出現者排前（「最近出現」看全部歷史，不限 W 期）；再同分依號碼小者。
+- S01 啟用即需要上期號碼，β=0 亦同。
+- S12 的 p>q 不視為 `INVALID_REQUEST`，結果為 F 空集合。
 - 從未出現之號碼：gₓ=可用歷史期數並標記 `never_seen`，不得以 0 代入。
 - S13 預設依彩種不同：W=500 時每對期望共現 L≈6.38、P≈10.67。
 - 歷史不足（S06、S13：少於 W 期；S07：少於 max(50,θ) 期；S01、S14：缺 Dₜ₋₁）：該條件狀態為 `DATA_UNAVAILABLE`。已啟用者使生成中止並說明，**不得略過**；使用者可自行停用，S01、S14 另可手動輸入上期號碼（標示「使用者輸入」）。S01 預設開啟，故無資料時預設請求需先輸入上期號碼或停用 S01〔Q10〕。
@@ -63,7 +65,7 @@
 ### 1.3 抽樣語意
 F＝通過 H1～H3 及所有已啟用篩選的組合集合。S01 只改權重、不縮減 F：
 wₓ=1+β（x∈N），否則 1；W(A)=∏ₐ wₐ；P(A)=W(A)/Σ_{A'∈F} W(A')。β=0 時為 F 上均勻抽樣。第二區均勻抽樣。
-須使用可設定的亂數種子；相同輸入與種子輸出相同。
+須使用可設定的亂數種子；同一 `rng_version` 下，相同輸入與種子輸出相同（見 5.2）。
 
 ### 1.4 預設值可行性（窮舉驗證，非引擎產出）
 預設篩選（S02～S05）下：L 的 \|F\|=8,306,282／13,983,816（59.40%）；P 第一區 1,318,059／2,760,681（47.74%）。兩者皆已找到滿注的零重疊組合。以上不含 H7 與歷史條件。
@@ -122,11 +124,16 @@ wₓ=1+β（x∈N），否則 1；W(A)=∏ₐ wₐ；P(A)=W(A)/Σ_{A'∈F} W(A')
 | h4_disjoint、h6_second_disjoint | bool，預設 true；`game=L` 時忽略 h6 |
 | seed | 0～2³²−1 整數；省略則產生並回傳 |
 | history | 依期別遞增的陣列 {period: str, date: YYYY-MM-DD, main: 6 整數, extra: int 或 null}，可空 |
-| previous_draw | {main: 6 整數} 或 null；使用者手動輸入，優先於 history 末期，回應標 `previous_source="user"`，否則 `"history"` |
-| node_limit | 搜尋節點上限，正整數，預設 2,000,000 |
-| time_limit_ms | 保險上限，預設 30,000 |
+| previous_draw | {main: 6 整數} 或 null；使用者手動輸入，優先於 history 末期 |
+| node_limit | 搜尋節點上限，正整數，預設 2,000,000；按每次求解計（放寬每步重新計） |
+| time_limit_ms | 保險上限，預設 30,000；按整個請求計，含等待引擎鎖 |
 
 回應：status、tickets [{main, second}]、applied_conditions、relaxation_log [{condition, before, after, reason}]、previous_source、diagnostics {feasible_count, pass_count_by_condition, proof 或 limit_hit, messages}、seed、rng_version、history_hash。
+- `period`：1～32 個可列印字元，不得含逗號或換行（避免 history_hash 歧義）。遞增判定：兩者皆數字字串時比數值，否則比字典序。
+- `previous_source`：取 previous_draw 時 `"user"`，取 history 末期時 `"history"`，無上期可用時 null。
+- `feasible_count`：整數或 null。未完成窮舉（含 5.2 證明 2～4 成立、歷史不足）時為 null，`pass_count_by_condition` 為空。
+- 引擎在同一行程內一次只跑一個生成；等鎖逾時回 `UNKNOWN`。
+
 params 鍵名（區間一律為 [lo,hi] 兩整數陣列）：
 
 | ID | 鍵 | ID | 鍵 |
@@ -152,12 +159,15 @@ status：`FEASIBLE`／`INFEASIBLE`／`UNKNOWN`／`DATA_UNAVAILABLE`／`INVALID_R
 4. H4 下和值矛盾：最小的 6m 個號碼總和>m·hi，或最大的 6m 個總和<m·lo。
 5. 在 node_limit 內完成窮盡搜尋且無解。
 
-重現性：RNG 固定為 NumPy PCG64 並回傳版本；以 node_limit 決定搜尋終點。未觸及 time_limit_ms 時，相同輸入、種子、版本結果相同；觸及時回 `UNKNOWN`。
+判定順序：證明 2 先於歷史不足檢查，故組數超限回 `INFEASIBLE` 而非 `DATA_UNAVAILABLE`。證明 3、4 成立時不窮舉。
+H4 關閉時任意 m 注相異組合即為解，不需回溯；0<|F|<m 以證明 5 回 `INFEASIBLE`。
+
+重現性：RNG 固定為 NumPy PCG64；`rng_version` 為 `numpy-<NumPy 版本>/PCG64/engine-2`（以引擎 `RNG_VERSION` 為準），重現性以同一 `rng_version` 為範圍。以 node_limit 決定搜尋終點。未觸及 time_limit_ms 時，相同輸入、種子、`rng_version` 結果相同；觸及時回 `UNKNOWN`。
 非 `FEASIBLE` 時回 0 注並附診斷〔Q5〕。任何輸出前須以獨立驗證函式複核全部硬性與已啟用條件。
 
 ### 5.3 模式〔Q2：預設嚴格〕
 - **嚴格**：不改任何已啟用條件。
-- **自動放寬**：僅在 `INFEASIBLE` 時放寬〔Q3〕，`UNKNOWN` 不放寬；無解證明 2（組數超過硬性上限）直接回 `INFEASIBLE`、不放寬任何條件；只動已啟用且未鎖定的軟性篩選。依下表順序，一次一步後重新求解。放寬**跨步累積**；每個條件步數用盡即停用，再換下一個。調整值截在參數範圍內，截斷後無變化的步驟跳過且不記錄。每個有效步驟（含停用）記錄原值、新值、原因。全部用盡仍無解即回 `INFEASIBLE`。每次請求都從原始條件開始，不寫回使用者設定。
+- **自動放寬**：僅在 `INFEASIBLE` 時放寬〔Q3〕，`UNKNOWN` 不放寬；無解證明 2（組數超過硬性上限）直接回 `INFEASIBLE`、不放寬任何條件；只動已啟用且未鎖定的軟性篩選。依下表順序，一次一步後重新求解。放寬**跨步累積**；每個條件步數用盡即停用，再換下一個。調整值截在參數範圍內，截斷後無變化的步驟跳過且不記錄。每個有效步驟（含停用）記錄原值、新值、原因。全部用盡仍無解即回 `INFEASIBLE`，此時 `applied_conditions` 為最後放寬狀態，附完整紀錄。每次請求都從原始條件開始，不寫回使用者設定。
 
 | 序〔Q3〕 | 條件 | 每步 | 用盡後 |
 |---|---|---|---|
@@ -199,8 +209,8 @@ Pearson Q=Σ(Oᵢ−Np)²/(Np) ≈ (n−k)/(n−1)·χ²ₙ₋₁，因此使用
 見 [UI_UX](UI_UX.md)。
 
 ## 8. 資料健康度與來源顯名（項目八）
-欄位：game、period、draw_date、第一區（大小序；有開出序則另存）、special 或 second、source_id、retrieved_at、content_sha256。
-狀態：`OK`、`STALE`（最新一期距今超過 7 天）、`GAP`（缺期）、`CONFLICT`（來源不一致）、`BLOCKED`（權利未確認）。缺值一律保持缺值。
+欄位：game、period、draw_date、第一區（大小序；有開出序則另存）、special 或 second（程式欄名統一為 `extra`）、source_id、retrieved_at、content_sha256。
+狀態：`OK`、`STALE`（最新一期距今超過 7 天）、`GAP`（缺期）、`GAP_UNVERIFIED`（缺少開辦首期等資訊，無法判定缺期）、`CONFLICT`（來源不一致）、`BLOCKED`（權利未確認）。缺值一律保持缺值。
 **G-DATA**：期別唯一；號碼範圍與個數合法；缺期逐筆列出並說明；有第二個已確認權利的來源時，差異為 0 或逐筆裁定；只有單一來源時通過內部一致性檢查並標記 `single_source`〔Q11〕；來源使用與保存權利已確認；有資料雜湊清單。任一不符即不得啟動回測。
 「真實資料筆數」只計通過 G-DATA 的期別。
 顯名：頁面與匯出檔列出提供機關、年份、資料集名稱、授權名稱與網址。72921 下載檔授權確認前不入庫；台彩官網資料不散布。
