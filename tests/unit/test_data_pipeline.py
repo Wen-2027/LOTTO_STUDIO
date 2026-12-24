@@ -831,6 +831,35 @@ class UpdateTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 update.load_plan(bad)
 
+    def test_deleted_observations_are_imported_again(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data, files = Path(tmp), self.files()
+            self.run_update(data, self.Site(files))
+            manifest = (data / "manifest.jsonl").read_text("utf-8").count("!l.csv")
+            (data / "observations" / "draws_L.csv").unlink()
+            result = self.run_update(data, self.Site(files))
+            self.assertEqual(result["import"]["imported"], ["999:L", "998:L"])
+            self.assertEqual(result["health"]["L"]["rows"], 3)
+            self.assertEqual((data / "manifest.jsonl").read_text("utf-8").count("!l.csv"),
+                             manifest)  # re-importing does not grow the manifest
+
+    def test_wrong_plan_types_are_logged_before_going_online(self) -> None:
+        good = json.loads(self.PLAN)
+        for change in ({"first_period": 998000001}, {"first_period": ["998000001"]},
+                       {"mapping": MAPPING | {"m1": ["m1"]}}, {"member": 1}):
+            plan = json.loads(self.PLAN)
+            plan["games"]["L"] = good["games"]["L"] | change
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(data_cli, "Fetcher") as factory, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                path = Path(tmp) / "plan.json"
+                path.write_text(json.dumps(plan), "utf-8")
+                self.assertEqual(data_cli.main(
+                    ["--data-dir", tmp, "update", "--import-plan", str(path)]), 1)
+                factory.assert_not_called()
+                entry = json.loads((Path(tmp) / "update_log.jsonl").read_text("utf-8"))
+                self.assertEqual(entry["status"], "failed")
+
     def test_cli_logs_and_stops(self) -> None:
         for error, code, status in ((fetch.FetchError("HTTP 503", 503), 1, "failed"),
                                     (fetch.AccessDenied("HTTP 403"), 2, "denied")):

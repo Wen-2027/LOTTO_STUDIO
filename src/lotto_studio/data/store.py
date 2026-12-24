@@ -28,6 +28,17 @@ def write_atomic(path: Path, content: bytes) -> None:
             os.unlink(temp)
 
 
+def recorded(root: Path, content: bytes, source_id: str, origin: str) -> bool:
+    """True if these bytes are stored and the manifest already has this origin."""
+    digest = hashlib.sha256(content).hexdigest()
+    manifest = root / "manifest.jsonl"
+    if not (root / "raw" / f"{digest}.bin").exists() or not manifest.exists():
+        return False
+    entries = (json.loads(line) for line in manifest.read_text("utf-8").splitlines() if line)
+    return any((e["sha256"], e["source_id"], e["origin"]) == (digest, source_id, origin)
+               for e in entries)
+
+
 def save_raw(root: Path, content: bytes, source_id: str, origin: str,
              **details: object) -> Path:
     """Keep the untouched source bytes, named by hash, and append to the manifest."""
