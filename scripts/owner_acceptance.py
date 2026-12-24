@@ -127,8 +127,9 @@ def _statistics(history: list[Draw], game: str) -> dict[str, Any]:
 
 def _backtest(history: list[Draw], game: str, periods: int) -> dict[str, Any]:
     judged = min(periods, len(history) - 1)
-    if judged < 1:
-        return {"skipped": "not enough consecutive draws"}
+    # Hit counts over a handful of periods would give away what single draws were.
+    if judged < MIN_REPORT_PERIODS:
+        return {"skipped": f"fewer than {MIN_REPORT_PERIODS} judged periods"}
     settings = {"game": game, "m": TICKETS, "seed": SEED}
     strategy = EngineStrategy(settings)
     result = walk_forward(game, history, strategy, warmup=len(history) - judged)
