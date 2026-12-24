@@ -1,18 +1,26 @@
 # ARCHITECTURE｜架構、選型與部署
 
-> 狀態：工程草案，介面契約見 [SPEC](SPEC.md)。
+> 狀態：工程草案，介面契約見 [SPEC](SPEC.md) v1.3。
 
 ## 1. 模組
-依賴單向：`app → engine / backtest / stats → data → domain`。UI 不含業務邏輯。
+依賴單向：`ui → engine / backtest / stats → data → domain`。UI 不含業務邏輯。
 套件根 `src/lotto_studio/`；`data/` 不入庫。
 
-| 模組 | `next` 現況（2026-12-24） |
+| 模組 | `next` 現況（2026-12-24）與 v1.3 差額 |
 |---|---|
-| engine、domain | 已實作 |
-| data（含 `scripts/data_cli.py`） | 已實作；未以真實索引與開獎檔驗證 |
-| backtest、stats、app | 未完成 |
+| engine、domain | v1.2 範圍已實作；v1.3 為 engine-3 |
+| ui | 選號頁等 v1.2 範圍已實作；v1.3 項目見 [UI_UX](UI_UX.md) |
+| data（含 `scripts/data_cli.py`） | 已實作；未以真實索引與開獎檔驗證；v1.3 需 `single_source`、衝突隔離、版本化開獎日程與區段切分（SPEC 第 8 節） |
+| stats | 未完成；`stats/extra.py` 放特別號／第二區統計純函式（SPEC 4.1） |
+| backtest | 未完成 |
 
 目前鎖定相依見 [requirements.txt](requirements.txt)。
+
+### engine-3 設計要點（SPEC 第 5 節）
+- 節點與時間預算整次請求共用，含全部放寬步與部分解搜尋。
+- 單次請求內按條件快取通過位元圖（`np.packbits`），放寬一步只重算變動的條件；快取隨請求結束釋放，記憶體有界。大樂透每條件約 ⌈13,983,816／8⌉=1,747,977 位元組，13 項篩選約 22.7 MB（算術估計，未實測）。
+- S01 依鄰號數與原號數兩類分桶加權。
+- 驗證器獨立實作，自行判定暫停條件是否確實缺資料。
 
 ## 2. 技術選型（免費開源，加入依賴前覆核授權）
 Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic／pandera、httpx＋tenacity、pytest＋hypothesis、ruff、pyright。
@@ -46,16 +54,16 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 ## 4. 資料來源與權利
 | 來源 | 讀取 | 保存 | 分析 | 公開再散布 |
 |---|---|---|---|---|
-| [data.gov.tw 72921](https://data.gov.tw/dataset/72921) 索引（財政部國庫署） | 可 | 可 | 可 | 可，須顯名（[政府資料開放授權條款第1版](https://data.gov.tw/license)） |
-| 索引連結的開獎檔 | 未確認 | 未確認 | 未確認 | 未確認 |
+| [data.gov.tw 72921](https://data.gov.tw/dataset/72921) 資料集（財政部國庫署） | 可 | 可 | 可 | 可，須顯名（[政府資料開放授權條款第1版](https://data.gov.tw/license)） |
+| 資料集連結的開獎檔（外部檔案） | 另行認定 | 未確認 | 未確認 | 未確認 |
 | [台彩官網](https://www.taiwanlottery.com) | 可瀏覽 | 未授權 | 未明文 | 不可（除非書面同意） |
 
-依據：資料集頁、授權頁、台彩隱私權政策頁已實讀（2026-12-23）。
+依據：資料集頁、授權頁、台彩隱私權政策頁已實讀（2026-12-23）；72921 標示政府資料開放授權條款第1版、免費、CSV、提供 OAS API 說明，經 L-A00 確認（[D-027](DECISION_LOG.md)）。
 - 國庫署回覆：[建議案 136623](https://data.gov.tw/suggests/136623)（2022-12-05）指明開獎資料可由 72921 下載；[建議案 38702](https://data.gov.tw/suggests/38702)（2016-11-11）指開兌獎屬發行機構業務。
-- **未確認**：索引連結檔的權利、主機、涵蓋年度、格式、更新是否及時。授權條款未提及資料集連結的外部檔案，不能由 72921 授權推定。
+- 資料集本身的開放授權與外部連結檔案的授權分開認定。**未確認**：連結檔的權利、主機、涵蓋年度、格式、更新是否及時；授權條款未提及外部檔案，不能由 72921 授權推定。
 - 2026-12-24 連 `gaze.nta.gov.tw`：本雲端環境 TLS 交握被重置、GitHub runner 連線逾時，原因未核實。不繞過。
-- 真實資料 0 筆。權利確認前任何開獎資料不入庫。台彩歷史頁曾回 403，不繞過。
-- 解除途徑：Owner 以自己的瀏覽器下載索引 CSV 交工程會話（不貼公開 Issue、不 commit）；連結落在台彩網域時須另向國庫署詢問。
+- 本檔撰寫時真實資料 0 筆（最新狀態見 [CHECKPOINT](CHECKPOINT.md)）。外部檔案權利確認前不入庫。台彩歷史頁曾回 403，不繞過。
+- 取得途徑（D-027）：L-A02 查證平台搜尋入口、AI-Ready Data 資源、API／M2M 與資料集清單下載、其他官方資料集與合法端點；檔案授權及可達性確認後自動下載、驗證、保存。Owner 手動下載不是唯一解除條件；不新增付費服務。連結落在台彩網域時須另向國庫署詢問。
 
 匯入流程：索引解析與主機分類 → 取得授權主機的開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`；CLI 尚無下載連結檔的指令，`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（內容衝突即中止）→ 存原始檔雜湊清單與正規檔。
 
@@ -67,5 +75,5 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 ## 5. 未驗證
 - 部署：Streamlit 服務條款、樂透內容適用性、`next` 預覽 APP、喚醒耗時、手機實機表現、stlite 相容性。
-- 引擎：雲端實機時間與記憶體（含 30 秒上限是否足夠）、以真實歷史執行 S06／S07／S13、真實高緊度條件下回溯最壞時間。
-- 資料：第 4 節未確認項、真實索引與開獎檔解析、真實下載成功路徑、`gaze.nta.gov.tw` 連線失敗原因。
+- 引擎：v1.3 預設（14 項全開）可行性（T-20）、雲端實機時間與記憶體（含整次請求 30 秒預算是否足夠）、以真實歷史執行 S06／S07／S13、真實高緊度條件下回溯最壞時間。
+- 資料：第 4 節未確認項、真實索引與開獎檔解析、真實下載成功路徑、`gaze.nta.gov.tw` 連線失敗原因、歷年開獎日／加開／停開日程、官方獎級規則。
