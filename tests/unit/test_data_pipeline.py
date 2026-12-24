@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import zipfile
 from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
@@ -25,7 +26,8 @@ import pandas as pd  # noqa: E402
 
 import data_cli  # noqa: E402
 
-from lotto_studio.data import draws, fetch, index, quality, store  # noqa: E402
+from lotto_studio.data import (  # noqa: E402
+    archive, download, draws, fetch, index, quality, store)
 
 COLS = ("period", "draw_date", *draws.MAIN, "extra")
 MAPPING = {c: c for c in COLS}
@@ -321,8 +323,9 @@ class QuarantineTest(unittest.TestCase):
                 self.assertEqual((result["verified_rows"], result["segments"]), (0, []))
                 self.assertIn("BLOCKED", result["status"])
 
-    def test_real_registry_counts_nothing_before_a_ruling(self) -> None:
-        frame = dated("999000001", "2000-01-03", source="tlc:72921-linked-zip")
+    def test_real_registry(self) -> None:
+        self.assertTrue(quality.SOURCES["tlc:72921-linked-zip"].rights_confirmed)
+        frame = dated("999000001", "2000-01-03", source="abstract-unregistered")
         self.assertEqual(quality.assess(frame)[1]["verified_rows"], 0)
 
     def test_two_periods_on_one_date(self) -> None:
@@ -370,6 +373,77 @@ class BoundaryTest(unittest.TestCase):
         result = report(log)
         self.assertEqual(result["missing"], ["999000002"])
         self.assertEqual(len(result["segments"]), 2)
+
+
+def zipped(**members: bytes) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as out:
+        for name, content in members.items():
+            out.writestr(name, content)
+    return buffer.getvalue()
+
+
+class ArchiveTest(unittest.TestCase):
+    def test_reads_members(self) -> None:
+        self.assertEqual(archive.read_members(zipped(a=b"abstract")), {"a": b"abstract"})
+
+    def test_rejects_unsafe_or_broken(self) -> None:
+        cases = (b"abstract", b"", zipped(), zipped(**{"../x": b"1"}),
+                 zipped(**{"/x": b"1"}), zipped(**{"a\\..\\x": b"1"}))
+        for raw in cases:
+            with self.subTest(raw=raw[:20]), self.assertRaises(archive.ArchiveError):
+                archive.read_members(raw)
+
+    def test_size_limit(self) -> None:
+        with mock.patch.object(archive, "MAX_MEMBER_BYTES", 10), \
+                self.assertRaises(archive.ArchiveError):
+            archive.read_members(zipped(a=b"0" * 11))
+
+
+class DownloadTest(unittest.TestCase):
+    BASE = f"https://{fetch.CDN_HOST}/app/FilesForDownload/Download/LottoResult/"
+
+    class Fake:
+        def __init__(self, robots: object) -> None:
+            self.robots, self.calls = robots, []
+
+        def get(self, url: str) -> bytes:
+            self.calls.append(url)
+            if not url.endswith("robots.txt"):
+                return zipped(a=url.encode())
+            if isinstance(self.robots, Exception):
+                raise self.robots
+            return self.robots  # type: ignore[return-value]
+
+    def run_years(self, robots: object, tmp: str, refresh=frozenset()):
+        fake = self.Fake(robots)
+        links = {"999": self.BASE + "2999.zip"}  # abstract year
+        return fake, download.download_years(fake, links, Path(tmp), refresh)
+
+    def test_missing_robots_allows_and_second_run_keeps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _, first = self.run_years(fetch.FetchError("x", 404), tmp)
+            fake, second = self.run_years(b"", tmp)
+            self.assertEqual((first[0]["state"], second[0]["state"]), ("downloaded", "kept"))
+            self.assertEqual(len(fake.calls), 1)  # robots only
+            _, third = self.run_years(b"", tmp, frozenset({"999"}))
+            self.assertEqual(third[0]["state"], "downloaded")
+
+    def test_refusal_or_server_error_downloads_nothing(self) -> None:
+        for robots in (b"User-agent: *\nDisallow: /\n", fetch.FetchError("x", 503),
+                       fetch.AccessDenied("HTTP 403")):
+            with self.subTest(robots=robots), tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(fetch.FetchError):
+                    self.run_years(robots, tmp)
+                self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_cdn_path_scope(self) -> None:
+        fetch.check_url(self.BASE + "2999.zip")
+        for url in (f"https://{fetch.CDN_HOST}/", self.BASE + "a.zip",
+                    self.BASE + "../2999.zip", self.BASE + "2999.zip?x=1",
+                    f"https://u@{fetch.CDN_HOST}/robots.txt"):
+            with self.subTest(url=url), self.assertRaises(fetch.AccessDenied):
+                fetch.check_url(url)
 
 
 class StoreTest(unittest.TestCase):

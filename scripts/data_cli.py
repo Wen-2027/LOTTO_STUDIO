@@ -4,6 +4,8 @@
   index [--source platform|agency] [--file PATH]
                              download (or read) the 72921 index; default is the
                              data.gov.tw converted copy
+  years [--years 96-115] [--refresh 115]
+                             download the yearly ZIPs (robots.txt first)
   import --game L --file CSV --mapping JSON --date-format FMT --source-id ID
          [--first-period YYYNNNNNN]
                              validate one authorised draw file, add it to the
@@ -65,6 +67,23 @@ def index(args: argparse.Namespace) -> int:
     return 0
 
 
+def years(args: argparse.Namespace) -> int:
+    from lotto_studio.data.download import MIN_INTERVAL, download_years
+    from lotto_studio.data.index import parse_index
+
+    first, _, last = args.years.partition("-")
+    wanted = range(int(first), int(last or first) + 1)
+    frame = parse_index(Fetcher().get(PLATFORM_INDEX_URL))
+    rows = frame[frame["資料所屬年度"].isin([str(y) for y in wanted])]
+    if len(rows) != len(wanted) or not rows["downloadable"].all():
+        raise ValueError("index does not offer an authorised link for every requested year")
+    links = dict(zip(rows["資料所屬年度"], rows["下載連結"]))
+    for item in download_years(Fetcher(min_interval=MIN_INTERVAL), links, args.data_dir,
+                               frozenset(args.refresh)):
+        print(json.dumps(item, ensure_ascii=False))
+    return 0
+
+
 def import_draws(args: argparse.Namespace) -> int:
     from lotto_studio.data import draws, quality
 
@@ -95,6 +114,9 @@ def main(argv: list[str] | None = None) -> int:
     idx = sub.add_parser("index")
     idx.add_argument("--file", type=Path)
     idx.add_argument("--source", choices=("platform", "agency"), default="platform")
+    yrs = sub.add_parser("years")
+    yrs.add_argument("--years", default="96-115")
+    yrs.add_argument("--refresh", action="append", default=[], help="download this year again")
     imp = sub.add_parser("import")
     imp.add_argument("--game", choices=("L", "P"), required=True)
     imp.add_argument("--file", type=Path, required=True)
@@ -107,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "probe":
             return probe()
         args.data_dir = check_data_dir(args.data_dir)  # before any network or write
-        return index(args) if args.command == "index" else import_draws(args)
+        return {"index": index, "years": years, "import": import_draws}[args.command](args)
     except AccessDenied as exc:
         print(f"DENIED: {exc}", file=sys.stderr)
         return 2

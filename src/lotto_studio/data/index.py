@@ -12,7 +12,7 @@ import urllib.parse
 
 import pandas as pd
 
-from .fetch import ALLOWED_HOSTS
+from .fetch import AccessDenied, check_url
 
 COLUMNS: tuple[str, ...] = ("資料所屬年度", "檔案名稱", "下載連結", "發行屆次", "發行機構")
 
@@ -36,8 +36,7 @@ def parse_index(raw: bytes) -> pd.DataFrame:
         raise ValueError("index has no rows")
     links = frame["下載連結"].str.strip()
     frame["host"] = links.map(_host).astype("string")
-    https = links.str.lower().str.startswith("https://")
-    frame["downloadable"] = https & frame["host"].isin(ALLOWED_HOSTS)
+    frame["downloadable"] = links.map(_downloadable).astype(bool)
     return frame
 
 
@@ -50,6 +49,14 @@ def _from_json(raw: bytes) -> pd.DataFrame:
                and all(isinstance(v, str) for v in r.values()) for r in records):
         raise ValueError("index JSON must be an array of uniform string objects")
     return pd.DataFrame(records, dtype="string")
+
+
+def _downloadable(url: str) -> bool:
+    try:
+        check_url(url)
+    except (AccessDenied, ValueError):
+        return False
+    return True
 
 
 def _host(url: str) -> str:

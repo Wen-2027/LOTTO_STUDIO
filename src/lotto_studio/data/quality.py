@@ -27,8 +27,11 @@ class Source:
 
 # Unregistered source ids count as unofficial with unconfirmed rights.
 SOURCES: dict[str, Source] = {
-    # Yearly ZIPs linked from dataset 72921. Local analysis awaits a ruling.
-    "tlc:72921-linked-zip": Source(official=True, rights_confirmed=False),
+    # Yearly ZIPs linked from dataset 72921. Owner approval of 2026-12-24: local
+    # storage and analysis only, on the agency's 2026-05-25 reply that the data
+    # is available for download and use. The licence does not name linked files;
+    # publishing the files stays NOT authorised.
+    "tlc:72921-linked-zip": Source(official=True, rights_confirmed=True),
 }
 
 
