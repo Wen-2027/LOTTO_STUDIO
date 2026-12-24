@@ -49,6 +49,13 @@ SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}"),
     re.compile(r"(?i)(api[_-]?key|password|secret|token)[\"']?\s*[:=]\s*[\"'][^\"'\s]{12,}[\"']"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"(?i)[?&](api[_-]?key|access_token|token|secret|password)=[A-Za-z0-9_-]{12,}"),
+)
+# Unquoted values are only unambiguous in config files; in Python they would match code.
+CONFIG_SUFFIXES: frozenset[str] = frozenset({".yml", ".yaml", ".toml"})
+UNQUOTED_SECRET = re.compile(
+    r"(?im)^[ \t-]*[\w.-]*(api[_-]?key|password|secret|token)[\w.-]*[ \t]*[:=][ \t]*"
+    r"(?![$<{\[\"'])[^\s#\"']{12,}"
 )
 LINK = re.compile(r"\]\(\s*<?([^)\s>]+)")
 FENCE = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
@@ -124,6 +131,8 @@ def check_file(root: Path, path: Path) -> list[str]:
         return [f"{rel}: not UTF-8 text"]
 
     errors = [f"{rel}: possible secret" for p in SECRET_PATTERNS if p.search(text)]
+    if path.suffix.lower() in CONFIG_SUFFIXES and UNQUOTED_SECRET.search(text):
+        errors.append(f"{rel}: possible secret")
     if SESSION_LINK.search(text):
         errors.append(f"{rel}: session link")
     limit = LINE_LIMITS.get(rel)

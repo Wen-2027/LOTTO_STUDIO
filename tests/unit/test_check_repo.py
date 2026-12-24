@@ -30,6 +30,21 @@ class GateTest(unittest.TestCase):
             with self.subTest(sample=sample[:4]):
                 self.assertTrue(self.check("s.md", sample.encode()))
 
+    def test_unquoted_config_and_url_secrets(self) -> None:
+        value = "e" * 20
+        for rel, body in (("c.yml", "api_" + "key: " + value),
+                          ("c.yaml", "  - DB_PASS" + "WORD: " + value),
+                          ("c.toml", "tok" + "en = " + value),
+                          ("u.md", "https://h.example/x?api_" + "key=" + value),
+                          ("u.py", 'URL = "https://h.example/x?a=1&tok' + 'en=' + value + '"')):
+            with self.subTest(rel=rel):
+                self.assertTrue(self.check(rel, body.encode()))
+        for rel, body in (("ok.yml", "tok" + "en: ${{ secrets.NAME_OF_SECRET }}"),
+                          ("ok.py", "tok" + "en = load_value_from_environment()"),
+                          ("ok.md", "https://h.example/x?api_" + "key=<KEY>")):
+            with self.subTest(rel=rel):
+                self.assertEqual(self.check(rel, body.encode()), [])
+
     def test_quoted_key_and_session_link(self) -> None:
         self.assertTrue(self.check("k.md", ('{"api_' + 'key": "' + "d" * 32 + '"}').encode()))
         link = "https://claude.ai/code/" + "session_" + "0" * 12
