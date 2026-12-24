@@ -94,6 +94,18 @@ class ReproducibilityTest(unittest.TestCase):
         json.dumps(runs[0])
         self.assertNotEqual(period_seed(11, "ABSTRACT-1"), period_seed(11, "ABSTRACT-2"))
 
+    def test_bitmaps_kept_between_periods_change_no_ticket(self) -> None:
+        history = segment("P", 64)
+        settings = engine_settings(conditions=only(
+            S01={}, S02={}, S03={"range": [110, 120]}, S08={}, S14={"range": [0, 1]}))
+        kept = EngineStrategy(settings)
+        result = walk_forward("P", history, kept, warmup=60)
+        fresh = walk_forward("P", history, lambda past, period:
+                             EngineStrategy(settings)(past, period), warmup=60)
+        self.assertEqual(tickets_by_period(result), tickets_by_period(fresh))
+        self.assertLessEqual({"S02", "S03", "S08"}, {key[1] for key in kept._bitmaps})
+        self.assertNotIn("S14", {key[1] for key in kept._bitmaps})
+
     def test_report_lists_the_time_limited_periods_of_that_run_only(self) -> None:
         history = segment("P", 6)
         strategy = EngineStrategy(engine_settings())
