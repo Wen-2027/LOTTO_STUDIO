@@ -30,7 +30,7 @@ import check_repo  # noqa: E402
 import data_cli  # noqa: E402
 
 from lotto_studio.data import (  # noqa: E402
-    archive, download, draws, fetch, index, quality, robots, store)
+    archive, download, draws, fetch, index, quality, robots, schedule, store)
 
 COLS = ("period", "draw_date", *draws.MAIN, "extra")
 MAPPING = {c: c for c in COLS}
@@ -348,14 +348,15 @@ class QuarantineTest(unittest.TestCase):
 
 
 class BoundaryTest(unittest.TestCase):
-    LAST, FIRST = ("998000009", "1999-12-27"), ("999000001", "2000-01-03")
+    # 1999 has 52 Mondays, so the abstract year ends with sequence 52.
+    LAST, FIRST = ("998000052", "1999-12-27"), ("999000001", "2000-01-03")
 
     def run_pair(self, cal: quality.DrawCalendar | None, last=None) -> dict[str, object]:
         log = observed(dated(*(last or self.LAST)), dated(*self.FIRST))
-        return report(log, calendar=cal, today=date(2000, 1, 4), first_period="998000009")
+        return report(log, calendar=cal, today=date(2000, 1, 4), first_period=(last or self.LAST)[0])
 
-    def test_default_calendar_is_unverified(self) -> None:
-        result = self.run_pair(None)
+    def test_uncovered_calendar_is_unverified(self) -> None:
+        result = self.run_pair(quality.DrawCalendar("abstract-empty"))
         self.assertEqual(result["unverified_boundaries"], [998])
         self.assertEqual([s["rows"] for s in result["segments"]], [1, 1])
         self.assertIn("GAP_UNVERIFIED", result["status"])
@@ -367,7 +368,7 @@ class BoundaryTest(unittest.TestCase):
 
     def test_scheduled_draw_in_between_or_uncovered_splits(self) -> None:
         cases = (
-            (calendar(), ("998000009", "1999-12-20")),
+            (calendar(), ("998000051", "1999-12-20")),
             (calendar(added=frozenset({date(1999, 12, 30)})), None),
             (calendar(end=date(1999, 12, 31)), None),
         )
@@ -377,8 +378,15 @@ class BoundaryTest(unittest.TestCase):
 
     def test_cancelled_draw_is_not_expected(self) -> None:
         cal = calendar(cancelled=frozenset({date(1999, 12, 27)}))
-        result = self.run_pair(cal, ("998000009", "1999-12-20"))
+        result = self.run_pair(cal, ("998000051", "1999-12-20"))
         self.assertEqual(result["unverified_boundaries"], [])
+
+    def test_year_count_mismatch_is_unverified(self) -> None:
+        for seq in ("998000051", "998000053"):  # one too few, one too many (D-033)
+            with self.subTest(seq=seq):
+                log = observed(dated(seq, "1999-12-27"), dated(*self.FIRST))
+                result = report(log, calendar=calendar(), first_period=seq)
+                self.assertEqual(result["unverified_boundaries"], [998])
 
     def test_inner_gap_splits_segments(self) -> None:
         log = observed(dated("999000001", "2000-01-03"), dated("999000003", "2000-01-17"))
@@ -680,6 +688,52 @@ class OwnerSuppliedTest(unittest.TestCase):
         self.assertEqual((result["verified_rows"], result["single_source_rows"]), (1, 1))
         for key in (download.SOURCE_ID, download.OWNER_SOURCE_ID):
             self.assertFalse(quality.SOURCES[key].redistribution_confirmed)
+
+
+class RightsMarkerTest(unittest.TestCase):
+    def test_manifest_marks_unverified_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for number, key in enumerate((download.SOURCE_ID, download.OWNER_SOURCE_ID,
+                                          "abstract-test")):
+                store.save_raw(Path(tmp), str(number).encode(), key, "memory")
+            lines = (Path(tmp) / "manifest.jsonl").read_text("utf-8").splitlines()
+        entries = [json.loads(line) for line in lines]
+        for entry in entries[:2]:
+            self.assertEqual((entry["rights_fully_verified"], entry["rights_note"]),
+                             (False, quality.RIGHTS_NOTE))
+        self.assertNotIn("rights_note", entries[2])
+
+    def test_marker_survives_when_everything_is_quarantined(self) -> None:
+        log = observed(*(dated("999000001", "2000-01-03", extra=value,
+                               source=download.SOURCE_ID) for value in ("7", "8")))
+        result = quality.assess(log)[1]
+        self.assertEqual((result["rows"], result["rights_fully_verified"], result["notes"]),
+                         (0, False, [quality.RIGHTS_NOTE]))
+
+
+class OfficialCalendarTest(unittest.TestCase):
+    """Announced schedule facts only; no draw results."""
+
+    def test_announced_period_numbers_are_reproduced(self) -> None:
+        cal = schedule.CALENDARS["L"]
+        for year in schedule.LOTTO_ADDED:
+            for day, sequence in schedule.announced(year):
+                days = cal._days(date(day.year, 1, 1), day)
+                with self.subTest(day=day):
+                    self.assertEqual((len(days), days[-1]), (sequence, day))
+
+    def test_coverage(self) -> None:
+        lotto, super_lotto = schedule.CALENDARS["L"], schedule.CALENDARS["P"]
+        self.assertEqual(sum(len(schedule.announced(y)) for y in schedule.LOTTO_ADDED), 113)
+        for year in range(2007, 2027):
+            self.assertIsNotNone(lotto.year_end(year), year)
+        self.assertIsNone(lotto.year_end(2006))
+        for year in range(2008, 2024):
+            self.assertIsNotNone(super_lotto.year_end(year), year)
+        for year in (2007, 2024, 2026):
+            self.assertIsNone(super_lotto.year_end(year), year)
+        self.assertFalse(super_lotto.is_draw_day(date(2008, 1, 3)))
+        self.assertTrue(super_lotto.is_draw_day(date(2008, 1, 24)))
 
 
 class StoreTest(unittest.TestCase):
