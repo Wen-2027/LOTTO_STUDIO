@@ -1,15 +1,20 @@
 """Data pipeline entry point.
 
   probe                      test that the official endpoints answer (saves nothing)
-  index [--file PATH]        download (or read an Owner-downloaded) 72921 index
+  index [--source platform|agency] [--file PATH]
+                             download (or read) the 72921 index; default is the
+                             data.gov.tw converted copy
+  years [--years 96-115] [--refresh 115]
+                             download the yearly ZIPs (robots.txt first)
   import --game L --file CSV --mapping JSON --date-format FMT --source-id ID
          [--first-period YYYNNNNNN]
-                             validate and merge one authorised draw file
+                             validate one authorised draw file, add it to the
+                             observations, rebuild canonical and quarantine
 
 The same ``import`` command does the first load and every incremental update.
 --data-dir may be outside the repository or under its git-ignored data/ only.
-Year-end completeness cannot be checked from one source: earlier years are
-reported as unverified_year_ends (GAP_UNVERIFIED).
+Year boundaries stay GAP_UNVERIFIED until an official draw calendar is
+registered. Conflicting periods are quarantined, never overwritten.
 Exit codes: 0 ok, 1 failed, 2 access denied (do not retry).
 """
 from __future__ import annotations
@@ -23,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from lotto_studio.data.fetch import (  # noqa: E402
-    INDEX_URL, METADATA_URL, AccessDenied, FetchError, Fetcher)
+    INDEX_URL, METADATA_URL, PLATFORM_INDEX_URL, AccessDenied, FetchError, Fetcher)
 from lotto_studio.data.store import now_utc, save_raw, write_atomic  # noqa: E402
 
 
@@ -53,27 +58,49 @@ def probe() -> int:
 def index(args: argparse.Namespace) -> int:
     from lotto_studio.data.index import parse_index
 
-    raw = args.file.read_bytes() if args.file else Fetcher().get(INDEX_URL)
+    url = INDEX_URL if args.source == "agency" else PLATFORM_INDEX_URL
+    raw = args.file.read_bytes() if args.file else Fetcher().get(url)
     frame = parse_index(raw)  # validate before saving
-    save_raw(args.data_dir, raw, "data.gov.tw:72921:index", str(args.file or INDEX_URL))
+    save_raw(args.data_dir, raw, "data.gov.tw:72921:index", str(args.file or url))
     print(frame[["資料所屬年度", "檔案名稱", "host", "downloadable"]].to_string(index=False))
     print(f"{len(frame)} links, {int(frame['downloadable'].sum())} on authorised hosts")
     return 0
 
 
+def years(args: argparse.Namespace) -> int:
+    from lotto_studio.data.download import MIN_INTERVAL, download_years
+    from lotto_studio.data.index import parse_index
+
+    first, _, last = args.years.partition("-")
+    wanted = range(int(first), int(last or first) + 1)
+    frame = parse_index(Fetcher().get(PLATFORM_INDEX_URL))
+    rows = frame[frame["資料所屬年度"].isin([str(y) for y in wanted])]
+    if len(rows) != len(wanted) or not rows["downloadable"].all():
+        raise ValueError("index does not offer an authorised link for every requested year")
+    links = dict(zip(rows["資料所屬年度"], rows["下載連結"]))
+    for item in download_years(Fetcher(min_interval=MIN_INTERVAL), links, args.data_dir,
+                               frozenset(args.refresh)):
+        print(json.dumps(item, ensure_ascii=False))
+    return 0
+
+
 def import_draws(args: argparse.Namespace) -> int:
-    from lotto_studio.data import draws
+    from lotto_studio.data import draws, quality
 
     raw = args.file.read_bytes()
     mapping = json.loads(args.mapping.read_text(encoding="utf-8"))
     incoming = draws.normalise(draws.read_csv(raw), args.game, mapping, args.date_format,
                                args.source_id, now_utc())
-    target = args.data_dir / "canonical" / f"draws_{args.game}.csv"
-    existing = draws.load_canonical(target.read_bytes()) if target.exists() else None
-    merged = draws.merge(existing, incoming)
-    report = draws.health(merged, first_period=args.first_period)  # may reject: before writes
+    name = f"draws_{args.game}.csv"
+    log = args.data_dir / "observations" / name
+    existing = draws.load_canonical(log.read_bytes()) if log.exists() else None
+    observations = quality.union(existing, incoming)
+    # May reject the arguments, so it runs before any write.
+    resolved, report = quality.assess(observations, first_period=args.first_period)
     save_raw(args.data_dir, raw, args.source_id, args.file.name)
-    write_atomic(target, merged.to_csv(index=False).encode("utf-8"))
+    for folder, frame in (("observations", observations), ("quarantine", resolved.quarantine),
+                          ("canonical", resolved.clean[list(draws.CANONICAL)])):
+        write_atomic(args.data_dir / folder / name, frame.to_csv(index=False).encode("utf-8"))
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 
@@ -84,7 +111,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("probe")
-    sub.add_parser("index").add_argument("--file", type=Path)
+    idx = sub.add_parser("index")
+    idx.add_argument("--file", type=Path)
+    idx.add_argument("--source", choices=("platform", "agency"), default="platform")
+    yrs = sub.add_parser("years")
+    yrs.add_argument("--years", default="96-115")
+    yrs.add_argument("--refresh", action="append", default=[], help="download this year again")
     imp = sub.add_parser("import")
     imp.add_argument("--game", choices=("L", "P"), required=True)
     imp.add_argument("--file", type=Path, required=True)
@@ -97,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "probe":
             return probe()
         args.data_dir = check_data_dir(args.data_dir)  # before any network or write
-        return index(args) if args.command == "index" else import_draws(args)
+        return {"index": index, "years": years, "import": import_draws}[args.command](args)
     except AccessDenied as exc:
         print(f"DENIED: {exc}", file=sys.stderr)
         return 2
