@@ -32,8 +32,8 @@
 | T-22 | `single_source`、衝突隔離、跨年缺期方案 A、分段；日程與獎級規則查證 | L-A02 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/29#issuecomment-8023930021)） | `src/lotto_studio/data/`、`tests/unit/test_data_*`、Issue | 已併入 `next` | 附官方出處；未核實即 GAP_UNVERIFIED；L-A07 |
 | T-23 | 特別號／第二區對獎回測（D-025 Q7） | L-A05 | BLOCKED | `src/lotto_studio/backtest/`、`tests/unit/test_backtest_*` | 解除：真實資料通過 G-DATA＋官方獎級規則版本化 | 走步、無洩漏；L-A07 |
 | T-24 | PR #29 稽核 P2（部署前：放寬精修上限；首次 `register` 前：D-030）與 P3 | L-A05、L-A02、L-A04 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/30#issuecomment-8025058521)） | `src/lotto_studio/`、`tests/unit/`、`SPEC.md`、紀錄檔 | 已併入 `next` | L-A07 |
-| T-25 | 官方獎級規則、開獎日程、Streamlit 條款原文查證（D-031） | L-A08 | REVIEW | `ARCHITECTURE.md` 第 3、5 節；日程與獎級表實作併入下一 PR | 缺 113 年起獎級原文（台彩 robots 禁區，需人工下載）；[摘要](https://github.com/Wen-2027/LOTTO_STUDIO/issues/4#issuecomment-8025916571) | 原文出處；L-A07 |
-| T-26 | 主求解持鎖最長 30 秒，影響併發請求 | L-A05 | LEASED | [工作 Issue](https://github.com/Wen-2027/LOTTO_STUDIO/issues/32)；公開部署前處理 | 公開部署前處理 | 併發實測；L-A07 |
+| T-25 | 官方獎級規則、開獎日程、Streamlit 條款原文查證（D-031） | L-A08 | REVIEW | `ARCHITECTURE.md`、`SPEC.md`、`domain/prizes.py`、`data/` 日程 | 本批 PR 稽核中；缺 113 年起獎級原文（台彩 robots 禁區，需人工下載） | 原文出處；L-A07 |
+| T-26 | 主求解持鎖最長 30 秒，影響併發請求 | L-A05 | REVIEW | [工作 Issue](https://github.com/Wen-2027/LOTTO_STUDIO/issues/32)；公開部署前處理 | 本批 PR 稽核中 | 併發實測；L-A07 |
 
 原 T-05 併入 T-10。S3b 待 SPEC 第 8 節 G-DATA（Q11 見 D-024）。#9 匯入前 P3 已修。跨年缺期採方案 A（D-025）。回測另需版本化官方獎級規則。
 
@@ -55,5 +55,5 @@ L-A00 對 SPEC 八項全文驗收（D-022）；L-A00 對治理文件 ACK；Owner
 事件驅動：PR 事件、跨會話訊息、Issue 指示喚醒後，依 [GOVERNANCE](GOVERNANCE.md) 第 6 節恢復，取第一個可做的 `READY`。額度中斷後的自動恢復未核證。
 
 ## 下一步
-下載閘門 PR：CI＋L-A07 → 併 `next`，T-10 即可在 robots.txt 可讀時下載 115 起並回報。接著 T-26。
-仍缺：官方遊戲規則原文（T-23、T-25）、開獎日程官方出處（跨年缺期）。
+本批 PR（開獎日程、版本化獎級表、T-26）：CI＋L-A07 → 併 `next`。T-10：robots.txt 可讀即下載 115 起並回報。
+仍缺：113 年起獎級規則原文、真實開獎資料（T-23 回測）。
