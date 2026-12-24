@@ -6,6 +6,7 @@ else is passed through unchanged, so no reason is ever hidden.
 from __future__ import annotations
 
 import re
+from typing import Sequence
 
 from ..domain.models import Response
 from .texts import PARAM_NAMES, USER_INPUT, condition_label
@@ -119,6 +120,19 @@ def _cause(cause: str) -> str:
     if found := re.fullmatch(r"infeasible by proof (\d) \((.*)\)", cause):
         return f"要求的注數已證明無解（證明 {found[1]}）：{translate(found[2])}"
     return translate(cause)
+
+
+def time_limited(response: Response) -> bool:
+    """A partial or missing result that the time limit (or a busy engine) caused."""
+    return (response.status.value in ("PARTIAL", "UNKNOWN")
+            and response.diagnostics.limit_hit == "time_limit_ms"
+            # a proven maximum is not something a quieter server could improve
+            and not (response.shortfall_reason or "").endswith("; proven maximum")
+            and "verification failed" not in response.diagnostics.messages)
+
+
+def counting_time_limited(messages: Sequence[str]) -> bool:
+    return bool({"stopped by time_limit_ms", "another count is running"} & set(messages))
 
 
 def shortfall(reason: str) -> tuple[list[str], str]:

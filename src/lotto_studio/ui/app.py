@@ -4,7 +4,7 @@ from __future__ import annotations
 import streamlit as st
 
 from . import pages, prize_view, selection
-from .texts import FOOTER
+from .texts import BETA_NOTICE, FOOTER
 
 PAGES = {
     "選號": selection.render,
@@ -26,6 +26,8 @@ def main() -> None:
     st.set_page_config(page_title="LOTTO STUDIO", layout="centered")
     keep_widget_values()
     st.title("LOTTO STUDIO")
+    st.caption(FOOTER)  # also at the foot; here so that it is on the first screen
+    st.info(BETA_NOTICE)
     page = st.radio("頁面", list(PAGES), horizontal=True, key="w_page",
                     label_visibility="collapsed")
     PAGES[page]()

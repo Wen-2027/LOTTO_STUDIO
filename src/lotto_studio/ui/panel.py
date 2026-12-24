@@ -10,7 +10,7 @@ from ..domain.games import GAMES, PICK, GameSpec
 from . import order_view, pass_ratio, profile_view
 from .limits import DEFAULT_TICKETS, ticket_cap
 from .profile import build_profile
-from .texts import (CONDITIONS, GAME_NAMES, MODE_NAMES, NEEDS_HISTORY, NEEDS_PREVIOUS, NO_DATA,
+from .texts import (CONDITIONS, GAME_NAMES, MODE_NAMES, NEEDS_HISTORY, NEEDS_PREVIOUS, NOT_ENABLED,
                     PARAM_NAMES, USER_INPUT, condition_label, ratio_name)
 from .widgets import init, window_input
 
@@ -43,8 +43,8 @@ def condition_card(game: GameSpec, cid: str) -> dict[str, Any]:
         enabled = st.toggle(condition_label(cid),
                             key=init(f"w_{game.code}_{cid}_enabled", default.enabled))
         st.caption(CONDITIONS[cid][1])
-        if enabled and cid in NEEDS_HISTORY:
-            st.caption(f":orange[{NO_DATA}：本次會暫停此條件；鎖定時則停止選號。]")
+        if cid in NEEDS_HISTORY:
+            st.caption(f":orange[{NOT_ENABLED}。啟用時本次會暫停此條件；鎖定時則停止選號。]")
         # lock and parameters stay visible while the condition is off, but cannot be changed
         needs_data = cid in NEEDS_HISTORY or cid in NEEDS_PREVIOUS
         locked = st.checkbox("鎖定（不放寬；缺資料時停止選號）" if needs_data else "鎖定（不放寬）",
@@ -123,6 +123,8 @@ def build_request() -> dict[str, Any]:
     locked = [condition_label(c) for c, v in cards.items() if v["enabled"] and v["locked"]]
     st.caption(f"啟用 {len(cards) - len(off)} 項；停用：{'、'.join(off) or '無'}；"
                f"鎖定：{'、'.join(locked) or '無'}")
+    if waiting := [condition_label(c) for c in NEEDS_HISTORY if cards[c]["enabled"]]:
+        st.caption(f"{NOT_ENABLED}：{'、'.join(waiting)}。")
     conditions = {cid: card if card["enabled"] else {"enabled": False}
                   for cid, card in cards.items()}
     pass_ratio.render(code, conditions, previous)
