@@ -14,6 +14,7 @@ class GameSpec:
     extra_n: int      # range of the drawn special / second number in history
     sum_default: tuple[int, int]
     cmax_default: int
+    tau_default: int  # S05: numbers above tau are "big"
 
     @property
     def sum_bounds(self) -> tuple[int, int]:
@@ -22,6 +23,6 @@ class GameSpec:
 
 
 GAMES: dict[str, GameSpec] = {
-    "L": GameSpec("L", 49, 0, 49, (110, 190), 12),
-    "P": GameSpec("P", 38, 8, 8, (85, 150), 18),
+    "L": GameSpec("L", 49, 0, 49, (110, 190), 12, 24),
+    "P": GameSpec("P", 38, 8, 8, (85, 150), 18, 19),
 }

@@ -4,24 +4,35 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from streamlit.testing.v1 import AppTest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from lotto_studio.domain import CONDITION_IDS, DEFAULT_RELAX_ORDER  # noqa: E402
+from lotto_studio.engine import count_passes, generate as engine_generate  # noqa: E402
+from lotto_studio.ui.messages import shortfall  # noqa: E402
 from lotto_studio.ui.texts import FOOTER, NO_DATA  # noqa: E402
 
 ABSTRACT_PREVIOUS = [1, 2, 3, 4, 5, 6]  # abstract input, not a draw record
+NEEDS_DATA = ["S01", "S06", "S07", "S13", "S14"]  # suspended while there is no data
 
 
-def start() -> AppTest:
-    app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180)
-    return app.run()
+def start(game: str = "L") -> AppTest:
+    app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180).run()
+    if game != "L":
+        app.radio(key="w_game").set_value(game).run()
+    return app
+
+
+def button(app: AppTest, label: str):
+    return next(b for b in app.button if b.label == label)
 
 
 def generate(app: AppTest) -> AppTest:
-    next(b for b in app.button if b.label == "產生號碼").click()
+    button(app, "產生號碼").click()
     return app.run()
 
 
@@ -33,6 +44,12 @@ def walk(node):
     yield node
     for child in getattr(node, "children", {}).values():
         yield from walk(child)
+
+
+def lock_high_sum(app: AppTest) -> None:
+    """A locked sum window that only one 威力彩 ticket at a time can meet."""
+    app.checkbox(key="w_P_S03_locked").set_value(True).run()
+    app.slider(key="w_P_S03_range").set_range(200, 213).run()
 
 
 class AppTestCase(unittest.TestCase):
@@ -47,89 +64,204 @@ class AppTestCase(unittest.TestCase):
         self.assert_clean(app)
         self.assert_footer(app)
         self.assertEqual(app.radio(key="w_game").value, "L")
-        self.assertEqual(app.radio(key="w_mode").value, "strict")
-        self.assertEqual(app.number_input(key="w_m").value, 1)
+        self.assertEqual(app.radio(key="w_mode").value, "auto_relax")
+        self.assertEqual((app.number_input(key="w_m").value, app.number_input(key="w_m").max), (5, 8))
+        for cid in CONDITION_IDS:
+            self.assertTrue(app.toggle(key=f"w_L_{cid}_enabled").value, cid)
+            self.assertFalse(app.checkbox(key=f"w_L_{cid}_locked").value, cid)
+        self.assertEqual(app.number_input(key="w_L_S05_tau").value, 24)
+        self.assertEqual(app.session_state["w_L_S05_big"], [2, 3, 4])
+        self.assertEqual(app.session_state["relax_order"], list(DEFAULT_RELAX_ORDER))
         self.assertEqual(app.multiselect(key="w_L_previous").value, [])
         self.assertTrue(any("需要上一期號碼" in i.value for i in app.info))
 
-    def test_default_request_without_previous_draw_shows_guidance(self) -> None:
-        app = generate(start())
+    def test_defaults_without_data_suspend_and_say_so(self) -> None:
+        app = generate(start("P"))
+        self.assert_clean(app)
+        self.assertEqual(len(ticket_lines(app)), 5)
+        self.assertEqual(len(app.table), 1)  # suspensions only: nothing was relaxed
+        self.assertEqual([x.split()[0] for x in app.table[0].value["條件"]], NEEDS_DATA)
+        self.assertTrue(any("不是放寬" in m.value for m in app.markdown))
+        self.assertFalse(any("放寬紀錄" in w.value for w in app.warning))
+
+    def test_locked_condition_without_data_stops_the_request(self) -> None:
+        app = start("P")
+        app.checkbox(key="w_P_S06_locked").set_value(True).run()
+        generate(app)
         self.assert_clean(app)
         self.assertEqual(ticket_lines(app), [])
         self.assertIn("DATA_UNAVAILABLE", app.error[0].value)
-        self.assertTrue(any("請輸入上期第一區 6 個號碼" in m.value for m in app.markdown))
+        self.assertTrue(any("S06 冷熱號需要至少 50 期" in m.value for m in app.markdown))
 
-    def test_s01_disabled_produces_tickets_and_saves_records(self) -> None:
-        app = start()
-        app.radio(key="w_game").set_value("P").run()
-        app.toggle(key="w_P_S01_enabled").set_value(False).run()
+    def test_saved_records_and_settings_survive_page_switches(self) -> None:
+        app = start("P")
         app.number_input(key="w_m").set_value(2).run()
         app.text_input(key="w_seed").set_value("1").run()
+        app.toggle(key="w_P_S09_enabled").set_value(False).run()
         generate(app)
-        self.assert_clean(app)
-        self.assert_footer(app)
-        self.assertEqual(len(ticket_lines(app)), 2)
         self.assertTrue(all("第二區" in line for line in ticket_lines(app)))
-        next(b for b in app.button if b.label == "存入我的紀錄").click()
+        button(app, "存入我的紀錄").click()
         app.run()
         self.assert_clean(app)
         self.assertEqual(len(app.session_state["records"]), 2)
-        # records and settings survive a visit to another page
+        self.assertEqual(app.session_state["records"][0]["settings"]["relax_order"],
+                         list(DEFAULT_RELAX_ORDER))
         app.radio(key="w_page").set_value("統計").run()
         app.radio(key="w_page").set_value("選號").run()
         self.assert_clean(app)
         self.assertEqual(app.radio(key="w_game").value, "P")
-        self.assertFalse(app.toggle(key="w_P_S01_enabled").value)
+        self.assertFalse(app.toggle(key="w_P_S09_enabled").value)
         self.assertEqual(app.number_input(key="w_m").value, 2)
         self.assertEqual(len(app.session_state["records"]), 2)
 
-    def test_manual_previous_draw_is_labelled_user_input(self) -> None:
-        app = start()
-        app.radio(key="w_game").set_value("P").run()
+    def test_manual_previous_draw_is_used_and_labelled(self) -> None:
+        app = start("P")
         app.multiselect(key="w_P_previous").set_value(ABSTRACT_PREVIOUS).run()
         generate(app)
         self.assert_clean(app)
-        self.assertEqual(len(ticket_lines(app)), 1)
+        self.assertTrue(ticket_lines(app))
+        self.assertEqual([x.split()[0] for x in app.table[0].value["條件"]], ["S06", "S07", "S13"])
         self.assertTrue(any("上期號碼來源：使用者輸入" in c.value for c in app.caption))
 
-    def test_over_capacity_shows_reason_and_no_numbers(self) -> None:
+    def test_partial_previous_draw_is_refused_with_a_reason(self) -> None:
+        app = start("P")
+        app.multiselect(key="w_P_previous").set_value(ABSTRACT_PREVIOUS[:3]).run()
+        generate(app)
+        self.assertEqual(ticket_lines(app), [])
+        self.assertIn("INVALID_REQUEST", app.error[0].value)
+        self.assertTrue(any("必須剛好 6 個" in m.value for m in app.markdown))
+
+    def test_ticket_cap_follows_the_switches(self) -> None:
         app = start()
-        app.toggle(key="w_L_S01_enabled").set_value(False).run()
-        app.number_input(key="w_m").set_value(9).run()
+
+        def state() -> tuple[int, int]:
+            self.assert_clean(app)
+            box = app.number_input(key="w_m")
+            return box.value, box.max
+
+        app.toggle(key="w_h4").set_value(False).run()
+        self.assertEqual(state(), (5, 50))
+        app.number_input(key="w_m").set_value(50).run()
+        app.toggle(key="w_h4").set_value(True).run()
+        self.assertEqual(state(), (8, 8))
+        self.assertTrue(any("調整為目前上限 8" in c.value for c in app.caption))
+        app.radio(key="w_game").set_value("P").run()
+        self.assertEqual(state(), (6, 6))
+        app.toggle(key="w_h4").set_value(False).run()
+        self.assertEqual(state(), (6, 8))  # second zone without repeats
+        app.toggle(key="w_h6").set_value(False).run()
+        self.assertEqual(state(), (6, 50))
+
+    def test_partial_result_shows_numbers_count_and_reason(self) -> None:
+        app = start("P")
+        app.number_input(key="w_m").set_value(3).run()
+        lock_high_sum(app)
         generate(app)
         self.assert_clean(app)
-        self.assertEqual(ticket_lines(app), [])
-        self.assertIn("INFEASIBLE", app.error[0].value)
-        self.assertTrue(any("最多 8 注" in m.value for m in app.markdown))
-        self.assertTrue(any("可以調整" in m.value for m in app.markdown))
+        self.assertEqual(len(ticket_lines(app)), 1)
+        warning = next(w.value for w in app.warning if w.value.startswith("部分結果"))
+        self.assertIn("要求 3 注，實際 1 注", warning)
+        self.assertIn("已證明無解", warning)
+        self.assertIn("已證明這是上限", warning)
+        self.assertNotIn("maximum", warning)
+        order = list(walk(app.main))
+        first = next(i for i, n in enumerate(order)
+                     if n.type == "markdown" and n.value.startswith("**第 "))
+        shown = next(i for i, n in enumerate(order)
+                     if n.type == "warning" and n.value.startswith("部分結果"))
+        self.assertLess(shown, first)
 
-    def test_relaxation_log_precedes_results(self) -> None:
-        app = start()
-        app.radio(key="w_game").set_value("P").run()
-        app.radio(key="w_mode").set_value("auto_relax").run()
+    def test_unproven_shortfall_is_reported_as_unproven(self) -> None:
+        causes, verdict = shortfall(
+            "H4 allows at most 6 disjoint tickets, requested 9; stopped by node_limit; "
+            "returned 4 of 9 tickets; not proven maximum")
+        self.assertIn("未證明已是上限", verdict)
+        self.assertEqual(len(causes), 2)
+        self.assertIn("節點上限", causes[1])
+
+    def test_relaxation_log_is_above_numbers_and_apart_from_suspensions(self) -> None:
+        app = start("P")
         app.number_input(key="w_m").set_value(2).run()
-        for cid in ("S01", "S02", "S04", "S05"):
-            app.toggle(key=f"w_P_{cid}_enabled").set_value(False).run()
         app.slider(key="w_P_S03_range").set_range(21, 21).run()
         generate(app)
         self.assert_clean(app)
         self.assertEqual(len(ticket_lines(app)), 2)
+        self.assertEqual(len(app.table), 2)
+        self.assertEqual(list(app.table[0].value.columns), ["條件", "缺少的資料"])
+        log = app.table[1].value
+        self.assertEqual(list(log.columns), ["條件", "原值", "新值", "處置"])
+        self.assertTrue(any(m.value.startswith("- 原因 1：前一次嘗試無解") for m in app.markdown))
+        self.assertTrue(all("（原因 " in x for x in log["處置"]))
+        self.assertFalse(set(x.split()[0] for x in log["條件"]) & set(NEEDS_DATA))
         order = list(walk(app.main))
-        table = next(i for i, n in enumerate(order) if n.type in ("table", "arrow_table"))
+        last_table = max(i for i, n in enumerate(order) if n.type in ("table", "arrow_table"))
         first = next(i for i, n in enumerate(order)
                      if n.type == "markdown" and n.value.startswith("**第 "))
-        self.assertLess(table, first)
+        self.assertLess(last_table, first)
+
+    def test_strict_mode_without_solution_shows_no_numbers(self) -> None:
+        app = start("P")
+        app.radio(key="w_mode").set_value("strict").run()
+        app.slider(key="w_P_S03_range").set_range(200, 213).run()
+        app.number_input(key="w_m").set_value(3).run()
+        generate(app)
+        self.assert_clean(app)
+        self.assertEqual(ticket_lines(app), [])
+        self.assertIn("INFEASIBLE", app.error[0].value)
+        self.assertTrue(any("可以調整" in m.value for m in app.markdown))
+
+    def test_size_ratio_choices(self) -> None:
+        app = start("P")
+        app.session_state["w_P_S05_big"] = [3]
+        app.run()
+        generate(app)
+        self.assert_clean(app)
+        self.assertTrue(any("允許的大：小比例 3:3" in m.value for m in app.markdown))
+        app.session_state["w_P_S05_big"] = []
+        app.run()
+        generate(app)
+        self.assertIn("INVALID_REQUEST", app.error[0].value)
+        self.assertTrue(any("請至少選 1 種" in m.value for m in app.markdown))
+
+    def test_custom_window_and_order_reach_the_request(self) -> None:
+        with mock.patch("lotto_studio.ui.selection.generate", wraps=engine_generate) as engine:
+            app = start("P")
+            app.selectbox(key="w_P_S06_Wsel").set_value(-1).run()
+            app.number_input(key="w_P_S06_Wcustom").set_value(321).run()
+            app.selectbox(key="w_order_pick").set_value("S03").run()
+            button(app, "移到最前").click()
+            app.run()
+            button(app, "下移").click()
+            app.run()
+            self.assert_clean(app)
+            self.assertEqual(engine.call_count, 0)  # settings alone never generate
+            generate(app)
+            sent = engine.call_args.args[0]
+            self.assertEqual(sent["conditions"]["S06"]["params"]["W"], 321)
+            self.assertEqual(sent["relax_order"][:2], ["S13", "S03"])
+            app.selectbox(key="w_P_S06_Wsel").set_value(0).run()
+            self.assertEqual(engine.call_count, 1)  # a changed setting does not regenerate
+            self.assertTrue(any("設定已變更" in i.value for i in app.info))
+            button(app, "還原原順序").click()
+            app.run()
+            self.assertEqual(app.session_state["relax_order"], list(DEFAULT_RELAX_ORDER))
+
+    def test_no_generation_or_counting_without_a_button(self) -> None:
+        with mock.patch("lotto_studio.ui.selection.generate", wraps=engine_generate) as engine, \
+                mock.patch("lotto_studio.ui.pass_ratio.count_passes", wraps=count_passes) as count:
+            app = start("P")
+            app.number_input(key="w_m").set_value(3).run()
+            app.radio(key="w_page").set_value("統計").run()
+            app.radio(key="w_page").set_value("選號").run()
+            self.assertEqual((engine.call_count, count.call_count), (0, 0))
 
     def test_disabled_condition_shows_locked_out_controls(self) -> None:
         app = start()
-        self.assertFalse(app.checkbox(key="w_L_S09_locked").value)
+        app.toggle(key="w_L_S09_enabled").set_value(False).run()
+        self.assert_clean(app)
         self.assertTrue(app.checkbox(key="w_L_S09_locked").disabled)
         self.assertTrue(app.number_input(key="w_L_S09_M").disabled)
         self.assertFalse(app.number_input(key="w_L_S01_r").disabled)
-        app.toggle(key="w_L_S09_enabled").set_value(True).run()
-        self.assert_clean(app)
-        self.assertFalse(app.checkbox(key="w_L_S09_locked").disabled)
-        self.assertFalse(app.number_input(key="w_L_S09_M").disabled)
 
     def test_prize_check_uses_only_typed_numbers(self) -> None:
         app = start()
@@ -187,7 +319,8 @@ class AppTestCase(unittest.TestCase):
                 app.radio(key="w_page").set_value(page).run()
                 self.assert_clean(app)
                 self.assert_footer(app)
-                self.assertEqual([i.value for i in app.info], [NO_DATA])
+                self.assertTrue(all(i.value.startswith(NO_DATA) for i in app.info))
+                self.assertTrue(app.info)
                 self.assertEqual(ticket_lines(app), [])
                 self.assertEqual(len(app.dataframe) + len(app.table), 0)
 

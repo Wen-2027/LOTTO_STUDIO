@@ -8,23 +8,29 @@ from __future__ import annotations
 import contextlib
 import http.client
 import io
+import json
+import re
 import sys
 import tempfile
 import unittest
 import urllib.error
-from datetime import date
+import zipfile
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tools"))
 
 import pandas as pd  # noqa: E402
 
+import check_repo  # noqa: E402
 import data_cli  # noqa: E402
 
-from lotto_studio.data import draws, fetch, index, store  # noqa: E402
+from lotto_studio.data import (  # noqa: E402
+    archive, download, draws, fetch, index, quality, robots, store)
 
 COLS = ("period", "draw_date", *draws.MAIN, "extra")
 MAPPING = {c: c for c in COLS}
@@ -35,7 +41,17 @@ def table(*rows: tuple[str, ...]) -> pd.DataFrame:
 
 
 def row(seq: int, numbers=("6", "5", "4", "3", "2", "1"), extra="7") -> tuple[str, ...]:
-    return (f"999{seq:06d}", "2000-01-01", *numbers, extra)
+    day = date(2000, 1, 1) + timedelta(days=seq - 1)  # one abstract date per period
+    return (f"999{seq:06d}", day.isoformat(), *numbers, extra)
+
+
+OK_SOURCES = {"abstract-test": quality.Source(official=True, analysis_confirmed=True),
+              "abstract-other": quality.Source(official=False, analysis_confirmed=True)}
+
+
+def report(frame: pd.DataFrame, **kwargs: object) -> dict[str, object]:
+    kwargs.setdefault("sources", OK_SOURCES)
+    return quality.assess(frame, **kwargs)[1]  # type: ignore[arg-type]
 
 
 def canonical(*rows: tuple[str, ...], game: str = "L") -> pd.DataFrame:
@@ -70,23 +86,17 @@ class DrawTest(unittest.TestCase):
             canonical(row(1, extra="9"), game="P")
         frame = canonical(row(1, extra=""))
         self.assertTrue(pd.isna(frame.loc[0, "extra"]))  # never zero-filled
-        self.assertEqual(draws.health(frame)["missing_extra"], 1)
+        self.assertEqual(report(frame)["missing_extra"], 1)
 
     def test_no_default_mapping(self) -> None:
         with self.assertRaises(draws.DataError):
             draws.normalise(table(row(1)), "L", {}, "%Y-%m-%d", "abstract-test", "t")
 
-    def test_merge_idempotent_and_conflict(self) -> None:
-        first = canonical(row(1), row(3))
-        self.assertEqual(len(draws.merge(first, first)), 2)
-        with self.assertRaises(draws.DataError):
-            draws.merge(first, canonical(row(1, extra="8")))
-
     def test_roc_date_and_health_status(self) -> None:
         frame = draws.normalise(table(("abc", "089/01/01", *row(1)[2:])), "L", MAPPING,
                                 "ROC", "abstract-test", "t")
         self.assertEqual(frame.loc[0, "draw_date"], "2000-01-01")
-        self.assertEqual(draws.health(frame)["status"], ["STALE", "GAP_UNVERIFIED"])
+        self.assertEqual(report(frame)["status"], ["STALE", "GAP_UNVERIFIED"])
 
     def test_gaps(self) -> None:
         self.assertEqual(draws.missing_periods(canonical(row(1), row(3))["period"]),
@@ -101,6 +111,15 @@ class IndexTest(unittest.TestCase):
                "x,b,https://example.invalid/b,x,x\nx,c,http://gaze.nta.gov.tw/c,x,x\n")
         self.assertEqual(list(index.parse_index(raw.encode())["downloadable"]),
                          [True, False, False])
+
+    def test_json_copy(self) -> None:
+        item = dict.fromkeys(index.COLUMNS, "x") | {"下載連結": "https://example.invalid/a.zip"}
+        frame = index.parse_index(json.dumps([item]).encode("utf-8-sig"))
+        self.assertEqual(list(frame["downloadable"]), [False])
+        for bad in (b"[]", b"[1]", b'[{"a":"1"}]', b"[{", json.dumps([item, {}]).encode(),
+                    json.dumps([item | {"下載連結": None}]).encode()):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                index.parse_index(bad)
 
     def test_bad_input(self) -> None:
         for raw in (b"", b"a,b\n1,2\n", "年度".encode("big5")):
@@ -197,10 +216,10 @@ class CompletenessTest(unittest.TestCase):
 class GapTest(unittest.TestCase):
     def test_leading_gap(self) -> None:
         frame = canonical(row(3), row(4))
-        unknown = draws.health(frame)
+        unknown = report(frame)
         self.assertEqual(unknown["missing"], [])
         self.assertIn("GAP_UNVERIFIED", unknown["status"])
-        known = draws.health(frame, first_period="999000001")
+        known = report(frame, first_period="999000001")
         self.assertEqual(known["missing"], ["999000001", "999000002"])
         self.assertEqual(known["status"], ["STALE", "GAP"])
 
@@ -259,19 +278,350 @@ class DataDirTest(unittest.TestCase):
         self.assertFalse(target.exists())
 
 
-class YearEndTest(unittest.TestCase):
-    def test_earlier_year_end_is_never_reported_ok(self) -> None:
-        later = ("998000001", "1999-01-01", *row(1)[2:])
-        frame = canonical(later, row(1))
-        report = draws.health(frame, today=date(2000, 1, 2), first_period="998000001")
-        self.assertEqual(report["missing"], [])
-        self.assertEqual(report["unverified_year_ends"], [998])
-        self.assertEqual(report["status"], ["GAP_UNVERIFIED"])
+def dated(period: str, day: str, extra: str = "7", source: str = "abstract-test"
+          ) -> pd.DataFrame:
+    values = (period, day, "1", "2", "3", "4", "5", "6", extra)
+    return draws.normalise(table(values), "L", MAPPING, "%Y-%m-%d", source, "t")
 
-    def test_single_year_with_launch_period_can_be_ok(self) -> None:
-        report = draws.health(canonical(row(1)), today=date(2000, 1, 2),
-                              first_period="999000001")
-        self.assertEqual((report["unverified_year_ends"], report["status"]), ([], ["OK"]))
+
+def observed(*frames: pd.DataFrame) -> pd.DataFrame:
+    log = None
+    for frame in frames:
+        log = quality.union(log, frame)
+    return log
+
+
+def calendar(end: date = date(2000, 12, 31), **kwargs: object) -> quality.DrawCalendar:
+    """Abstract calendar: draws on Mondays (not a real schedule)."""
+    rule = quality.ScheduleRule(date(1999, 1, 1), end, frozenset({0}),
+                                "abstract-test", date(2000, 1, 1))
+    return quality.DrawCalendar("abstract", (rule,), **kwargs)  # type: ignore[arg-type]
+
+
+class QuarantineTest(unittest.TestCase):
+    def test_reimport_is_idempotent(self) -> None:
+        a = dated("999000001", "2000-01-03")
+        self.assertEqual(len(observed(a, a)), 1)
+
+    def test_conflict_is_isolated_and_stays_isolated(self) -> None:
+        a, b = dated("999000001", "2000-01-03"), dated("999000002", "2000-01-10")
+        changed = dated("999000001", "2000-01-03", extra="8")
+        log = observed(a, b, changed, a)
+        resolved, result = quality.assess(log, sources=OK_SOURCES)
+        self.assertEqual(resolved.clean["period"].tolist(), ["999000002"])
+        self.assertEqual(len(resolved.quarantine), 2)
+        self.assertEqual(result["quarantined_periods"], ["999000001"])
+        self.assertIn("CONFLICT", result["status"])
+
+    def test_second_source_corroborates(self) -> None:
+        a = dated("999000001", "2000-01-03")
+        self.assertEqual(report(a)["single_source_rows"], 1)
+        both = observed(a, dated("999000001", "2000-01-03", source="abstract-other"))
+        self.assertEqual(report(both)["single_source_rows"], 0)
+
+    def test_unofficial_or_unregistered_alone_is_blocked(self) -> None:
+        for source in ("abstract-other", "abstract-unregistered"):
+            with self.subTest(source=source):
+                result = report(dated("999000001", "2000-01-03", source=source))
+                self.assertEqual((result["verified_rows"], result["segments"]), (0, []))
+                self.assertIn("BLOCKED", result["status"])
+
+    def test_real_registry(self) -> None:
+        source = quality.SOURCES[download.SOURCE_ID]
+        self.assertTrue(source.analysis_confirmed)
+        self.assertFalse(source.redistribution_confirmed)
+        self.assertFalse(source.download_confirmed)
+        self.assertIn("D-029", source.basis)
+        self.assertIn("待 Owner 確認", source.basis)
+        frame = dated("999000001", "2000-01-03", source="abstract-unregistered")
+        self.assertEqual(quality.assess(frame)[1]["verified_rows"], 0)
+
+    def test_two_periods_on_one_date(self) -> None:
+        log = observed(dated("999000001", "2000-01-03"), dated("999000002", "2000-01-03"))
+        result = report(log)
+        self.assertEqual(result["integrity_errors"], ["999000001", "999000002"])
+        self.assertEqual(result["verified_rows"], 0)
+
+
+class BoundaryTest(unittest.TestCase):
+    LAST, FIRST = ("998000009", "1999-12-27"), ("999000001", "2000-01-03")
+
+    def run_pair(self, cal: quality.DrawCalendar | None, last=None) -> dict[str, object]:
+        log = observed(dated(*(last or self.LAST)), dated(*self.FIRST))
+        return report(log, calendar=cal, today=date(2000, 1, 4), first_period="998000009")
+
+    def test_default_calendar_is_unverified(self) -> None:
+        result = self.run_pair(None)
+        self.assertEqual(result["unverified_boundaries"], [998])
+        self.assertEqual([s["rows"] for s in result["segments"]], [1, 1])
+        self.assertIn("GAP_UNVERIFIED", result["status"])
+
+    def test_verified_boundary_joins_segments(self) -> None:
+        result = self.run_pair(calendar())
+        self.assertEqual((result["unverified_boundaries"], result["status"]), ([], ["OK"]))
+        self.assertEqual([s["rows"] for s in result["segments"]], [2])
+
+    def test_scheduled_draw_in_between_or_uncovered_splits(self) -> None:
+        cases = (
+            (calendar(), ("998000009", "1999-12-20")),
+            (calendar(added=frozenset({date(1999, 12, 30)})), None),
+            (calendar(end=date(1999, 12, 31)), None),
+        )
+        for cal, last in cases:
+            with self.subTest(cal=cal, last=last):
+                self.assertEqual(self.run_pair(cal, last)["unverified_boundaries"], [998])
+
+    def test_cancelled_draw_is_not_expected(self) -> None:
+        cal = calendar(cancelled=frozenset({date(1999, 12, 27)}))
+        result = self.run_pair(cal, ("998000009", "1999-12-20"))
+        self.assertEqual(result["unverified_boundaries"], [])
+
+    def test_inner_gap_splits_segments(self) -> None:
+        log = observed(dated("999000001", "2000-01-03"), dated("999000003", "2000-01-17"))
+        result = report(log)
+        self.assertEqual(result["missing"], ["999000002"])
+        self.assertEqual(len(result["segments"]), 2)
+
+
+def zipped(**members: bytes) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as out:
+        for name, content in members.items():
+            out.writestr(name, content)
+    return buffer.getvalue()
+
+
+class ArchiveTest(unittest.TestCase):
+    def test_reads_members(self) -> None:
+        self.assertEqual(archive.read_members(zipped(a=b"abstract")), {"a": b"abstract"})
+
+    def test_rejects_unsafe_or_broken(self) -> None:
+        cases = (b"abstract", b"", zipped(), zipped(**{"../x": b"1"}),
+                 zipped(**{"/x": b"1"}), zipped(**{"a\\..\\x": b"1"}))
+        for raw in cases:
+            with self.subTest(raw=raw[:20]), self.assertRaises(archive.ArchiveError):
+                archive.read_members(raw)
+
+    def test_size_limit(self) -> None:
+        with mock.patch.object(archive, "MAX_MEMBER_BYTES", 10), \
+                self.assertRaises(archive.ArchiveError):
+            archive.read_members(zipped(a=b"0" * 11))
+
+
+class DownloadTest(unittest.TestCase):
+    BASE = f"https://{fetch.CDN_HOST}/app/FilesForDownload/Download/LottoResult/"
+
+    class Fake:
+        def __init__(self, robots: object) -> None:
+            self.robots, self.calls = robots, []
+
+        def get(self, url: str) -> bytes:
+            self.calls.append(url)
+            if not url.endswith("robots.txt"):
+                return zipped(a=url.encode())
+            if isinstance(self.robots, Exception):
+                raise self.robots
+            return self.robots  # type: ignore[return-value]
+
+    def run_years(self, robots: object, tmp: str, refresh=frozenset()):
+        fake = self.Fake(robots)
+        links = {"999": self.BASE + "2999.zip"}  # abstract year
+        return fake, download.download_years(fake, links, Path(tmp), refresh)
+
+    def test_missing_robots_allows_and_second_run_keeps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _, first = self.run_years(fetch.FetchError("x", 404), tmp)
+            fake, second = self.run_years(b"", tmp)
+            self.assertEqual((first[0]["state"], second[0]["state"]), ("downloaded", "kept"))
+            self.assertEqual(len(fake.calls), 1)  # robots only
+            _, third = self.run_years(b"", tmp, frozenset({"999"}))
+            self.assertEqual(third[0]["state"], "downloaded")
+
+    def test_refusal_or_server_error_downloads_nothing(self) -> None:
+        for robots in (b"User-agent: *\nDisallow: /\n", fetch.FetchError("x", 503),
+                       fetch.AccessDenied("HTTP 403")):
+            with self.subTest(robots=robots), tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(fetch.FetchError):
+                    self.run_years(robots, tmp)
+                self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_cdn_path_scope(self) -> None:
+        fetch.check_url(self.BASE + "2999.zip")
+        for url in (f"https://{fetch.CDN_HOST}/", self.BASE + "a.zip",
+                    self.BASE + "../2999.zip", self.BASE + "2999.zip?x=1",
+                    f"https://u@{fetch.CDN_HOST}/robots.txt"):
+            with self.subTest(url=url), self.assertRaises(fetch.AccessDenied):
+                fetch.check_url(url)
+
+
+class NoRedistributionTest(unittest.TestCase):
+    """Until redistribution is confirmed, no draw data may leave the local data/."""
+
+    def test_no_source_allows_redistribution(self) -> None:
+        self.assertEqual([k for k, s in quality.SOURCES.items() if s.redistribution_confirmed], [])
+
+    def test_repository_refuses_data_files(self) -> None:
+        self.assertIn("/data/", (ROOT / ".gitignore").read_text("utf-8").splitlines())
+        for rel in ("data/raw/x.bin", "data/canonical/draws_L.csv", "data/x.py", "x.zip"):
+            with self.subTest(rel=rel):
+                self.assertFalse(check_repo.is_allowed(rel))
+
+    def test_app_does_not_read_the_data_layer(self) -> None:
+        pattern = re.compile(r"lotto_studio\.data\b|from \.+data\b|from \.+ import [^\n]*\bdata\b")
+        files = [ROOT / "streamlit_app.py", *(ROOT / "src" / "lotto_studio").rglob("*.py")]
+        users = [f.name for f in files
+                 if f.parent.name != "data" and pattern.search(f.read_text("utf-8"))]
+        self.assertEqual(users, [])
+
+
+class RobotsTest(unittest.TestCase):
+    URL = DownloadTest.BASE + "2999.zip"
+
+    def allowed(self, text: str, url: str = URL) -> bool:
+        return robots.Robots(text.encode(), fetch.USER_AGENT).can_fetch(url)
+
+    def test_cases_the_standard_library_lets_through(self) -> None:
+        for rules in ("Disallow: /app/*.zip$", "Disallow: /*/FilesForDownload/",
+                      "Allow: /\nDisallow: /app/"):
+            with self.subTest(rules=rules):
+                self.assertFalse(self.allowed(f"User-agent: *\n{rules}\n"))
+
+    def test_longest_match_tie_and_anchor(self) -> None:
+        self.assertTrue(self.allowed("User-agent: *\nDisallow: /app/\nAllow: /app/*.zip$"))
+        self.assertTrue(self.allowed("User-agent: *\nDisallow: /app/\nAllow: /app/"))
+        self.assertTrue(self.allowed("User-agent: *\nDisallow: /app/*.zi$"))
+        self.assertFalse(self.allowed("User-agent: *\nDisallow: /%61pp/"))  # %61 = a
+        self.assertTrue(self.allowed("User-agent: *\nDisallow:\n"))
+        self.assertTrue(self.allowed(""))
+
+    def test_groups(self) -> None:
+        own = "User-agent: other\nUser-agent: Lotto-Studio-Data\nDisallow: /app/\n"
+        self.assertFalse(self.allowed(own + "User-agent: *\nAllow: /\n"))
+        self.assertTrue(self.allowed("User-agent: other\nDisallow: /\n"))
+        split = "User-agent: *\nAllow: /x\nSitemap: s\nUser-agent: *\nDisallow: /app/\n"
+        self.assertFalse(self.allowed(split))
+
+    def test_unreadable_is_refused(self) -> None:
+        for text in ("<html>error</html>", "Disallow: /\n", "User-agent: *\nDisalow: /\n",
+                     "User-agent: *\nDisallow: app\n", "User-agent: *\nDisallow: /a$b\n"):
+            with self.subTest(text=text), self.assertRaises(robots.RobotsError):
+                self.allowed(text)
+        with self.assertRaises(robots.RobotsError):
+            robots.Robots("規則".encode("big5"), fetch.USER_AGENT)
+
+    def test_many_wildcards_finish(self) -> None:
+        self.assertTrue(self.allowed("User-agent: *\nDisallow: /" + "*a" * 200 + "b$\n"))
+
+
+class HostAndArchiveBindingTest(unittest.TestCase):
+    def test_every_host_is_checked_before_any_file(self) -> None:
+        fake = DownloadTest.Fake(b"")
+        links = {"998": DownloadTest.BASE + "2998.zip",
+                 "999": "https://data.gov.tw/abstract.zip"}
+        with tempfile.TemporaryDirectory() as tmp:
+            download.download_years(fake, links, Path(tmp), frozenset())
+        self.assertEqual([u.endswith("robots.txt") for u in fake.calls],
+                         [True, True, False, False])
+
+    def test_damaged_lzma_and_bzip2(self) -> None:
+        for method in (zipfile.ZIP_LZMA, zipfile.ZIP_BZIP2):
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w", method) as out:
+                out.writestr("a", b"abstract" * 100)
+            raw = bytearray(buffer.getvalue())
+            raw[31 + 9:31 + 30] = b"\xff" * 21  # inside the compressed stream
+            with self.subTest(method=method), self.assertRaises(archive.ArchiveError):
+                archive.read_members(bytes(raw))
+
+    def cli(self, tmp: str, *extra: str) -> int:
+        mapping = Path(tmp) / "m.json"
+        mapping.write_text(json.dumps(MAPPING), "utf-8")
+        with contextlib.redirect_stderr(io.StringIO()), \
+                contextlib.redirect_stdout(io.StringIO()):
+            return data_cli.main(["--data-dir", str(Path(tmp) / "d"), "import", "--game", "L",
+                                  "--mapping", str(mapping), "--date-format", "%Y-%m-%d",
+                                  *extra])
+
+    def test_official_id_needs_a_download_record(self) -> None:
+        content = table(row(1)).to_csv(index=False).encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            loose = Path(tmp) / "a.csv"
+            loose.write_bytes(content)
+            self.assertEqual(self.cli(tmp, "--file", str(loose), "--source-id",
+                                      download.SOURCE_ID), 1)
+            data = Path(tmp) / "d"
+            unbound = store.save_raw(data, zipped(a=content), download.SOURCE_ID, "upload")
+            self.assertEqual(self.cli(tmp, "--archive", unbound.stem, "--member", "a"), 1)
+            bound = store.save_raw(data, zipped(a=content, b=b"x"), download.SOURCE_ID,
+                                   DownloadTest.BASE + "2999.zip")
+            self.assertEqual(self.cli(tmp, "--archive", bound.stem, "--member", "a"), 0)
+            bound.write_bytes(zipped(a=content))  # altered after download
+            self.assertEqual(self.cli(tmp, "--archive", bound.stem, "--member", "a"), 1)
+
+    def test_years_refused_until_owner_confirms(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(data_cli, "Fetcher") as fetcher, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(data_cli.main(["--data-dir", tmp, "years"]), 2)
+        fetcher.assert_not_called()
+
+
+class OwnerSuppliedTest(unittest.TestCase):
+    URL = DownloadTest.BASE + "2999.zip"  # abstract year
+
+    def run_cli(self, data: Path, *argv: str) -> int:
+        with mock.patch.object(data_cli, "Fetcher") as fetcher, \
+                contextlib.redirect_stderr(io.StringIO()), \
+                contextlib.redirect_stdout(io.StringIO()):
+            try:
+                code = data_cli.main(["--data-dir", str(data), *argv])
+            except SystemExit as exc:  # argparse usage error
+                code = int(exc.code)
+        fetcher.assert_not_called()  # registering and importing never go online
+        return code
+
+    def test_register_then_import(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data, source = Path(tmp) / "d", Path(tmp) / "a.zip"
+            source.write_bytes(zipped(a=table(row(1)).to_csv(index=False).encode()))
+            mapping = Path(tmp) / "m.json"
+            mapping.write_text(json.dumps(MAPPING), "utf-8")
+            self.assertEqual(self.run_cli(data, "register", "--zip", str(source), "--url",
+                                          self.URL, "--owner-supplied"), 0)
+            entry = json.loads((data / "manifest.jsonl").read_text("utf-8"))
+            self.assertEqual(
+                (entry["source_id"], entry["acquired_by"], entry["claimed_url"],
+                 entry["platform_download"]),
+                (download.OWNER_SOURCE_ID, "Owner", self.URL, False))
+            self.assertNotIn(self.URL, download.known_origins(data))  # not "downloaded"
+            self.assertEqual(self.run_cli(
+                data, "import", "--game", "L", "--archive", entry["sha256"], "--member", "a",
+                "--mapping", str(mapping), "--date-format", "%Y-%m-%d"), 0)
+            log = (data / "observations" / "draws_L.csv").read_text("utf-8")
+            self.assertIn(download.OWNER_SOURCE_ID, log)
+
+    def test_flag_url_and_content_are_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data, good, bad = Path(tmp) / "d", Path(tmp) / "a.zip", Path(tmp) / "b.zip"
+            good.write_bytes(zipped(a=b"abstract"))
+            bad.write_bytes(b"abstract")
+            self.assertEqual(self.run_cli(data, "register", "--zip", str(good),
+                                          "--url", self.URL), 2)
+            for zip_path, url in ((good, "https://example.invalid/2999.zip"),
+                                  (good, f"https://{fetch.CDN_HOST}/robots.txt"),
+                                  (good, "https://data.gov.tw/2999.zip"), (bad, self.URL)):
+                with self.subTest(url=url, zip=zip_path.name):
+                    self.assertNotEqual(self.run_cli(data, "register", "--zip", str(zip_path),
+                                                     "--url", url, "--owner-supplied"), 0)
+            self.assertFalse((data / "manifest.jsonl").exists())
+
+    def test_same_origin_is_not_a_second_source(self) -> None:
+        both = observed(dated("999000001", "2000-01-03", source=download.SOURCE_ID),
+                        dated("999000001", "2000-01-03", source=download.OWNER_SOURCE_ID))
+        result = quality.assess(both)[1]
+        self.assertEqual((result["verified_rows"], result["single_source_rows"]), (1, 1))
+        for key in (download.SOURCE_ID, download.OWNER_SOURCE_ID):
+            self.assertFalse(quality.SOURCES[key].redistribution_confirmed)
 
 
 class StoreTest(unittest.TestCase):

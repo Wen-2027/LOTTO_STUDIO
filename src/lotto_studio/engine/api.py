@@ -1,27 +1,34 @@
-"""Entry point: validate, prove or search, relax, verify (SPEC 5)."""
+"""Entry point: validate, degrade on missing data, prove or search, relax, verify."""
 from __future__ import annotations
 
 import secrets
 import threading
 import time
+from dataclasses import dataclass, field, replace
 from math import comb
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping
 
 import numpy as np
 
 from ..domain.conditions import Condition
 from ..domain.games import PICK
 from ..domain.models import (PassCounts, RelaxationEntry, Request, RequestError, Response,
-                             Status, Ticket, history_hash, parse_request)
+                             Status, Suspension, Ticket, history_hash, parse_request)
 from .combos import from_mask
-from .context import Context, build_context, data_gaps
-from .proofs import proof_capacity, proof_counting, proof_sum
-from .relax import DEFAULT_RELAX_SEQUENCE, RelaxRule, relaxation_steps
-from .sampler import LimitHit, Search, build_candidates, check_deadline, iter_filtered, size
+from .context import Context, build_context, data_gaps, gap_message
+from .proofs import capacity, proof_counting, proof_sum
+from .relax import relax_sequence, relaxation_steps
+from .sampler import (Candidate, CandidateBuilder, LimitHit, Search, check_deadline,
+                      iter_filtered, size)
 from .verify import verify_tickets
 
-RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-2"
+RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-3"
 _PARSE_ERRORS = (RequestError, ValueError, TypeError, OverflowError, RecursionError)
+_SECOND_STREAM = 2  # second zone uses its own stream: independent of the first-zone search
+# added to shortfall_reason when a limit stopped the search for the least relaxed stage
+EARLIER_STAGE_UNCHECKED = "fewer relaxation steps may also give this many tickets"
+# nodes one stage may use per round while looking for the least relaxed stage
+STAGE_NODE_SLICE, STAGE_SLICE_GROWTH = 4096, 8
 # One generation at a time per process keeps memory bounded (690 MB cloud floor).
 _MEMORY_LOCK = threading.Lock()
 # Counting keeps no candidates (tens of MB), so it must not block generation;
@@ -33,9 +40,22 @@ def _parse_reason(exc: Exception) -> str:
     return str(exc) if isinstance(exc, RequestError) else f"malformed: {type(exc).__name__}"
 
 
-def generate(payload: Mapping[str, Any],
-             relax_sequence: Sequence[RelaxRule] = DEFAULT_RELAX_SEQUENCE) -> Response:
-    """Produce tickets for a SPEC 5.1 request. Never raises on bad input."""
+def _degrade(request: Request, ignore: tuple[str, ...] = ()
+             ) -> tuple[list[str], dict[str, Condition], list[Suspension]]:
+    """Missing data (D-025 Q10): (locked gaps, conditions to use, suspensions)."""
+    gaps = {cid: why for cid, why in data_gaps(request).items() if cid not in ignore}
+    blocked = [gap_message(cid, why) for cid, why in gaps.items() if request.conditions[cid].locked]
+    conditions = dict(request.conditions)
+    suspended: list[Suspension] = []
+    if not blocked:
+        for cid, why in gaps.items():
+            conditions[cid] = replace(conditions[cid], enabled=False)
+            suspended.append(Suspension(cid, why))
+    return blocked, conditions, suspended
+
+
+def generate(payload: Mapping[str, Any]) -> Response:
+    """Produce tickets for a request. Never raises on bad input."""
     try:
         request = parse_request(payload)
     except _PARSE_ERRORS as exc:
@@ -50,16 +70,14 @@ def generate(payload: Mapping[str, Any],
         seed=request.seed if request.seed is not None else secrets.randbits(32),
         rng_version=RNG_VERSION,
         history_hash=history_hash(request.history),
+        requested=request.m,
     )
-    if reason := proof_capacity(request):  # proof 2: never relaxed
-        response.status = Status.INFEASIBLE
-        response.diagnostics.proof = 2
-        response.diagnostics.messages.append(reason)
-        return response
-    if gaps := data_gaps(request):
+    blocked, conditions, response.suspended = _degrade(request)
+    if blocked:  # a locked condition without data stops the request
         response.status = Status.DATA_UNAVAILABLE
-        response.diagnostics.messages += gaps
+        response.diagnostics.messages += blocked
         return response
+    response.applied_conditions = dict(conditions)
 
     # one deadline for the whole request, including the wait for the lock
     deadline = time.monotonic() + request.time_limit_ms / 1000
@@ -68,9 +86,10 @@ def generate(payload: Mapping[str, Any],
         response.diagnostics.messages.append("engine busy with another request")
         return response
     try:
-        _solve_with_relaxation(request, response, relax_sequence, deadline)
+        _Solver(request, response, conditions, deadline).run()
     except MemoryError:
         response.status, response.tickets = Status.UNKNOWN, []
+        response.shortfall_reason = None
         response.diagnostics.messages.append("out of memory")
     finally:
         _MEMORY_LOCK.release()
@@ -81,112 +100,253 @@ def count_passes(payload: Mapping[str, Any]) -> PassCounts:
     """Exact pass counts for a generate() payload. Never raises on bad input.
 
     Exhaustive (no sampling) and deterministic. Counts use the conditions as
-    given: m, mode, seed, H4 / H6 and relaxation play no part. S01 only
-    re-weights, so it is not counted and needs no previous draw here.
+    given: m, mode, seed, H4 / H6 and relaxation play no part. Conditions without
+    data are suspended (or stop the count when locked) as in generate(). S01 only
+    re-weights, so it is ignored here.
     """
     try:
         request = parse_request(payload)
     except _PARSE_ERRORS as exc:
         return PassCounts(Status.INVALID_REQUEST, messages=[_parse_reason(exc)])
-    if gaps := [g for g in data_gaps(request) if not g.startswith("S01:")]:
-        return PassCounts(Status.DATA_UNAVAILABLE, messages=gaps)
+    blocked, conditions, suspended = _degrade(request, ignore=("S01",))
+    if blocked:
+        return PassCounts(Status.DATA_UNAVAILABLE, messages=blocked)
 
     deadline = time.monotonic() + request.time_limit_ms / 1000
     if not _COUNT_LOCK.acquire(timeout=request.time_limit_ms / 1000):
         return PassCounts(Status.UNKNOWN, messages=["another count is running"])
     try:
-        ctx = build_context(request)
+        ctx = build_context(request, conditions)
         counts: dict[str, int] = {}
         joint = sum(int(np.count_nonzero(keep)) for _, keep in
-                    iter_filtered(request.conditions, ctx, deadline, counts))
+                    iter_filtered(conditions, ctx, deadline, counts))
     except LimitHit as hit:
         return PassCounts(Status.UNKNOWN, messages=[f"stopped by {hit.limit}"])
     except MemoryError:
         return PassCounts(Status.UNKNOWN, messages=["out of memory"])
     finally:
         _COUNT_LOCK.release()
-    return PassCounts(None, comb(request.game.n, PICK), counts, joint)
+    return PassCounts(None, comb(request.game.n, PICK), counts, joint, suspended=suspended)
 
 
-def _solve_with_relaxation(request: Request, response: Response,
-                           relax_sequence: Sequence[RelaxRule], deadline: float) -> None:
-    ctx = build_context(request)
-    if request.conditions["S07"].enabled and ctx.never_seen:
-        response.diagnostics.messages.append(f"never_seen: {list(ctx.never_seen)}")
-    notes = list(response.diagnostics.messages)
-    steps = (relaxation_steps(request.game, request.conditions, relax_sequence)
-             if request.mode == "auto_relax" else iter(()))
-    conditions = dict(request.conditions)
-    while True:
-        response.applied_conditions = dict(conditions)
-        _solve(request, conditions, ctx, deadline, response, notes)
-        if response.status is not Status.INFEASIBLE:
-            return
+@dataclass
+class _State:
+    """One stage of relaxation: the conditions and how many log entries led to them."""
+    conditions: dict[str, Condition]
+    steps: int = 0
+    feasible_count: int | None = None
+    counts: dict[str, int] = field(default_factory=dict)
+
+
+class _Solver:
+    """Solves one request within one shared node / time budget."""
+
+    def __init__(self, request: Request, response: Response,
+                 conditions: dict[str, Condition], deadline: float) -> None:
+        self.request, self.response, self.deadline = request, response, deadline
+        self.ctx: Context = build_context(request, conditions)
+        self.builder = CandidateBuilder(self.ctx)
+        self.over = capacity(request)            # proof 2: never relaxed
+        self.target = self.over[0] if self.over else request.m
+        self.nodes = 0
+        self.chain: list[int] = []               # most tickets found so far (masks)
+        self.state = _State(conditions)          # current (widest) conditions
+        self.chain_state = self.state            # conditions self.chain was found under
+        self.states = [self.state]               # states[i]: after i relaxation steps
+        self.found: list[int] = []               # tickets of the last successful search
+        self.candidate: Candidate | None = None  # F of self.state, once built
+        self.exhausted: list[np.ndarray] | None = None  # bits of the last F searched in vain
+        self.log: list[RelaxationEntry] = []
+
+    def _attempt(self, m: int, node_limit: int | None = None) -> tuple[int, str] | None:
+        """Look for m tickets under the current state.
+
+        None = found. (proof number, reason) = proven impossible. LimitHit = unknown.
+        """
+        request, state = self.request, self.state
+        conditions = state.conditions
+        check_deadline(self.deadline)
+        if reason := proof_counting(request, conditions, self.ctx, m):
+            return 3, reason
+        if reason := proof_sum(request, conditions, m):
+            return 4, reason
+        if self.candidate is None:
+            self.candidate = self.builder.build(conditions, self.deadline)
+            state.counts = self.candidate.counts
+            state.feasible_count = size(self.candidate.buckets)
+        candidate = self.candidate
+        if not state.feasible_count:
+            return 1, "no combination passes the enabled conditions"
+        impossible = 5, "exhaustive search found no solution"
+        if m == self.target and self.exhausted is not None and candidate.same_rows(self.exhausted):
+            return impossible  # the step did not change F, which is already exhausted
+        # fresh generator per attempt: a relaxed result equals a direct run of its conditions
+        search = Search(
+            m=m, disjoint=request.h4_disjoint, weights=candidate.weights,
+            rng=np.random.Generator(np.random.PCG64(self.response.seed)),
+            node_limit=node_limit or request.node_limit, deadline=self.deadline, nodes=self.nodes)
+        try:
+            masks = search.run(candidate.buckets)
+        finally:
+            self.nodes = search.nodes
+            if len(search.best) > len(self.chain):  # ties keep the less relaxed state
+                self.chain, self.chain_state = search.best, state
+        if masks is not None:
+            self.found = masks
+            return None
+        if m == self.target:
+            self.exhausted = candidate.bits  # not the rows: F may be large
+        return impossible
+
+    def _relax(self, steps: Iterator[tuple[str, Condition, Condition]],
+               failure: tuple[int, str]) -> bool:
+        """Apply the next step, if any."""
         step = next(steps, None)
         if step is None:
-            return
+            return False
         cid, before, after = step
-        conditions[cid] = after
         action = "disabled" if not after.enabled else "widened"
-        response.relaxation_log.append(RelaxationEntry(
+        self.log.append(RelaxationEntry(
             cid, before.to_dict(), after.to_dict(),
-            f"{action}: infeasible by proof {response.diagnostics.proof} "
-            f"({response.diagnostics.messages[-1]})"))
+            f"{action}: infeasible by proof {failure[0]} ({failure[1]})"))
+        self.states.append(_State({**self.state.conditions, cid: after}, len(self.log)))
+        self._enter(len(self.log))
+        return True
+
+    def _enter(self, stage: int) -> None:
+        self.state = self.states[stage]
+        self.candidate = None
+
+    def _least_relaxed_stage(self) -> None:
+        """Move the result to the first stage that still holds len(self.chain) tickets.
+
+        Each step only adds rows to F, so "holds that many tickets" is monotone in the
+        stage and can be bisected. Stage 0 is tried first: locked conditions often cap
+        the count, and then no relaxation was any use. Disproving one stage can cost
+        far more than finding tickets at the next, so every stage first gets a small
+        share of the nodes; undecided stages are retried with a larger one. Raises
+        LimitHit when the request's budget ends before the first stage is settled.
+        """
+        count, budget = len(self.chain), self.request.node_limit
+        ruled_out, high = 0, self.chain_state.steps  # stages < ruled_out cannot; `high` can
+        share = STAGE_NODE_SLICE
+        while ruled_out < high:
+            low = stage = ruled_out
+            while low < high:
+                self._enter(stage)
+                cap = min(budget, self.nodes + share)
+                try:
+                    failed = self._attempt(count, cap) is not None
+                except LimitHit as hit:
+                    if hit.limit != "node_limit" or cap >= budget:
+                        raise
+                    low = stage + 1          # undecided: look higher for now
+                else:
+                    if failed:
+                        ruled_out = low = stage + 1
+                    else:
+                        high = stage
+                        self.chain, self.chain_state = self.found, self.state
+                stage = (low + high) // 2
+            share *= STAGE_SLICE_GROWTH
+
+    def run(self) -> None:
+        request = self.request
+        if self.state.conditions["S07"].enabled and self.ctx.never_seen:
+            self.response.diagnostics.messages.append(f"never_seen: {list(self.ctx.never_seen)}")
+        steps: Iterator[tuple[str, Condition, Condition]] = iter(())
+        if request.mode == "auto_relax" and not self.over:
+            steps = relaxation_steps(request.game, self.state.conditions,
+                                     relax_sequence(request.relax_order))
+        failure: tuple[int, str] | None = None   # target proven impossible in self.state
+        limit: str | None = None
+        ruled_out = self.target + 1              # smallest count proven impossible
+        try:
+            while True:
+                failure = None
+                failure = self._attempt(self.target)
+                if failure is None or not self._relax(steps, failure):
+                    break
+            if failure is not None:
+                # widest conditions fall short of the target: find the largest smaller set
+                ruled_out = self.target
+                for m in range(self.target - 1, 0, -1):
+                    if m <= len(self.chain) or self._attempt(m) is None:
+                        break
+                    ruled_out = m
+        except LimitHit as hit:
+            limit = hit.limit
+        proven_above = ruled_out <= len(self.chain) + 1
+        least_relaxed = True
+        if 0 < len(self.chain) < self.target and self.chain_state.steps:
+            least_relaxed = False
+            if limit is None:
+                try:
+                    self._least_relaxed_stage()
+                    least_relaxed = True
+                except LimitHit as hit:
+                    limit = hit.limit
+        self._finish(failure, limit, proven_above, least_relaxed)
+
+    def _finish(self, failure: tuple[int, str] | None, limit: str | None,
+                proven_above: bool, least_relaxed: bool) -> None:
+        """`failure`: why the target is impossible; `proven_above`: nothing longer exists."""
+        request, response, over = self.request, self.response, self.over
+        diag = response.diagnostics
+        count = len(self.chain)
+        state = self.chain_state if count else self.state
+        response.applied_conditions = dict(state.conditions)
+        response.relaxation_log = self.log[:state.steps]
+        diag.feasible_count, diag.pass_count_by_condition = state.feasible_count, state.counts
+        diag.nodes, diag.limit_hit = self.nodes, limit
+        causes: list[str] = []
+        if over:
+            diag.proof = 2
+            diag.messages.append(over[1])
+            causes.append(over[1])
+        if failure is not None and count < self.target:
+            if not over:
+                diag.proof = failure[0]
+                causes.append(f"infeasible by proof {failure[0]} ({failure[1]})")
+            diag.messages.append(failure[1])
+        if limit:
+            causes.append(f"stopped by {limit}")
+            if diag.proof is None:
+                diag.messages.append(f"stopped by {limit}; infeasibility not proven")
+            elif count < self.target and not proven_above:
+                diag.messages.append(f"stopped by {limit}; smaller ticket counts not fully searched")
+        if not least_relaxed:
+            causes.append(EARLIER_STAGE_UNCHECKED)
+            diag.messages.append(EARLIER_STAGE_UNCHECKED)
+
+        if not count:
+            # INFEASIBLE = m proven impossible and not even one ticket in hand
+            response.status = Status.UNKNOWN if diag.proof is None else Status.INFEASIBLE
+            return
+        tickets = _attach_second(request, [from_mask(x) for x in self.chain], response.seed)
+        partial = count < request.m
+        violations = verify_tickets(request, tickets, state.conditions,
+                                    suspended=response.suspended, partial=partial)
+        if violations:  # defensive: never release tickets that fail the independent check
+            response.status = Status.UNKNOWN
+            diag.messages += ["verification failed", *violations]
+            return
+        response.tickets = tickets
+        if not partial:
+            response.status = Status.FEASIBLE
+            return
+        response.status = Status.PARTIAL
+        proven = bool(over and count == over[0]) or (failure is not None and proven_above)
+        response.shortfall_reason = (
+            f"{'; '.join(causes)}; returned {count} of {request.m} tickets; "
+            f"{'proven maximum' if proven else 'not proven maximum'}")
 
 
-def _solve(request: Request, conditions: Mapping[str, Condition], ctx: Context,
-           deadline: float, response: Response, notes: list[str]) -> None:
-    """One attempt with fixed conditions; fills status, tickets and diagnostics."""
-    diag = response.diagnostics
-    diag.feasible_count, diag.pass_count_by_condition = None, {}
-    diag.proof, diag.limit_hit, diag.nodes, diag.messages = None, None, 0, list(notes)
-
-    def infeasible(proof: int, message: str) -> None:
-        response.status, diag.proof = Status.INFEASIBLE, proof
-        diag.messages.append(message)
-
-    search: Search | None = None
-    try:
-        check_deadline(deadline)
-        if reason := proof_counting(request, conditions, ctx):
-            return infeasible(3, reason)
-        if reason := proof_sum(request, conditions):
-            return infeasible(4, reason)
-        full, diag.pass_count_by_condition = build_candidates(conditions, ctx, deadline)
-        diag.feasible_count = size(full)
-        if not diag.feasible_count:
-            return infeasible(1, "no combination passes the enabled conditions")
-        s01 = conditions["S01"]
-        # fresh generator per attempt: a relaxed result equals a direct run of its conditions
-        rng = np.random.Generator(np.random.PCG64(response.seed))
-        search = Search(
-            m=request.m, disjoint=request.h4_disjoint,
-            factor=1.0 + float(s01.params["beta"]) if s01.enabled else 1.0,
-            rng=rng, node_limit=request.node_limit, deadline=deadline)
-        masks = search.run(full)
-        diag.nodes = search.nodes
-        if masks is None:
-            return infeasible(5, "exhaustive search found no solution")
-    except LimitHit as hit:
-        response.status, diag.limit_hit = Status.UNKNOWN, hit.limit
-        diag.nodes = search.nodes if search else 0
-        diag.messages.append(f"stopped by {hit.limit}; infeasibility not proven")
-        return
-
-    tickets = _attach_second(request, [from_mask(x) for x in masks], rng)
-    violations = verify_tickets(request, tickets, conditions)
-    if violations:  # defensive: never release tickets that fail the independent check
-        response.status = Status.UNKNOWN
-        diag.messages += ["verification failed", *violations]
-        return
-    response.status, response.tickets = Status.FEASIBLE, tickets
-
-
-def _attach_second(request: Request, mains: list[tuple[int, ...]],
-                   rng: np.random.Generator) -> list[Ticket]:
+def _attach_second(request: Request, mains: list[tuple[int, ...]], seed: int) -> list[Ticket]:
     pool = request.game.second_n
     if not pool:
         return [Ticket(a, None) for a in mains]
+    rng = np.random.default_rng([seed, _SECOND_STREAM])
     if request.h6_second_disjoint:
         seconds = rng.permutation(pool)[:len(mains)] + 1
     else:

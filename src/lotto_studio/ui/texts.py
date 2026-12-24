@@ -8,16 +8,16 @@ NO_DATA = "尚無通過品質檢查的資料"
 USER_INPUT = "使用者輸入"
 
 GAME_NAMES = {"L": "大樂透", "P": "威力彩"}
-MODE_NAMES = {"strict": "嚴格", "auto_relax": "自動放寬"}
+MODE_NAMES = {"auto_relax": "自動放寬", "strict": "嚴格"}
 
 # id -> (name, one-line plain explanation)
 CONDITIONS: dict[str, tuple[str, str]] = {
-    "S01": ("上期鄰號加權", "讓靠近上一期號碼的號碼在抽樣時較常出現；只改抽樣偏好，不影響中獎機率。"),
+    "S01": ("上期鄰號／原號加權", "依權重調整上一期號碼與其鄰號被抽到的偏好；只改抽樣偏好，不影響中獎機率。"),
     "S02": ("奇偶", "限制一注裡奇數號碼的個數。"),
     "S03": ("和值", "限制一注 6 個號碼加起來的總和。"),
     "S04": ("連號", "限制最長可以連續幾個號碼（例如 7、8、9 是 3 連號）。"),
-    "S05": ("大小比例", "限制一注裡大於分界值的號碼個數。"),
-    "S06": ("冷熱號", "依最近幾期的出現次數分出熱號與冷號，再限制各選幾個。需要歷史資料。"),
+    "S05": ("大小比例", "大於分界值算大號，限制一注大號與小號的比例。"),
+    "S06": ("冷熱號", "依出現次數排出熱號（前幾名）與冷號（後幾名），再限制每注各選幾個。需要歷史資料。"),
     "S07": ("遺漏期數", "限制一注裡「很久沒開出」的號碼個數。需要歷史資料。"),
     "S08": ("AC 值", "限制號碼兩兩差值的多樣程度，數值越大代表間隔越不規則。"),
     "S09": ("同尾數", "限制個位數相同的號碼最多幾個（例如 3、13、23）。"),
@@ -29,19 +29,22 @@ CONDITIONS: dict[str, tuple[str, str]] = {
 }
 
 NEEDS_HISTORY = ("S06", "S07", "S13")
+NEEDS_PREVIOUS = ("S01", "S14")
 
 PARAM_NAMES: dict[tuple[str, str], str] = {
     ("S01", "r"): "鄰號距離",
-    ("S01", "beta"): "加權強度（0 等於不加權）",
+    ("S01", "beta"): "鄰號權重（0 等於不加權）",
+    ("S01", "beta_prev"): "原號權重（0 等於不加權）",
     ("S02", "range"): "奇數個數",
     ("S03", "range"): "總和範圍",
     ("S04", "c"): "最長連號數",
     ("S05", "tau"): "大小分界值（大於此值算大號）",
-    ("S05", "range"): "大號個數",
-    ("S06", "W"): "統計期數",
-    ("S06", "h"): "熱號／冷號各取幾名",
-    ("S06", "hot_range"): "熱號個數",
-    ("S06", "cold_range"): "冷號個數",
+    ("S05", "big"): "允許的大：小比例",
+    ("S06", "W"): "統計週期",
+    ("S06", "hot_n"): "熱號取前幾名",
+    ("S06", "cold_n"): "冷號取後幾名",
+    ("S06", "hot_range"): "每注熱號個數",
+    ("S06", "cold_range"): "每注冷號個數",
     ("S07", "theta"): "幾期以上未開出算遺漏",
     ("S07", "range"): "遺漏號個數",
     ("S08", "range"): "AC 值範圍",
@@ -56,12 +59,29 @@ PARAM_NAMES: dict[tuple[str, str], str] = {
     ("S14", "range"): "重號個數",
 }
 
+# S06 / extra statistics window: preset periods; 0 = full history, CUSTOM = typed by the user
+CUSTOM_WINDOW = -1
+WINDOW_CHOICES = (20, 50, 100, 500, 0, CUSTOM_WINDOW)
+
+
+def window_name(value: int) -> str:
+    return {0: "完整歷史", CUSTOM_WINDOW: "自訂"}.get(value, f"{value} 期")
+
 
 def condition_label(cid: str) -> str:
     return f"{cid} {CONDITIONS[cid][0]}" if cid in CONDITIONS else cid
 
 
-def format_value(value: Any) -> str:
+def ratio_name(big: int) -> str:
+    """大：小 for a ticket with `big` big numbers out of six."""
+    return f"{big}:{6 - big}"
+
+
+def format_param(cid: str, key: str, value: Any) -> str:
+    if key == "big":
+        return "、".join(ratio_name(x) for x in value)
+    if cid == "S06" and key == "W":
+        return window_name(value)
     if isinstance(value, (list, tuple)):
         return f"{value[0]}～{value[1]}"
     return f"{value:g}" if isinstance(value, float) else str(value)
@@ -71,5 +91,5 @@ def format_condition(cid: str, condition: Mapping[str, Any]) -> str:
     """Readable form of a Condition.to_dict() mapping."""
     if not condition["enabled"]:
         return "停用"
-    return "；".join(f"{PARAM_NAMES.get((cid, key), key)} {format_value(value)}"
+    return "；".join(f"{PARAM_NAMES.get((cid, key), key)} {format_param(cid, key, value)}"
                     for key, value in condition["params"].items())

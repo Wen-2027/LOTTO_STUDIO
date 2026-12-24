@@ -48,20 +48,23 @@ class PassRatioAppTest(unittest.TestCase):
             press(app)
             self.assertEqual([e.value for e in app.exception], [])
             self.assertEqual(counting.call_count, 1)
-            shown = app.table[0].value
-            self.assertEqual(list(shown["條件"]),
-                             ["S02 奇偶", "S03 和值", "S04 連號", "S05 大小比例", "全部同時通過"])
-            self.assertEqual(shown["通過組合數"].iloc[-1], "1,318,059")  # SPEC 1.4
-            self.assertEqual(shown["比例"].iloc[-1], "47.74%")
+            expected = count_passes(counting.call_args.args[0])
+            shown, suspended = app.table[0].value, app.table[1].value
+            self.assertEqual([x.split()[0] for x in shown["條件"]],
+                             [*expected.pass_count_by_condition, "全部同時通過"])
+            self.assertEqual(shown["通過組合數"].iloc[-1], f"{expected.joint_count:,}")
+            # no data: listed as suspended, never counted
+            self.assertEqual([x.split()[0] for x in suspended["條件"]],
+                             ["S06", "S07", "S13", "S14"])
             # settings that play no part in counting keep the result
             app.number_input(key="w_m").set_value(3).run()
-            self.assertEqual(len(app.table), 1)
+            self.assertEqual(len(app.table), 2)
             app.toggle(key="w_P_S04_enabled").set_value(False).run()
             self.assertEqual((counting.call_count, len(app.table)), (1, 0))
             # back to the counted settings: served from the session cache
             app.toggle(key="w_P_S04_enabled").set_value(True).run()
             press(app)
-            self.assertEqual((counting.call_count, len(app.table)), (1, 1))
+            self.assertEqual((counting.call_count, len(app.table)), (1, 2))
             sent = counting.call_args.args[0]
             self.assertEqual(set(sent), {"game", "m", "conditions", "previous_draw"})
 
@@ -82,9 +85,9 @@ class PassRatioAppTest(unittest.TestCase):
                 press(app)
                 self.assertEqual(counting.call_count, 2)
 
-    def test_missing_data_from_the_engine(self) -> None:
+    def test_locked_condition_without_data_gives_no_numbers(self) -> None:
         app = start()
-        app.toggle(key="w_P_S14_enabled").set_value(True).run()
+        app.checkbox(key="w_P_S14_locked").set_value(True).run()
         press(app)
         self.assertEqual(len(app.table), 0)
         self.assertIn("DATA_UNAVAILABLE", app.error[0].value)
