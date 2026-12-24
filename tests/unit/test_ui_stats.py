@@ -32,7 +32,7 @@ class ExtraPanelTest(unittest.TestCase):
         app = open_page()
         self.assertEqual([e.value for e in app.exception], [])
         self.assertEqual(len(app.table), 0)
-        self.assertEqual(len([i for i in app.info if "沒有任何期別有資料" in i.value]), 2)
+        self.assertEqual(len([i for i in app.info if i.value.startswith("尚未啟用")]), 3)
 
     def test_parameters_are_independent(self) -> None:
         with mock.patch("lotto_studio.ui.stats_view.history", abstract_history):

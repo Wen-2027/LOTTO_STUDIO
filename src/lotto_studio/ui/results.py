@@ -6,8 +6,10 @@ from typing import Any, Mapping, Sequence
 import streamlit as st
 
 from ..domain.models import RelaxationEntry, Response, Suspension
-from .messages import STATUS_NAMES, relax_reason, shortfall, suggestions, translate
-from .texts import GAME_NAMES, MODE_NAMES, USER_INPUT, condition_label, format_condition
+from .messages import (STATUS_NAMES, relax_reason, shortfall, suggestions, time_limited,
+                       translate)
+from .texts import (BUSY_NOTE, GAME_NAMES, MODE_NAMES, USER_INPUT, condition_label,
+                    format_condition)
 
 
 def _changed(entry: RelaxationEntry) -> tuple[str, str]:
@@ -91,6 +93,8 @@ def render(request: Mapping[str, Any], response: Response) -> None:
     st.subheader("結果")
     # shortfall, suspensions and the relaxation log always precede the numbers, never collapsed
     _shortfall(response)
+    if time_limited(response):
+        st.info(BUSY_NOTE)
     suspended_table(response.suspended)
     _relaxation_log(response)
     if status in ("FEASIBLE", "PARTIAL"):

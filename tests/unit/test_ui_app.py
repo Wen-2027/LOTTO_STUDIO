@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from lotto_studio.domain import CONDITION_IDS, DEFAULT_RELAX_ORDER  # noqa: E402
 from lotto_studio.engine import count_passes, generate as engine_generate  # noqa: E402
 from lotto_studio.ui.messages import shortfall  # noqa: E402
-from lotto_studio.ui.texts import FOOTER, NO_DATA  # noqa: E402
+from lotto_studio.ui.texts import BETA_NOTICE, BUSY_NOTE, FOOTER, NOT_ENABLED  # noqa: E402
 
 ABSTRACT_PREVIOUS = [1, 2, 3, 4, 5, 6]  # abstract input, not a draw record
 NEEDS_DATA = ["S01", "S06", "S07", "S13", "S14"]  # suspended while there is no data
@@ -57,7 +57,7 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual([e.value for e in app.exception], [])
 
     def assert_footer(self, app: AppTest) -> None:
-        self.assertEqual([c.value for c in app.caption].count(FOOTER), 1)
+        self.assertEqual([c.value for c in app.caption].count(FOOTER), 2)  # top and foot
 
     def test_loads_with_defaults(self) -> None:
         app = start()
@@ -163,6 +163,7 @@ class AppTestCase(unittest.TestCase):
         self.assertIn("要求 3 注，實際 1 注", warning)
         self.assertIn("已證明無解", warning)
         self.assertIn("已證明這是上限", warning)
+        self.assertNotIn(BUSY_NOTE, [i.value for i in app.info])  # not a time matter
         self.assertNotIn("maximum", warning)
         order = list(walk(app.main))
         first = next(i for i, n in enumerate(order)
@@ -353,8 +354,9 @@ class AppTestCase(unittest.TestCase):
                 app.radio(key="w_page").set_value(page).run()
                 self.assert_clean(app)
                 self.assert_footer(app)
-                self.assertTrue(all(i.value.startswith(NO_DATA) for i in app.info))
-                self.assertTrue(app.info)
+                info = [i.value for i in app.info if i.value != BETA_NOTICE]
+                self.assertTrue(info)
+                self.assertTrue(all(x.startswith(NOT_ENABLED) for x in info))
                 self.assertEqual(ticket_lines(app), [])
                 self.assertEqual(len(app.dataframe) + len(app.table), 0)
 
