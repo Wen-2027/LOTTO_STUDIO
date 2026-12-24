@@ -3,12 +3,16 @@
 A candidate set is a list of seven uint64 mask arrays, bucket k holding the
 combinations with k neighbour numbers, so every member of bucket k has weight
 (1+beta)**k and no per-row weight array is needed.
+
+Candidate arrays are never copied to remove a ticket: each search level keeps a
+sorted list of excluded indices per bucket and samples around them.
 """
 from __future__ import annotations
 
 import time
+from bisect import insort
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Mapping, Sequence
 
 import numpy as np
 
@@ -18,8 +22,10 @@ from .context import Context
 from .filters import build_predicate
 
 Candidates = list[np.ndarray]
+Excluded = list[list[int]]        # per bucket, sorted indices
 BUCKETS = 7
 FIRST_RESTART_BUDGET = 64
+FILTER_BLOCK = 1 << 16             # rows per step, caps temporary memory
 
 
 class LimitHit(Exception):
@@ -71,14 +77,40 @@ def size(candidates: Candidates) -> int:
     return sum(len(a) for a in candidates)
 
 
-def _pick(candidates: Candidates, factor: float, rng: np.random.Generator) -> tuple[int, int]:
-    """Draw (bucket, index) with probability proportional to the bucket weight."""
-    weights = np.array([len(a) * factor**k for k, a in enumerate(candidates)])
-    cumulative = np.cumsum(weights)
+def nth_free(rank: int, excluded: Sequence[int]) -> int:
+    """Index of the rank-th (0-based) position not listed in the sorted `excluded`."""
+    lo, hi = 0, len(excluded)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if excluded[mid] - mid <= rank:
+            lo = mid + 1
+        else:
+            hi = mid
+    return rank + lo
+
+
+def _pick(candidates: Candidates, excluded: Excluded, factor: float,
+          rng: np.random.Generator) -> tuple[int, int]:
+    """Draw (bucket, index) among non-excluded rows, proportional to bucket weight."""
+    free = [len(a) - len(e) for a, e in zip(candidates, excluded)]
+    cumulative = np.cumsum(np.array([c * factor**k for k, c in enumerate(free)]))
     k = int(np.searchsorted(cumulative, rng.random() * cumulative[-1], side="right"))
-    if k >= BUCKETS or not len(candidates[k]):  # float edge: fall back to last non-empty
-        k = max(i for i, a in enumerate(candidates) if len(a))
-    return k, int(rng.integers(len(candidates[k])))
+    if k >= BUCKETS or not free[k]:  # float edge: fall back to last non-empty
+        k = max(i for i, c in enumerate(free) if c)
+    return k, nth_free(int(rng.integers(free[k])), excluded[k])
+
+
+def _disjoint_from(candidates: Candidates, excluded: Excluded, mask: np.uint64) -> Candidates:
+    """Rows sharing no number with `mask`, minus the excluded ones."""
+    child: Candidates = []
+    for a, skip in zip(candidates, excluded):
+        keep = np.empty(len(a), dtype=bool)
+        for start in range(0, len(a), FILTER_BLOCK):
+            stop = start + FILTER_BLOCK
+            keep[start:stop] = (a[start:stop] & mask) == 0
+        keep[skip] = False
+        child.append(a[keep])
+    return child
 
 
 @dataclass
@@ -96,6 +128,8 @@ class Search:
 
         Raises LimitHit when node_limit / time_limit_ms stops the search first.
         """
+        if not self.disjoint:
+            return self._without_replacement(full)
         budget = FIRST_RESTART_BUDGET
         while True:
             self._stop_at = min(self.node_limit, self.nodes + budget)
@@ -106,39 +140,46 @@ class Search:
                     raise LimitHit("node_limit") from None
                 budget *= 2
 
+    def _without_replacement(self, full: Candidates) -> list[int] | None:
+        """H4 off: any m distinct rows are a solution, so no backtracking is needed."""
+        if size(full) < self.m:
+            return None
+        excluded: Excluded = [[] for _ in full]
+        out: list[int] = []
+        while len(out) < self.m:
+            if self.nodes >= self.node_limit:
+                raise LimitHit("node_limit")
+            check_deadline(self.deadline)
+            self.nodes += 1
+            k, i = _pick(full, excluded, self.factor, self.rng)
+            insort(excluded[k], i)
+            out.append(int(full[k][i]))
+        return out
+
     def _descend(self, candidates: Candidates, remaining: int) -> list[int] | None:
-        while self._can_hold(candidates, remaining):
+        excluded: Excluded = [[] for _ in candidates]
+        while self._can_hold(candidates, excluded, remaining):
             if self.nodes >= self._stop_at:
                 raise _Restart
             check_deadline(self.deadline)
             self.nodes += 1
-            k, i = _pick(candidates, self.factor, self.rng)
+            k, i = _pick(candidates, excluded, self.factor, self.rng)
             mask = candidates[k][i]
             if remaining == 1:
                 return [int(mask)]
-            if self.disjoint:
-                child = [a[(a & mask) == 0] for a in candidates]
-            else:
-                child = self._without(candidates, k, i)
-            rest = self._descend(child, remaining - 1)
+            rest = self._descend(_disjoint_from(candidates, excluded, mask), remaining - 1)
             if rest is not None:
                 return [int(mask), *rest]
-            del child  # free before copying, to cap peak memory
             # no solution contains this ticket: exclude it (keeps the search complete)
-            candidates = self._without(candidates, k, i)
+            insort(excluded[k], i)
         return None
 
     @staticmethod
-    def _without(candidates: Candidates, k: int, i: int) -> Candidates:
-        out = list(candidates)
-        out[k] = np.delete(out[k], i)
-        return out
-
-    def _can_hold(self, candidates: Candidates, remaining: int) -> bool:
+    def _can_hold(candidates: Candidates, excluded: Excluded, remaining: int) -> bool:
         """Necessary condition only, so pruning never discards a solution."""
-        if size(candidates) < remaining:
+        if size(candidates) - sum(map(len, excluded)) < remaining:
             return False
-        if not self.disjoint or remaining == 1:
+        if remaining == 1:
             return True
         union = 0
         for a in candidates:

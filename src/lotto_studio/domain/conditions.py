@@ -42,7 +42,8 @@ def as_bool(value: Any, name: str) -> bool:
 
 
 def as_float(value: Any, lo: float, hi: float, name: str) -> float:
-    if type(value) not in (int, float) or not math.isfinite(value) or not lo <= value <= hi:
+    # range first: math.isfinite overflows on huge ints; NaN fails the comparison
+    if type(value) not in (int, float) or not lo <= value <= hi or not math.isfinite(value):
         raise RequestError(f"{name} must be a number in [{lo}, {hi}]")
     return float(value)
 

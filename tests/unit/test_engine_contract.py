@@ -40,9 +40,16 @@ class InvalidRequestTest(unittest.TestCase):
             {**base, "history": [{**draw, "period": "a,b"}]},
             {**base, "history": [{**draw, "extra": 9}]},
             {**base, "history": [{**draw, "main": [1, 2, 3]}]},
+            {**base, "conditions": {"S01": {"params": {"beta": 10**400}}}},
+            {**base, "conditions": {"S01": {"params": {"beta": -(10**400)}}}},
+            {**base, "history": [{**draw, "period": "9" * 5000}]},
+            {**base, "history": [{**draw, "period": "x" * 33}]},
+            {**base, "history": [{**draw, "period": "\ud800"}]},
+            {**base, "history": [{**draw, "date": "1" * 5000}]},
+            {**base, 10**5000: 1}, {**base, "mode": []}, {**base, "game": {}},
         ]
-        for payload in bad:
-            with self.subTest(payload=str(payload)[:90]):
+        for index, payload in enumerate(bad):
+            with self.subTest(index=index):
                 response = generate(payload)
                 self.assertEqual(response.status.value, "INVALID_REQUEST")
                 self.assertEqual(response.tickets, [])

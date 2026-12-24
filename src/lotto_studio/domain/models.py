@@ -18,6 +18,7 @@ __all__ = ["Status", "Draw", "Request", "Ticket", "RelaxationEntry", "Diagnostic
 DEFAULT_NODE_LIMIT = 2_000_000
 DEFAULT_TIME_LIMIT_MS = 30_000
 MAX_TICKETS_WITHOUT_H4 = 50
+MAX_PERIOD_LENGTH = 32
 _REQUEST_KEYS = frozenset({
     "game", "m", "mode", "conditions", "h4_disjoint", "h6_second_disjoint", "seed",
     "history", "previous_draw", "node_limit", "time_limit_ms",
@@ -148,9 +149,9 @@ def _draw(game: GameSpec, raw: Any, index: int) -> Draw:
     if not isinstance(raw, Mapping) or set(raw) != {"period", "date", "main", "extra"}:
         raise RequestError(f"{name}: keys must be period, date, main, extra")
     period, day, extra = raw["period"], raw["date"], raw["extra"]
-    if not isinstance(period, str) or not period or any(c in period for c in ",\r\n") \
+    if not isinstance(period, str) or not 0 < len(period) <= MAX_PERIOD_LENGTH or any(c in period for c in ",\r\n") \
             or not period.isprintable():
-        raise RequestError(f"{name}.period must be a non-empty single-line string without commas")
+        raise RequestError(f"{name}.period must be 1-32 printable characters without commas")
     if not isinstance(day, str) or not _DATE.fullmatch(day):
         raise RequestError(f"{name}.date must be YYYY-MM-DD")
     try:
@@ -171,7 +172,7 @@ def parse_request(payload: Any) -> Request:
         raise RequestError("request must be an object")
     unknown = set(payload) - _REQUEST_KEYS
     if unknown:
-        raise RequestError(f"unknown request fields: {sorted(map(str, unknown))}")
+        raise RequestError(f"{len(unknown)} unknown request field(s)")
     code = payload.get("game")
     if not isinstance(code, str) or code not in GAMES:
         raise RequestError('game must be "L" or "P"')
@@ -182,7 +183,7 @@ def parse_request(payload: Any) -> Request:
     if not h4 and m > MAX_TICKETS_WITHOUT_H4:
         raise RequestError(f"m must be <= {MAX_TICKETS_WITHOUT_H4} when h4_disjoint is off")
     mode = payload.get("mode", "strict")
-    if mode not in ("strict", "auto_relax"):
+    if not isinstance(mode, str) or mode not in ("strict", "auto_relax"):
         raise RequestError('mode must be "strict" or "auto_relax"')
 
     raw_conditions = payload.get("conditions", {})

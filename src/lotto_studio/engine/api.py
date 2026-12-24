@@ -18,7 +18,7 @@ from .relax import DEFAULT_RELAX_SEQUENCE, RelaxRule, relaxation_steps
 from .sampler import LimitHit, Search, build_candidates, check_deadline, size
 from .verify import verify_tickets
 
-RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-1"
+RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-2"
 # One generation at a time per process keeps memory bounded (690 MB cloud floor).
 _MEMORY_LOCK = threading.Lock()
 
@@ -28,9 +28,10 @@ def generate(payload: Mapping[str, Any],
     """Produce tickets for a SPEC 5.1 request. Never raises on bad input."""
     try:
         request = parse_request(payload)
-    except RequestError as exc:
+    except (RequestError, ValueError, TypeError, OverflowError, RecursionError) as exc:
         response = Response(Status.INVALID_REQUEST, rng_version=RNG_VERSION)
-        response.diagnostics.messages.append(str(exc))
+        reason = str(exc) if isinstance(exc, RequestError) else f"malformed: {type(exc).__name__}"
+        response.diagnostics.messages.append(reason)
         return response
 
     response = Response(
@@ -51,12 +52,14 @@ def generate(payload: Mapping[str, Any],
         response.diagnostics.messages += gaps
         return response
 
+    # one deadline for the whole request, including the wait for the lock
+    deadline = time.monotonic() + request.time_limit_ms / 1000
     if not _MEMORY_LOCK.acquire(timeout=request.time_limit_ms / 1000):
         response.diagnostics.limit_hit = "time_limit_ms"
         response.diagnostics.messages.append("engine busy with another request")
         return response
     try:
-        _solve_with_relaxation(request, response, relax_sequence)
+        _solve_with_relaxation(request, response, relax_sequence, deadline)
     except MemoryError:
         response.status, response.tickets = Status.UNKNOWN, []
         response.diagnostics.messages.append("out of memory")
@@ -66,8 +69,7 @@ def generate(payload: Mapping[str, Any],
 
 
 def _solve_with_relaxation(request: Request, response: Response,
-                           relax_sequence: Sequence[RelaxRule]) -> None:
-    deadline = time.monotonic() + request.time_limit_ms / 1000
+                           relax_sequence: Sequence[RelaxRule], deadline: float) -> None:
     ctx = build_context(request)
     if request.conditions["S07"].enabled and ctx.never_seen:
         response.diagnostics.messages.append(f"never_seen: {list(ctx.never_seen)}")
