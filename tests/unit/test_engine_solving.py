@@ -260,14 +260,19 @@ class RelaxTest(SolvingCase):
         response = self.check_partial({"game": "P", "m": 6, "conditions": conditions}, 4)
         self.assertEqual(response.applied_conditions["S05"].params["big"], (4, 5, 6))
         self.assertTrue(response.applied_conditions["S05"].enabled)
-        self.assertEqual({e.condition for e in response.relaxation_log}, {"S04"})
+        # the lock caps the count at 4, which needs no relaxation of S04 at all
+        self.assertEqual((response.relaxation_log, response.applied_conditions["S04"].params["c"]),
+                         ([], 2))
 
     def test_suspended_conditions_stay_out_of_the_log(self) -> None:
-        conditions = {"S05": {"locked": True, "params": {"big": [4, 5, 6]}}}
+        conditions = {"S05": {"locked": True, "params": {"big": [6]}},
+                      "S03": {"locked": True, "params": {"range": [21, 213]}},
+                      "S11": {"params": {"range": [29, 32]}}}
         response = generate({"game": "P", "m": 6, "seed": 1, "conditions": conditions})
         self.assertEqual(response.status.value, "PARTIAL")
         paused = {s.condition for s in response.suspended}
         self.assertEqual(paused, {"S01", "S06", "S07", "S13", "S14"})
+        self.assertIn("S11", {e.condition for e in response.relaxation_log})
         self.assertFalse(paused & {e.condition for e in response.relaxation_log})
 
     def test_all_conditions_locked_out_of_reach(self) -> None:
@@ -277,6 +282,73 @@ class RelaxTest(SolvingCase):
                              "conditions": conditions})
         self.assertEqual(response.status.value, "PARTIAL", response.diagnostics.messages)
         self.assertLessEqual(len(response.tickets), 3)
+
+
+class LeastRelaxedStageTest(SolvingCase):
+    """A shortfall returns the earliest relaxation stage holding the largest count."""
+
+    # only numbers above 19 are allowed (at most 3 disjoint tickets); no span reaches 29
+    PARTWAY = {"game": "P", "m": 6, "seed": 1, "conditions": locked(only(
+        S05={"big": [6]}, S11={"range": [29, 32]}, S02={"range": [0, 6]},
+        S03={"range": [21, 213]}), "S05")}
+
+    def test_useless_relaxation_is_not_returned(self) -> None:
+        cases = (("L", 8, "S02", {"range": [6, 6]}, 4),
+                 ("L", 8, "S03", {"range": [21, 110]}, 5),
+                 ("P", 6, "S02", {"range": [5, 5]}, 3))
+        for game, m, cid, params, count in cases:
+            with self.subTest(game=game, cid=cid, params=params):
+                payload = {"game": game, "m": m,
+                           "conditions": {cid: {"locked": True, "params": params}}}
+                auto = self.check_partial(payload, count)
+                self.assertEqual(auto.relaxation_log, [])
+                self.assertIsNone(auto.diagnostics.limit_hit)
+                strict = self.check_partial({**payload, "mode": "strict"}, count)
+                self.assertEqual(auto.applied_conditions, strict.applied_conditions)
+                self.assertEqual(auto.diagnostics.feasible_count,
+                                 strict.diagnostics.feasible_count)
+                self.assertEqual(auto.diagnostics.pass_count_by_condition,
+                                 strict.diagnostics.pass_count_by_condition)
+
+    def test_stops_partway_through_the_steps(self) -> None:
+        response = self.check_partial(self.PARTWAY, 3)
+        self.assertEqual([e.condition for e in response.relaxation_log], ["S11"] * 3)
+        self.assertEqual(response.applied_conditions["S11"].params["range"], (14, 37))
+        for cid in ("S11", "S02", "S03"):  # none of the later steps (disabling) is kept
+            self.assertTrue(response.applied_conditions[cid].enabled, cid)
+        self.assertEqual(response.diagnostics.pass_count_by_condition.keys(),
+                         {"S02", "S03", "S05", "S11"})
+        applied = {k: v.to_dict() for k, v in response.applied_conditions.items()}
+        self.assertEqual(response.diagnostics.feasible_count,
+                         generate({**self.PARTWAY, "mode": "strict",
+                                   "conditions": applied}).diagnostics.feasible_count)
+
+    def test_undecided_stages_are_retried_with_a_larger_share(self) -> None:
+        full = self.check_partial(self.PARTWAY, 3)
+        with mock.patch.object(api, "STAGE_NODE_SLICE", 1):
+            sliced = self.check_partial(self.PARTWAY, 3)
+        self.assertEqual((sliced.tickets, sliced.relaxation_log, sliced.diagnostics.limit_hit),
+                         (full.tickets, full.relaxation_log, None))
+        self.assertGreater(sliced.diagnostics.nodes, full.diagnostics.nodes)
+
+    def test_limit_while_looking_for_an_earlier_stage_is_marked(self) -> None:
+        full = self.check_partial(self.PARTWAY, 3)
+        response = self.check_partial(
+            {**self.PARTWAY, "node_limit": full.diagnostics.nodes - 1}, 3)
+        self.assertEqual(response.diagnostics.limit_hit, "node_limit")
+        self.assertIn(f"; stopped by node_limit; {api.EARLIER_STAGE_UNCHECKED}; returned 3 of 6",
+                      response.shortfall_reason)
+        self.assertIn(api.EARLIER_STAGE_UNCHECKED, response.diagnostics.messages)
+        self.assertGreater(len(response.relaxation_log), len(full.relaxation_log))
+        self.assertEqual(response.relaxation_log[:3], full.relaxation_log)
+        self.assertNotIn(api.EARLIER_STAGE_UNCHECKED, full.shortfall_reason)
+
+    def test_no_ticket_at_all_keeps_the_whole_log(self) -> None:
+        conditions = locked(only(S05={"big": [6]}, S03={"range": [21, 21]},
+                                 S02={"range": [3, 3]}), "S05", "S03")
+        response = self.check_infeasible({"game": "P", "m": 2, "conditions": conditions}, 4)
+        self.assertEqual([e.condition for e in response.relaxation_log], ["S02"] * 3)
+        self.assertFalse(response.applied_conditions["S02"].enabled)
 
 
 class MemoryTest(unittest.TestCase):
