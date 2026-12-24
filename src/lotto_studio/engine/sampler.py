@@ -12,7 +12,7 @@ from __future__ import annotations
 import time
 from bisect import insort
 from dataclasses import dataclass
-from typing import Mapping, Sequence
+from typing import Iterator, Mapping, Sequence
 
 import numpy as np
 
@@ -43,15 +43,16 @@ def check_deadline(deadline: float) -> None:
         raise LimitHit("time_limit_ms")
 
 
-def build_candidates(conditions: Mapping[str, Condition], ctx: Context,
-                     deadline: float) -> tuple[Candidates, dict[str, int]]:
-    """Enumerate C(n,6); return F (bucketed) and the per-condition pass counts."""
+def iter_filtered(conditions: Mapping[str, Condition], ctx: Context, deadline: float,
+                  counts: dict[str, int]) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """Enumerate C(n,6) in chunks as (chunk, rows passing all enabled filters).
+
+    `counts` receives, per enabled filter, the rows passing that filter alone.
+    S01 only re-weights, so it has no filter and no count.
+    """
     active = [(cid, build_predicate(cid, c, ctx)) for cid, c in conditions.items()
               if c.enabled and cid != "S01"]
-    counts = {cid: 0 for cid, _ in active}
-    weighted = conditions["S01"].enabled
-    neighbour_mask = np.uint64(sum(1 << (int(x) - 1) for x in np.flatnonzero(ctx.neighbours)))
-    parts: list[list[np.ndarray]] = [[] for _ in range(BUCKETS)]
+    counts.update((cid, 0) for cid, _ in active)
     for chunk in iter_chunks(ctx.n):
         check_deadline(deadline)
         keep = np.ones(len(chunk), dtype=bool)
@@ -59,6 +60,17 @@ def build_candidates(conditions: Mapping[str, Condition], ctx: Context,
             passed = predicate(chunk)
             counts[cid] += int(np.count_nonzero(passed))
             keep &= passed
+        yield chunk, keep
+
+
+def build_candidates(conditions: Mapping[str, Condition], ctx: Context,
+                     deadline: float) -> tuple[Candidates, dict[str, int]]:
+    """Enumerate C(n,6); return F (bucketed) and the per-condition pass counts."""
+    counts: dict[str, int] = {}
+    weighted = conditions["S01"].enabled
+    neighbour_mask = np.uint64(sum(1 << (int(x) - 1) for x in np.flatnonzero(ctx.neighbours)))
+    parts: list[list[np.ndarray]] = [[] for _ in range(BUCKETS)]
+    for chunk, keep in iter_filtered(conditions, ctx, deadline, counts):
         masks = to_masks(chunk[keep])
         if not weighted:
             parts[0].append(masks)

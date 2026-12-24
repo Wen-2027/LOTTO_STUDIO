@@ -4,23 +4,30 @@ from __future__ import annotations
 import secrets
 import threading
 import time
+from math import comb
 from typing import Any, Mapping, Sequence
 
 import numpy as np
 
 from ..domain.conditions import Condition
-from ..domain.models import (RelaxationEntry, Request, RequestError, Response, Status,
-                             Ticket, history_hash, parse_request)
+from ..domain.games import PICK
+from ..domain.models import (PassCounts, RelaxationEntry, Request, RequestError, Response,
+                             Status, Ticket, history_hash, parse_request)
 from .combos import from_mask
 from .context import Context, build_context, data_gaps
 from .proofs import proof_capacity, proof_counting, proof_sum
 from .relax import DEFAULT_RELAX_SEQUENCE, RelaxRule, relaxation_steps
-from .sampler import LimitHit, Search, build_candidates, check_deadline, size
+from .sampler import LimitHit, Search, build_candidates, check_deadline, iter_filtered, size
 from .verify import verify_tickets
 
 RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-2"
+_PARSE_ERRORS = (RequestError, ValueError, TypeError, OverflowError, RecursionError)
 # One generation at a time per process keeps memory bounded (690 MB cloud floor).
 _MEMORY_LOCK = threading.Lock()
+
+
+def _parse_reason(exc: Exception) -> str:
+    return str(exc) if isinstance(exc, RequestError) else f"malformed: {type(exc).__name__}"
 
 
 def generate(payload: Mapping[str, Any],
@@ -28,10 +35,9 @@ def generate(payload: Mapping[str, Any],
     """Produce tickets for a SPEC 5.1 request. Never raises on bad input."""
     try:
         request = parse_request(payload)
-    except (RequestError, ValueError, TypeError, OverflowError, RecursionError) as exc:
+    except _PARSE_ERRORS as exc:
         response = Response(Status.INVALID_REQUEST, rng_version=RNG_VERSION)
-        reason = str(exc) if isinstance(exc, RequestError) else f"malformed: {type(exc).__name__}"
-        response.diagnostics.messages.append(reason)
+        response.diagnostics.messages.append(_parse_reason(exc))
         return response
 
     response = Response(
@@ -66,6 +72,37 @@ def generate(payload: Mapping[str, Any],
     finally:
         _MEMORY_LOCK.release()
     return response
+
+
+def count_passes(payload: Mapping[str, Any]) -> PassCounts:
+    """Exact pass counts for a generate() payload. Never raises on bad input.
+
+    Exhaustive (no sampling) and deterministic. Counts use the conditions as
+    given: m, mode, seed, H4 / H6 and relaxation play no part. S01 only
+    re-weights, so it is not counted and needs no previous draw here.
+    """
+    try:
+        request = parse_request(payload)
+    except _PARSE_ERRORS as exc:
+        return PassCounts(Status.INVALID_REQUEST, messages=[_parse_reason(exc)])
+    if gaps := [g for g in data_gaps(request) if not g.startswith("S01:")]:
+        return PassCounts(Status.DATA_UNAVAILABLE, messages=gaps)
+
+    deadline = time.monotonic() + request.time_limit_ms / 1000
+    if not _MEMORY_LOCK.acquire(timeout=request.time_limit_ms / 1000):
+        return PassCounts(Status.UNKNOWN, messages=["engine busy with another request"])
+    try:
+        ctx = build_context(request)
+        counts: dict[str, int] = {}
+        joint = sum(int(np.count_nonzero(keep)) for _, keep in
+                    iter_filtered(request.conditions, ctx, deadline, counts))
+    except LimitHit as hit:
+        return PassCounts(Status.UNKNOWN, messages=[f"stopped by {hit.limit}"])
+    except MemoryError:
+        return PassCounts(Status.UNKNOWN, messages=["out of memory"])
+    finally:
+        _MEMORY_LOCK.release()
+    return PassCounts(None, comb(request.game.n, PICK), counts, joint)
 
 
 def _solve_with_relaxation(request: Request, response: Response,
