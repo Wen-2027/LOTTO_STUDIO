@@ -12,7 +12,7 @@ from __future__ import annotations
 import time
 from bisect import insort
 from dataclasses import dataclass, field
-from typing import Iterator, Mapping, Sequence
+from typing import Callable, Iterator, Mapping, Sequence
 
 import numpy as np
 
@@ -212,6 +212,7 @@ class Search:
     deadline: float
     nodes: int = 0                   # starts at the number the request already used
     best: list[int] = field(default_factory=list)  # longest valid set of tickets seen
+    on_node: Callable[[], None] = lambda: None     # called once per search node
 
     def run(self, full: Candidates) -> list[int] | None:
         """Return m masks, or None when the space was exhausted (a proof).
@@ -260,6 +261,7 @@ class Search:
             if self.nodes >= self._stop_at:
                 raise _Restart
             check_deadline(self.deadline)
+            self.on_node()
             self.nodes += 1
             k, i = _pick(candidates, excluded, self.weights, self.rng)
             mask = candidates[k][i]

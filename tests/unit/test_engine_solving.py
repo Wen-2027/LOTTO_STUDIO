@@ -411,6 +411,82 @@ class RefineCapTest(SolvingCase):
         self.assertEqual((first[0].status.value, len(first[0].tickets)), ("PARTIAL", 5))
 
 
+class StepAsideTest(unittest.TestCase):
+    """A long search gives up the process lock so that other requests are served."""
+
+    # eight tickets that all sum to 95: searched until a limit stops it
+    HARD = {"game": "L", "m": 8, "mode": "strict", "seed": 1,
+            "conditions": {"S03": {"locked": True, "params": {"range": [95, 95]}}}}
+
+    def tearDown(self) -> None:
+        self.assertFalse(api._MEMORY_LOCK.locked())
+        self.assertFalse(api._ASIDE_SLOT.locked())
+
+    def test_other_requests_are_served_while_a_long_search_goes_on(self) -> None:
+        stop = threading.Event()
+        real = api._Turn.between_nodes
+        first: list[Response] = []
+        worker = threading.Thread(target=lambda: first.append(generate(self.HARD)))
+
+        def stoppable(turn: object, rows: int) -> None:
+            real(turn, rows)
+            if stop.is_set() and threading.current_thread() is worker:
+                raise LimitHit("time_limit_ms")
+
+        with mock.patch.object(api, "STEP_ASIDE_AFTER_S", 0.2), \
+                mock.patch.object(api._Turn, "between_nodes", stoppable):
+            worker.start()
+            try:
+                seen = [generate({"game": "L", "m": 5, "seed": 1}) for _ in range(2)]
+                still_searching = worker.is_alive()
+            finally:
+                stop.set()
+                worker.join()
+        self.assertEqual([(r.status.value, len(r.tickets)) for r in seen], [("FEASIBLE", 5)] * 2)
+        self.assertTrue(still_searching)
+        self.assertEqual(first[0].status.value, "PARTIAL")
+
+    def test_stepping_aside_changes_neither_tickets_nor_nodes(self) -> None:
+        payload = {**self.HARD, "node_limit": 3_000}
+        with mock.patch.object(api, "STEP_ASIDE_AFTER_S", 1e9):
+            held = generate(payload)
+        with mock.patch.object(api, "STEP_ASIDE_AFTER_S", 0.0):
+            aside = generate(payload)
+        self.assertEqual(held.diagnostics.limit_hit, "node_limit")
+        for name in ("status", "tickets", "shortfall_reason"):
+            self.assertEqual(getattr(aside, name), getattr(held, name), name)
+        self.assertEqual(aside.diagnostics.nodes, held.diagnostics.nodes)
+
+    def test_a_large_candidate_set_keeps_the_lock(self) -> None:
+        real = api._Turn.between_nodes
+        held: list[bool] = []
+
+        def watch(turn: object, rows: int) -> None:
+            real(turn, rows)
+            held.append(api._MEMORY_LOCK.locked())
+
+        with mock.patch.object(api, "STEP_ASIDE_AFTER_S", 0.0), \
+                mock.patch.object(api, "STEP_ASIDE_MAX_ROWS", 0), \
+                mock.patch.object(api._Turn, "between_nodes", watch):
+            generate({**self.HARD, "node_limit": 50})
+        self.assertTrue(held and all(held))
+
+    def test_only_one_search_runs_beside_the_holder(self) -> None:
+        first, second = api._Turn(), api._Turn()
+        soon = time.monotonic() + 5
+        with mock.patch.object(api, "STEP_ASIDE_AFTER_S", 0.0):
+            self.assertTrue(first.lock(soon))
+            first.between_nodes(1)
+            self.assertEqual((first.locked, first.aside), (False, True))
+            self.assertTrue(second.lock(soon))
+            second.between_nodes(1)
+            self.assertEqual((second.locked, second.aside), (True, False))
+            self.assertFalse(first.lock(time.monotonic() - 1))  # cannot build meanwhile
+            second.close()
+            self.assertTrue(first.lock(soon))
+            first.close()
+
+
 class MemoryTest(unittest.TestCase):
     """Removing tickets must not copy candidate arrays (abstract masks only)."""
 
