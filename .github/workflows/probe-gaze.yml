@@ -1,0 +1,19 @@
+# 一次性可達性測試：只讀開放授權之 72921 索引，不下載開獎檔。分支不併入。
+name: probe-gaze
+on:
+  push:
+    branches: [claude/probe-gaze]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read official index once
+        run: |
+          code=$(curl -sS --max-time 90 -o index.csv -w '%{http_code}' 'https://gaze.nta.gov.tw/dntmb/OpenData/csvDw?ntaCode=D423F') || { echo "curl failed: $?"; exit 1; }
+          echo "HTTP $code, $(wc -c < index.csv) bytes, $(wc -l < index.csv) lines"
+          test "$code" = 200
+          echo "資料來源：財政部國庫署「公益彩券開獎號碼及各獎項彩金相關資料」（政府資料開放授權條款第1版 https://data.gov.tw/license）"
+          head -c 6000 index.csv
