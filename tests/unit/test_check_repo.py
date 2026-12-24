@@ -158,7 +158,7 @@ class GateTest(unittest.TestCase):
         self.assertEqual(self.check("ok.md", b"```\n[a](missing.md)\n```\n[b](#c)\n"), [])
 
     def test_limits_and_encoding(self) -> None:
-        self.assertTrue(self.check("CHECKPOINT.md", b"x\n" * 61))
+        self.assertTrue(self.check("CHECKPOINT.md", b"x\n" * 121))
         self.assertTrue(self.check("big.md", b"x" * 200_001))
         self.assertTrue(self.check("bin.md", b"\xff\xfe"))
         self.assertEqual(self.check("empty.md", b""), [])

@@ -14,6 +14,8 @@
 | L-A07 | 獨立稽核、品質驗收 | 只寫稽核結論 | 修改受驗內容 | 每個 PR | 獨立會話 |
 | L-A08 | Streamlit Cloud 部署、GitHub Actions 排程 | 部署與 workflow | 新增付費資源 | S5 | 子代理 |
 
+里程碑主責（[D-040](DECISION_LOG.md)）：M0 L-A01；M1 L-A06；M2 L-A02；M3、M5 L-A03；M4 L-A05；M6 L-A08、L-A02；M7、M8 L-A04。L-A07 稽核全部里程碑。實際派工以 CHECKPOINT 為準。
+
 L-A07 由只取得 PR 與 SHA 的獨立雲端會話擔任，不得以施工會話內的子代理替代。
 L-A08 依 [D-007](DECISION_LOG.md) 由 Windows／NAS 部署改為雲端部署。
 子代理記憶僅限單次任務；長期記憶一律落在 Repository 與 Issue。

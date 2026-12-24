@@ -22,7 +22,7 @@ LINE_LIMITS: dict[str, int] = {
     "BLUEPRINT.md": 150,
     "ARCHITECTURE.md": 250,
     "UI_UX.md": 200,
-    "CHECKPOINT.md": 60,
+    "CHECKPOINT.md": 120,  # D-040: the full task pool lives here
     "DECISION_LOG.md": 300,
 }
 REQUIRED: tuple[str, ...] = (

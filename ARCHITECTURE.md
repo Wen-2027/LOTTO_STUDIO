@@ -3,7 +3,7 @@
 > 狀態：工程草案，介面契約見 [SPEC](SPEC.md) v1.3。
 
 ## 1. 模組
-依賴單向：`ui → engine / backtest / stats → data → domain`。UI 不含業務邏輯。
+依賴單向：`ui → engine / backtest / stats → data → domain`；另 `backtest → engine`。UI 不含業務邏輯。
 套件根 `src/lotto_studio/`；`data/` 不入庫。
 
 | 模組 | `next` 現況（2026-12-24）與 v1.3 差額 |
@@ -11,8 +11,8 @@
 | engine、domain | v1.2 範圍已實作；v1.3 為 engine-3 |
 | ui | 選號頁等 v1.2 範圍已實作；v1.3 項目見 [UI_UX](UI_UX.md) |
 | data（含 `scripts/data_cli.py`） | 含 `single_source`、衝突隔離、版本化開獎日程（登記表空白）與區段切分（SPEC 第 8 節）；索引已解析，未以真實開獎檔驗證 |
-| stats | `stats/extra.py` 特別號／第二區統計（SPEC 4.1）已實作；其餘統計未完成 |
-| backtest | 未完成 |
+| stats | 主號統計與特別號／第二區統計（SPEC 4.1）純函式已實作；主號統計未接 UI |
+| backtest | 走步與隨機對照純函式已實作；未以真實資料回測、未接 UI |
 
 目前鎖定相依見 [requirements.txt](requirements.txt)。
 
@@ -77,7 +77,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 更新排程（D-035，SPEC 8.5；尚未實作）：優先 GitHub Actions，`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/main/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-24 實讀），另加 `workflow_dispatch` 供手動更新與補抓。
 - 啟用前置：①官方開獎時間出處 ②資料保存位置 ③來源更新及時性實測 ④workflow 併入 `main`。
-- 保存位置（正式版前裁示）：公開庫不得保存開獎資料（D-031）。候選：私有庫保存並執行（GitHub Free 每月含 $12 額度，約 2,000 分鐘 Linux；無付款方式時用盡即停，不扣款）；或取得再散布書面同意後公開保存；或只在本機執行。
+- 保存位置（正式版前裁示）：公開庫不得保存開獎資料（D-031）。候選（私有庫方案涉第三方雲端與部署，現行 D-031 紀錄不涵蓋，須 L-A00 裁示，見 [#39](https://github.com/Wen-2027/LOTTO_STUDIO/issues/39)）：私有庫保存並執行（GitHub Free 每月含 $12 額度，約 2,000 分鐘 Linux；無付款方式時用盡即停，不扣款）；或取得再散布書面同意後公開保存；或只在本機執行。
 - 公開 APP 顯示開獎號碼屬散布，未取得同意前不得顯示，即使資料已自動更新。以下出自 GitHub 官方文件原始碼（L-A08 於 2026-12-24 實讀）：
 - 公開庫標準 runner 免費（[billing](https://github.com/github/docs/blob/4810584f/content/billing/concepts/product-billing/github-actions.md)）。
 - 排程只跑預設分支（目前 `main`）；公開庫 60 天無活動自動停用（[events](https://github.com/github/docs/blob/4810584f/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md)）。

@@ -41,6 +41,9 @@
 | D-035 | Owner 2026-12-24 | 正式運作之自動資料更新：各彩種官方開獎時間後 4 小時、`Asia/Taipei`，支援加開、延期、停開；保留手動更新與缺期補抓；優先免費 GitHub Actions；納入規格與部署架構，不阻塞目前工程與 Beta；現行取得與重試不變（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8028428223)） |
 | D-036 | L-A00（Owner 轉達，2026-12-24） | D-034／D-035 不再等待相同裁示；授權範圍內技術問題由 L-A04 自主處理並協調子 Agent；清查過期阻塞；優先 Beta 前置與終驗證據；歷史資料不足不得阻塞已驗收功能之 Beta；待裁示事項集中列出（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8029348104)） |
 | D-037 | L-A00（Owner 轉達，2026-12-24） | 補充研究永久資料儲存（NAS、免費私人雲端、Community Cloud 安全讀取、Actions 4 小時更新與持久化、資料分層與備份、第三方雲端授權）；優先既有設備與免費資源，不開 NAS 危險連接埠、不影響 STOCK_FUND、不付費；交 L-A00 審核；不阻塞 Beta（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8031214319)） |
+| D-038 | L-A00（Owner 轉達，2026-12-24） | 定時（每小時）＋事件雙觸發自主續工；單項阻塞不停工；保留獨立稽核、發布與 Owner 閘門；中斷後由 CHECKPOINT 恢復；須實測；巡檢與資料更新排程獨立（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8031530366)） |
+| D-039 | L-A00（Owner 轉達，2026-12-24） | 巡檢續工 v2.0：互斥與防重複派工、心跳不以 ACK 代替、通知標記保留歷史、優先級、立即循環、完成附證據、不支援者明確標示、Beta 優先（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8031642667)） |
+| D-040 | L-A00（Owner 轉達，2026-12-24） | 建立 M0～M8 路線圖與完整任務池（BLUEPRINT、CHECKPOINT），未滿足依賴標等待前置；優先級 P0～P4；Beta 與歷史資料工作不等規劃完成（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8031642942)） |
 
 D-007 取代初始化指令中「支援 Windows、NAS」作為必要部署目標的要求。
 

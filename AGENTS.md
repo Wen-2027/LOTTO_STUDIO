@@ -3,7 +3,7 @@
 本檔只是啟動索引，不是另一份治理或授權。
 
 ## 開工必讀
-`main` 尚未發布治理文件前，一律先切到 `next`。
+`main` 尚未發布治理文件前，一律先切到 `next`。接手時另查開啟中 PR 分支上的 CHECKPOINT：它可能較新，但尚未稽核。
 
 1. [CONSTITUTION](CONSTITUTION.md)
 2. [CHECKPOINT](CHECKPOINT.md)（目前狀態與任務池）
