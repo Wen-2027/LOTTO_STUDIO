@@ -26,6 +26,7 @@ from ..domain.games import GAMES, PICK
 from ..domain.models import Draw, Status, Ticket, history_hash
 from ..domain.prizes import PrizeTable, prize_table
 from ..engine import generate
+from ..engine.api import EARLIER_STAGE_UNCHECKED
 
 Strategy = Callable[[tuple[Draw, ...], str], Sequence[Ticket]]
 Resolver = Callable[[str, str], "PrizeTable | None"]
@@ -46,6 +47,7 @@ class PeriodResult:
     ranks: tuple[int, ...] | None          # prize tier per ticket; None: not gradable
     table: PrizeTable | None               # verified tier table of this period, if any
     time_limited: bool = False             # stopped by the wall clock: not reproducible
+    refine_limited: bool = False           # relax refinement cap: not reproducible either
 
 
 @dataclass
@@ -94,6 +96,11 @@ class Backtest:
         """The strategy reached its time limit: these tickets are not reproducible."""
         return [p.period for p in self.periods if p.time_limited]
 
+    @property
+    def refine_limited_periods(self) -> list[str]:
+        """Looking for fewer relaxation steps reached its own time cap (SPEC 5.2, 5.5)."""
+        return [p.period for p in self.periods if p.refine_limited]
+
 
 def _check_segment(game: str, segment: Sequence[Draw]) -> None:
     spec = GAMES[game]
@@ -139,11 +146,12 @@ def walk_forward(game: str, segment: Sequence[Draw], strategy: Strategy, *, warm
         raise ValueError("need 0 <= warmup < stop <= len(segment)")
 
     result = Backtest(game, history_hash(segment), (segment[0].period, segment[-1].period), warmup)
-    # only EngineStrategy keeps this log; it grows over reuses, so look at each call's growth
+    # only EngineStrategy keeps these logs; they grow over reuses, so look at each call's growth
     limited = getattr(strategy, "time_limited", ())
+    unrefined = getattr(strategy, "refine_limited", ())
     for t in range(warmup, stop):
         draw = segment[t]
-        logged = len(limited)
+        logged, logged_refine = len(limited), len(unrefined)
         tickets = tuple(strategy(segment[:t], draw.period))
         _check_tickets(game, tickets)
         mains = np.array([t_.main for t_ in tickets], dtype=np.int64).reshape(len(tickets), PICK)
@@ -158,7 +166,8 @@ def walk_forward(game: str, segment: Sequence[Draw], strategy: Strategy, *, warm
                 ranks = tuple(table.ranks()[hits, extra.astype(int)].tolist())
         result.periods.append(PeriodResult(
             draw.period, draw.date, tickets, tuple(hits.tolist()),
-            None if extra is None else tuple(extra.tolist()), ranks, table, len(limited) > logged))
+            None if extra is None else tuple(extra.tolist()), ranks, table, len(limited) > logged,
+            len(unrefined) > logged_refine))
     return result
 
 
@@ -193,9 +202,11 @@ def random_strategy(game: str, m: int, seed: int, *, h4_disjoint: bool = True,
 class EngineStrategy:
     """The pick engine with settings fixed in advance, fed only the past draws.
 
-    `statuses` and `time_limited` record how the runs went: a period stopped by the
-    wall clock is not reproducible (SPEC 5.2); raise `time_limit_ms` and bound the
-    search with `node_limit` when that must not happen.
+    `statuses`, `time_limited` and `refine_limited` record how the runs went: a period
+    stopped by the wall clock is not reproducible (SPEC 5.2); raise `time_limit_ms` and
+    bound the search with `node_limit` when that must not happen. In `auto_relax` the
+    search for fewer relaxation steps also has a fixed cap of its own (SPEC 5.5), which
+    these settings cannot raise; periods that reached it are in `refine_limited`.
     """
 
     def __init__(self, settings: Mapping[str, Any]) -> None:
@@ -206,6 +217,7 @@ class EngineStrategy:
         self.settings = dict(settings)
         self.statuses: Counter[str] = Counter()
         self.time_limited: list[str] = []
+        self.refine_limited: list[str] = []
 
     def __call__(self, past: tuple[Draw, ...], period: str) -> list[Ticket]:
         response = generate({
@@ -217,4 +229,9 @@ class EngineStrategy:
         self.statuses[response.status.value] += 1
         if response.diagnostics.limit_hit == "time_limit_ms":
             self.time_limited.append(period)
+        # the engine marks every unconfirmed stage; with no request limit hit, only its
+        # refinement cap can be the reason (a node_limit stop is reproducible)
+        elif (response.diagnostics.limit_hit is None
+              and EARLIER_STAGE_UNCHECKED in response.diagnostics.messages):
+            self.refine_limited.append(period)
         return response.tickets
