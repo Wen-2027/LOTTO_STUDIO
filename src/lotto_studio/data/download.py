@@ -11,11 +11,16 @@ import urllib.parse
 from pathlib import Path
 
 from .archive import read_members
-from .fetch import CDN_HOST, USER_AGENT, AccessDenied, FetchError, Fetcher
+from .fetch import (
+    CDN_HOST, MAX_BYTES, USER_AGENT, AccessDenied, FetchError, Fetcher, check_url)
 from .robots import Robots, RobotsError
 from .store import save_raw
 
 SOURCE_ID = "tlc:72921-linked-zip"
+# The same files handed over by the Owner: origin is claimed, not observed.
+OWNER_SOURCE_ID = "tlc:72921-linked-zip:owner_supplied"
+_ORIGIN_PREFIX = {SOURCE_ID: f"https://{CDN_HOST}/",
+                  OWNER_SOURCE_ID: f"owner_supplied:https://{CDN_HOST}/"}
 MIN_INTERVAL = 5.0
 
 
@@ -43,19 +48,33 @@ def known_origins(data_dir: Path) -> dict[str, str]:
             if (data_dir / "raw" / f"{e['sha256']}.bin").exists()}
 
 
-def read_downloaded(data_dir: Path, sha256: str) -> bytes:
-    """Return a ZIP only if this program downloaded exactly these bytes."""
+def register_owner_supplied(data_dir: Path, raw: bytes, claimed_url: str) -> Path:
+    """Record a ZIP the Owner fetched by hand. Nothing is requested from the site."""
+    check_url(claimed_url)
+    parts = urllib.parse.urlsplit(claimed_url)
+    if parts.hostname != CDN_HOST or not parts.path.endswith(".zip"):
+        raise ValueError("claimed URL must be a yearly ZIP on the official CDN")
+    if len(raw) > MAX_BYTES:
+        raise ValueError(f"file larger than {MAX_BYTES} bytes")
+    read_members(raw)
+    return save_raw(data_dir, raw, OWNER_SOURCE_ID, f"owner_supplied:{claimed_url}",
+                    claimed_url=claimed_url, acquired_by="Owner", platform_download=False)
+
+
+def read_recorded(data_dir: Path, sha256: str) -> tuple[bytes, str]:
+    """Return ``(zip bytes, source id)`` only for a recorded download or registration."""
     manifest = data_dir / "manifest.jsonl"
     lines = manifest.read_text("utf-8").splitlines() if manifest.exists() else []
-    bound = any(e["sha256"] == sha256 and e["source_id"] == SOURCE_ID
-                and e["origin"].startswith(f"https://{CDN_HOST}/")
-                for e in (json.loads(line) for line in lines if line))
-    if not bound:
-        raise ValueError(f"no download record for sha256 {sha256}")
+    found = {e["source_id"] for e in (json.loads(line) for line in lines if line)
+             if e["sha256"] == sha256 and e["source_id"] in _ORIGIN_PREFIX
+             and e["origin"].startswith(_ORIGIN_PREFIX[e["source_id"]])}
+    if not found:
+        raise ValueError(f"no download or registration record for sha256 {sha256}")
     raw = (data_dir / "raw" / f"{sha256}.bin").read_bytes()
     if hashlib.sha256(raw).hexdigest() != sha256:
         raise ValueError("stored file does not match its recorded sha256")
-    return raw
+    # A direct download is stronger evidence than a registration of the same bytes.
+    return raw, SOURCE_ID if SOURCE_ID in found else OWNER_SOURCE_ID
 
 
 def download_years(

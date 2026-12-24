@@ -28,11 +28,13 @@ class Source:
     redistribution_confirmed: bool = False  # repository, UI export, deployment
     download_confirmed: bool = False  # Owner confirmation to fetch the files
     basis: str = ""  # evidence and scope of the two flags
+    origin: str = ""  # ids with the same origin never corroborate each other
 
 
 # Unregistered source ids count as unofficial with no confirmed rights.
 SOURCES: dict[str, Source] = {
     "tlc:72921-linked-zip": Source(
+        origin="tlc:72921",
         official=True,
         analysis_confirmed=True,
         redistribution_confirmed=False,
@@ -41,6 +43,18 @@ SOURCES: dict[str, Source] = {
             "D-029 L-A04 工程推定（僅本機下載、保存、分析），待 Owner 確認。"
             "依據：國庫署 2026-05-25 於 data.gov.tw/dataset/72921 回覆開獎號碼可供下載應用；"
             "未明寫開放授權適用連結檔。原始檔與逐期衍生資料不得入庫、匯出或部署。"
+        ),
+    ),
+    "tlc:72921-linked-zip:owner_supplied": Source(
+        origin="tlc:72921",
+        official=True,
+        analysis_confirmed=True,
+        redistribution_confirmed=False,
+        download_confirmed=False,
+        basis=(
+            "Owner 手動提供，非本程式直接下載：來源網址為宣稱值，未經核實。"
+            "D-029 L-A04 工程推定（僅本機下載、保存、分析），待 Owner 確認。"
+            "原始檔與逐期衍生資料不得入庫、匯出或部署。"
         ),
     ),
 }
@@ -121,9 +135,10 @@ def resolve(observations: pd.DataFrame,
     rights = rest["source_id"].map(
         lambda s: s in sources and sources[s].analysis_confirmed).astype(bool)
     # Only sources with confirmed rights count, both as evidence and as backup.
+    origin = rest["source_id"].map(lambda s: (sources[s].origin if s in sources else "") or s)
     usable = pd.DataFrame({
         "period": keys[~conflict],
-        "source": rest["source_id"].where(rights),
+        "source": origin.where(rights),
         "official": official & rights,
     }).groupby("period").agg(source_count=("source", "nunique"), official=("official", "any"))
     clean = rest.drop_duplicates("period", keep="first").join(usable, on="period")
