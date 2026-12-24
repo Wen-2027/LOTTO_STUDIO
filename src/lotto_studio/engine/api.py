@@ -23,16 +23,20 @@ from .sampler import (Candidate, CandidateBuilder, LimitHit, Search, SharedBitma
                       check_deadline, iter_filtered, size)
 from .verify import verify_tickets
 
-RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-3"
+RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-4"
 _PARSE_ERRORS = (RequestError, ValueError, TypeError, OverflowError, RecursionError)
 _SECOND_STREAM = 2  # second zone uses its own stream: independent of the first-zone search
 # added to shortfall_reason when the least relaxed stage could not be confirmed
 EARLIER_STAGE_UNCHECKED = "fewer relaxation steps may also give this many tickets"
 # nodes one stage may use per round while looking for the least relaxed stage
 STAGE_NODE_SLICE, STAGE_SLICE_GROWTH = 4096, 8
-# that search only polishes a result already in hand and holds the process lock meanwhile,
-# so it gets its own wall-clock cap inside the request's budget
-REFINE_TIME_LIMIT_S = 3.0
+# That search only polishes a result already in hand and holds the process lock meanwhile.
+# It is bounded by nodes, so that its answer does not depend on the machine's speed: a
+# stage still undecided with this share is given up.
+STAGE_MAX_SLICE = STAGE_NODE_SLICE * STAGE_SLICE_GROWTH
+# Wall-clock guard: bounds that hold on a slow machine. There the walk can stop earlier
+# than the node shares would, but it never cuts the first probe (no relaxation at all).
+REFINE_TIME_LIMIT_S = 8.0
 # A search still running this long after its request got the lock, over a small
 # enough F, goes on without the lock so that waiting requests are served. Its
 # budget, random stream and search order do not change.
@@ -299,7 +303,7 @@ class _Solver:
         self.chain, self.chain_state = self.found, self.state
         return True
 
-    def _least_relaxed_stage(self) -> None:
+    def _least_relaxed_stage(self) -> bool:
         """Move the result to the first stage that still holds len(self.chain) tickets.
 
         Each step only adds rows to F, so "holds that many tickets" is monotone in the
@@ -308,13 +312,21 @@ class _Solver:
         known to hold them (1, 2, 4 ... steps at a time, bisecting after a miss):
         finding tickets is usually far cheaper than disproving a stage. Every stage
         first gets a small share of the nodes; undecided stages are retried with a
-        larger one. Raises LimitHit when time or nodes end before this is settled.
+        larger one, up to STAGE_MAX_SLICE. Returns False when some stage stays
+        undecided at that share. Raises LimitHit when time or nodes end before this
+        is settled.
+
+        The probe of stage 0 runs under the request's own limits only; the rest also
+        under REFINE_TIME_LIMIT_S. So a slow machine never returns relaxation that
+        stage 0 can do without, as long as the request itself has time for that probe.
         """
         count, high = len(self.chain), self.chain_state.steps  # `high` can hold them
         share = STAGE_NODE_SLICE
+        guard = time.monotonic() + REFINE_TIME_LIMIT_S
         first = self._probe(0, count, share)
         if first:
-            return
+            return True
+        self.deadline = min(self.deadline, guard)
         ruled_out = 1 if first is False else 0       # stages below this cannot
         while ruled_out < high:
             low, step = ruled_out, 1
@@ -329,23 +341,24 @@ class _Solver:
                     ruled_out = low
                 step = max(1, (high - low + 1) // 2)
             share *= STAGE_SLICE_GROWTH
+            if ruled_out < high and share > STAGE_MAX_SLICE:
+                return False
+        return True
 
     def _refine(self) -> tuple[bool, str | None]:
-        """_least_relaxed_stage under its own time cap.
+        """_least_relaxed_stage under its own node shares and time guard.
 
-        Returns (settled, request limit that was hit). Reaching only the cap is not a
-        request limit: diagnostics.limit_hit stays empty.
+        Returns (settled, request limit that was hit). Giving up on its own budget is
+        not a request limit: diagnostics.limit_hit stays empty.
         """
         outer = self.deadline
-        self.deadline = min(outer, time.monotonic() + REFINE_TIME_LIMIT_S)
         try:
-            self._least_relaxed_stage()
+            return self._least_relaxed_stage(), None
         except LimitHit as hit:
             own_cap = hit.limit == "time_limit_ms" and time.monotonic() <= outer
             return False, None if own_cap else hit.limit
         finally:
             self.deadline = outer
-        return True, None
 
     def run(self) -> None:
         request = self.request

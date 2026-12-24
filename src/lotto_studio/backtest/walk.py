@@ -47,7 +47,7 @@ class PeriodResult:
     ranks: tuple[int, ...] | None          # prize tier per ticket; None: not gradable
     table: PrizeTable | None               # verified tier table of this period, if any
     time_limited: bool = False             # stopped by the wall clock: not reproducible
-    refine_limited: bool = False           # relax refinement cap: not reproducible either
+    refine_limited: bool = False           # refinement budget: least steps unconfirmed
 
 
 @dataclass
@@ -98,7 +98,7 @@ class Backtest:
 
     @property
     def refine_limited_periods(self) -> list[str]:
-        """Looking for fewer relaxation steps reached its own time cap (SPEC 5.2, 5.5)."""
+        """Looking for fewer relaxation steps ran out of its own budget (SPEC 5.2, 5.5)."""
         return [p.period for p in self.periods if p.refine_limited]
 
 
@@ -205,8 +205,9 @@ class EngineStrategy:
     `statuses`, `time_limited` and `refine_limited` record how the runs went: a period
     stopped by the wall clock is not reproducible (SPEC 5.2); raise `time_limit_ms` and
     bound the search with `node_limit` when that must not happen. In `auto_relax` the
-    search for fewer relaxation steps also has a fixed cap of its own (SPEC 5.5), which
-    these settings cannot raise; periods that reached it are in `refine_limited`.
+    search for fewer relaxation steps also has a budget of its own (SPEC 5.5: node shares,
+    and a time guard for slow machines), which these settings cannot raise; periods that
+    ran out of it are in `refine_limited`.
 
     One instance keeps the engine's history-independent filter bitmaps between periods
     (at most about 55 MB, released with the instance). It only saves time, which can let
@@ -236,7 +237,7 @@ class EngineStrategy:
         if response.diagnostics.limit_hit == "time_limit_ms":
             self.time_limited.append(period)
         # the engine marks every unconfirmed stage; with no request limit hit, only its
-        # refinement cap can be the reason (a node_limit stop is reproducible)
+        # refinement budget can be the reason (a node_limit stop is reproducible)
         elif (response.diagnostics.limit_hit is None
               and EARLIER_STAGE_UNCHECKED in response.diagnostics.messages):
             self.refine_limited.append(period)
