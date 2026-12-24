@@ -17,14 +17,14 @@
 第三方雲端處理未獲確認（D-043 第 3 點）：工程容器內的真實資料已停止使用、未再傳輸，保留或刪除待裁示。
 
 ## 任務池（唯一）
-任務 T-01～T-69 共 69 號（T-05 併入、T-49 依 D-043 取消，有效 67）：DONE 32、LEASED 3、REVIEW 3、READY 1、WAIT 17、BLOCKED 11。
+任務 T-01～T-69 共 69 號（T-05 併入、T-49 依 D-043 取消，有效 67）：DONE 32、LEASED 2、REVIEW 4、READY 1、WAIT 17、BLOCKED 11。
 
 | ID | M | P | 任務 | 角色 | 狀態 | 依賴／解除條件 | 可寫範圍 | 驗收／證據 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | T-08 | M0 | P1 | L-A00 驗收 SPEC 八項與治理文件；Owner 確認 CONSTITUTION | L-A00、Owner | BLOCKED | 解除：簽核留言；證據包 [#37](https://github.com/Wen-2027/LOTTO_STUDIO/issues/37) | Issue | 簽核留言 |
 | T-02 | M0 | P4 | L-A00 GitHub 雙向通訊核證 | L-A00 | BLOCKED | 解除：L-A00 以 GitHub 回覆；現由 Owner 轉達 | Issue | 回覆含讀到的 SHA |
 | T-29 | M7 | P1 | 建立 Streamlit 正式 APP（步驟 [#37](https://github.com/Wen-2027/LOTTO_STUDIO/issues/37)） | Owner | WAIT | T-60（發布版本進 `main` 後才通知 Owner） | Streamlit 帳號 | 公開網址 |
-| T-66 | M1 | P1 | 內部 Beta 實測：選號、360px、手機、記憶體、冷啟動、併發、回復（[#53](https://github.com/Wen-2027/LOTTO_STUDIO/issues/53)） | L-A08 | LEASED | 施工中 | Issue | 實測紀錄與截圖；L-A07 |
+| T-66 | M1 | P1 | 內部 Beta 實測：選號、360px、手機、記憶體、冷啟動、併發、回復（[#53](https://github.com/Wen-2027/LOTTO_STUDIO/issues/53)） | L-A08 | REVIEW | 實測已交付（[結果](https://github.com/Wen-2027/LOTTO_STUDIO/issues/53#issuecomment-8034423577)），本批稽核 | Issue | 實測紀錄與截圖；L-A07 |
 | T-35 | M7 | P0 | 正式發布雲端實測：兩彩種選號、360px、手機、記憶體、冷啟動；通過才算正式交付 | L-A04、L-A08 | WAIT | T-29 | Issue | 實測紀錄與截圖 |
 | T-10 | M2 | P0 | 歷史資料取得（[#9](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9)，D-027、D-031） | L-A02 | BLOCKED | 解除：補 101～103、105（T-68）；自動取得仍因 `robots.txt` 503 受阻 | `data/`、`scripts/` | 年度、筆數、授權依據、缺期；L-A07 |
 | T-38 | M2 | P0 | 首批真實資料解析、欄位對應、健康報告 | L-A02 | REVIEW | #57 稽核 P2 已修，本批稽核；真實健康數字未經獨立驗證（資料處置待裁示） | `data/` | G-DATA（SPEC 8.3）；L-A07 |
@@ -62,7 +62,6 @@
 
 | ID | 鎖／代次 | 租約到期（UTC） | 心跳 | 修復 |
 |---|---|---|---|---|
-| T-66 | `claude/lock-T-66-g1` | 14:52 | 派工 | 0 |
 | T-67 | `claude/lock-T-67-g1` | 14:52 | 派工 | 0 |
 | T-40 | `claude/lock-T-40-g1` | 14:53 | 派工 | 0 |
 
