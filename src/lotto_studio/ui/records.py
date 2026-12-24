@@ -13,6 +13,7 @@ from typing import Any, Mapping, Sequence
 
 from ..domain.games import GAMES, PICK
 from ..domain.models import RequestError, parse_request
+from .messages import translate
 
 MAX_BYTES = 1_000_000  # 與瀏覽器端 1 MB 上限一致
 MAX_ROWS = 1000
@@ -20,7 +21,8 @@ FORMAT = "lotto_studio_records"
 CSV_COLUMNS = ("game", *(f"n{i}" for i in range(1, PICK + 1)), "second", "seed",
                "rng_version", "history_hash", "previous_draw", "previous_source")
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n", "＝", "＋", "－", "＠")
-_SETTING_KEYS = frozenset({"m", "mode", "h4_disjoint", "h6_second_disjoint", "conditions"})
+_SETTING_KEYS = frozenset({"m", "mode", "h4_disjoint", "h6_second_disjoint", "conditions",
+                           "relax_order"})
 _RECORD_KEYS = frozenset({"game", "main", "second", "seed", "rng_version", "history_hash",
                           "previous_draw", "previous_source", "settings"})
 _RNG = re.compile(r"[A-Za-z][A-Za-z0-9._/-]{0,63}")
@@ -122,7 +124,9 @@ def _validate(raw: Mapping[str, Any]) -> Record:
             raise RecordError("settings 欄位不符")
         try:
             parse_request({**settings, "game": game})
-        except (RequestError, ValueError, TypeError, OverflowError, RecursionError) as exc:
+        except RequestError as exc:
+            raise RecordError(f"產生設定不符合目前版本（舊版紀錄不支援匯入）：{translate(str(exc))}") from exc
+        except (ValueError, TypeError, OverflowError, RecursionError) as exc:
             raise RecordError("settings 內容不符合引擎格式") from exc
     record["settings"] = settings
     return record

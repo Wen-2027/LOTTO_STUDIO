@@ -1,14 +1,16 @@
-"""Pages that have no quality-checked data yet: no figures of any kind are shown."""
+"""Pages that have no quality-checked data yet: no sample figures of any kind."""
 from __future__ import annotations
 
 import streamlit as st
 
+from . import stats_view
 from .texts import NO_DATA
 
 
 def statistics() -> None:
     st.header("統計")
     st.info(NO_DATA)
+    stats_view.render()
 
 
 def backtest() -> None:
