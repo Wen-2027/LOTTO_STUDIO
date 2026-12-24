@@ -6,6 +6,7 @@ Missing values stay missing; any invalid row rejects the whole import.
 """
 from __future__ import annotations
 
+import csv
 import hashlib
 import io
 import re
@@ -35,12 +36,33 @@ class DataError(ValueError):
     """Input rejected; nothing should be written."""
 
 
+def _header_width(raw: bytes) -> int:
+    """Column count of the header; rows may only be wider by empty cells.
+
+    Official yearly files pad rows with trailing commas. Left to pandas, wider
+    rows silently become an index and every column shifts.
+    """
+    rows = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""))
+    header = next(rows, [])
+    width = len(header)
+    blank = [i for i, name in enumerate(header) if not name.strip()]
+    for number, row in enumerate(rows, start=2):
+        if any(cell.strip() for cell in row[width:]):
+            raise DataError(f"line {number}: values beyond the {width} header columns")
+        if any(i < len(row) and row[i].strip() for i in blank):
+            raise DataError(f"line {number}: value under a blank header column")
+    return width
+
+
 def read_csv(raw: bytes) -> pd.DataFrame:
     """Read a UTF-8 CSV as strings, keeping empty cells as empty strings."""
     try:
+        width = _header_width(raw)
         return pd.read_csv(io.BytesIO(raw), dtype="string", encoding="utf-8-sig",
-                           keep_default_na=False)
-    except (UnicodeDecodeError, pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
+                           keep_default_na=False, index_col=False,
+                           usecols=range(width) if width else None)
+    except (UnicodeDecodeError, csv.Error, pd.errors.ParserError,
+            pd.errors.EmptyDataError) as exc:
         raise DataError(f"not a readable UTF-8 CSV: {exc}") from exc
 
 
@@ -87,8 +109,14 @@ def normalise(
 
     out = pd.DataFrame(index=frame.index)
     out["game"] = pd.Series(game, index=frame.index, dtype="string")
-    out["period"] = frame[mapping["period"]].astype("string").str.strip()
+    period = frame[mapping["period"]].astype("string").str.strip()
     dates = _dates(frame[mapping["draw_date"]], date_format)
+    # 民國 96～99 年官方檔的期別為 8 碼（年 2 碼），補成 YYY + 6 碼序號。僅限年份與開獎日
+    # 相符者；其他 8 碼（例如缺一碼的壞資料）一律拒收。
+    short = period.str.fullmatch(r"\d{8}", na=False)
+    year_of_draw = (dates.dt.year - 1911).astype("Int64").astype("string")
+    official = short & (period.str[:2] == year_of_draw).fillna(False) & period.str.match(r"9[6-9]", na=False)
+    out["period"] = period.mask(official, "0" + period)
     main = pd.concat([_integers(frame[mapping[m]]) for m in MAIN], axis=1, keys=MAIN)
     extra_text = frame[mapping["extra"]].astype("string").str.strip().fillna("")
     extra = _integers(extra_text)
@@ -96,6 +124,7 @@ def normalise(
     values = np.sort(main.fillna(0).to_numpy(dtype=np.int64), axis=1)
     problems = {
         "period empty": out["period"].fillna("") == "",
+        "period is 8 digits but not an official 96-99 period": short & ~official,
         "period duplicated": out["period"].duplicated(keep=False),
         "date invalid": dates.isna(),
         "date in the future": dates > pd.Timestamp(date.today()),

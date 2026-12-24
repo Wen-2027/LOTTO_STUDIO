@@ -13,6 +13,7 @@ import streamlit as st
 
 from ..domain.models import PassCounts
 from ..engine import count_passes
+from .local_data import LocalData
 from .messages import STATUS_NAMES, counting_time_limited, translate
 from .results import suspended_table
 from .texts import BUSY_NOTE, GAME_NAMES, condition_label
@@ -60,10 +61,13 @@ def _show(game: str, result: PassCounts, s01_enabled: bool) -> None:
                "與中獎機率無關。" + ("S01 只調整抽樣權重、不排除組合，因此不列入。" if s01_enabled else ""))
 
 
-def render(game: str, conditions: Mapping[str, Any],
-           previous: Mapping[str, Any] | None) -> None:
+def render(game: str, conditions: Mapping[str, Any], previous: Mapping[str, Any] | None,
+           data: LocalData | None = None) -> None:
     payload = _payload(game, conditions, previous)
     key = json.dumps(payload, sort_keys=True)
+    if data is not None:  # the key holds the hash only, never the draws
+        payload["history"] = list(data.history)
+        key += data.history_hash
     cache: dict[str, PassCounts] = st.session_state.setdefault("pass_cache", {})
     if st.button("計算通過比例", help="逐一檢查全部組合，大樂透可能需要十幾秒。"):
         cached = cache.get(key)

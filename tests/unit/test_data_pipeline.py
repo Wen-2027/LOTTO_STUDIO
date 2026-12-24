@@ -479,11 +479,16 @@ class NoRedistributionTest(unittest.TestCase):
                 self.assertFalse(check_repo.is_allowed(rel))
 
     def test_app_does_not_read_the_data_layer(self) -> None:
+        """Only the loader of the user's own private data may import data/ (D-041).
+
+        It is for the local machine only: it needs an environment variable and a
+        loopback server.address (see test_ui_local_data).
+        """
         pattern = re.compile(r"lotto_studio\.data\b|from \.+data\b|from \.+ import [^\n]*\bdata\b")
         files = [ROOT / "streamlit_app.py", *(ROOT / "src" / "lotto_studio").rglob("*.py")]
-        users = [f.name for f in files
+        users = [f.relative_to(ROOT).as_posix() for f in files
                  if f.parent.name != "data" and pattern.search(f.read_text("utf-8"))]
-        self.assertEqual(users, [])
+        self.assertEqual(users, ["src/lotto_studio/ui/local_data.py"])
 
 
 class RobotsTest(unittest.TestCase):
