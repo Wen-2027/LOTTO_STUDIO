@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
@@ -153,38 +154,51 @@ def load_canonical(raw: bytes) -> pd.DataFrame:
     return frame
 
 
-def missing_periods(periods: pd.Series) -> list[str] | None:
-    """Gaps inside each year, assuming periods are ``YYY`` + 6-digit sequence.
+def missing_periods(periods: pd.Series, first_period: str | None = None) -> list[str] | None:
+    """Gaps per year, assuming periods are ``YYY`` + 6-digit sequence.
 
-    Returns None when the format does not match (gap check not verified).
-    Draws missing after the last one of a year cannot be detected this way.
+    ``first_period`` is the game's launch period, supplied by the caller from an
+    authoritative source. Without it, anything before the earliest row is unknown
+    and is not reported (``health`` then says GAP_UNVERIFIED). Returns None when
+    the period format does not match. Draws missing after the last row of any
+    year cannot be detected from sequence numbers.
     """
+    if first_period is not None and not re.fullmatch(r"[0-9]{3}(?!000000)[0-9]{6}", first_period):
+        raise DataError(f"first_period must be 9 digits with sequence >= 1: {first_period!r}")
     text = periods.astype("string")
     if text.empty or not text.str.fullmatch(r"\d{9}", na=False).all():
         return None
     numbers = np.unique(text.astype("int64").to_numpy())
     years, seqs = numbers // 1_000_000, numbers % 1_000_000
+    if first_period is None:
+        first_year, first_seq = int(years[0]), int(seqs[0])
+    else:
+        if numbers[0] < int(first_period):
+            raise DataError(f"period {numbers[0]} is earlier than first_period {first_period}")
+        first_year, first_seq = divmod(int(first_period), 1_000_000)
     gaps: list[str] = []
-    for year in range(int(years.min()), int(years.max()) + 1):
+    for year in range(first_year, int(years[-1]) + 1):
         have = seqs[years == year]
         if have.size == 0:
             gaps.append(f"{year}: whole year")
             continue
-        first = 1 if year != years.min() else int(have.min())  # launch year may start late
-        lost = np.setdiff1d(np.arange(first, have.max() + 1), have)
+        start = first_seq if year == first_year else 1
+        lost = np.setdiff1d(np.arange(start, have.max() + 1), have)
         gaps.extend(f"{year * 1_000_000 + int(s)}" for s in lost)
     return gaps
 
 
-def health(frame: pd.DataFrame, today: date | None = None) -> dict[str, object]:
+def health(
+    frame: pd.DataFrame, today: date | None = None, first_period: str | None = None
+) -> dict[str, object]:
     """Summary for one game. CONFLICT is raised by merge; BLOCKED is a rights state."""
     if frame.empty:
         return {"rows": 0, "earliest": None, "latest": None, "status": [], "missing": None}
     today = today or datetime.now(timezone.utc).date()
     latest = date.fromisoformat(frame["draw_date"].max())
-    gaps = missing_periods(frame["period"])
+    gaps = missing_periods(frame["period"], first_period)
     status = (["STALE"] if (today - latest).days > STALE_DAYS else []) + (["GAP"] if gaps else [])
-    if gaps is None:
+    if gaps is None or first_period is None:
         status.append("GAP_UNVERIFIED")
     return {
         "rows": len(frame),
@@ -194,4 +208,3 @@ def health(frame: pd.DataFrame, today: date | None = None) -> dict[str, object]:
         "missing_extra": int(frame["extra"].isna().sum()),
         "status": status or ["OK"],
     }
-
