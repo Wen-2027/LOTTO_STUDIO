@@ -103,9 +103,12 @@ def create(data_dir: Path, code_ref: str) -> dict[str, str]:
         sums[META_NAME] = sha256_file(work / META_NAME)
         listing = "".join(f"{sums[rel]}  {rel}\n" for rel in sorted(sums))
         (work / SUMS_NAME).write_text(listing, "utf-8")
-        for path in work.rglob("*"):
-            if path.is_file():
-                path.chmod(0o444)
+        # Not on Windows: read-only also marks the linked originals there, and a
+        # read-only file cannot be replaced by the next import.
+        if os.name != "nt":
+            for path in work.rglob("*"):
+                if path.is_file():
+                    path.chmod(0o444)
         target, number = releases / stamp, 0
         while target.exists():
             number += 1
