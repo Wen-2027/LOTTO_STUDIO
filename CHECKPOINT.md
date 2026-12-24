@@ -19,7 +19,7 @@
 | T-09 | S0 稽核後續（#6）；秘密樣式 P2 已併入 | L-A04 | READY | `tools/`、`tests/`、`.github/` | — | 負向測試＋L-A07 |
 | T-10 | S2 歷史資料（#9） | L-A02 | BLOCKED | `src/lotto_studio/data/`、`scripts/`、`tests/unit/test_data_*`、`/data/`（僅限權利已確認） | 解除：Owner 提供官方索引 CSV | 日期、筆數、缺期；L-A07 |
 | T-11 | S3a 選號引擎（#10） | L-A05 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/15#issuecomment-8017789585)） | `src/lotto_studio/domain/`、`engine/`、`tests/unit/test_engine_*` | — | 性質測試＋L-A07 |
-| T-12 | S4 Streamlit UI（#16） | L-A06 | LEASED | `src/lotto_studio/ui/`、`streamlit_app.py`、`requirements.txt`、`tests/unit/test_ui_*` | 引擎介面已驗收 | 手機寬度可操作；L-A07 |
+| T-12 | S4 Streamlit UI（#16） | L-A06 | LEASED | `src/lotto_studio/ui/`、`streamlit_app.py`、`.streamlit/`、`requirements.txt`、`tests/unit/test_ui_*` | 引擎介面已驗收 | 手機寬度可操作；L-A07 |
 
 原 T-05 併入 T-10。S3b 待 SPEC 第 8 節 G-DATA，啟動前向 L-A00 核對 Q11（單一來源）裁示內容。匯入真實資料前另須處理 #9 所列 P3。
 
