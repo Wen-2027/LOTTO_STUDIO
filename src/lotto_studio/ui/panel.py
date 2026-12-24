@@ -23,15 +23,15 @@ def _init(key: str, value: Any) -> str:
     return key
 
 
-def _param_widget(game: GameSpec, cid: str, name: str, default: Any) -> Any:
+def _param_widget(game: GameSpec, cid: str, name: str, default: Any, disabled: bool) -> Any:
     key = _init(f"w_{game.code}_{cid}_{name}", default)
     label = PARAM_NAMES[cid, name]
     if name == "beta":
-        return st.slider(label, 0.0, 4.0, step=0.1, key=key)
+        return st.slider(label, 0.0, 4.0, step=0.1, key=key, disabled=disabled)
     low, high = param_bounds(game, cid)[name]
     if name.endswith("range"):
-        return list(st.slider(label, low, high, key=key))
-    return int(st.number_input(label, low, high, step=1, key=key))
+        return list(st.slider(label, low, high, key=key, disabled=disabled))
+    return int(st.number_input(label, low, high, step=1, key=key, disabled=disabled))
 
 
 def condition_card(game: GameSpec, cid: str) -> dict[str, Any]:
@@ -40,14 +40,16 @@ def condition_card(game: GameSpec, cid: str) -> dict[str, Any]:
         enabled = st.toggle(condition_label(cid),
                             key=_init(f"w_{game.code}_{cid}_enabled", default.enabled))
         st.caption(CONDITIONS[cid][1])
-        if not enabled:
-            return {"enabled": False}
-        if cid in NEEDS_HISTORY:
+        if enabled and cid in NEEDS_HISTORY:
             st.warning(f"{NO_DATA}：啟用此條件後無法產生號碼。")
+        # lock and parameters stay visible while the condition is off, but cannot be changed
         locked = st.checkbox("鎖定（自動放寬時也不更動）",
-                             key=_init(f"w_{game.code}_{cid}_locked", default.locked))
-        params = {name: _param_widget(game, cid, name, value)
+                             key=_init(f"w_{game.code}_{cid}_locked", default.locked),
+                             disabled=not enabled)
+        params = {name: _param_widget(game, cid, name, value, not enabled)
                   for name, value in default.params.items()}
+    if not enabled:
+        return {"enabled": False}
     return {"enabled": True, "locked": locked, "params": params}
 
 
