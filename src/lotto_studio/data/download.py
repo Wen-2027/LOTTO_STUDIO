@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import urllib.parse
 from pathlib import Path
 
@@ -22,6 +23,10 @@ OWNER_SOURCE_ID = "tlc:72921-linked-zip:owner_supplied"
 _ORIGIN_PREFIX = {SOURCE_ID: f"https://{CDN_HOST}/",
                   OWNER_SOURCE_ID: f"owner_supplied:https://{CDN_HOST}/"}
 MIN_INTERVAL = 5.0
+MAX_CRAWL_DELAY = 60.0
+# D-030: an Issue comment of this repository recording the Owner's hand-over.
+_DECISION = re.compile(
+    r"https://github\.com/(?i:Wen-2027/LOTTO_STUDIO)/issues/[1-9][0-9]*#issuecomment-[1-9][0-9]*")
 
 
 def robots_rules(fetcher: Fetcher, url: str) -> Robots:
@@ -48,8 +53,16 @@ def known_origins(data_dir: Path) -> dict[str, str]:
             if (data_dir / "raw" / f"{e['sha256']}.bin").exists()}
 
 
-def register_owner_supplied(data_dir: Path, raw: bytes, claimed_url: str) -> Path:
-    """Record a ZIP the Owner fetched by hand. Nothing is requested from the site."""
+def register_owner_supplied(
+    data_dir: Path, raw: bytes, claimed_url: str, decision: str
+) -> Path:
+    """Record a ZIP the Owner fetched by hand. Nothing is requested from the site.
+
+    ``decision`` is checked for form only: whether the comment exists and really
+    records this hand-over is for the audit to verify.
+    """
+    if not _DECISION.fullmatch(decision):
+        raise ValueError("--decision must be an Issue comment URL of this repository")
     check_url(claimed_url)
     parts = urllib.parse.urlsplit(claimed_url)
     if parts.hostname != CDN_HOST or not parts.path.endswith(".zip"):
@@ -58,7 +71,8 @@ def register_owner_supplied(data_dir: Path, raw: bytes, claimed_url: str) -> Pat
         raise ValueError(f"file larger than {MAX_BYTES} bytes")
     read_members(raw)
     return save_raw(data_dir, raw, OWNER_SOURCE_ID, f"owner_supplied:{claimed_url}",
-                    claimed_url=claimed_url, acquired_by="Owner", platform_download=False)
+                    claimed_url=claimed_url, acquired_by="Owner", platform_download=False,
+                    decision=decision)
 
 
 def read_recorded(data_dir: Path, sha256: str) -> tuple[bytes, str]:
@@ -67,7 +81,9 @@ def read_recorded(data_dir: Path, sha256: str) -> tuple[bytes, str]:
     lines = manifest.read_text("utf-8").splitlines() if manifest.exists() else []
     found = {e["source_id"] for e in (json.loads(line) for line in lines if line)
              if e["sha256"] == sha256 and e["source_id"] in _ORIGIN_PREFIX
-             and e["origin"].startswith(_ORIGIN_PREFIX[e["source_id"]])}
+             and e["origin"].startswith(_ORIGIN_PREFIX[e["source_id"]])
+             and (e["source_id"] != OWNER_SOURCE_ID
+                  or _DECISION.fullmatch(str(e.get("decision", ""))))}
     if not found:
         raise ValueError(f"no download or registration record for sha256 {sha256}")
     raw = (data_dir / "raw" / f"{sha256}.bin").read_bytes()
@@ -89,6 +105,10 @@ def download_years(
     # Every host is consulted before the first file of any host is requested.
     rules = {netloc: robots_rules(fetcher, url) for netloc, url in
              {urllib.parse.urlsplit(u).netloc: u for u in links.values()}.items()}
+    delay = max(r.crawl_delay for r in rules.values())
+    if delay > MAX_CRAWL_DELAY:
+        raise AccessDenied(f"robots.txt asks for {delay}s between requests; stopping")
+    fetcher.min_interval = max(fetcher.min_interval, MIN_INTERVAL, delay)
     have = known_origins(data_dir)
     done: list[dict[str, str]] = []
     for year, url in links.items():

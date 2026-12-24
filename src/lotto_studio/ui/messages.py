@@ -24,7 +24,7 @@ _FIXED = {
     "no combination passes the enabled conditions": "沒有任何組合能同時通過套用中的條件。",
     "exhaustive search found no solution": "已完整搜尋，找不到符合全部限制的注組。",
     "stopped by node_limit": "搜尋達到節點上限就停止。",
-    "stopped by time_limit_ms": "超過時間上限，沒有完成。",
+    "stopped by time_limit_ms": "達到時間上限，搜尋提前停止。",
     "stopped by node_limit; infeasibility not proven": "搜尋達到節點上限就停止，尚未證明無解。",
     "stopped by time_limit_ms; infeasibility not proven": "搜尋達到時間上限就停止，尚未證明無解。",
     "stopped by node_limit; smaller ticket counts not fully searched":

@@ -25,10 +25,13 @@ from .verify import verify_tickets
 RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-3"
 _PARSE_ERRORS = (RequestError, ValueError, TypeError, OverflowError, RecursionError)
 _SECOND_STREAM = 2  # second zone uses its own stream: independent of the first-zone search
-# added to shortfall_reason when a limit stopped the search for the least relaxed stage
+# added to shortfall_reason when the least relaxed stage could not be confirmed
 EARLIER_STAGE_UNCHECKED = "fewer relaxation steps may also give this many tickets"
 # nodes one stage may use per round while looking for the least relaxed stage
 STAGE_NODE_SLICE, STAGE_SLICE_GROWTH = 4096, 8
+# that search only polishes a result already in hand and holds the process lock meanwhile,
+# so it gets its own wall-clock cap inside the request's budget
+REFINE_TIME_LIMIT_S = 3.0
 # One generation at a time per process keeps memory bounded (690 MB cloud floor).
 _MEMORY_LOCK = threading.Lock()
 # Counting keeps no candidates (tens of MB), so it must not block generation;
@@ -217,38 +220,68 @@ class _Solver:
         self.state = self.states[stage]
         self.candidate = None
 
+    def _probe(self, stage: int, count: int, share: int) -> bool | None:
+        """Can `stage` hold `count` tickets? None = undecided within `share` nodes."""
+        budget = self.request.node_limit
+        self._enter(stage)
+        cap = min(budget, self.nodes + share)
+        try:
+            if self._attempt(count, cap) is not None:
+                return False
+        except LimitHit as hit:
+            if hit.limit != "node_limit" or cap >= budget:
+                raise                        # the request's own limit, not just the share
+            return None
+        self.chain, self.chain_state = self.found, self.state
+        return True
+
     def _least_relaxed_stage(self) -> None:
         """Move the result to the first stage that still holds len(self.chain) tickets.
 
         Each step only adds rows to F, so "holds that many tickets" is monotone in the
-        stage and can be bisected. Stage 0 is tried first: locked conditions often cap
-        the count, and then no relaxation was any use. Disproving one stage can cost
-        far more than finding tickets at the next, so every stage first gets a small
-        share of the nodes; undecided stages are retried with a larger one. Raises
-        LimitHit when the request's budget ends before the first stage is settled.
+        stage. Stage 0 is tried first: locked conditions often cap the count, and then
+        no relaxation was any use. Otherwise the search walks down from the stage
+        known to hold them (1, 2, 4 ... steps at a time, bisecting after a miss):
+        finding tickets is usually far cheaper than disproving a stage. Every stage
+        first gets a small share of the nodes; undecided stages are retried with a
+        larger one. Raises LimitHit when time or nodes end before this is settled.
         """
-        count, budget = len(self.chain), self.request.node_limit
-        ruled_out, high = 0, self.chain_state.steps  # stages < ruled_out cannot; `high` can
+        count, high = len(self.chain), self.chain_state.steps  # `high` can hold them
         share = STAGE_NODE_SLICE
+        first = self._probe(0, count, share)
+        if first:
+            return
+        ruled_out = 1 if first is False else 0       # stages below this cannot
         while ruled_out < high:
-            low = stage = ruled_out
+            low, step = ruled_out, 1
             while low < high:
-                self._enter(stage)
-                cap = min(budget, self.nodes + share)
-                try:
-                    failed = self._attempt(count, cap) is not None
-                except LimitHit as hit:
-                    if hit.limit != "node_limit" or cap >= budget:
-                        raise
-                    low = stage + 1          # undecided: look higher for now
-                else:
-                    if failed:
-                        ruled_out = low = stage + 1
-                    else:
-                        high = stage
-                        self.chain, self.chain_state = self.found, self.state
-                stage = (low + high) // 2
+                stage = max(low, high - step)
+                answer = self._probe(stage, count, share)
+                if answer:
+                    high, step = stage, step * 2
+                    continue
+                low = stage + 1                      # undecided: look higher for now
+                if answer is False:
+                    ruled_out = low
+                step = max(1, (high - low + 1) // 2)
             share *= STAGE_SLICE_GROWTH
+
+    def _refine(self) -> tuple[bool, str | None]:
+        """_least_relaxed_stage under its own time cap.
+
+        Returns (settled, request limit that was hit). Reaching only the cap is not a
+        request limit: diagnostics.limit_hit stays empty.
+        """
+        outer = self.deadline
+        self.deadline = min(outer, time.monotonic() + REFINE_TIME_LIMIT_S)
+        try:
+            self._least_relaxed_stage()
+        except LimitHit as hit:
+            own_cap = hit.limit == "time_limit_ms" and time.monotonic() <= outer
+            return False, None if own_cap else hit.limit
+        finally:
+            self.deadline = outer
+        return True, None
 
     def run(self) -> None:
         request = self.request
@@ -281,11 +314,7 @@ class _Solver:
         if 0 < len(self.chain) < self.target and self.chain_state.steps:
             least_relaxed = False
             if limit is None:
-                try:
-                    self._least_relaxed_stage()
-                    least_relaxed = True
-                except LimitHit as hit:
-                    limit = hit.limit
+                least_relaxed, limit = self._refine()
         self._finish(failure, limit, proven_above, least_relaxed)
 
     def _finish(self, failure: tuple[int, str] | None, limit: str | None,

@@ -71,7 +71,7 @@ class PassRatioAppTest(unittest.TestCase):
     def test_failures_are_explained_without_numbers_and_can_be_retried(self) -> None:
         cases = (
             (Status.UNKNOWN, "another count is running", "正在計算另一份通過比例"),
-            (Status.UNKNOWN, "stopped by time_limit_ms", "超過時間上限"),
+            (Status.UNKNOWN, "stopped by time_limit_ms", "達到時間上限"),
             (Status.UNKNOWN, "out of memory", "記憶體不足"),
         )
         for status, message, expected in cases:

@@ -7,7 +7,7 @@
   years [--years 96-115] [--refresh 115]
                              download the yearly ZIPs (robots.txt first); refused
                              until the Owner confirms (quality.SOURCES)
-  register --zip PATH --url URL --owner-supplied
+  register --zip PATH --url URL --owner-supplied --decision ISSUE_COMMENT_URL
                              record a yearly ZIP the Owner fetched by hand
   import --game L (--archive SHA256 --member NAME | --file CSV --source-id ID)
          --mapping JSON --date-format FMT [--first-period YYYNNNNNN]
@@ -94,7 +94,8 @@ def years(args: argparse.Namespace) -> int:
 def register(args: argparse.Namespace) -> int:
     from lotto_studio.data.download import register_owner_supplied
 
-    path = register_owner_supplied(args.data_dir, args.zip.read_bytes(), args.url)
+    path = register_owner_supplied(args.data_dir, args.zip.read_bytes(), args.url,
+                                   args.decision)
     print(json.dumps({"sha256": path.stem, "acquired_by": "Owner",
                       "claimed_url": args.url}, ensure_ascii=False))
     return 0
@@ -158,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
     reg.add_argument("--zip", type=Path, required=True)
     reg.add_argument("--url", required=True, help="official URL the Owner says it came from")
     reg.add_argument("--owner-supplied", action="store_true", required=True)
+    reg.add_argument("--decision", required=True,
+                     help="Issue comment URL recording the Owner's hand-over (D-030)")
     imp = sub.add_parser("import")
     imp.add_argument("--game", choices=("L", "P"), required=True)
     imp.add_argument("--file", type=Path)
