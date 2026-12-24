@@ -9,6 +9,7 @@ from __future__ import annotations
 import streamlit as st
 
 from ..domain.games import GAMES
+from .attribution import attribution_line
 from . import local_data, records_view
 from .batch_prize import Batch, compare
 from .main_stats_view import data_problem
@@ -147,3 +148,4 @@ def render() -> None:
     _summary(result, bonus_name)
     _detail(result, mine, bonus_name)
     st.caption("兌獎請以發行機構公告為準。")
+    attribution_line(game)
