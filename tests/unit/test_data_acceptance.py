@@ -10,6 +10,7 @@ import unittest
 import zipfile
 from datetime import date, timedelta
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 for extra in ("src", "scripts"):
@@ -78,6 +79,10 @@ class AcceptanceTest(unittest.TestCase):
 
     def test_end_to_end_is_repeatable_and_aggregate_only(self) -> None:
         make_zip(self.zips / "2099.zip", 大樂透=csv_text("L", 60), 威力彩=csv_text("P", 60))
+        # The 50-period floor is lowered so the engine only has to run 3 periods here.
+        floor = mock.patch.object(owner_acceptance, "MIN_REPORT_PERIODS", 3)
+        floor.start()
+        self.addCleanup(floor.stop)
         code, _, first = self.cli()
         self.assertEqual((code, first["failures"]), (0, []))
         for game in ("L", "P"):
@@ -103,6 +108,15 @@ class AcceptanceTest(unittest.TestCase):
             elif isinstance(node, list) and len(node) == 6 and all(type(x) is int for x in node):
                 self.assertNotIn(tuple(node), drawn)
         self.assertNotIn(self.tmp.name, json.dumps(first))
+
+    def test_short_backtest_is_not_reported(self) -> None:
+        make_zip(self.zips / "2099.zip", 大樂透=csv_text("L", 60))
+        with mock.patch.object(owner_acceptance, "EngineStrategy") as engine:
+            code, _, body = self.cli()
+        engine.assert_not_called()
+        self.assertEqual(code, 0, body)
+        self.assertIn("skipped", body["games"]["L"]["backtest"])
+        self.assertNotIn("hit_counts", json.dumps(body["games"]["L"]))
 
     def test_bad_files_are_explained_without_their_content(self) -> None:
         make_zip(self.zips / "2097.zip", 大樂透=csv_text("L", 10, spoil="SECRET123"))
