@@ -10,16 +10,14 @@
 72921 索引已由 data.gov.tw 取得（20 個年度 ZIP，民國 96～115）；下載主機已放行。連結檔本機下載、保存、分析經 L-A00 有條件接受（D-029、D-031：限私人使用、標記授權未完全核實）；原始資料不入公開庫（再散布權利未確認）。
 
 ## 任務池（唯一）
-任務 T-01～T-65 共 65 號（T-05 併入，有效 64）：DONE 26、LEASED 0、REVIEW 5、READY 2、WAIT 18、BLOCKED 13。
+任務 T-01～T-65 共 65 號（T-05 併入，有效 64）：DONE 29、LEASED 1、REVIEW 2、READY 0、WAIT 19、BLOCKED 13。
 
 | ID | M | P | 任務 | 角色 | 狀態 | 依賴／解除條件 | 可寫範圍 | 驗收／證據 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | T-08 | M0 | P1 | L-A00 驗收 SPEC 八項與治理文件；Owner 確認 CONSTITUTION | L-A00、Owner | BLOCKED | 解除：簽核留言；證據包 [#37](https://github.com/Wen-2027/LOTTO_STUDIO/issues/37) | Issue | 簽核留言 |
-| T-33 | M0 | P1 | 自主巡檢與續工（D-038、D-039，[#40](https://github.com/Wen-2027/LOTTO_STUDIO/issues/40)） | L-A04 | REVIEW | 實測證據已齊（[#40](https://github.com/Wen-2027/LOTTO_STUDIO/issues/40)），待 L-A07 驗收 | 治理文件、排程 | 定時、事件、施工、續工、恢復實測；L-A07 |
 | T-02 | M0 | P4 | L-A00 GitHub 雙向通訊核證 | L-A00 | BLOCKED | 解除：L-A00 以 GitHub 回覆；現由 Owner 轉達 | Issue | 回覆含讀到的 SHA |
 | T-29 | M1 | P0 | 建立 Streamlit Beta APP（步驟 [#37](https://github.com/Wen-2027/LOTTO_STUDIO/issues/37)） | Owner | BLOCKED | 解除：Owner 建立 APP（前置 T-26、T-28 已併入） | Streamlit 帳號 | 公開網址 |
 | T-35 | M1 | P0 | 雲端實測：兩彩種選號、360px、手機、記憶體、冷啟動 | L-A04、L-A08 | WAIT | T-29 | Issue | 實測紀錄與截圖 |
-| T-61 | M1 | P3 | Beta 使用說明（[#44](https://github.com/Wen-2027/LOTTO_STUDIO/issues/44)） | L-A01 | REVIEW | 本批稽核 | `README.md` | 不含預測宣稱；L-A07 |
 | T-10 | M2 | P0 | 歷史資料取得（[#9](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9)，D-027、D-031） | L-A02 | BLOCKED | 解除：年度檔主機 robots.txt 可讀（現 503）；排程每日 UTC 00:21／06:21／12:21／18:21 由 L-A04 通知 L-A02 重試；上次 07:54 | `data/`、`scripts/` | 年度、筆數、授權依據、缺期；L-A07 |
 | T-38 | M2 | P0 | 首批真實資料解析、欄位對應、健康報告 | L-A02 | WAIT | T-10 | `data/` | G-DATA（SPEC 8.3）；L-A07 |
 | T-18 | M2 | P3 | 替代資料來源與獎級規則查證（#9） | L-A02 | REVIEW | 缺他人驗收（稽核 P3） | Issue | 稽核結論 |
@@ -36,7 +34,6 @@
 | T-48 | M4 | P2 | S06、S07、S13 啟用；真實歷史可行性與預設值 | L-A05 | WAIT | T-38、T-45 | `engine/`、`ui/` | SPEC 1.4 重測；L-A07 |
 | T-50 | M4 | P3 | 雲端引擎耗時與併發容量 | L-A05 | WAIT | T-35 | `engine/` | 雲端量測 |
 | T-49 | M4 | P4 | SPEC 以外的策略管理範圍 | L-A00 | BLOCKED | 解除：L-A00 定義需求 | SPEC | 裁示 |
-| T-65 | M5 | P2 | 回測報告標記放寬精修牆鐘上限（`auto_relax` 重現性）（[#47](https://github.com/Wen-2027/LOTTO_STUDIO/issues/47)） | L-A05 | REVIEW | 本批稽核 | `backtest/`、`engine/` | 測試；不改選號語意；L-A07 |
 | T-51 | M5 | P2 | 回測頁：設定、期間、結果、隨機基準 | L-A06 | WAIT | T-23、T-30 併入、T-45 | `ui/` | SPEC 6.3；L-A07 |
 | T-52 | M5 | P2 | 113 年起獎級規則原文與版本化 | L-A08 | BLOCKED | 解除：Owner 手動下載規則原文（來源禁自動取得） | `domain/prizes.py` | 官方出處；L-A07 |
 | T-53 | M5 | P2 | 真實走步回測與報告 | L-A03 | WAIT | T-38、T-51 | 報告 | 重現與洩漏測試 |
@@ -49,24 +46,25 @@
 | T-60 | M7 | P0 | 併入 `main`、正式部署 v1.0 | L-A04 | WAIT | T-59、L-A00 驗收 | `main` | 正式網址與回復點 |
 | T-03 | M7 | P1 | `main`／`next` 分支保護 | Owner | BLOCKED | 解除：Owner 設定（步驟 [#37](https://github.com/Wen-2027/LOTTO_STUDIO/issues/37)） | GitHub 設定 | API 顯示 protected |
 | T-59 | M7 | P1 | G-REL 發布清單與發布稽核 | L-A04、L-A07 | WAIT | T-03、T-08、M1～M6 | Issue | PASS |
-| T-62 | M7 | P3 | 相依套件雜湊鎖定與安全更新（[#45](https://github.com/Wen-2027/LOTTO_STUDIO/issues/45)） | L-A04 | READY | — | `requirements.txt` | CI 通過；L-A07 |
+| T-62 | M7 | P3 | 相依套件雜湊鎖定與安全更新（[#45](https://github.com/Wen-2027/LOTTO_STUDIO/issues/45)） | L-A04 | WAIT | T-35（避免部署前改 `requirements.txt`） | `requirements.txt` | CI 通過；L-A07 |
 | T-63 | M8 | P2 | 117 年起開獎日程 | L-A02 | WAIT | 官方公告發布 | `data/schedule.py` | 出處與測試 |
-| T-64 | M8 | P4 | 回測效能（大樂透走步每期約 2.4 秒）（[#46](https://github.com/Wen-2027/LOTTO_STUDIO/issues/46)） | L-A05 | READY | — | `backtest/` | 前後量測、結果不變；L-A07 |
+| T-64 | M8 | P4 | 回測效能（大樂透走步每期約 2.4 秒）（[#46](https://github.com/Wen-2027/LOTTO_STUDIO/issues/46)） | L-A05 | LEASED | 施工中 | `backtest/` | 前後量測、結果不變；L-A07 |
 
 ## 施工中紀錄
 未列者無有效租約、修復 0；`claude/lock-*` 分支不刪，是否持有以本表為準。心跳以可觀察進展為準（GOVERNANCE 6.1）。
 
 | ID | 鎖／代次 | 租約到期（UTC） | 心跳 | 修復 |
 |---|---|---|---|---|
+| T-64 | `claude/lock-T-64-g1` | 14:47 | 派工 | 0 |
 
 ## 已完成（保留證據，不重做）
-逐項驗收連結見[前版本表](https://github.com/Wen-2027/LOTTO_STUDIO/blob/4719b6ae78ca0b4448ef1d0bf3c240b132a9a0bc/CHECKPOINT.md)；T-27 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/35#issuecomment-8028226254)；T-26、T-28 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/38#issuecomment-8032461852)；T-23、T-30、T-34、T-36 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/48#issuecomment-8032795988)；T-39 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/51#issuecomment-8033145895)。T-05 併入 T-10。
+逐項驗收連結見[前版本表](https://github.com/Wen-2027/LOTTO_STUDIO/blob/4719b6ae78ca0b4448ef1d0bf3c240b132a9a0bc/CHECKPOINT.md)；T-27 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/35#issuecomment-8028226254)；T-26、T-28 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/38#issuecomment-8032461852)；T-23、T-30、T-34、T-36 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/48#issuecomment-8032795988)；T-39 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/51#issuecomment-8033145895)；T-33、T-61、T-65 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/52#issuecomment-8033379785)。T-05 併入 T-10。
 
 | M | 任務 |
 |---|---|
-| M0 | T-01、T-04、T-09、T-14、T-15、T-19、T-34 |
-| M1 | T-07、T-11、T-12、T-13、T-16、T-17、T-20、T-21、T-24、T-25、T-26、T-27、T-28 |
-| M3、M5 | T-23、T-30 |
+| M0 | T-01、T-04、T-09、T-14、T-15、T-19、T-33、T-34 |
+| M1 | T-07、T-11、T-12、T-13、T-16、T-17、T-20、T-21、T-24、T-25、T-26、T-27、T-28、T-61 |
+| M3、M5 | T-23、T-30、T-65 |
 | M2 | T-06、T-22、T-36、T-39 |
 
 ## 發布前置（只擋進 `main`，D-021）
