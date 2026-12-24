@@ -7,23 +7,27 @@ import unittest
 from math import comb
 from unittest import mock
 
-from test_engine_support import ABSTRACT_PREVIOUS, abstract_history, only
+from test_engine_support import ABSTRACT_PREVIOUS, abstract_history, locked, only
 
 from lotto_studio.domain import GAMES, param_bounds
 from lotto_studio.engine import api, count_passes, generate
 
 
 class CountTest(unittest.TestCase):
-    def test_defaults_match_spec_and_generate(self) -> None:
-        for game, n, joint in (("L", 49, 8_306_282), ("P", 38, 1_318_059)):
+    def test_defaults_without_data_and_generate_agree(self) -> None:
+        # |F| confirmed by a separate brute force outside this code base
+        for game, n, joint in (("L", 49, 6_674_396), ("P", 38, 1_302_965)):
             with self.subTest(game=game):
-                payload = {"game": game, "m": 1, "seed": 1, "previous_draw": ABSTRACT_PREVIOUS}
+                payload = {"game": game, "m": 1, "seed": 1}
                 result = count_passes(payload)
                 self.assertIsNone(result.error)
                 self.assertEqual((result.total_count, result.joint_count), (comb(n, 6), joint))
+                response = generate(payload)
+                self.assertEqual(response.diagnostics.feasible_count, joint)
                 self.assertEqual(result.pass_count_by_condition,
-                                 generate(payload).diagnostics.pass_count_by_condition)
-                self.assertNotIn("S01", result.pass_count_by_condition)
+                                 response.diagnostics.pass_count_by_condition)
+                self.assertEqual([s.condition for s in result.suspended],
+                                 ["S06", "S07", "S13", "S14"])
 
     def test_single_condition_exact_count(self) -> None:
         result = count_passes({"game": "P", "m": 1, "conditions": only(S02={"range": [6, 6]})})
@@ -38,17 +42,23 @@ class CountTest(unittest.TestCase):
         self.assertEqual((empty.error, empty.joint_count), (None, 0))
         self.assertGreater(empty.pass_count_by_condition["S03"], 0)
 
-    def test_s01_needs_no_history_and_m_is_ignored(self) -> None:
-        result = count_passes({"game": "L", "m": 40, "mode": "auto_relax"})
+    def test_s01_is_ignored_and_m_too(self) -> None:
+        result = count_passes({"game": "L", "m": 40, "conditions": locked({}, "S01")})
         self.assertIsNone(result.error)
-        self.assertEqual(result.joint_count, 8_306_282)
+        self.assertEqual(result.joint_count, 6_674_396)
+        self.assertNotIn("S01", [s.condition for s in result.suspended])
+        self.assertNotIn("S01", result.pass_count_by_condition)
 
     def test_history_condition(self) -> None:
         payload = {"game": "P", "m": 1, "conditions": only(S13={"W": 50, "cmax": 3})}
         short = count_passes(payload)
-        self.assertEqual((short.error.value, short.joint_count), ("DATA_UNAVAILABLE", None))
+        self.assertEqual((short.error, short.joint_count), (None, comb(38, 6)))
+        self.assertEqual([s.condition for s in short.suspended], ["S13"])
+        stopped = count_passes({**payload, "conditions": locked(payload["conditions"], "S13")})
+        self.assertEqual((stopped.error.value, stopped.joint_count, stopped.suspended),
+                         ("DATA_UNAVAILABLE", None, []))
         full = count_passes({**payload, "history": abstract_history(60)})
-        self.assertIsNone(full.error)
+        self.assertEqual((full.error, full.suspended), (None, []))
         self.assertEqual(full.joint_count, full.pass_count_by_condition["S13"])
 
     def test_invalid_and_limits(self) -> None:
