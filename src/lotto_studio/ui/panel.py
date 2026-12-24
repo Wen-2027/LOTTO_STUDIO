@@ -11,6 +11,7 @@ import streamlit as st
 
 from ..domain.conditions import CONDITION_IDS, default_conditions, param_bounds
 from ..domain.games import GAMES, PICK, GameSpec
+from . import pass_ratio
 from .texts import (CONDITIONS, GAME_NAMES, MODE_NAMES, NEEDS_HISTORY, NO_DATA, PARAM_NAMES,
                     USER_INPUT, condition_label)
 
@@ -105,6 +106,7 @@ def build_request() -> dict[str, Any]:
         previous = _previous_draw(game, needed)
     active = "、".join(condition_label(c) for c, v in conditions.items() if v["enabled"])
     st.caption(f"目前啟用的軟性條件：{active or '無'}")
+    pass_ratio.render(code, conditions, previous)
     seed = _seed()
 
     request: dict[str, Any] = {
