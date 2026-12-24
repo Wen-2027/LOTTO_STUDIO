@@ -1,7 +1,9 @@
-"""Private draw data on the user's own computer (T-45). Read-only, offline, no Streamlit.
+"""Private draw data on the user's own computer (T-45). Read-only, offline.
 
 Active only when ENV_VAR names a data directory (the --data-dir of scripts/data_cli.py);
-no default path is ever looked at. All checks are the data and domain modules' own.
+no default path is ever looked at. Even then nothing is read unless the server is
+bound to a loopback address (server.address), so other machines cannot see it.
+All checks are the data and domain modules' own.
 Nothing is cached or written, and every failure becomes "no data" plus a reason.
 The reason never contains the directory path or file contents.
 """
@@ -12,9 +14,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import streamlit as st
+
 from ..domain.models import RequestError, history_hash, parse_request
 
 ENV_VAR = "LOTTO_STUDIO_DATA_DIR"
+LOOPBACK = ("localhost", "127.0.0.1", "::1")
+NOT_LOOPBACK = ("只在伺服器限定本機位址時載入（server.address 須為 localhost、127.0.0.1 或 ::1）。"
+                "請用 `streamlit run streamlit_app.py --server.address localhost` 啟動。")
 
 
 @dataclass(frozen=True)
@@ -43,7 +50,11 @@ def configured() -> str:
 def current(game: str) -> LocalData | None:
     """None when not configured. Reads the file again on every call."""
     root = configured()
-    return load(root, game) if root else None
+    if not root:
+        return None
+    if st.get_option("server.address") not in LOOPBACK:  # unset means all interfaces
+        return LocalData(problem=NOT_LOOPBACK)
+    return load(root, game)
 
 
 def load(root: str, game: str) -> LocalData:

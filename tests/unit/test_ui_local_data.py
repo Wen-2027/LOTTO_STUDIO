@@ -17,6 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 import pandas as pd
+from streamlit import config as st_config
 from streamlit.testing.v1 import AppTest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -68,6 +69,12 @@ def snapshot(root: Path) -> dict[str, tuple[str, int]]:
             for p in root.rglob("*")}
 
 
+def set_server_address(case: unittest.TestCase, value: str | None) -> None:
+    case.addCleanup(st_config.set_option, "server.address",
+                    st_config.get_option("server.address"))
+    st_config.set_option("server.address", value)
+
+
 class Base(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
@@ -97,9 +104,26 @@ class LoaderTest(Base):
                 self.assertIsNone(local_data.current("L"))
                 load.assert_not_called()
 
+    def test_only_a_loopback_server_reads_the_data(self) -> None:
+        write(self.root, abstract_frame([1, 2]))
+        with mock.patch.dict(os.environ, {local_data.ENV_VAR: str(self.root)}):
+            for address in (None, "", "0.0.0.0", "::", "192.0.2.1"):
+                with self.subTest(address=address), \
+                        mock.patch.object(local_data, "load") as load:
+                    set_server_address(self, address)
+                    data = local_data.current("L")
+                    self.assertEqual((data.problem, data.history),
+                                     (local_data.NOT_LOOPBACK, ()))
+                    load.assert_not_called()
+            for address in local_data.LOOPBACK:
+                with self.subTest(address=address):
+                    set_server_address(self, address)
+                    self.assertEqual(len(local_data.current("L").history), 2)
+
     def test_latest_segment_only_and_nothing_written(self) -> None:
         # 4 and 5 are missing: the earlier run 1..3 must not be joined to 6..10
         write(self.root, abstract_frame([1, 2, 3, 6, 7, 8, 9, 10]))
+        set_server_address(self, "localhost")
         before = snapshot(self.root)
         with mock.patch.dict(os.environ, {local_data.ENV_VAR: str(self.root)}):
             data = local_data.current("L")
@@ -200,7 +224,8 @@ class LoaderTest(Base):
 
 
 class AppTestWithLocalData(Base):
-    def start(self, directory: Path) -> AppTest:
+    def start(self, directory: Path, address: str | None = "localhost") -> AppTest:
+        set_server_address(self, address)
         patch = mock.patch.dict(os.environ, {local_data.ENV_VAR: str(directory)})
         patch.start()
         self.addCleanup(patch.stop)
@@ -247,6 +272,18 @@ class AppTestWithLocalData(Base):
         self.press(app, "產生號碼")
         self.assertNotIn("history", app.session_state["last_result"][0])
         self.assertIn("S06", [s.condition for s in app.session_state["last_result"][1].suspended])
+
+    def test_server_open_to_other_machines_loads_nothing(self) -> None:
+        write(self.root, abstract_frame([1, 2]))
+        for address in (None, "0.0.0.0"):
+            with self.subTest(address=address):
+                app = self.start(self.root, address)
+                self.assertEqual([e.value for e in app.exception], [])
+                self.assertTrue(any("--server.address localhost" in w.value
+                                    for w in app.warning))
+                self.assertFalse(any("連續區段" in i.value for i in app.info))
+                self.press(app, "產生號碼")
+                self.assertNotIn("history", app.session_state["last_result"][0])
 
     def test_unset_variable_keeps_the_public_app_unchanged(self) -> None:
         app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180).run()
