@@ -15,9 +15,9 @@
 | T-01 | 治理初始化併入 `next` | L-A04 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/2#issuecomment-8013582151)） | 根目錄文件、`tools/`、`tests/`、`.github/`、`.claude/` | — | CI＋指定 SHA 稽核 |
 | T-04 | SPEC、UI_UX v1.0（#8） | L-A01、L-A04 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/7#issuecomment-8016637628)） | `SPEC.md`、`UI_UX.md` | L-A07 稽核 | 併入 `next`（D-022） |
 | T-06 | 再利用詢問稿（#3） | L-A02 | DONE（[草稿](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8019868453)，未寄送） | 工作 Issue | — | 草稿交 Owner；不得代寄 |
-| T-07 | Streamlit 條款與部署研究（#4） | L-A08 | REVIEW | `ARCHITECTURE.md` 第 3、5 節（由 L-A04 落檔） | 條款原文已讀（D-032），待稽核 | 附原文出處 |
+| T-07 | Streamlit 條款與部署研究（#4） | L-A08 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/33#issuecomment-8027747994)） | `ARCHITECTURE.md` 第 3、5 節（由 L-A04 落檔） | 條款原文已讀（D-032） | 附原文出處 |
 | T-09 | S0 稽核後續（#6）；秘密樣式 P2 已併入 | L-A04 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/23#issuecomment-8020117558)） | `tools/`、`tests/`、`.github/`、`requirements.txt`、`AGENTS.md`、`README.md`、`CHECKPOINT.md` | — | 負向測試＋L-A07 |
-| T-10 | S2 歷史資料取得（#9，D-027） | L-A02 | BLOCKED | `src/lotto_studio/data/`、`scripts/`、`tests/unit/test_data_*`、`/data/`（僅限授權已確認） | 解除：下載閘門 PR 併入且年度檔主機 robots.txt 可讀（現回 503）；每 6 小時重試 | 端點、年度、筆數、授權依據、缺期；L-A07 |
+| T-10 | S2 歷史資料取得（#9，D-027） | L-A02 | BLOCKED | `src/lotto_studio/data/`、`scripts/`、`tests/unit/test_data_*`、`/data/`（僅限授權已確認） | 解除：年度檔主機 robots.txt 可讀（現回 503）；每 6 小時重試 | 端點、年度、筆數、授權依據、缺期；L-A07 |
 | T-11 | S3a 選號引擎（#10） | L-A05 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/15#issuecomment-8017789585)） | `src/lotto_studio/domain/`、`engine/`、`tests/unit/test_engine_*` | — | 性質測試＋L-A07 |
 | T-12 | S4 Streamlit UI（#16） | L-A06 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/18#issuecomment-8018417438)） | `src/lotto_studio/ui/`、`streamlit_app.py`、`.streamlit/`、`requirements.txt`、`tests/unit/test_ui_*` | — | 手機寬度可操作；L-A07 |
 | T-13 | 上傳總量上限（#16，T-12 稽核 P2） | L-A04 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/19#issuecomment-8019436458)） | `src/lotto_studio/ui/`、`tests/unit/test_ui_*` | 公開部署前須併入 | 實測超量被拒；L-A07 |
@@ -32,22 +32,23 @@
 | T-22 | `single_source`、衝突隔離、跨年缺期方案 A、分段；日程與獎級規則查證 | L-A02 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/29#issuecomment-8023930021)） | `src/lotto_studio/data/`、`tests/unit/test_data_*`、Issue | 已併入 `next` | 附官方出處；未核實即 GAP_UNVERIFIED；L-A07 |
 | T-23 | 特別號／第二區對獎回測（D-025 Q7） | L-A05 | BLOCKED | `src/lotto_studio/backtest/`、`tests/unit/test_backtest_*` | 解除：真實資料通過 G-DATA＋官方獎級規則版本化 | 走步、無洩漏；L-A07 |
 | T-24 | PR #29 稽核 P2（部署前：放寬精修上限；首次 `register` 前：D-030）與 P3 | L-A05、L-A02、L-A04 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/30#issuecomment-8025058521)） | `src/lotto_studio/`、`tests/unit/`、`SPEC.md`、紀錄檔 | 已併入 `next` | L-A07 |
-| T-25 | 官方獎級規則、開獎日程、Streamlit 條款原文查證（D-031） | L-A08 | REVIEW | `ARCHITECTURE.md`、`SPEC.md`、`domain/prizes.py`、`data/` 日程 | 本批 PR 稽核中；缺 113 年起獎級原文（台彩 robots 禁區，需人工下載） | 原文出處；L-A07 |
-| T-26 | 主求解持鎖最長 30 秒，影響併發請求 | L-A05 | REVIEW | [工作 Issue](https://github.com/Wen-2027/LOTTO_STUDIO/issues/32)；公開部署前處理 | 本批 PR 稽核中 | 併發實測；L-A07 |
+| T-25 | 官方獎級規則、開獎日程、Streamlit 條款原文查證（D-031） | L-A08 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/33#issuecomment-8027747994)） | `ARCHITECTURE.md`、`SPEC.md`、`domain/prizes.py`、`data/` 日程 | 已併入 `next`；113 年起獎級原文未取得 | 原文出處；L-A07 |
+| T-26 | 主求解持鎖最長 30 秒，影響併發請求 | L-A05 | BLOCKED | `src/lotto_studio/engine/`、`tests/unit/test_engine_*`（[Issue](https://github.com/Wen-2027/LOTTO_STUDIO/issues/32)） | 程式已併入 `next`；解除：D-034 裁示 | 併發實測；L-A07 |
+| T-27 | UI 顯示版本化獎級（[Issue](https://github.com/Wen-2027/LOTTO_STUDIO/issues/34)） | L-A06 | REVIEW | `src/lotto_studio/ui/`、`tests/unit/test_ui_*` | — | 360px；L-A07 |
 
 原 T-05 併入 T-10。S3b 待 SPEC 第 8 節 G-DATA（Q11 見 D-024）。#9 匯入前 P3 已修。跨年缺期採方案 A（D-025）。回測另需版本化官方獎級規則。
 
 ## 發布前置（只擋進 `main`，不擋開發，D-021）
-L-A00 對 SPEC 八項全文驗收（D-022）；L-A00 對治理文件 ACK；Owner 確認 CONSTITUTION；`main`／`next` 分支保護（Owner 設定）；T-26 完成。
+L-A00 對 SPEC 八項全文驗收（D-022）；L-A00 對治理文件 ACK；Owner 確認 CONSTITUTION；`main`／`next` 分支保護（Owner 設定）；T-26（D-034）完成。
 
 ## Agent 啟用
 | 角色 | 狀態 |
 |---|---|
 | L-A02 | 啟用（T-10 受阻） |
 | L-A04 | 啟用（工程主會話） |
-| L-A05 | 啟用（T-26） |
-| L-A08 | 啟用（T-07 與規則查證） |
-| L-A01、L-A06 | 本輪任務完成 |
+| L-A05 | 待 D-034 |
+| L-A06 | 啟用（T-27） |
+| L-A01、L-A08 | 本輪任務完成 |
 | L-A07 | 按需啟用（稽核時） |
 | L-A00 | 裁示由 Owner 轉達；GitHub 通道 NOT VERIFIED |
 
@@ -55,5 +56,5 @@ L-A00 對 SPEC 八項全文驗收（D-022）；L-A00 對治理文件 ACK；Owner
 事件驅動：PR 事件、跨會話訊息、Issue 指示喚醒後，依 [GOVERNANCE](GOVERNANCE.md) 第 6 節恢復，取第一個可做的 `READY`。額度中斷後的自動恢復未核證。
 
 ## 下一步
-本批 PR（開獎日程、版本化獎級表、T-26）：CI＋L-A07 → 併 `next`。T-10：robots.txt 可讀即下載 115 起並回報。
+本批 PR（T-27、D-034 紀錄）→ CI＋L-A07 → 併 `next`。T-10：robots.txt 可讀即下載 115 起並回報。D-034 待裁示。
 仍缺：113 年起獎級規則原文、真實開獎資料（T-23 回測）。
