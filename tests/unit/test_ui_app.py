@@ -292,6 +292,40 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(app.selectbox(key="w_prize_L_extra").value, 4)
         self.assertEqual(len(app.table), 1)
 
+    def test_prize_tier_needs_a_verified_period(self) -> None:
+        app = start()
+        app.radio(key="w_page").set_value("對獎").run()
+        self.assertEqual(app.text_input(key="w_prize_L_period").value, "")  # never prefilled
+        # abstract ticket and abstract "draw", not draw records
+        app.session_state["records"] = [
+            {"game": "L", "main": [1, 2, 3, 4, 5, 6], "second": None,
+             "seed": None, "previous_source": None}]
+        app.multiselect(key="w_prize_L_main").set_value([1, 2, 3, 10, 11, 12]).run()
+        app.selectbox(key="w_prize_L_extra").set_value(4).run()
+
+        def shown() -> tuple[str, list[str], list[str]]:
+            self.assert_clean(app)
+            return (app.table[0].value["獎級"].iloc[0], [w.value for w in app.warning],
+                    [e.value for e in app.error])
+
+        tier, warnings, errors = shown()
+        self.assertEqual((tier, errors), ("獎級規則尚未驗證", []))
+        self.assertIn("未輸入開獎期別", warnings[0])
+        app.text_input(key="w_prize_L_period").set_value("112000001").run()
+        self.assertEqual(shown(), ("陸獎", [], []))  # three numbers plus the special number
+        app.text_input(key="w_prize_L_period").set_value("113000001").run()
+        tier, warnings, errors = shown()
+        self.assertEqual((tier, errors), ("獎級規則尚未驗證", []))
+        self.assertIn("113 年起", warnings[0])
+        app.text_input(key="w_prize_L_period").set_value("11x").run()
+        tier, warnings, errors = shown()
+        self.assertEqual(tier, "獎級規則尚未驗證")
+        self.assertIn("格式不正確", errors[0])
+        self.assertIn("格式不正確", warnings[0])
+        # the period belongs to its game
+        app.radio(key="w_prize_game").set_value("P").run()
+        self.assertEqual(app.text_input(key="w_prize_P_period").value, "")
+
     def test_prize_table_is_paged(self) -> None:
         app = start()
         app.radio(key="w_page").set_value("對獎").run()
