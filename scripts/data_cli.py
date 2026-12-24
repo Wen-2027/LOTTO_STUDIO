@@ -1,0 +1,95 @@
+"""Data pipeline entry point.
+
+  probe                      test that the official endpoints answer (saves nothing)
+  index [--file PATH]        download (or read an Owner-downloaded) 72921 index
+  import --game L --file CSV --mapping JSON --date-format FMT --source-id ID
+                             validate and merge one authorised draw file
+
+The same ``import`` command does the first load and every incremental update.
+Exit codes: 0 ok, 1 failed, 2 access denied (do not retry).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from lotto_studio.data.fetch import (  # noqa: E402
+    INDEX_URL, METADATA_URL, AccessDenied, FetchError, Fetcher)
+from lotto_studio.data.store import now_utc, save_raw, write_atomic  # noqa: E402
+
+
+def probe() -> int:
+    """One request per endpoint, no retries."""
+    fetcher, code = Fetcher(attempts=1), 0
+    for name, url in (("metadata", METADATA_URL), ("index", INDEX_URL)):
+        try:
+            print(f"{name}: OK, {len(fetcher.get(url))} bytes")
+        except AccessDenied as exc:
+            print(f"{name}: DENIED, {exc}")
+            code = 2
+        except FetchError as exc:
+            print(f"{name}: FAILED, {exc}")
+            code = code or 1
+    return code
+
+
+def index(args: argparse.Namespace) -> int:
+    from lotto_studio.data.index import parse_index
+
+    raw = args.file.read_bytes() if args.file else Fetcher().get(INDEX_URL)
+    frame = parse_index(raw)  # validate before saving
+    save_raw(args.data_dir, raw, "data.gov.tw:72921:index", str(args.file or INDEX_URL))
+    print(frame[["資料所屬年度", "檔案名稱", "host", "downloadable"]].to_string(index=False))
+    print(f"{len(frame)} links, {int(frame['downloadable'].sum())} on authorised hosts")
+    return 0
+
+
+def import_draws(args: argparse.Namespace) -> int:
+    from lotto_studio.data import draws
+
+    raw = args.file.read_bytes()
+    mapping = json.loads(args.mapping.read_text(encoding="utf-8"))
+    incoming = draws.normalise(draws.read_csv(raw), args.game, mapping, args.date_format,
+                               args.source_id, now_utc())
+    target = args.data_dir / "canonical" / f"draws_{args.game}.csv"
+    existing = draws.load_canonical(target.read_bytes()) if target.exists() else None
+    merged = draws.merge(existing, incoming)
+    save_raw(args.data_dir, raw, args.source_id, args.file.name)
+    write_atomic(target, merged.to_csv(index=False).encode("utf-8"))
+    print(json.dumps(draws.health(merged), ensure_ascii=False, indent=2))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("probe")
+    sub.add_parser("index").add_argument("--file", type=Path)
+    imp = sub.add_parser("import")
+    imp.add_argument("--game", choices=("L", "P"), required=True)
+    imp.add_argument("--file", type=Path, required=True)
+    imp.add_argument("--mapping", type=Path, required=True)
+    imp.add_argument("--date-format", required=True)
+    imp.add_argument("--source-id", required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "probe":
+            return probe()
+        return index(args) if args.command == "index" else import_draws(args)
+    except AccessDenied as exc:
+        print(f"DENIED: {exc}", file=sys.stderr)
+        return 2
+    except (FetchError, OSError, ValueError) as exc:
+        print(f"FAILED: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
