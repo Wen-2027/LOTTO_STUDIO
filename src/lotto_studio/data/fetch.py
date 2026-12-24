@@ -1,0 +1,109 @@
+"""Polite HTTPS downloader for authorised hosts only (standard library).
+
+Rules: allowlisted hosts (redirects included), 401/403/451 stop at once, bounded
+exponential backoff for transient errors, minimum spacing between requests, size
+cap, honest User-Agent, system proxy settings left as they are.
+"""
+from __future__ import annotations
+
+import http.client
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Callable
+
+# Hosts whose content we may store (ARCHITECTURE section 4). Changing this list is
+# a data-rights decision, not a code tweak.
+ALLOWED_HOSTS: frozenset[str] = frozenset({"data.gov.tw", "gaze.nta.gov.tw"})
+INDEX_URL = "https://gaze.nta.gov.tw/dntmb/OpenData/csvDw?ntaCode=D423F"
+METADATA_URL = "https://data.gov.tw/api/v2/rest/dataset/72921"
+USER_AGENT = "lotto-studio-data/0.1"
+MAX_BYTES = 20_000_000
+RETRY_STATUS: frozenset[int] = frozenset({429, 500, 502, 503, 504})
+
+
+class FetchError(RuntimeError):
+    """Download failed; nothing was saved."""
+
+
+class AccessDenied(FetchError):
+    """The site or the policy refused access. Never retry or route around."""
+
+
+def check_url(url: str) -> str:
+    """Return the URL if it is HTTPS on an allowed host, else raise AccessDenied."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in ALLOWED_HOSTS:
+        raise AccessDenied(f"host or scheme not authorised: {parts.scheme}://{parts.hostname}")
+    return url
+
+
+class _GuardedRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        check_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _default_open(url: str, timeout: float):  # type: ignore[no-untyped-def]
+    opener = urllib.request.build_opener(_GuardedRedirect)
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    return opener.open(request, timeout=timeout)
+
+
+class Fetcher:
+    """Rate-limited downloader. ``opener`` and ``sleep`` are injectable for tests."""
+
+    def __init__(
+        self,
+        opener: Callable = _default_open,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+        min_interval: float = 2.0,
+        timeout: float = 30.0,
+        attempts: int = 3,
+    ) -> None:
+        self._open, self._sleep, self._clock = opener, sleep, clock
+        self.min_interval, self.timeout, self.attempts = min_interval, timeout, attempts
+        self._last: float | None = None
+
+    def _throttle(self) -> None:
+        if self._last is not None:
+            wait = self.min_interval - (self._clock() - self._last)
+            if wait > 0:
+                self._sleep(wait)
+        self._last = self._clock()
+
+    def get(self, url: str) -> bytes:
+        check_url(url)
+        error = ""
+        for attempt in range(self.attempts):
+            self._throttle()
+            delay = 2.0 ** (attempt + 1)
+            try:
+                with self._open(url, self.timeout) as response:
+                    body = response.read(MAX_BYTES + 1)
+                if len(body) > MAX_BYTES:
+                    raise FetchError(f"response larger than {MAX_BYTES} bytes")
+                if not body:
+                    raise FetchError("empty response")
+                return body
+            except urllib.error.HTTPError as exc:
+                if exc.code in (401, 403, 407, 451):
+                    raise AccessDenied(f"HTTP {exc.code}; stopping") from exc
+                if exc.code not in RETRY_STATUS:
+                    raise FetchError(f"HTTP {exc.code}") from exc
+                retry_after = (exc.headers or {}).get("Retry-After", "")
+                if retry_after.isdigit():
+                    if int(retry_after) > 60:
+                        raise FetchError(f"server asks to wait {retry_after}s; stopping") from exc
+                    delay = max(delay, float(retry_after))
+                error = f"HTTP {exc.code}"
+            except (OSError, http.client.HTTPException) as exc:
+                # A refused proxy tunnel is a policy denial, not a transient fault.
+                if "Tunnel connection failed: 40" in str(exc):
+                    raise AccessDenied(str(exc)) from exc
+                error = f"{type(exc).__name__}: {exc}"
+            if attempt + 1 < self.attempts:
+                self._sleep(delay)
+        raise FetchError(f"{self.attempts} attempts failed, last: {error}")
