@@ -51,7 +51,7 @@
 - 排序同分（S06）：次數相同者，最近出現者排前；再同分依號碼小者。
 - 從未出現之號碼：gₓ=可用歷史期數並標記 `never_seen`，不得以 0 代入。
 - S13 預設依彩種不同：W=500 時每對期望共現 L≈6.38、P≈10.67。
-- 歷史不足（S06、S13：少於 W 期；S07：少於 max(50,θ) 期；S01、S14：缺 Dₜ₋₁）：該條件狀態為 `DATA_UNAVAILABLE`。已啟用者使生成中止並說明，**不得略過**；使用者可自行停用，或手動輸入上期號碼（標示「使用者輸入」）。S01 預設開啟，故無資料時預設請求需先輸入上期號碼或停用 S01〔Q10〕。
+- 歷史不足（S06、S13：少於 W 期；S07：少於 max(50,θ) 期；S01、S14：缺 Dₜ₋₁）：該條件狀態為 `DATA_UNAVAILABLE`。已啟用者使生成中止並說明，**不得略過**；使用者可自行停用，S01、S14 另可手動輸入上期號碼（標示「使用者輸入」）。S01 預設開啟，故無資料時預設請求需先輸入上期號碼或停用 S01〔Q10〕。
 - 大樂透特別號不納入 S01、S06、S07、S13、S14〔Q7〕。
 
 ### 1.3 抽樣語意
@@ -113,7 +113,7 @@ wₓ=1+β（x∈N），否則 1；W(A)=∏ₐ wₐ；P(A)=W(A)/Σ_{A'∈F} W(A')
 | m | 整數 ≥1 |
 | mode | `"strict"`（預設）／`"auto_relax"` |
 | conditions | {ID: {enabled: bool, locked: bool, params: 物件}}；省略者用預設 |
-| h4_disjoint、h6_second_disjoint | bool，預設 true |
+| h4_disjoint、h6_second_disjoint | bool，預設 true；`game=L` 時忽略 h6 |
 | seed | 0～2³²−1 整數；省略則產生並回傳 |
 | history | 依期別遞增的陣列 {period: str, date: YYYY-MM-DD, main: 6 整數, extra: int 或 null}，可空 |
 | previous_draw | {main: 6 整數} 或 null；使用者手動輸入，優先於 history 末期，回應標 `previous_source="user"`，否則 `"history"` |
@@ -121,24 +121,37 @@ wₓ=1+β（x∈N），否則 1；W(A)=∏ₐ wₐ；P(A)=W(A)/Σ_{A'∈F} W(A')
 | time_limit_ms | 保險上限，預設 30,000 |
 
 回應：status、tickets [{main, second}]、applied_conditions、relaxation_log [{condition, before, after, reason}]、previous_source、diagnostics {feasible_count, pass_count_by_condition, proof 或 limit_hit, messages}、seed、rng_version、history_hash。
-`history_hash`＝history 每期序列化為 `period,date,m1..m6,extra` 一行後串接的 SHA-256；空歷史為空字串的雜湊。
-status：`FEASIBLE`／`INFEASIBLE`／`UNKNOWN`／`DATA_UNAVAILABLE`／`INVALID_REQUEST`（型別、值域、lo>hi、號碼重複或超界、未知條件 ID）。
+params 鍵名（區間一律為 [lo,hi] 兩整數陣列）：
+
+| ID | 鍵 | ID | 鍵 |
+|---|---|---|---|
+| S01 | r, beta | S08 | range |
+| S02 | range | S09 | M |
+| S03 | range | S10 | u, v |
+| S04 | c | S11 | range |
+| S05 | tau, range | S12 | p, q |
+| S06 | W, h, hot_range, cold_range | S13 | W, cmax |
+| S07 | theta, range | S14 | range |
+
+`history_hash`：每期一行 `period,date,m1,…,m6,extra`，m 由小到大、整數不補零、extra 為 null 時留空，每行以 `\n` 結尾；全部串接後取 UTF-8 的 SHA-256 小寫十六進位。空歷史為空字串的雜湊。
+`previous_draw` 只取代 S01、S14 使用的上一期，不補入 history，不影響 S06、S07、S13；重現須連同它一併保存。
+status：`FEASIBLE`／`INFEASIBLE`／`UNKNOWN`／`DATA_UNAVAILABLE`／`INVALID_REQUEST`（型別、值域、lo>hi、號碼重複或超界、未知條件 ID 或 params 鍵、history 期別重複或未遞增、H4 關閉時 m>50）。
 
 ### 5.2 求解與無解證明
 依序加權抽取並移除相交候選；失敗時回溯或重啟。多注結果是「依序加權」分布，不宣稱在所有合法注組上均勻。
 只有下列情形可回 `INFEASIBLE`，其餘一律 `UNKNOWN`：
 1. F 為空。
-2. H4 且 m>⌊n/6⌋，或 H6 且 m>8。
+2. H4 且 m>⌊n/6⌋，或 `game=P` 且 H6 且 m>8。
 3. H4 下的計數下界矛盾：每注至少需某類號碼 lo 個（如大於 τ、奇數）而 m·lo 超過該類總數。
 4. H4 下和值矛盾：最小的 6m 個號碼總和>m·hi，或最大的 6m 個總和<m·lo。
 5. 在 node_limit 內完成窮盡搜尋且無解。
 
-重現性：RNG 固定為 NumPy PCG64 並回傳版本；以 node_limit 決定搜尋終點。相同輸入、種子、版本結果相同；觸及 time_limit_ms 時回 `UNKNOWN`。
+重現性：RNG 固定為 NumPy PCG64 並回傳版本；以 node_limit 決定搜尋終點。未觸及 time_limit_ms 時，相同輸入、種子、版本結果相同；觸及時回 `UNKNOWN`。
 非 `FEASIBLE` 時回 0 注並附診斷〔Q5〕。任何輸出前須以獨立驗證函式複核全部硬性與已啟用條件。
 
 ### 5.3 模式〔Q2：預設嚴格〕
 - **嚴格**：不改任何已啟用條件。
-- **自動放寬**：僅在 `INFEASIBLE` 時放寬〔Q3〕，`UNKNOWN` 不放寬；只動已啟用且未鎖定的軟性篩選。依下表順序，一次一步後重新求解。放寬**跨步累積**；每個條件步數用盡即停用，再換下一個。調整值截在參數範圍內，截斷後無變化的步驟跳過且不記錄。每個有效步驟（含停用）記錄原值、新值、原因。全部用盡仍無解即回 `INFEASIBLE`。每次請求都從原始條件開始，不寫回使用者設定。
+- **自動放寬**：僅在 `INFEASIBLE` 時放寬〔Q3〕，`UNKNOWN` 不放寬；無解證明 2（組數超過硬性上限）直接回 `INFEASIBLE`、不放寬任何條件；只動已啟用且未鎖定的軟性篩選。依下表順序，一次一步後重新求解。放寬**跨步累積**；每個條件步數用盡即停用，再換下一個。調整值截在參數範圍內，截斷後無變化的步驟跳過且不記錄。每個有效步驟（含停用）記錄原值、新值、原因。全部用盡仍無解即回 `INFEASIBLE`。每次請求都從原始條件開始，不寫回使用者設定。
 
 | 序〔Q3〕 | 條件 | 每步 | 用盡後 |
 |---|---|---|---|
