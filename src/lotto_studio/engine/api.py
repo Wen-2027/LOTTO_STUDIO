@@ -316,9 +316,10 @@ class _Solver:
         undecided at that share. Raises LimitHit when time or nodes end before this
         is settled.
 
-        The probe of stage 0 runs under the request's own limits only; the rest also
-        under REFINE_TIME_LIMIT_S. So a slow machine never returns relaxation that
-        stage 0 can do without, as long as the request itself has time for that probe.
+        Only the first probe of stage 0 (the smallest share) runs under the request's own
+        limits alone; every later probe, retries of stage 0 included, also
+        under REFINE_TIME_LIMIT_S. A slow machine can therefore still return relaxation
+        that stage 0 could have done without, when its retry is cut by that guard.
         """
         count, high = len(self.chain), self.chain_state.steps  # `high` can hold them
         share = STAGE_NODE_SLICE
