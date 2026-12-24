@@ -566,6 +566,64 @@ class HostAndArchiveBindingTest(unittest.TestCase):
         fetcher.assert_not_called()
 
 
+class OwnerSuppliedTest(unittest.TestCase):
+    URL = DownloadTest.BASE + "2999.zip"  # abstract year
+
+    def run_cli(self, data: Path, *argv: str) -> int:
+        with mock.patch.object(data_cli, "Fetcher") as fetcher, \
+                contextlib.redirect_stderr(io.StringIO()), \
+                contextlib.redirect_stdout(io.StringIO()):
+            try:
+                code = data_cli.main(["--data-dir", str(data), *argv])
+            except SystemExit as exc:  # argparse usage error
+                code = int(exc.code)
+        fetcher.assert_not_called()  # registering and importing never go online
+        return code
+
+    def test_register_then_import(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data, source = Path(tmp) / "d", Path(tmp) / "a.zip"
+            source.write_bytes(zipped(a=table(row(1)).to_csv(index=False).encode()))
+            mapping = Path(tmp) / "m.json"
+            mapping.write_text(json.dumps(MAPPING), "utf-8")
+            self.assertEqual(self.run_cli(data, "register", "--zip", str(source), "--url",
+                                          self.URL, "--owner-supplied"), 0)
+            entry = json.loads((data / "manifest.jsonl").read_text("utf-8"))
+            self.assertEqual(
+                (entry["source_id"], entry["acquired_by"], entry["claimed_url"],
+                 entry["platform_download"]),
+                (download.OWNER_SOURCE_ID, "Owner", self.URL, False))
+            self.assertNotIn(self.URL, download.known_origins(data))  # not "downloaded"
+            self.assertEqual(self.run_cli(
+                data, "import", "--game", "L", "--archive", entry["sha256"], "--member", "a",
+                "--mapping", str(mapping), "--date-format", "%Y-%m-%d"), 0)
+            log = (data / "observations" / "draws_L.csv").read_text("utf-8")
+            self.assertIn(download.OWNER_SOURCE_ID, log)
+
+    def test_flag_url_and_content_are_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data, good, bad = Path(tmp) / "d", Path(tmp) / "a.zip", Path(tmp) / "b.zip"
+            good.write_bytes(zipped(a=b"abstract"))
+            bad.write_bytes(b"abstract")
+            self.assertEqual(self.run_cli(data, "register", "--zip", str(good),
+                                          "--url", self.URL), 2)
+            for zip_path, url in ((good, "https://example.invalid/2999.zip"),
+                                  (good, f"https://{fetch.CDN_HOST}/robots.txt"),
+                                  (good, "https://data.gov.tw/2999.zip"), (bad, self.URL)):
+                with self.subTest(url=url, zip=zip_path.name):
+                    self.assertNotEqual(self.run_cli(data, "register", "--zip", str(zip_path),
+                                                     "--url", url, "--owner-supplied"), 0)
+            self.assertFalse((data / "manifest.jsonl").exists())
+
+    def test_same_origin_is_not_a_second_source(self) -> None:
+        both = observed(dated("999000001", "2000-01-03", source=download.SOURCE_ID),
+                        dated("999000001", "2000-01-03", source=download.OWNER_SOURCE_ID))
+        result = quality.assess(both)[1]
+        self.assertEqual((result["verified_rows"], result["single_source_rows"]), (1, 1))
+        for key in (download.SOURCE_ID, download.OWNER_SOURCE_ID):
+            self.assertFalse(quality.SOURCES[key].redistribution_confirmed)
+
+
 class StoreTest(unittest.TestCase):
     def test_raw_snapshot_and_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

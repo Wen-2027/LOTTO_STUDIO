@@ -7,6 +7,8 @@
   years [--years 96-115] [--refresh 115]
                              download the yearly ZIPs (robots.txt first); refused
                              until the Owner confirms (quality.SOURCES)
+  register --zip PATH --url URL --owner-supplied
+                             record a yearly ZIP the Owner fetched by hand
   import --game L (--archive SHA256 --member NAME | --file CSV --source-id ID)
          --mapping JSON --date-format FMT [--first-period YYYNNNNNN]
                              validate one authorised draw file, add it to the
@@ -89,19 +91,29 @@ def years(args: argparse.Namespace) -> int:
     return 0
 
 
+def register(args: argparse.Namespace) -> int:
+    from lotto_studio.data.download import register_owner_supplied
+
+    path = register_owner_supplied(args.data_dir, args.zip.read_bytes(), args.url)
+    print(json.dumps({"sha256": path.stem, "acquired_by": "Owner",
+                      "claimed_url": args.url}, ensure_ascii=False))
+    return 0
+
+
 def _import_input(args: argparse.Namespace) -> tuple[bytes, str, str]:
     """Registered (official) ids only for bytes this program downloaded."""
     from lotto_studio.data import quality
     from lotto_studio.data.archive import read_members
-    from lotto_studio.data.download import SOURCE_ID, read_downloaded
+    from lotto_studio.data.download import read_recorded
 
     if args.archive:
         if args.file or args.source_id or not args.member:
             raise ValueError("--archive takes --member only (no --file / --source-id)")
-        members = read_members(read_downloaded(args.data_dir, args.archive))
+        raw, source_id = read_recorded(args.data_dir, args.archive)
+        members = read_members(raw)
         if args.member not in members:
             raise ValueError(f"no member {args.member!r}; has {sorted(members)}")
-        return members[args.member], SOURCE_ID, f"{args.archive}!{args.member}"
+        return members[args.member], source_id, f"{args.archive}!{args.member}"
     if not args.file or not args.source_id or args.member:
         raise ValueError("give --archive with --member, or --file with --source-id")
     if args.source_id in quality.SOURCES:
@@ -142,6 +154,10 @@ def main(argv: list[str] | None = None) -> int:
     yrs = sub.add_parser("years")
     yrs.add_argument("--years", default="96-115")
     yrs.add_argument("--refresh", action="append", default=[], help="download this year again")
+    reg = sub.add_parser("register")
+    reg.add_argument("--zip", type=Path, required=True)
+    reg.add_argument("--url", required=True, help="official URL the Owner says it came from")
+    reg.add_argument("--owner-supplied", action="store_true", required=True)
     imp = sub.add_parser("import")
     imp.add_argument("--game", choices=("L", "P"), required=True)
     imp.add_argument("--file", type=Path)
@@ -156,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "probe":
             return probe()
         args.data_dir = check_data_dir(args.data_dir)  # before any network or write
-        return {"index": index, "years": years, "import": import_draws}[args.command](args)
+        return {"index": index, "years": years, "register": register, "import": import_draws}[args.command](args)
     except AccessDenied as exc:
         print(f"DENIED: {exc}", file=sys.stderr)
         return 2
