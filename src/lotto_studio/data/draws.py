@@ -6,6 +6,7 @@ Missing values stay missing; any invalid row rejects the whole import.
 """
 from __future__ import annotations
 
+import csv
 import hashlib
 import io
 import re
@@ -35,12 +36,29 @@ class DataError(ValueError):
     """Input rejected; nothing should be written."""
 
 
+def _header_width(raw: bytes) -> int:
+    """Column count of the header; rows may only be wider by empty cells.
+
+    Official yearly files pad rows with trailing commas. Left to pandas, wider
+    rows silently become an index and every column shifts.
+    """
+    rows = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""))
+    width = len(next(rows, []))
+    for number, row in enumerate(rows, start=2):
+        if any(cell.strip() for cell in row[width:]):
+            raise DataError(f"line {number}: values beyond the {width} header columns")
+    return width
+
+
 def read_csv(raw: bytes) -> pd.DataFrame:
     """Read a UTF-8 CSV as strings, keeping empty cells as empty strings."""
     try:
+        width = _header_width(raw)
         return pd.read_csv(io.BytesIO(raw), dtype="string", encoding="utf-8-sig",
-                           keep_default_na=False)
-    except (UnicodeDecodeError, pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
+                           keep_default_na=False, index_col=False,
+                           usecols=range(width) if width else None)
+    except (UnicodeDecodeError, csv.Error, pd.errors.ParserError,
+            pd.errors.EmptyDataError) as exc:
         raise DataError(f"not a readable UTF-8 CSV: {exc}") from exc
 
 
@@ -87,7 +105,9 @@ def normalise(
 
     out = pd.DataFrame(index=frame.index)
     out["game"] = pd.Series(game, index=frame.index, dtype="string")
-    out["period"] = frame[mapping["period"]].astype("string").str.strip()
+    period = frame[mapping["period"]].astype("string").str.strip()
+    # 民國 96～99 年官方檔的期別為 8 碼（年 2 碼），補成 YYY + 6 碼序號。
+    out["period"] = period.mask(period.str.fullmatch(r"\d{8}", na=False), "0" + period)
     dates = _dates(frame[mapping["draw_date"]], date_format)
     main = pd.concat([_integers(frame[mapping[m]]) for m in MAIN], axis=1, keys=MAIN)
     extra_text = frame[mapping["extra"]].astype("string").str.strip().fillna("")

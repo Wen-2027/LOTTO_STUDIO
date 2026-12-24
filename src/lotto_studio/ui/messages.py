@@ -91,8 +91,8 @@ def translate(message: str) -> str:
                 f"可輸入上期第一區 6 個號碼（{USER_INPUT}）。")
     if found := re.fullmatch(r"(S\d\d|hot/cold): needs (\d+) periods of history, got (\d+)", message):
         name = "熱號／冷號" if found[1] == "hot/cold" else condition_label(found[1])
-        return (f"{name}需要至少 {found[2]} 期歷史資料，"
-                f"目前只有 {found[3]} 期（尚無通過品質檢查的資料）。")
+        none = "（尚無通過品質檢查的資料）" if int(found[3]) == 0 else ""
+        return f"{name}需要至少 {found[2]} 期歷史資料，目前只有 {found[3]} 期{none}。"
     if found := re.fullmatch(r"needs (\d+) periods of history, got (\d+)", message):
         return f"需要至少 {found[1]} 期歷史資料，目前只有 {found[2]} 期。"
     if found := re.fullmatch(r"(H4|H6) allows at most (\d+) .*requested (\d+)", message):

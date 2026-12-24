@@ -1,7 +1,7 @@
 # LOTTO_STUDIO
 大樂透與威力彩智慧選號、歷史統計分析及 Streamlit 平台
 
-**狀態：內部 Beta，尚未公開部署。程式在 `next` 分支；尚無歷史開獎資料。進度見 [CHECKPOINT](CHECKPOINT.md)。**
+**狀態：內部 Beta，尚未公開部署。程式在 `next` 分支；本庫不含任何開獎資料。進度見 [CHECKPOINT](CHECKPOINT.md)。**
 
 本專案不保證中獎，任何選號方式都不會提高單注中獎機率。
 
@@ -26,11 +26,13 @@
 需要 Python 3.12，在專案根目錄執行：
 
 ```bash
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.txt
 ```
 
 ```bash
 streamlit run streamlit_app.py --server.address localhost
 ```
+
+要使用本機私人開獎資料，啟動前將環境變數 `LOTTO_STUDIO_DATA_DIR` 設為 `scripts/data_cli.py` 的資料目錄；伺服器位址不是 `localhost`、`127.0.0.1` 或 `::1` 時不會載入。
 
 AI 由 [AGENTS](AGENTS.md) 進入；目前進度見 [CHECKPOINT](CHECKPOINT.md)。本庫暫未授權（無 License）。
