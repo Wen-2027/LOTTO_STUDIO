@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import io
 import json
+import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -76,6 +79,82 @@ class LockTest(unittest.TestCase):
             fetcher.assert_not_called()
             entry = json.loads((Path(tmp) / "update_log.jsonl").read_text("utf-8"))
             self.assertIn("locked", entry["detail"])
+
+
+class FakeMsvcrt:
+    """The two calls lock.py makes on Windows, with exclusive-lock behaviour."""
+
+    LK_NBLCK, LK_UNLCK = 2, 0
+
+    def __init__(self) -> None:
+        self.held: dict[int, int] = {}
+        self.calls: list[int] = []
+
+    def locking(self, fd: int, mode: int, nbytes: int) -> None:
+        # Far offset, so the holder information at offset 0 stays readable.
+        assert (os.lseek(fd, 0, os.SEEK_CUR), nbytes) == (1 << 30, 1)
+        key = os.fstat(fd).st_ino
+        self.calls.append(mode)
+        if mode == self.LK_UNLCK:
+            assert self.held.pop(key) == fd
+        elif self.held.setdefault(key, fd) != fd:
+            raise OSError(13, "Permission denied")
+
+
+def windows_lock(fake: FakeMsvcrt):
+    """lock.py as Windows would import it; any use of fcntl raises ImportError."""
+    spec = importlib.util.spec_from_file_location(
+        "lotto_studio.data.lock_nt_under_test", ROOT / "src" / "lotto_studio" / "data" / "lock.py")
+    module = importlib.util.module_from_spec(spec)
+    with mock.patch.dict(sys.modules, {"msvcrt": fake, "fcntl": None}), \
+            mock.patch.object(os, "name", "nt"):
+        spec.loader.exec_module(module)
+    return module
+
+
+class WindowsBranchTest(unittest.TestCase):
+    def test_lock_excludes_times_out_and_releases(self) -> None:
+        fake = FakeMsvcrt()
+        module = windows_lock(fake)
+        with tempfile.TemporaryDirectory() as tmp:
+            with module.data_lock(Path(tmp)):
+                with self.assertRaisesRegex(module.LockTimeout, "pid"):
+                    with module.data_lock(Path(tmp), timeout=0):
+                        pass
+            with self.assertRaises(KeyError), module.data_lock(Path(tmp), timeout=0):
+                raise KeyError("abstract")
+            self.assertEqual(fake.held, {})
+
+    def test_write_command_runs_without_fcntl(self) -> None:
+        fake = FakeMsvcrt()
+        module = windows_lock(fake)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(sys.modules, {"lotto_studio.data.lock": module, "fcntl": None}):
+            csv, mapping = Path(tmp) / "a.csv", Path(tmp) / "m.json"
+            csv.write_text(",".join(MAPPING) + "\n999000001,2000-01-03,1,2,3,4,5,6,7\n", "utf-8")
+            mapping.write_text(json.dumps(MAPPING), "utf-8")
+            code = quiet("--data-dir", str(Path(tmp) / "d"), "import", "--game", "L",
+                         "--file", str(csv), "--mapping", str(mapping),
+                         "--date-format", "%Y-%m-%d", "--source-id", "abstract-test")
+            self.assertEqual(code, 0)
+        self.assertEqual(fake.calls, [fake.LK_NBLCK, fake.LK_UNLCK])
+
+    def test_snapshot_leaves_files_writable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            add_abstract(data)
+            nt = SimpleNamespace(name="nt", link=os.link)
+            with mock.patch.object(snapshot, "os", nt):
+                release = Path(snapshot.create(data, "abstract")["path"])
+            for path in [*release.rglob("*"), *(data / "canonical").iterdir()]:
+                if path.is_file():
+                    self.assertTrue(path.stat().st_mode & 0o200, path)
+
+    def test_no_other_unix_only_import(self) -> None:
+        pattern = re.compile(r"^\s*(import|from) (fcntl|pwd|grp|resource|termios)\b", re.MULTILINE)
+        sources = [p for d in ("src", "scripts", "deploy") for p in (ROOT / d).rglob("*.py")]
+        found = [p.name for p in sources if pattern.search(p.read_text("utf-8"))]
+        self.assertEqual(found, ["lock.py"])
 
 
 class SnapshotTest(unittest.TestCase):

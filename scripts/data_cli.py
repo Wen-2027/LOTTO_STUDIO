@@ -3,6 +3,9 @@
   update [--years 96-115] [--import-plan JSON]
                              one run: index, yearly ZIPs (latest and gappy years
                              again), then import if a plan is given
+  accept --zips DIR --decision ISSUE_COMMENT_URL [--backtest-periods N] [--report FILE]
+                             register, import and analyse yearly ZIPs; writes an
+                             aggregates-only report (D-044)
   snapshot [--code-ref SHA]  versioned copy of data/ with SHA256SUMS
   verify --snapshot DIR [--expect SUMS_SHA256]
   restore --snapshot DIR [--to NEW_DIR]
@@ -39,6 +42,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.append(str(ROOT / "scripts"))  # -I does not add it
 
 from lotto_studio.data.fetch import (  # noqa: E402
     INDEX_URL, METADATA_URL, PLATFORM_INDEX_URL, AccessDenied, FetchError, Fetcher)
@@ -49,7 +53,8 @@ def check_data_dir(path: Path, root: Path = ROOT) -> Path:
     """Resolve ``path`` (symlinks included); inside the repository only data/ is allowed."""
     repo, target = root.resolve(), path.resolve()
     if target.is_relative_to(repo) and not target.is_relative_to(repo / "data"):
-        raise ValueError(f"--data-dir inside the repository must be under data/: {target}")
+        raise ValueError("--data-dir (likewise --zips, --report) inside the repository "
+                         f"must be under data/: {target}")
     return target
 
 
@@ -161,6 +166,20 @@ def update(args: argparse.Namespace) -> int:
     return 0
 
 
+def accept(args: argparse.Namespace) -> int:
+    import owner_acceptance  # next to this file
+
+    check_data_dir(args.zips)  # real files must not sit inside the repository
+    target = check_data_dir(args.report) if args.report else None
+    report = owner_acceptance.run(args.data_dir, args.zips, args.decision,
+                                  args.backtest_periods)
+    path = owner_acceptance.write_report(args.data_dir, report, target)
+    print(f"report (aggregates only): {path}")
+    for failure in report["failures"]:
+        print(" ".join(filter(None, failure.values())), file=sys.stderr)
+    return 1 if report["failures"] else 0
+
+
 def snapshot_cmd(args: argparse.Namespace) -> int:
     from lotto_studio.data.snapshot import create
 
@@ -192,7 +211,7 @@ def restore_cmd(args: argparse.Namespace) -> int:
 
 
 # Commands that change the data directory and therefore need the lock.
-WRITERS = frozenset({"index", "years", "register", "import", "update", "snapshot"})
+WRITERS = frozenset({"index", "years", "register", "import", "update", "snapshot", "accept"})
 
 
 def _locked(args: argparse.Namespace, command) -> int:  # type: ignore[no-untyped-def]
@@ -231,6 +250,12 @@ def main(argv: list[str] | None = None) -> int:
     upd = sub.add_parser("update")
     upd.add_argument("--years", help="ROC year or range; default: every year in the index")
     upd.add_argument("--import-plan", type=Path)
+    acc = sub.add_parser("accept")
+    acc.add_argument("--zips", type=Path, required=True)
+    acc.add_argument("--decision", required=True,
+                     help="Issue comment URL recording this hand-over (D-030)")
+    acc.add_argument("--backtest-periods", type=int, default=100)
+    acc.add_argument("--report", type=Path)
     snp = sub.add_parser("snapshot")
     snp.add_argument("--code-ref", default=os.environ.get("LOTTO_CODE_SHA", "unknown"))
     for name in ("verify", "restore"):
@@ -249,13 +274,16 @@ def main(argv: list[str] | None = None) -> int:
     imp.add_argument("--source-id")
     imp.add_argument("--first-period", help="launch period; without it: GAP_UNVERIFIED")
     args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):  # a Windows console may not be UTF-8
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     try:
         if args.command == "probe":
             return probe()
         args.data_dir = check_data_dir(args.data_dir)  # before any network or write
         commands = {"index": index, "years": years, "register": register,
                     "import": import_draws, "update": update, "snapshot": snapshot_cmd,
-                    "verify": verify_cmd, "restore": restore_cmd}
+                    "verify": verify_cmd, "restore": restore_cmd, "accept": accept}
         if args.command not in WRITERS:
             return commands[args.command](args)
         return _locked(args, commands[args.command])

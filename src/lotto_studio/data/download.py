@@ -53,6 +53,11 @@ def known_origins(data_dir: Path) -> dict[str, str]:
             if (data_dir / "raw" / f"{e['sha256']}.bin").exists()}
 
 
+def is_decision_url(text: str) -> bool:
+    """Form check only, see ``register_owner_supplied``."""
+    return bool(_DECISION.fullmatch(text))
+
+
 def register_owner_supplied(
     data_dir: Path, raw: bytes, claimed_url: str, decision: str
 ) -> Path:
