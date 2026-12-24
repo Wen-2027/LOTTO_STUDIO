@@ -330,9 +330,13 @@ class QuarantineTest(unittest.TestCase):
         source = quality.SOURCES[download.SOURCE_ID]
         self.assertTrue(source.analysis_confirmed)
         self.assertFalse(source.redistribution_confirmed)
-        self.assertFalse(source.download_confirmed)
-        self.assertIn("D-029", source.basis)
-        self.assertIn("待 Owner 確認", source.basis)
+        self.assertTrue(source.download_confirmed)
+        for key in (download.SOURCE_ID, download.OWNER_SOURCE_ID):
+            item = quality.SOURCES[key]
+            self.assertFalse(item.redistribution_confirmed)
+            self.assertFalse(item.rights_fully_verified)
+            self.assertIn("D-031", item.basis)
+            self.assertIn("授權未完全核實", item.basis)
         frame = dated("999000001", "2000-01-03", source="abstract-unregistered")
         self.assertEqual(quality.assess(frame)[1]["verified_rows"], 0)
 
@@ -577,8 +581,10 @@ class HostAndArchiveBindingTest(unittest.TestCase):
             bound.write_bytes(zipped(a=content))  # altered after download
             self.assertEqual(self.cli(tmp, "--archive", bound.stem, "--member", "a"), 1)
 
-    def test_years_refused_until_owner_confirms(self) -> None:
+    def test_years_refused_without_confirmation(self) -> None:
+        closed = {download.SOURCE_ID: quality.Source(official=True, analysis_confirmed=True)}
         with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(quality.SOURCES, closed), \
                 mock.patch.object(data_cli, "Fetcher") as fetcher, \
                 contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(data_cli.main(["--data-dir", tmp, "years"]), 2)
@@ -636,10 +642,12 @@ class OwnerSuppliedTest(unittest.TestCase):
         owner = dated("999000001", "2000-01-03", source=download.OWNER_SOURCE_ID)
         result = quality.assess(owner)[1]
         self.assertEqual((result["owner_supplied_rows"], result["notes"]),
-                         (1, [quality.CLAIMED_ORIGIN_NOTE]))
+                         (1, [quality.CLAIMED_ORIGIN_NOTE, quality.RIGHTS_NOTE]))
         both = observed(owner, dated("999000001", "2000-01-03", source=download.SOURCE_ID))
         result = quality.assess(both)[1]
-        self.assertEqual((result["owner_supplied_rows"], result["notes"]), (0, []))
+        self.assertEqual((result["owner_supplied_rows"], result["notes"]),
+                         (0, [quality.RIGHTS_NOTE]))
+        self.assertFalse(result["rights_fully_verified"])
 
     def test_flag_url_and_content_are_required(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

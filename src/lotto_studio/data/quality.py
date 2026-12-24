@@ -18,6 +18,7 @@ from .draws import CANONICAL, KEY, DataError, missing_periods
 
 STALE_DAYS = 7
 CLAIMED_ORIGIN_NOTE = "來源網址為宣稱值、非平台直接下載"
+RIGHTS_NOTE = "授權未完全核實（D-031：僅私人下載、保存、驗證、分析，不得公開散布）"
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,7 @@ class Source:
     basis: str = ""  # evidence and scope of the two flags
     origin: str = ""  # ids with the same origin never corroborate each other
     claimed_origin: bool = False  # handed over by hand, not downloaded by us
+    rights_fully_verified: bool = False  # False: reports must say so
 
 
 # Unregistered source ids count as unofficial with no confirmed rights.
@@ -40,9 +42,9 @@ SOURCES: dict[str, Source] = {
         official=True,
         analysis_confirmed=True,
         redistribution_confirmed=False,
-        download_confirmed=False,  # 年度檔：Owner 確認前不得下載
+        download_confirmed=True,  # D-031（L-A00 有條件接受 D-029）
         basis=(
-            "D-029 L-A04 工程推定（僅本機下載、保存、分析），待 Owner 確認。"
+            "D-031：有條件接受 D-029，限私人下載、保存、驗證、分析；授權未完全核實，不得公開散布。"
             "依據：國庫署 2026-05-25 於 data.gov.tw/dataset/72921 回覆開獎號碼可供下載應用；"
             "未明寫開放授權適用連結檔。原始檔與逐期衍生資料不得入庫、匯出或部署。"
         ),
@@ -56,7 +58,7 @@ SOURCES: dict[str, Source] = {
         download_confirmed=False,
         basis=(
             "Owner 手動提供，非本程式直接下載：來源網址為宣稱值，未經核實。"
-            "D-029 L-A04 工程推定（僅本機下載、保存、分析），待 Owner 確認。"
+            "D-031：限私人保存、驗證、分析；授權未完全核實，不得公開散布。"
             "原始檔與逐期衍生資料不得入庫、匯出或部署。"
         ),
     ),
@@ -237,10 +239,16 @@ def assess(
     for run in runs:
         in_segment |= clean["period"].between(run["first_period"], run["last_period"])
     claimed = int((in_segment & clean["claimed_only"]).sum())
+    unverified = clean["source_id"].map(
+        lambda s: s not in sources or not sources[s].rights_fully_verified).astype(bool)
+    notes = [CLAIMED_ORIGIN_NOTE] if claimed else []
+    if unverified.any():
+        notes.append(RIGHTS_NOTE)
     return resolved, {
         "rows": len(clean),
+        "rights_fully_verified": not bool(unverified.any()),
         "owner_supplied_rows": claimed,
-        "notes": [CLAIMED_ORIGIN_NOTE] if claimed else [],
+        "notes": notes,
         "verified_rows": verified,
         "single_source_rows": int((clean["eligible"] & (clean["source_count"] == 1)).sum()),
         "earliest": clean["draw_date"].min() if not clean.empty else None,
