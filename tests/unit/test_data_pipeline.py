@@ -5,16 +5,23 @@ Every input here is an ABSTRACT TEST VALUE (periods 999..., sources
 """
 from __future__ import annotations
 
+import contextlib
+import http.client
+import io
 import sys
 import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 import pandas as pd  # noqa: E402
+
+import data_cli  # noqa: E402
 
 from lotto_studio.data import draws, fetch, index, store  # noqa: E402
 
@@ -127,6 +134,86 @@ class FetchTest(unittest.TestCase):
         for url in ("https://www.taiwanlottery.com/x", "http://data.gov.tw/x"):
             with self.subTest(url=url), self.assertRaises(fetch.AccessDenied):
                 fetch.check_url(url)
+
+
+def wire(headers: str, body: bytes) -> http.client.HTTPResponse:
+    """A real HTTPResponse over abstract bytes, then end of stream."""
+
+    class Socket:
+        def makefile(self, mode: str) -> io.BytesIO:
+            return io.BytesIO(f"HTTP/1.1 200 OK\r\n{headers}\r\n\r\n".encode() + body)
+
+    response = http.client.HTTPResponse(Socket())  # type: ignore[arg-type]
+    response.begin()
+    return response
+
+
+class CompletenessTest(unittest.TestCase):
+    CUT = (
+        ("Content-Length: 1000", b"abstract"),
+        ("Content-Length: 1000", b""),
+        ("Transfer-Encoding: chunked", b"64\r\nabstract"),
+        ("Transfer-Encoding: chunked", b"8\r\nabstract\r\n"),  # no last chunk
+    )
+
+    def fetcher(self, headers: str, body: bytes, calls: list[str]) -> fetch.Fetcher:
+        def opener(url: str, timeout: float) -> http.client.HTTPResponse:
+            calls.append(url)
+            return wire(headers, body)
+
+        return fetch.Fetcher(opener=opener, sleep=lambda s: None, clock=lambda: 0.0,
+                             min_interval=0.0)
+
+    def test_truncated_is_retried_then_fails(self) -> None:
+        for headers, body in self.CUT:
+            calls: list[str] = []
+            with self.subTest(headers=headers, body=body), self.assertRaises(fetch.FetchError):
+                self.fetcher(headers, body, calls).get(fetch.INDEX_URL)
+            self.assertEqual(len(calls), 3)
+
+    def test_complete_bodies_pass(self) -> None:
+        for headers, body in (("Content-Length: 8", b"abstract"),
+                              ("Transfer-Encoding: chunked", b"8\r\nabstract\r\n0\r\n\r\n")):
+            with self.subTest(headers=headers):
+                self.assertEqual(self.fetcher(headers, body, []).get(fetch.INDEX_URL), b"abstract")
+
+    def test_unverifiable_length_fails(self) -> None:
+        for headers in ("Connection: close", "Content-Length: x"):
+            with self.subTest(headers=headers), self.assertRaises(fetch.FetchError):
+                self.fetcher(headers, b"abstract", []).get(fetch.INDEX_URL)
+
+    def test_truncated_index_writes_nothing(self) -> None:
+        # The cut body is itself a parseable index: parsing alone would not catch it.
+        body = (",".join(index.COLUMNS) + "\nx,a,https://gaze.nta.gov.tw/a,x,x\n").encode()
+        fetcher = self.fetcher("Content-Length: 1000", body, [])
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(data_cli, "Fetcher", lambda: fetcher), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(data_cli.main(["--data-dir", tmp, "index"]), 1)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+
+class GapTest(unittest.TestCase):
+    def test_leading_gap(self) -> None:
+        frame = canonical(row(3), row(4))
+        unknown = draws.health(frame)
+        self.assertEqual(unknown["missing"], [])
+        self.assertIn("GAP_UNVERIFIED", unknown["status"])
+        known = draws.health(frame, first_period="999000001")
+        self.assertEqual(known["missing"], ["999000001", "999000002"])
+        self.assertEqual(known["status"], ["STALE", "GAP"])
+
+    def test_launch_period_need_not_be_sequence_one(self) -> None:
+        frame = canonical(row(3), row(4))
+        self.assertEqual(draws.missing_periods(frame["period"], "999000003"), [])
+        self.assertEqual(draws.missing_periods(frame["period"], "998000002"),
+                         ["998: whole year", "999000001", "999000002"])
+
+    def test_bad_first_period_rejected(self) -> None:
+        frame = canonical(row(3))
+        for value in ("", "999", "999000000", "999000004"):
+            with self.subTest(value=value), self.assertRaises(draws.DataError):
+                draws.missing_periods(frame["period"], value)
 
 
 class StoreTest(unittest.TestCase):

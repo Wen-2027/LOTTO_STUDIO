@@ -2,7 +2,8 @@
 
 Rules: allowlisted hosts (redirects included), 401/403/451 stop at once, bounded
 exponential backoff for transient errors, minimum spacing between requests, size
-cap, honest User-Agent, system proxy settings left as they are.
+cap, honest User-Agent, system proxy settings left as they are. A body is only
+returned when its completeness is proven (Content-Length or chunked framing).
 """
 from __future__ import annotations
 
@@ -51,6 +52,26 @@ def _default_open(url: str, timeout: float):  # type: ignore[no-untyped-def]
     return opener.open(request, timeout=timeout)
 
 
+def _read_complete(response) -> bytes:  # type: ignore[no-untyped-def]
+    """Read the whole body or raise; ``read(n)`` returns short bodies silently."""
+    headers = response.headers
+    chunked = "chunked" in (headers.get("Transfer-Encoding") or "").lower()
+    declared = None if chunked else (headers.get("Content-Length") or "").strip()
+    if declared is not None and not (declared.isascii() and declared.isdigit()):
+        # Without a length, a cut connection looks exactly like a complete body.
+        raise FetchError("completeness unverifiable: no valid Content-Length or chunking")
+    if declared is not None and int(declared) > MAX_BYTES:
+        raise FetchError(f"response larger than {MAX_BYTES} bytes")
+    body = response.read(MAX_BYTES + 1)  # truncated chunked bodies raise IncompleteRead
+    if len(body) > MAX_BYTES:
+        raise FetchError(f"response larger than {MAX_BYTES} bytes")
+    if declared is not None and len(body) != int(declared):
+        raise http.client.IncompleteRead(body, int(declared) - len(body))
+    if not body:
+        raise FetchError("empty response")
+    return body
+
+
 class Fetcher:
     """Rate-limited downloader. ``opener`` and ``sleep`` are injectable for tests."""
 
@@ -82,12 +103,7 @@ class Fetcher:
             delay = 2.0 ** (attempt + 1)
             try:
                 with self._open(url, self.timeout) as response:
-                    body = response.read(MAX_BYTES + 1)
-                if len(body) > MAX_BYTES:
-                    raise FetchError(f"response larger than {MAX_BYTES} bytes")
-                if not body:
-                    raise FetchError("empty response")
-                return body
+                    return _read_complete(response)
             except urllib.error.HTTPError as exc:
                 if exc.code in (401, 403, 407, 451):
                     raise AccessDenied(f"HTTP {exc.code}; stopping") from exc
