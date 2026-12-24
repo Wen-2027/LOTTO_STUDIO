@@ -3,14 +3,14 @@ from __future__ import annotations
 
 import streamlit as st
 
-from . import pages, selection, upload_guard
+from . import pages, prize_view, selection, upload_guard
 from .texts import FOOTER
 
 PAGES = {
     "選號": selection.render,
     "統計": pages.statistics,
     "回測": pages.backtest,
-    "對獎": pages.prize_check,
+    "對獎": prize_view.render,
     "資料健康": pages.data_health,
 }
 
