@@ -5,6 +5,8 @@ import json
 import random
 import unittest
 from math import comb
+from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 
@@ -13,7 +15,7 @@ from test_engine_support import abstract_random_history, only
 from lotto_studio.backtest import (EngineStrategy, binomial_two_sided, cell_pmf, compare,
                                    period_seed, random_strategy, report, simulate,
                                    tier_probabilities, union_hit_moments, walk_forward)
-from lotto_studio.domain import Draw, Ticket, parse_request
+from lotto_studio.domain import Draw, Status, Ticket, parse_request
 from lotto_studio.domain.prizes import TABLES, prize_table
 
 # tier tables borrowed for abstract periods, so that no real-looking period is needed
@@ -90,6 +92,32 @@ class ReproducibilityTest(unittest.TestCase):
         self.assertEqual(runs[0]["judged_periods"], 3)
         json.dumps(runs[0])
         self.assertNotEqual(period_seed(11, "ABSTRACT-1"), period_seed(11, "ABSTRACT-2"))
+
+    def test_report_lists_the_time_limited_periods_of_that_run_only(self) -> None:
+        history = segment("P", 6)
+        strategy = EngineStrategy(engine_settings())
+
+        def run(chosen, warmup: int, limits: dict[int, str]) -> dict:
+            # stand-in engine: the wall clock cannot be made to stop chosen periods
+            responses = [SimpleNamespace(
+                status=Status.PARTIAL, tickets=[Ticket((1, 2, 3, 4, 5, 6), 1)],
+                diagnostics=SimpleNamespace(limit_hit=limits.get(t), messages=[]))
+                for t in range(warmup, len(history))]
+            with mock.patch("lotto_studio.backtest.walk.generate", side_effect=responses):
+                result = walk_forward("P", history, chosen, warmup=warmup)
+            sim = simulate(result)
+            out = report(result, sim, compare(result, sim), {})
+            return {key: value for key, value in out.items() if key.startswith("time_limited")}
+
+        def listed(*at: int) -> dict:
+            return {"time_limited_periods": len(at),
+                    "time_limited_period_ids": [history[t].period for t in at]}
+
+        limits = {2: "time_limit_ms", 3: "node_limit", 4: "time_limit_ms"}
+        self.assertEqual(run(strategy, 1, limits), listed(2, 4))
+        self.assertEqual(run(strategy, 3, {5: "time_limit_ms"}), listed(5))    # same object again
+        self.assertEqual(run(strategy, 1, {}), listed())
+        self.assertEqual(run(random_strategy("P", 1, 1), 1, {}), listed())
 
     def test_settings_that_would_leak_or_drift_are_refused(self) -> None:
         for settings in ({"game": "P", "m": 1}, engine_settings(history=[]),

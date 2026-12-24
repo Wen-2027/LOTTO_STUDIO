@@ -45,6 +45,7 @@ class PeriodResult:
     extra_hits: tuple[bool, ...] | None    # None: the draw has no special / second number
     ranks: tuple[int, ...] | None          # prize tier per ticket; None: not gradable
     table: PrizeTable | None               # verified tier table of this period, if any
+    time_limited: bool = False             # stopped by the wall clock: not reproducible
 
 
 @dataclass
@@ -87,6 +88,11 @@ class Backtest:
     @property
     def missing_extra_periods(self) -> list[str]:
         return [p.period for p in self.periods if p.extra_hits is None]
+
+    @property
+    def time_limited_periods(self) -> list[str]:
+        """The strategy reached its time limit: these tickets are not reproducible."""
+        return [p.period for p in self.periods if p.time_limited]
 
 
 def _check_segment(game: str, segment: Sequence[Draw]) -> None:
@@ -133,8 +139,11 @@ def walk_forward(game: str, segment: Sequence[Draw], strategy: Strategy, *, warm
         raise ValueError("need 0 <= warmup < stop <= len(segment)")
 
     result = Backtest(game, history_hash(segment), (segment[0].period, segment[-1].period), warmup)
+    # only EngineStrategy keeps this log; it grows over reuses, so look at each call's growth
+    limited = getattr(strategy, "time_limited", ())
     for t in range(warmup, stop):
         draw = segment[t]
+        logged = len(limited)
         tickets = tuple(strategy(segment[:t], draw.period))
         _check_tickets(game, tickets)
         mains = np.array([t_.main for t_ in tickets], dtype=np.int64).reshape(len(tickets), PICK)
@@ -149,7 +158,7 @@ def walk_forward(game: str, segment: Sequence[Draw], strategy: Strategy, *, warm
                 ranks = tuple(table.ranks()[hits, extra.astype(int)].tolist())
         result.periods.append(PeriodResult(
             draw.period, draw.date, tickets, tuple(hits.tolist()),
-            None if extra is None else tuple(extra.tolist()), ranks, table))
+            None if extra is None else tuple(extra.tolist()), ranks, table, len(limited) > logged))
     return result
 
 
