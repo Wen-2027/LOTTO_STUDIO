@@ -53,7 +53,8 @@ def check_data_dir(path: Path, root: Path = ROOT) -> Path:
     """Resolve ``path`` (symlinks included); inside the repository only data/ is allowed."""
     repo, target = root.resolve(), path.resolve()
     if target.is_relative_to(repo) and not target.is_relative_to(repo / "data"):
-        raise ValueError(f"--data-dir inside the repository must be under data/: {target}")
+        raise ValueError("--data-dir (likewise --zips, --report) inside the repository "
+                         f"must be under data/: {target}")
     return target
 
 

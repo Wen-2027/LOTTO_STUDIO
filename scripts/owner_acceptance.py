@@ -23,7 +23,7 @@ from lotto_studio.backtest import (EngineStrategy, compare, report as backtest_r
 from lotto_studio.data import draws, quality
 from lotto_studio.data.archive import ArchiveError, read_members
 from lotto_studio.data.download import (
-    OWNER_SOURCE_ID, read_recorded, register_owner_supplied)
+    OWNER_SOURCE_ID, is_decision_url, read_recorded, register_owner_supplied)
 from lotto_studio.data.fetch import CDN_HOST, MAX_BYTES
 from lotto_studio.data.store import now_utc, recorded, write_atomic
 from lotto_studio.data.update import import_csv
@@ -170,6 +170,9 @@ def _game(data_dir: Path, game: str, periods: int) -> dict[str, Any]:
 
 def run(data_dir: Path, zips: Path, decision: str, backtest_periods: int = 100) -> dict[str, Any]:
     """Safe to repeat: registered files and imported rows are not added twice."""
+    if not is_decision_url(decision):
+        raise ValueError("--decision must be an Issue comment URL of this repository "
+                         "(copy the whole command from deploy/acceptance.md)")
     if not zips.is_dir():
         raise ValueError("--zips must be a folder holding the yearly ZIP files")
     files = sorted(p for p in zips.iterdir() if p.is_file() and p.suffix.lower() == ".zip")

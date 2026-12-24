@@ -132,6 +132,10 @@ class AcceptanceTest(unittest.TestCase):
             code, printed, report = self.cli(*extra)
             with self.subTest(extra=extra):
                 self.assertEqual((code, report), (1, {}), printed)
+        make_zip(self.zips / "2099.zip", 大樂透=csv_text("L", 10))
+        code, printed, report = self.cli("--decision", "https://example.invalid/x")
+        self.assertEqual((code, report), (1, {}))
+        self.assertIn("--decision must be", printed)
         self.assertFalse((self.data / "manifest.jsonl").exists())
 
 
