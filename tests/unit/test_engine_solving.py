@@ -1,6 +1,7 @@
 """Infeasibility proofs, limits, PARTIAL results and the auto-relax sequence."""
 from __future__ import annotations
 
+import threading
 import time
 import tracemalloc
 import unittest
@@ -349,6 +350,65 @@ class LeastRelaxedStageTest(SolvingCase):
         response = self.check_infeasible({"game": "P", "m": 2, "conditions": conditions}, 4)
         self.assertEqual([e.condition for e in response.relaxation_log], ["S02"] * 3)
         self.assertFalse(response.applied_conditions["S02"].enabled)
+
+
+class RefineCapTest(SolvingCase):
+    """Looking for fewer relaxation steps has its own short time cap."""
+
+    LOCKED = (("S05", {"big": [5]}, 5), ("S03", {"range": [95, 95]}, 5))
+
+    def payload(self, cid: str, params: dict) -> dict:
+        return {"game": "L", "m": 8, "seed": 1,
+                "conditions": {cid: {"locked": True, "params": params}}}
+
+    def test_the_cap_is_marked_but_is_not_a_request_timeout(self) -> None:
+        with mock.patch.object(api, "REFINE_TIME_LIMIT_S", 0.0):
+            response = self.check_partial(self.payload("S05", {"big": [5]}), 5)
+        self.assertIsNone(response.diagnostics.limit_hit)
+        self.assertNotIn("stopped by", response.shortfall_reason)
+        self.assertFalse([m for m in response.diagnostics.messages if "stopped by" in m])
+        self.assertIn(api.EARLIER_STAGE_UNCHECKED, response.shortfall_reason)
+
+    def test_the_request_deadline_is_still_reported(self) -> None:
+        def overrun(solver: object) -> None:
+            time.sleep(max(0.0, solver.deadline - time.monotonic()) + 0.05)
+            raise LimitHit("time_limit_ms")
+
+        with mock.patch.object(api._Solver, "_least_relaxed_stage", overrun):
+            response = self.check_partial(
+                {**LeastRelaxedStageTest.PARTWAY, "time_limit_ms": 2_000}, 3)
+        self.assertEqual(response.diagnostics.limit_hit, "time_limit_ms")
+        self.assertIn("stopped by time_limit_ms", response.shortfall_reason)
+
+    def test_hard_locked_cases_answer_in_seconds(self) -> None:
+        for cid, params, count in self.LOCKED:
+            with self.subTest(cid=cid):
+                start = time.monotonic()
+                response = self.check_partial(self.payload(cid, params), count)
+                self.assertLess(time.monotonic() - start, 15)     # request limit is 30 s
+                self.assertIsNone(response.diagnostics.limit_hit)
+
+    def test_a_second_request_is_served_while_the_first_is_refining(self) -> None:
+        refining = threading.Event()
+        real = api._Solver._least_relaxed_stage
+        first: list[Response] = []
+
+        def signal(solver: object) -> None:
+            refining.set()
+            real(solver)
+
+        with mock.patch.object(api._Solver, "_least_relaxed_stage", signal):
+            worker = threading.Thread(target=lambda: first.append(
+                generate(self.payload("S05", {"big": [5]}))))
+            worker.start()
+            self.assertTrue(refining.wait(20))
+            start = time.monotonic()
+            second = generate({"game": "L", "m": 5, "seed": 1})
+            waited = time.monotonic() - start
+            worker.join()
+        self.assertEqual((second.status.value, len(second.tickets)), ("FEASIBLE", 5))
+        self.assertLess(waited, 15)
+        self.assertEqual((first[0].status.value, len(first[0].tickets)), ("PARTIAL", 5))
 
 
 class MemoryTest(unittest.TestCase):
