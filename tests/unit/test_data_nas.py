@@ -9,9 +9,12 @@ import sys
 import tempfile
 import unittest
 from datetime import datetime
+from importlib import metadata
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+
+from packaging.requirements import Requirement
 
 ROOT = Path(__file__).resolve().parents[2]
 for extra in ("src", "scripts", "deploy/nas"):
@@ -202,10 +205,30 @@ class ComposeTest(unittest.TestCase):
                   if line.strip().startswith('- "')]
         self.assertTrue(mounts)
         self.assertTrue(all(m.startswith("${LOTTO_ROOT:?}/") for m in mounts), mounts)
-        pinned = (ROOT / "requirements.txt").read_text("utf-8").splitlines()
-        install = [word for word in text.split() if "==" in word]
-        self.assertEqual(len(install), 3)
-        self.assertTrue(set(install) <= set(pinned), install)
+        # Dependencies come from requirements.txt, hash-checked; no second pin list here.
+        self.assertIn("--require-hashes -r /tmp/req.txt", text)
+        self.assertNotIn("==", text)
+
+    def test_data_packages_are_closed_under_dependencies(self) -> None:
+        for name in nas_run.DATA_PACKAGES:
+            for raw in metadata.requires(name) or []:
+                needed = Requirement(raw)
+                if needed.marker is None or needed.marker.evaluate({"extra": ""}):
+                    with self.subTest(package=name, needs=needed.name):
+                        self.assertIn(needed.name.lower(), nas_run.DATA_PACKAGES)
+
+    def test_data_requirements_keep_their_hashes(self) -> None:
+        source = (ROOT / "requirements.txt").read_text("utf-8")
+        chosen = nas_run.data_requirements(source)
+        names = [line.split("==")[0] for line in chosen.splitlines() if not line.startswith(" ")]
+        self.assertEqual(names, list(nas_run.DATA_PACKAGES))
+        for line in chosen.splitlines():
+            self.assertIn(line, source.splitlines())
+        self.assertNotIn("streamlit", chosen)
+        unhashed = "numpy==1 \\\n    --hash=sha256:a\npandas==1\npython-dateutil==1\n"
+        for bad in ("", unhashed):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                nas_run.data_requirements(bad)
 
 
 if __name__ == "__main__":

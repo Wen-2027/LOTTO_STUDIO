@@ -25,9 +25,12 @@ services:
       - sh
       - -c
       - >-
-        python -m venv /deps/venv && /deps/venv/bin/pip install --no-cache-dir
-        numpy==2.5.3 pandas==3.0.5 python-dateutil==4.0.0
+        python /app/deploy/nas/nas_run.py --data-requirements > /tmp/req.txt &&
+        python -m venv /deps/venv &&
+        /deps/venv/bin/pip install --no-cache-dir --only-binary=:all:
+        --require-hashes -r /tmp/req.txt
     volumes:
+      - "${LOTTO_ROOT:?}/code:/app:ro"
       - "${LOTTO_ROOT:?}/deps:/deps"
 
   updater:

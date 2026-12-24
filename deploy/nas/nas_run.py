@@ -7,6 +7,8 @@ A failed run is not retried; the next scheduled run picks up what is missing.
   nas_run.py                 wait for each scheduled time (container default)
   nas_run.py --once          run now and exit
   nas_run.py --print-digest  digest of this code tree, to pin the audited version
+  nas_run.py --data-requirements
+                             hash-pinned lines of requirements.txt the NAS needs
 """
 from __future__ import annotations
 
@@ -23,6 +25,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
 CODE_DIRS = ("src", "scripts", "deploy")
+# The data layer only; the app (Streamlit and friends) is not installed on the NAS.
+DATA_PACKAGES = ("numpy", "pandas", "python-dateutil", "tzdata")
 
 
 def next_run(now: datetime, draw_time: str, delay_hours: float) -> datetime:
@@ -44,6 +48,27 @@ def code_digest(root: Path) -> str:
         rel = path.relative_to(root).as_posix()
         digest.update(f"{rel}\0{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode())
     return digest.hexdigest()
+
+
+def data_requirements(text: str) -> str:
+    """Cut the data packages, with their hashes, out of the root requirements.txt.
+
+    One source of truth; ``pip --require-hashes`` then fails on anything unlisted.
+    """
+    blocks: dict[str, list[str]] = {}
+    current: list[str] = []
+    for line in text.splitlines():
+        if line[:1] not in ("", " ", "\t", "#"):
+            current = blocks.setdefault(line.split("==")[0].strip(), [])
+            current.append(line)
+        elif line[:1] in (" ", "\t") and current:
+            current.append(line)
+        else:
+            current = []
+    bad = [n for n in DATA_PACKAGES if "--hash=" not in "".join(blocks.get(n, []))]
+    if bad:
+        raise ValueError(f"requirements.txt has no hash-pinned entry for {bad}")
+    return "".join(f"{line}\n" for name in DATA_PACKAGES for line in blocks[name])
 
 
 def check_code(env: Mapping[str, str], root: Path) -> str:
@@ -79,6 +104,9 @@ def run_once(
 def main(argv: list[str]) -> int:
     if argv == ["--print-digest"]:
         print(code_digest(ROOT))
+        return 0
+    if argv == ["--data-requirements"]:
+        print(data_requirements((ROOT / "requirements.txt").read_text("utf-8")), end="")
         return 0
     if argv == ["--once"]:
         return run_once(os.environ)

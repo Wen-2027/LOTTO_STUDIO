@@ -21,7 +21,7 @@
    取得**稽核通過的完整 SHA** 的原始碼，解壓到 `LOTTO_ROOT/code`。不要自動追 `main`。
 2. 在另一台電腦以同一 SHA 執行 `python3 deploy/nas/nas_run.py --print-digest`，取得程式摘要值。
 3. 在 NAS 的 compose 專案建立環境設定（勿放入版本庫）：`LOTTO_ROOT`、`LOTTO_UID`、`LOTTO_GID`、`LOTTO_DRAW_TIME`、`LOTTO_CODE_SHA`、`LOTTO_CODE_DIGEST`。
-4. `docker compose --profile setup run --rm setup`
+4. `docker compose --profile setup run --rm setup`（從 `code/requirements.txt` 取資料層需要的套件，以雜湊驗證安裝）
 5. `docker compose up -d updater`
 
 `LOTTO_DRAW_TIME` 例如 `20:30`，**官方開獎時間出處尚未核實**；延遲預設 4 小時，即次日 00:30（Asia/Taipei）。每天執行一次，涵蓋加開與延期；失敗不密集重試，下次再補。摘要值只能擋「版本放錯或被改動」，擋不住同時能改程式與設定的人。
@@ -45,4 +45,4 @@
 快照用硬連結節省空間，**不是備份**。把 `LOTTO_ROOT/data` 另存到 USB 硬碟（用戶端加密）與一份異地副本；密碼由 Owner 保管。快照不自動刪除，容量需自行監看。
 
 ## 未驗
-NAS 型號、DSM 版本、Container Manager 與 CPU 架構是否支援；compose 語法在該版本的相容性；硬連結；記憶體上限是否足夠（年度檔大小未知）；NAS 能否連到官方主機；年度檔實際更新頻率；相依套件未用雜湊鎖定。
+NAS 型號、DSM 版本、Container Manager 與 CPU 架構是否支援；compose 語法在該版本的相容性；硬連結；記憶體上限是否足夠（年度檔大小未知）；NAS 能否連到官方主機；年度檔實際更新頻率；`setup` 在 NAS CPU 架構上是否有對應的預編譯套件。
