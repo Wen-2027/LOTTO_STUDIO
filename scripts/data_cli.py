@@ -3,6 +3,10 @@
   update [--years 96-115] [--import-plan JSON]
                              one run: index, yearly ZIPs (latest and gappy years
                              again), then import if a plan is given
+  snapshot [--code-ref SHA]  versioned copy of data/ with SHA256SUMS
+  verify --snapshot DIR [--expect SUMS_SHA256]
+  restore --snapshot DIR [--to NEW_DIR]
+                             without --to: drill in a temporary directory
   probe                      test that the official endpoints answer (saves nothing)
   index [--source platform|agency] [--file PATH]
                              download (or read) the 72921 index; default is the
@@ -21,13 +25,16 @@ The same ``import`` command does the first load and every incremental update.
 --data-dir may be outside the repository or under its git-ignored data/ only.
 Year boundaries stay GAP_UNVERIFIED until an official draw calendar is
 registered. Conflicting periods are quarantined, never overwritten.
+Commands that write data take an exclusive lock (--lock-timeout seconds).
 Exit codes: 0 ok, 1 failed, 2 access denied (do not retry).
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -154,10 +161,59 @@ def update(args: argparse.Namespace) -> int:
     return 0
 
 
+def snapshot_cmd(args: argparse.Namespace) -> int:
+    from lotto_studio.data.snapshot import create
+
+    print(json.dumps(create(args.data_dir, args.code_ref), ensure_ascii=False))
+    return 0
+
+
+def _verdict(errors: list[str]) -> int:
+    for error in errors:
+        print(error, file=sys.stderr)
+    print(json.dumps({"ok": not errors, "errors": len(errors)}))
+    return 1 if errors else 0
+
+
+def verify_cmd(args: argparse.Namespace) -> int:
+    from lotto_studio.data.snapshot import verify
+
+    return _verdict(verify(args.snapshot, args.expect))
+
+
+def restore_cmd(args: argparse.Namespace) -> int:
+    from lotto_studio.data.snapshot import restore
+
+    if args.to:
+        return _verdict(restore(args.snapshot, check_data_dir(args.to), args.expect))
+    args.data_dir.mkdir(parents=True, exist_ok=True)  # same volume, room enough
+    with tempfile.TemporaryDirectory(dir=args.data_dir, prefix=".drill-") as tmp:
+        return _verdict(restore(args.snapshot, Path(tmp) / "restored", args.expect))
+
+
+# Commands that change the data directory and therefore need the lock.
+WRITERS = frozenset({"index", "years", "register", "import", "update", "snapshot"})
+
+
+def _locked(args: argparse.Namespace, command) -> int:  # type: ignore[no-untyped-def]
+    from lotto_studio.data.lock import LockTimeout, data_lock
+    from lotto_studio.data.update import log_run
+
+    try:
+        with data_lock(args.data_dir, args.lock_timeout):
+            return command(args)
+    except LockTimeout as exc:
+        if args.command == "update":
+            log_run(args.data_dir, "failed", str(exc))
+        print(f"FAILED: {exc}", file=sys.stderr)
+        return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
+    parser.add_argument("--lock-timeout", type=float, default=600.0)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("probe")
     idx = sub.add_parser("index")
@@ -175,6 +231,14 @@ def main(argv: list[str] | None = None) -> int:
     upd = sub.add_parser("update")
     upd.add_argument("--years", help="ROC year or range; default: every year in the index")
     upd.add_argument("--import-plan", type=Path)
+    snp = sub.add_parser("snapshot")
+    snp.add_argument("--code-ref", default=os.environ.get("LOTTO_CODE_SHA", "unknown"))
+    for name in ("verify", "restore"):
+        check = sub.add_parser(name)
+        check.add_argument("--snapshot", type=Path, required=True)
+        check.add_argument("--expect", help="SHA-256 of SHA256SUMS noted earlier")
+        if name == "restore":
+            check.add_argument("--to", type=Path)
     imp = sub.add_parser("import")
     imp.add_argument("--game", choices=("L", "P"), required=True)
     imp.add_argument("--file", type=Path)
@@ -190,8 +254,11 @@ def main(argv: list[str] | None = None) -> int:
             return probe()
         args.data_dir = check_data_dir(args.data_dir)  # before any network or write
         commands = {"index": index, "years": years, "register": register,
-                    "import": import_draws, "update": update}
-        return commands[args.command](args)
+                    "import": import_draws, "update": update, "snapshot": snapshot_cmd,
+                    "verify": verify_cmd, "restore": restore_cmd}
+        if args.command not in WRITERS:
+            return commands[args.command](args)
+        return _locked(args, commands[args.command])
     except AccessDenied as exc:
         print(f"DENIED: {exc}", file=sys.stderr)
         return 2
