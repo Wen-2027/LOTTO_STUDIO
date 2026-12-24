@@ -17,6 +17,7 @@ from lotto_studio.backtest import (EngineStrategy, binomial_two_sided, cell_pmf,
                                    tier_probabilities, union_hit_moments, walk_forward)
 from lotto_studio.domain import Draw, Status, Ticket, parse_request
 from lotto_studio.domain.prizes import TABLES, prize_table
+from lotto_studio.engine import api
 
 # tier tables borrowed for abstract periods, so that no real-looking period is needed
 LATEST = {"L": TABLES[1], "P": TABLES[3]}
@@ -97,27 +98,52 @@ class ReproducibilityTest(unittest.TestCase):
         history = segment("P", 6)
         strategy = EngineStrategy(engine_settings())
 
-        def run(chosen, warmup: int, limits: dict[int, str]) -> dict:
+        def run(chosen, warmup: int, limits: dict[int, str], unchecked: tuple = ()) -> dict:
             # stand-in engine: the wall clock cannot be made to stop chosen periods
             responses = [SimpleNamespace(
                 status=Status.PARTIAL, tickets=[Ticket((1, 2, 3, 4, 5, 6), 1)],
-                diagnostics=SimpleNamespace(limit_hit=limits.get(t), messages=[]))
+                diagnostics=SimpleNamespace(
+                    limit_hit=limits.get(t),
+                    messages=[api.EARLIER_STAGE_UNCHECKED] if t in unchecked else []))
                 for t in range(warmup, len(history))]
             with mock.patch("lotto_studio.backtest.walk.generate", side_effect=responses):
                 result = walk_forward("P", history, chosen, warmup=warmup)
             sim = simulate(result)
             out = report(result, sim, compare(result, sim), {})
-            return {key: value for key, value in out.items() if key.startswith("time_limited")}
+            return {key: value for key, value in out.items() if "_limited_" in key}
 
-        def listed(*at: int) -> dict:
+        def listed(*at: int, refine: tuple = ()) -> dict:
             return {"time_limited_periods": len(at),
-                    "time_limited_period_ids": [history[t].period for t in at]}
+                    "time_limited_period_ids": [history[t].period for t in at],
+                    "refine_limited_periods": len(refine),
+                    "refine_limited_period_ids": [history[t].period for t in refine]}
 
         limits = {2: "time_limit_ms", 3: "node_limit", 4: "time_limit_ms"}
         self.assertEqual(run(strategy, 1, limits), listed(2, 4))
         self.assertEqual(run(strategy, 3, {5: "time_limit_ms"}), listed(5))    # same object again
         self.assertEqual(run(strategy, 1, {}), listed())
         self.assertEqual(run(random_strategy("P", 1, 1), 1, {}), listed())
+        # an unconfirmed stage counts as the refinement cap only when no request limit was hit
+        self.assertEqual(run(strategy, 1, limits, unchecked=(1, 2, 3, 5)),
+                         listed(2, 4, refine=(1, 5)))
+        self.assertEqual(run(strategy, 1, {}), listed())
+
+    def test_the_engine_refinement_cap_lists_the_period(self) -> None:
+        # at most 3 disjoint tickets fit S05, so every period relaxes and then refines
+        conditions = only(S05={"big": [6]}, S11={"range": [29, 32]}, S02={"range": [0, 6]},
+                          S03={"range": [21, 213]})
+        conditions["S05"]["locked"] = True
+        settings = {"game": "P", "m": 6, "seed": 1, "conditions": conditions,
+                    "time_limit_ms": 120_000}
+        history = segment("P", 3)
+
+        def listed() -> tuple[list[str], list[str]]:
+            result = walk_forward("P", history, EngineStrategy(settings), warmup=1)
+            return result.refine_limited_periods, result.time_limited_periods
+
+        with mock.patch.object(api, "REFINE_TIME_LIMIT_S", 0.0):
+            self.assertEqual(listed(), ([d.period for d in history[1:]], []))
+        self.assertEqual(listed(), ([], []))
 
     def test_settings_that_would_leak_or_drift_are_refused(self) -> None:
         for settings in ({"game": "P", "m": 1}, engine_settings(history=[]),
