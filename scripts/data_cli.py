@@ -1,5 +1,8 @@
 """Data pipeline entry point.
 
+  update [--years 96-115] [--import-plan JSON]
+                             one run: index, yearly ZIPs (latest and gappy years
+                             again), then import if a plan is given
   probe                      test that the official endpoints answer (saves nothing)
   index [--source platform|agency] [--file PATH]
                              download (or read) the 72921 index; default is the
@@ -32,7 +35,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from lotto_studio.data.fetch import (  # noqa: E402
     INDEX_URL, METADATA_URL, PLATFORM_INDEX_URL, AccessDenied, FetchError, Fetcher)
-from lotto_studio.data.store import now_utc, save_raw, write_atomic  # noqa: E402
+from lotto_studio.data.store import save_raw  # noqa: E402
 
 
 def check_data_dir(path: Path, root: Path = ROOT) -> Path:
@@ -74,12 +77,12 @@ def years(args: argparse.Namespace) -> int:
     from lotto_studio.data import quality
     from lotto_studio.data.download import MIN_INTERVAL, SOURCE_ID, download_years
     from lotto_studio.data.index import parse_index
+    from lotto_studio.data.update import parse_years
 
     if not quality.SOURCES[SOURCE_ID].download_confirmed:
         raise AccessDenied("yearly files: download not confirmed in quality.SOURCES")
 
-    first, _, last = args.years.partition("-")
-    wanted = range(int(first), int(last or first) + 1)
+    wanted = parse_years(args.years)
     frame = parse_index(Fetcher().get(PLATFORM_INDEX_URL))
     rows = frame[frame["資料所屬年度"].isin([str(y) for y in wanted])]
     if len(rows) != len(wanted) or not rows["downloadable"].all():
@@ -123,23 +126,31 @@ def _import_input(args: argparse.Namespace) -> tuple[bytes, str, str]:
 
 
 def import_draws(args: argparse.Namespace) -> int:
-    from lotto_studio.data import draws, quality
+    from lotto_studio.data.update import import_csv
 
     raw, source_id, origin = _import_input(args)
     mapping = json.loads(args.mapping.read_text(encoding="utf-8"))
-    incoming = draws.normalise(draws.read_csv(raw), args.game, mapping, args.date_format,
-                               source_id, now_utc())
-    name = f"draws_{args.game}.csv"
-    log = args.data_dir / "observations" / name
-    existing = draws.load_canonical(log.read_bytes()) if log.exists() else None
-    observations = quality.union(existing, incoming)
-    # May reject the arguments, so it runs before any write.
-    resolved, report = quality.assess(observations, first_period=args.first_period)
-    save_raw(args.data_dir, raw, source_id, origin)
-    for folder, frame in (("observations", observations), ("quarantine", resolved.quarantine),
-                          ("canonical", resolved.clean[list(draws.CANONICAL)])):
-        write_atomic(args.data_dir / folder / name, frame.to_csv(index=False).encode("utf-8"))
+    report, _ = import_csv(args.data_dir, args.game, raw, source_id, origin, mapping,
+                        args.date_format, args.first_period)
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+def update(args: argparse.Namespace) -> int:
+    from lotto_studio.data.download import MIN_INTERVAL
+    from lotto_studio.data.update import load_plan, log_run, parse_years, run_update
+
+    try:  # a bad plan or year range is logged too, before anything goes online
+        plan = load_plan(args.import_plan.read_bytes()) if args.import_plan else None
+        wanted = parse_years(args.years) if args.years else None
+        # One attempt per request: on a server error the run is logged and ends.
+        fetcher = Fetcher(attempts=1, min_interval=MIN_INTERVAL)
+        summary = run_update(fetcher, args.data_dir, wanted, plan)
+    except (AccessDenied, FetchError, OSError, ValueError) as exc:
+        log_run(args.data_dir, "denied" if isinstance(exc, AccessDenied) else "failed", str(exc))
+        raise
+    log_run(args.data_dir, "ok", summary)
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -161,6 +172,9 @@ def main(argv: list[str] | None = None) -> int:
     reg.add_argument("--owner-supplied", action="store_true", required=True)
     reg.add_argument("--decision", required=True,
                      help="Issue comment URL recording the Owner's hand-over (D-030)")
+    upd = sub.add_parser("update")
+    upd.add_argument("--years", help="ROC year or range; default: every year in the index")
+    upd.add_argument("--import-plan", type=Path)
     imp = sub.add_parser("import")
     imp.add_argument("--game", choices=("L", "P"), required=True)
     imp.add_argument("--file", type=Path)
@@ -175,7 +189,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "probe":
             return probe()
         args.data_dir = check_data_dir(args.data_dir)  # before any network or write
-        return {"index": index, "years": years, "register": register, "import": import_draws}[args.command](args)
+        commands = {"index": index, "years": years, "register": register,
+                    "import": import_draws, "update": update}
+        return commands[args.command](args)
     except AccessDenied as exc:
         print(f"DENIED: {exc}", file=sys.stderr)
         return 2

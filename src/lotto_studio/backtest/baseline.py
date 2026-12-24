@@ -119,6 +119,9 @@ def simulate(result: Backtest, *, runs: int = MIN_RUNS, seed: int = 0, h4_disjoi
     for p in result.periods:
         if h4_disjoint and len({x for t in p.tickets for x in t.main}) != PICK * len(p.tickets):
             raise ValueError("tickets overlap: simulate with h4_disjoint=False")
+        if (h6_second_disjoint and GAMES[game].second_n
+                and len({t.second for t in p.tickets}) != len(p.tickets)):
+            raise ValueError("second numbers repeat: simulate with h6_second_disjoint=False")
         if p.tickets:
             groups[len(p.tickets), p.table, p.extra_hits is not None] += 1
 
@@ -206,6 +209,8 @@ def report(result: Backtest, simulation: Simulation, checks: list[Check],
         "missing_extra_periods": len(result.missing_extra_periods),
         "time_limited_periods": len(result.time_limited_periods),
         "time_limited_period_ids": result.time_limited_periods,
+        "refine_limited_periods": len(result.refine_limited_periods),
+        "refine_limited_period_ids": result.refine_limited_periods,
         "simulation": {"runs": simulation.runs, "seed": simulation.seed},
         "alpha": alpha, "tests_counted": len(checks) * configurations,
         "checks": [asdict(c) for c in checks],
