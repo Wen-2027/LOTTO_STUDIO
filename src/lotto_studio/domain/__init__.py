@@ -1,4 +1,7 @@
-"""Typed contract of the pick engine (SPEC 0-5). No I/O, no third-party imports."""
+"""Typed contract of the pick engine (SPEC 0-5). No I/O, no third-party imports.
+
+prizes.py (SPEC 4.2) is imported by its own name; it is the one module that needs NumPy.
+"""
 from .conditions import (CONDITION_IDS, DEFAULT_RELAX_ORDER, Condition, default_conditions,
                          param_bounds)
 from .games import GAMES, GameSpec

@@ -32,8 +32,19 @@ STAGE_NODE_SLICE, STAGE_SLICE_GROWTH = 4096, 8
 # that search only polishes a result already in hand and holds the process lock meanwhile,
 # so it gets its own wall-clock cap inside the request's budget
 REFINE_TIME_LIMIT_S = 3.0
-# One generation at a time per process keeps memory bounded (690 MB cloud floor).
+# A search still running this long after its request got the lock, over a small
+# enough F, goes on without the lock so that waiting requests are served. Its
+# budget, random stream and search order do not change.
+STEP_ASIDE_AFTER_S = 3.0
+STEP_ASIDE_MAX_ROWS = 2_000_000   # 16 MB of candidate rows
+# While another request holds a lock, the search beside it runs this long, then
+# naps: Python threads share one interpreter, and without the naps a waiting
+# request was served many times slower than alone.
+ASIDE_RUN_S, ASIDE_NAP_S = 0.001, 0.004
+# One candidate build at a time per process keeps memory bounded (690 MB cloud floor).
 _MEMORY_LOCK = threading.Lock()
+# At most one search runs beside the holder of _MEMORY_LOCK.
+_ASIDE_SLOT = threading.Lock()
 # Counting keeps no candidates (tens of MB), so it must not block generation;
 # its own lock still allows only one count at a time.
 _COUNT_LOCK = threading.Lock()
@@ -82,20 +93,21 @@ def generate(payload: Mapping[str, Any]) -> Response:
         return response
     response.applied_conditions = dict(conditions)
 
-    # one deadline for the whole request, including the wait for the lock
+    # one deadline for the whole request, including every wait for the lock
     deadline = time.monotonic() + request.time_limit_ms / 1000
-    if not _MEMORY_LOCK.acquire(timeout=request.time_limit_ms / 1000):
+    turn = _Turn()
+    if not turn.lock(deadline):
         response.diagnostics.limit_hit = "time_limit_ms"
         response.diagnostics.messages.append("engine busy with another request")
         return response
     try:
-        _Solver(request, response, conditions, deadline).run()
+        _Solver(request, response, conditions, deadline, turn).run()
     except MemoryError:
         response.status, response.tickets = Status.UNKNOWN, []
         response.shortfall_reason = None
         response.diagnostics.messages.append("out of memory")
     finally:
-        _MEMORY_LOCK.release()
+        turn.close()
     return response
 
 
@@ -132,6 +144,43 @@ def count_passes(payload: Mapping[str, Any]) -> PassCounts:
     return PassCounts(None, comb(request.game.n, PICK), counts, joint, suspended=suspended)
 
 
+class _Turn:
+    """One request's hold on the two process locks."""
+
+    def __init__(self) -> None:
+        self.locked = self.aside = False
+        self.since = self.woke = 0.0
+
+    def lock(self, deadline: float) -> bool:
+        """Take (or take back) _MEMORY_LOCK; needed before candidates are built."""
+        if not self.locked:
+            self.locked = _MEMORY_LOCK.acquire(timeout=max(0.0, deadline - time.monotonic()))
+            self.since = self.since or time.monotonic()
+        return self.locked
+
+    def between_nodes(self, rows: int) -> None:
+        """Step aside once a search over `rows` candidates runs long; then give way."""
+        if not self.locked:
+            if ((_MEMORY_LOCK.locked() or _COUNT_LOCK.locked())
+                    and time.monotonic() >= self.woke + ASIDE_RUN_S):
+                time.sleep(ASIDE_NAP_S)
+                self.woke = time.monotonic()
+            return
+        if rows > STEP_ASIDE_MAX_ROWS or time.monotonic() < self.since + STEP_ASIDE_AFTER_S:
+            return
+        self.aside = self.aside or _ASIDE_SLOT.acquire(blocking=False)
+        if self.aside:
+            _MEMORY_LOCK.release()
+            self.locked = False
+
+    def close(self) -> None:
+        if self.locked:
+            _MEMORY_LOCK.release()
+        if self.aside:
+            _ASIDE_SLOT.release()
+        self.locked = self.aside = False
+
+
 @dataclass
 class _State:
     """One stage of relaxation: the conditions and how many log entries led to them."""
@@ -145,8 +194,9 @@ class _Solver:
     """Solves one request within one shared node / time budget."""
 
     def __init__(self, request: Request, response: Response,
-                 conditions: dict[str, Condition], deadline: float) -> None:
+                 conditions: dict[str, Condition], deadline: float, turn: _Turn) -> None:
         self.request, self.response, self.deadline = request, response, deadline
+        self.turn = turn
         self.ctx: Context = build_context(request, conditions)
         self.builder = CandidateBuilder(self.ctx)
         self.over = capacity(request)            # proof 2: never relaxed
@@ -174,6 +224,8 @@ class _Solver:
         if reason := proof_sum(request, conditions, m):
             return 4, reason
         if self.candidate is None:
+            if not self.turn.lock(self.deadline):
+                raise LimitHit("time_limit_ms")
             self.candidate = self.builder.build(conditions, self.deadline)
             state.counts = self.candidate.counts
             state.feasible_count = size(self.candidate.buckets)
@@ -184,7 +236,9 @@ class _Solver:
         if m == self.target and self.exhausted is not None and candidate.same_rows(self.exhausted):
             return impossible  # the step did not change F, which is already exhausted
         # fresh generator per attempt: a relaxed result equals a direct run of its conditions
+        rows = state.feasible_count
         search = Search(
+            on_node=lambda: self.turn.between_nodes(rows),
             m=m, disjoint=request.h4_disjoint, weights=candidate.weights,
             rng=np.random.Generator(np.random.PCG64(self.response.seed)),
             node_limit=node_limit or request.node_limit, deadline=self.deadline, nodes=self.nodes)

@@ -3,18 +3,19 @@
 Every imported row is kept as an *observation*; everything else is derived from
 the observations, so a conflict can never be lost or silently resolved.
 
-The draw calendar registry is EMPTY: no official schedule (weekdays, added and
-cancelled draws) has been read yet. Every year boundary is therefore unverified.
+Year boundaries are joined only as far as the draw calendar (schedule.py)
+and the D-033 count check allow.
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
 
 import pandas as pd
 
 from .draws import CANONICAL, KEY, DataError, missing_periods
+from .schedule import CALENDARS, DrawCalendar, ScheduleRule
 
 STALE_DAYS = 7
 CLAIMED_ORIGIN_NOTE = "來源網址為宣稱值、非平台直接下載"
@@ -62,52 +63,6 @@ SOURCES: dict[str, Source] = {
             "原始檔與逐期衍生資料不得入庫、匯出或部署。"
         ),
     ),
-}
-
-
-@dataclass(frozen=True)
-class ScheduleRule:
-    """Regular draw weekdays (Monday=0), verified for every day in the range.
-
-    Verifying a range includes its added and cancelled draws.
-    """
-
-    start: date
-    end: date
-    weekdays: frozenset[int]
-    source_url: str
-    verified_on: date
-
-
-@dataclass(frozen=True)
-class DrawCalendar:
-    version: str
-    rules: tuple[ScheduleRule, ...] = ()
-    added: frozenset[date] = field(default_factory=frozenset)
-    cancelled: frozenset[date] = field(default_factory=frozenset)
-
-    def is_draw_day(self, day: date) -> bool | None:
-        """None when no rule, or more than one rule, covers the day."""
-        hits = [r for r in self.rules if r.start <= day <= r.end]
-        if len(hits) != 1:
-            return None
-        return day not in self.cancelled and (
-            day in self.added or day.weekday() in hits[0].weekdays)
-
-    def adjacent(self, earlier: date, later: date) -> bool | None:
-        """True if both are draw days with none in between; None if unverified."""
-        if later <= earlier:
-            return False
-        days = [earlier + timedelta(n) for n in range((later - earlier).days + 1)]
-        flags = [self.is_draw_day(d) for d in days]
-        if any(f is None for f in flags):
-            return None
-        return bool(flags[0] and flags[-1] and not any(flags[1:-1]))
-
-
-CALENDARS: dict[str, DrawCalendar] = {
-    "L": DrawCalendar("unverified-0"),
-    "P": DrawCalendar("unverified-0"),
 }
 
 
@@ -167,14 +122,20 @@ def integrity_errors(clean: pd.DataFrame) -> list[str]:
 
 def _follows(previous: tuple[str, str], current: tuple[str, str],
              calendar: DrawCalendar) -> bool:
-    """Is ``current`` (period, date) proven to be the draw right after ``previous``?"""
+    """Is ``current`` (period, date) proven to be the draw right after ``previous``?
+
+    Across years (D-033) the earlier row must also be the year's last scheduled
+    draw by both its sequence number and its date.
+    """
     (p0, d0), (p1, d1) = previous, current
     year0, seq0 = divmod(int(p0), 1_000_000)
     year1, seq1 = divmod(int(p1), 1_000_000)
     if year1 == year0:
         return seq1 == seq0 + 1
+    first, second = date.fromisoformat(d0), date.fromisoformat(d1)
     return (year1 == year0 + 1 and seq1 == 1
-            and calendar.adjacent(date.fromisoformat(d0), date.fromisoformat(d1)) is True)
+            and calendar.year_end(first.year) == (seq0, first)
+            and calendar.adjacent(first, second) is True)
 
 
 def segments(clean: pd.DataFrame, calendar: DrawCalendar) -> list[dict[str, object]]:
@@ -239,7 +200,8 @@ def assess(
     for run in runs:
         in_segment |= clean["period"].between(run["first_period"], run["last_period"])
     claimed = int((in_segment & clean["claimed_only"]).sum())
-    unverified = clean["source_id"].map(
+    # From every observation: quarantined files are still held under these rights.
+    unverified = observations["source_id"].map(
         lambda s: s not in sources or not sources[s].rights_fully_verified).astype(bool)
     notes = [CLAIMED_ORIGIN_NOTE] if claimed else []
     if unverified.any():
