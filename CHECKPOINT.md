@@ -17,7 +17,7 @@
 第三方雲端處理未獲確認（D-043 第 3 點）：工程容器內的真實資料已停止使用、未再傳輸，保留或刪除待裁示。
 
 ## 任務池（唯一）
-任務 T-01～T-70 共 70 號（T-05 併入、T-49 依 D-043 取消，有效 68）：DONE 34、LEASED 7、REVIEW 1、READY 1、WAIT 13、BLOCKED 12。
+任務 T-01～T-71 共 71 號（T-05 併入、T-49 依 D-043 取消，有效 69）：DONE 34、LEASED 5、REVIEW 3、READY 1、WAIT 14、BLOCKED 12。
 
 | ID | M | P | 任務 | 角色 | 狀態 | 依賴／解除條件 | 可寫範圍 | 驗收／證據 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -28,13 +28,14 @@
 | T-10 | M2 | P0 | 歷史資料取得（[#9](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9)，D-027、D-031） | L-A02 | BLOCKED | 解除：Owner 端自存缺年度（101～103、105）並本機匯入；自動取得仍因 `robots.txt` 503 受阻 | `data/`、`scripts/` | 年度、筆數、授權依據、缺期；L-A07 |
 | T-38 | M2 | P0 | 首批真實資料解析、欄位對應、健康報告 | L-A02 | BLOCKED | 解除：Owner 電腦或 NAS 以 T-70 指令回報彙總（D-044） | `data/` | G-DATA（SPEC 8.3）；L-A07 |
 | T-68 | M2 | P0 | Owner 手動事項（清單 [#56](https://github.com/Wen-2027/LOTTO_STUDIO/issues/56)） | Owner | BLOCKED | 解除：Owner 自存缺年度（不上傳）、本機執行 T-70；獎級規則與開獎時間原文 | 私人資料目錄 | 交付紀錄含 SHA-256 |
-| T-67 | M2 | P0 | NAS 部署包與更新併發鎖，不上機（[#54](https://github.com/Wen-2027/LOTTO_STUDIO/issues/54)） | L-A02 | LEASED | 施工中 | `data/`、`scripts/`、`deploy/` | 抽象輸入測試；L-A07 |
+| T-67 | M2 | P0 | NAS 部署包與更新併發鎖，不上機（[#54](https://github.com/Wen-2027/LOTTO_STUDIO/issues/54)） | L-A02 | REVIEW | 本批稽核；實機與容器未驗 | `data/`、`scripts/`、`deploy/` | 抽象輸入測試；L-A07 |
 | T-70 | M2 | P0 | 本機匯入與驗收一次性指令（只輸出彙總，D-044；[#54](https://github.com/Wen-2027/LOTTO_STUDIO/issues/54)） | L-A02 | LEASED | 施工中 | `data/`、`scripts/` | 虛構 ZIP 測試；輸出無逐期資料；L-A07 |
+| T-71 | M1 | P1 | 低 CPU 下精修逾時可能回傳無益放寬（[#60](https://github.com/Wen-2027/LOTTO_STUDIO/issues/60)） | L-A05 | WAIT | T-64 併入（同改 `engine/`） | `engine/` | 低 CPU 重現或證偽；L-A07 |
 | T-69 | M2 | P1 | 私人 APP 與 NAS 私人資料來源安全介接研究，不傳輸資料（T-69 B，D-043） | L-A08 | REVIEW | D-044：Tailscale 僅備用研究；私人 APP＋NAS 仍優先候選；本研究下批送稽 | Issue | 設計與風險；L-A07 |
 | T-43 | M2 | P1 | 官方資料使用、第三方雲端處理及再散布書面依據（T-69 A） | Owner、L-A00 | BLOCKED | 解除：寄出詢問稿 v2（[#56](https://github.com/Wen-2027/LOTTO_STUDIO/issues/56)）與裁示 | Issue | 書面回覆 |
 | T-37 | M2 | P2 | 威力彩 113～116 年開獎日程官方出處 | L-A02 | BLOCKED | 解除：取得官方公告；未取得前威力彩歷史條件僅能用 96 期（S13 暫停） | `data/schedule.py` | 出處與測試 |
 | T-41 | M2 | P2 | 私人永久儲存部署（建議 NAS） | L-A02、Owner | BLOCKED | 解除：L-A00 允許上機、Owner 提供 NAS 型號、DSM、Container Manager、空間、STOCK_FUND 時段、USB | 部署腳本 | 不開入站埠、隔離 STOCK_FUND |
-| T-40 | M2 | P3 | 版本化快照、雜湊清單與還原驗證指令 | L-A02 | LEASED | 施工中（D-041 定 NAS） | `data/`、`scripts/` | 還原比對一致 |
+| T-40 | M2 | P3 | 版本化快照、雜湊清單與還原驗證指令 | L-A02 | REVIEW | 本批稽核；實機與容器未驗 | `data/`、`scripts/` | 還原比對一致 |
 | T-42 | M2 | P3 | 備份 3-2-1 與還原演練 | L-A02 | WAIT | T-41 | 部署腳本 | 一次成功還原紀錄 |
 | T-44 | M2 | P4 | 第二合法來源交叉核對（Q11） | L-A02 | WAIT | 出現第二個已確認權利的來源 | `data/` | 衝突隔離測試 |
 | T-46 | M3 | P2 | 統計頁：主號分布、特別號／第二區面板、樣本與截止期（[#59](https://github.com/Wen-2027/LOTTO_STUDIO/issues/59)） | L-A06 | LEASED | 施工中 | `ui/` | UI_UX；L-A07 |
@@ -61,13 +62,11 @@
 
 | ID | 鎖／代次 | 租約到期（UTC） | 心跳 | 修復 |
 |---|---|---|---|---|
-| T-67 | `claude/lock-T-67-g1` | 14:52 | 派工 | 0 |
 | T-70 | `claude/lock-T-70-g1` | 15:45 | 派工 | 0 |
 | T-46 | `claude/lock-T-46-g1` | 15:36 | 派工 | 0 |
 | T-55 | `claude/lock-T-55-g1` | 15:36 | 派工 | 0 |
 | T-51 | `claude/lock-T-51-g1` | 15:36 | 派工 | 0 |
 | T-64 | `claude/lock-T-64-g2` | 15:36 | 派工 | 0 |
-| T-40 | `claude/lock-T-40-g1` | 14:53 | 派工 | 0 |
 
 ## 已完成（保留證據，不重做）
 逐項驗收連結見[前版本表](https://github.com/Wen-2027/LOTTO_STUDIO/blob/4719b6ae78ca0b4448ef1d0bf3c240b132a9a0bc/CHECKPOINT.md)；T-27 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/35#issuecomment-8028226254)；T-26、T-28 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/38#issuecomment-8032461852)；T-23、T-30、T-34、T-36 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/48#issuecomment-8032795988)；T-39 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/51#issuecomment-8033145895)；T-33、T-61、T-65 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/52#issuecomment-8033379785)；T-18 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/55#issuecomment-8033636685)；T-45、T-62 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/57#issuecomment-8034119262)；T-32、T-66 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/58#issuecomment-8034536948)。T-05 併入 T-10。
