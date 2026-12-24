@@ -1,0 +1,105 @@
+"""Private draw data on the user's own computer (T-45). Read-only, offline, no Streamlit.
+
+Active only when ENV_VAR names a data directory (the --data-dir of scripts/data_cli.py);
+no default path is ever looked at. All checks are the data and domain modules' own.
+Nothing is cached or written, and every failure becomes "no data" plus a reason.
+The reason never contains the directory path or file contents.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from ..domain.models import RequestError, history_hash, parse_request
+
+ENV_VAR = "LOTTO_STUDIO_DATA_DIR"
+
+
+@dataclass(frozen=True)
+class LocalData:
+    """Latest verified segment of one game, or `problem` and nothing else."""
+    history: tuple[dict[str, Any], ...] = ()  # SPEC 5.1 history items, oldest first
+    history_hash: str = ""
+    first_period: str = ""
+    last_period: str = ""
+    last_date: str = ""
+    stale: bool = False
+    newer_unverified: bool = False  # later rows exist that are not in the segment
+    notes: tuple[str, ...] = ()  # rights / origin notes of the health report
+    problem: str = ""
+
+
+class _Unusable(Exception):
+    """Message is shown to the user."""
+
+
+def configured() -> str:
+    """The directory named by the user, or "" when the feature is off."""
+    return os.environ.get(ENV_VAR, "").strip()
+
+
+def current(game: str) -> LocalData | None:
+    """None when not configured. Reads the file again on every call."""
+    root = configured()
+    return load(root, game) if root else None
+
+
+def load(root: str, game: str) -> LocalData:
+    """Never raises."""
+    # imported here so that an unconfigured app never loads the data modules
+    from ..data.draws import DataError
+
+    try:
+        return _read(Path(root).expanduser(), game)
+    except _Unusable as exc:
+        return LocalData(problem=str(exc))
+    except DataError as exc:
+        kind = "內容雜湊不符" if "row hashes" in str(exc) else "檔案格式不符"
+        return LocalData(problem=f"壞檔：{kind}。")
+    except RequestError:
+        return LocalData(problem="壞檔：開獎資料內容未通過格式檢查。")
+    except OSError:
+        return LocalData(problem="資料檔無法讀取。")
+    except Exception:  # boundary: a damaged private file must never reach the page
+        return LocalData(problem="壞檔：內容無法解讀。")
+
+
+def _read(root: Path, game: str) -> LocalData:
+    import pandas as pd
+
+    from ..data import draws, quality
+
+    if not root.is_dir():
+        raise _Unusable(f"找不到環境變數 {ENV_VAR} 指定的資料目錄。")
+    name = f"observations/draws_{game}.csv"
+    path = root / name
+    if not path.is_file():
+        raise _Unusable(f"資料目錄內缺少 {name}。")
+    observations = draws.load_canonical(path.read_bytes())  # verifies every row hash
+    if observations.empty:
+        raise _Unusable("資料檔沒有任何期別。")
+    if set(observations["game"]) != {game}:
+        raise _Unusable("壞檔：資料檔含有其他彩種的列。")
+    resolved, report = quality.assess(observations)
+    if not report["segments"]:
+        raise _Unusable("沒有已驗證的連續區段。")
+    segment = report["segments"][-1]
+    first, last = segment["first_period"], segment["last_period"]
+    rows = resolved.clean[resolved.clean["period"].between(first, last)]
+    if len(rows) != segment["rows"]:
+        raise _Unusable("壞檔：最新區段的期別不一致。")
+    history = [{
+        "period": str(row.period), "date": str(row.draw_date),
+        "main": [int(getattr(row, m)) for m in draws.MAIN],
+        "extra": None if pd.isna(row.extra) else int(row.extra),
+    } for row in rows.itertuples(index=False)]
+    # the request contract is the final check, so the engine cannot reject this history
+    parsed = parse_request({"game": game, "m": 1, "history": history})
+    newer = (observations["period"] > last) | (observations["draw_date"] > segment["last_date"])
+    return LocalData(
+        history=tuple(history), history_hash=history_hash(parsed.history),
+        first_period=first, last_period=last, last_date=segment["last_date"],
+        stale="STALE" in report["status"], newer_unverified=bool(newer.any()),
+        notes=tuple(report["notes"]))
