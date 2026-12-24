@@ -11,4 +11,6 @@
 | S5 | Streamlit Community Cloud 部署 | S4 | 雲端實測、休眠喚醒與回復驗證 |
 | S6 | 整體稽核與發布 | 全部 | G-REL 通過 |
 
+進度（2026-12-24）：S3a 已完成併入 `next`；S4 施工中。即時狀態以 [CHECKPOINT](CHECKPOINT.md) 為準。
+
 SPEC Gate（D-022）通過後，S2 與 S3a 同步施工；資料權利查證不阻塞 S3a。S3b 於 [SPEC](SPEC.md) 第 8 節 G-DATA 通過後啟動。S4 依已驗收的介面契約接線。雲端部署研究可提前（[D-017](DECISION_LOG.md)）。

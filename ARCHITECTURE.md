@@ -1,10 +1,18 @@
 # ARCHITECTURE｜架構、選型與部署
 
-> 狀態：工程草案，介面細節待 [SPEC](SPEC.md)。
+> 狀態：工程草案，介面契約見 [SPEC](SPEC.md)。
 
 ## 1. 模組
 依賴單向：`app → engine / backtest / stats → data → domain`。UI 不含業務邏輯。
-套件根 `src/lotto_studio/`，施工時建立；`data/` 不入庫。
+套件根 `src/lotto_studio/`；`data/` 不入庫。
+
+| 模組 | `next` 現況（2026-12-24） |
+|---|---|
+| engine、domain | 已實作 |
+| data（含 `scripts/data_cli.py`） | 已實作；未以真實索引與開獎檔驗證 |
+| backtest、stats、app | 未完成 |
+
+目前鎖定相依見 [requirements.txt](requirements.txt)。
 
 ## 2. 技術選型（免費開源，加入依賴前覆核授權）
 Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic／pandera、httpx＋tenacity、pytest＋hypothesis、ruff、pyright。
@@ -23,8 +31,13 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 | 多 APP | 同一 repo 可部署多個 APP，部署時選分支、入口檔、子網域 |
 | Python | 預設 3.12，可選仍受安全維護的版本 |
 | 權限 | 部署者需具 repo 管理權限 |
+| 資料位置 | 美國 |
+
+服務條款：**NOT VERIFIED**（streamlit.io 在研究環境無法解析，僅搜尋摘要）。公開發布前須讀原文；不阻塞開發。
+免費備援（未實測）：stlite＋GitHub Pages，或 stlite＋Hugging Face Static Space。
 
 設計規則：
+- 依賴檔為根目錄 `requirements.txt` 並鎖版本；只放 `pyproject.toml` 會被當 Poetry 處理。
 - 正式版部署自 `main`。預覽版部署自 `next`（不同子網域）**文件上可行、尚未實測**，列 S5 驗收項。
 - 本機檔案與 SQLite 一律視為暫存，不承諾保存。
 - 個人選號只放 `st.session_state`，以下載／匯入保存；不得進 `st.cache_data`（預設跨使用者共用）、不寫伺服器檔案、不寫 GitHub。
@@ -33,14 +46,22 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 ## 4. 資料來源與權利
 | 來源 | 讀取 | 保存 | 分析 | 公開再散布 |
 |---|---|---|---|---|
-| [data.gov.tw 72921](https://data.gov.tw/dataset/72921)（財政部國庫署） | 可 | 可 | 可 | 可，須顯名（[政府資料開放授權條款第1版](https://data.gov.tw/license)） |
+| [data.gov.tw 72921](https://data.gov.tw/dataset/72921) 索引（財政部國庫署） | 可 | 可 | 可 | 可，須顯名（[政府資料開放授權條款第1版](https://data.gov.tw/license)） |
+| 索引連結的開獎檔 | 未確認 | 未確認 | 未確認 | 未確認 |
 | [台彩官網](https://www.taiwanlottery.com) | 可瀏覽 | 未授權 | 未明文 | 不可（除非書面同意） |
 
 依據：資料集頁、授權頁、台彩隱私權政策頁已實讀（2026-12-23）。
-**未確認**：72921 看似「下載連結索引」，連結指向的開獎檔是否同受開放授權、涵蓋年度、更新是否及時（頁面寫不定期）。
-下一步需放行 `gaze.nta.gov.tw` 讀索引。確認前任何開獎資料不入庫。台彩歷史頁曾回 403，不繞過。
+- 國庫署回覆：[建議案 136623](https://data.gov.tw/suggests/136623)（2022-12-05）指明開獎資料可由 72921 下載；[建議案 38702](https://data.gov.tw/suggests/38702)（2016-11-11）指開兌獎屬發行機構業務。
+- **未確認**：索引連結檔的權利、主機、涵蓋年度、格式、更新是否及時。授權條款未提及資料集連結的外部檔案，不能由 72921 授權推定。
+- 2026-12-24 連 `gaze.nta.gov.tw`：本雲端環境 TLS 交握被重置、GitHub runner 連線逾時，原因未核實。不繞過。
+- 真實資料 0 筆。權利確認前任何開獎資料不入庫。台彩歷史頁曾回 403，不繞過。
+- 解除途徑：Owner 以自己的瀏覽器下載索引 CSV 交工程會話（不貼公開 Issue、不 commit）；連結落在台彩網域時須另向國庫署詢問。
 
-更新排程候選：GitHub Actions（公開庫標準 runner 免費）。以下僅搜尋摘要：排程可能延遲或遺漏、公開庫 60 天無活動會停用、`GITHUB_TOKEN` 的 push 不觸發其他 workflow。權利未確認前不建排程。
+匯入流程：索引解析與主機分類 → 取得授權主機的開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`；CLI 尚無下載連結檔的指令，`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（內容衝突即中止）→ 存原始檔雜湊清單與正規檔。
+
+更新排程候選：GitHub Actions（公開庫標準 runner 免費）；排程只跑預設分支（目前 `main`），公開庫 60 天無活動停用，高負載可能延遲或丟棄。以下僅搜尋摘要：`GITHUB_TOKEN` 的 push 不觸發其他 workflow。權利未確認前不建排程。
 
 ## 5. 未驗證
-Streamlit 服務條款、樂透內容適用性、資料所在地、喚醒耗時、手機實機表現。
+- 部署：Streamlit 服務條款、樂透內容適用性、`next` 預覽 APP、喚醒耗時、手機實機表現、stlite 相容性。
+- 引擎：雲端實機時間與記憶體（含 30 秒上限是否足夠）、以真實歷史執行 S06／S07／S13、真實高緊度條件下回溯最壞時間。
+- 資料：第 4 節未確認項、真實索引與開獎檔解析、真實下載成功路徑、`gaze.nta.gov.tw` 連線失敗原因。
