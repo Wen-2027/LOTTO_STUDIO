@@ -14,7 +14,7 @@ from typing import Any, Mapping, Sequence
 from ..domain.games import GAMES, PICK
 from ..domain.models import RequestError, parse_request
 
-MAX_BYTES = 1_048_576
+MAX_BYTES = 1_000_000  # 與瀏覽器端 1 MB 上限一致
 MAX_ROWS = 1000
 FORMAT = "lotto_studio_records"
 CSV_COLUMNS = ("game", *(f"n{i}" for i in range(1, PICK + 1)), "second", "seed",

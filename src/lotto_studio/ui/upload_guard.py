@@ -1,0 +1,65 @@
+"""上傳總量防護。
+
+Streamlit 把上傳檔留在記憶體，直到用戶端刪除或工作階段結束，框架沒有總量上限。
+此處包住 `MemoryUploadedFileManager.add_file`（內部介面，版本鎖定於 requirements.txt，
+由 tests/unit/test_ui_upload_guard.py 守住）。
+
+限制：第一次腳本執行後才生效；生效前已存入的檔案仍計入總量。
+"""
+from __future__ import annotations
+
+import threading
+
+from starlette.exceptions import HTTPException
+from streamlit.runtime.memory_uploaded_file_manager import MemoryUploadedFileManager
+from streamlit.runtime.uploaded_file_manager import UploadedFileRec
+
+SESSION_MAX_BYTES = 2_000_000
+SESSION_MAX_FILES = 10
+GLOBAL_MAX_BYTES = 50_000_000
+GLOBAL_MAX_FILES = 200
+
+_MARK = "_lotto_upload_guard"
+_install_lock = threading.Lock()
+
+
+def _cost(file: UploadedFileRec) -> int:
+    """檔案佔用量：內容加上用戶端可控的檔名與型別字串。"""
+    return len(file.data) + len(file.name) + len(file.type)
+
+
+def install() -> None:
+    """安裝防護；重複呼叫不會重複包裝。超量時以 HTTP 413 拒絕。"""
+    with _install_lock:
+        if getattr(MemoryUploadedFileManager, _MARK, False):
+            return
+        original = MemoryUploadedFileManager.add_file
+        # 「檢查後寫入」須為原子操作。期間的刪除只會讓總量變小。
+        add_lock = threading.Lock()
+
+        def add_file(self: MemoryUploadedFileManager, session_id: str, file: UploadedFileRec) -> None:
+            with add_lock:
+                with self._lock:
+                    own_bytes = own_files = all_bytes = all_files = 0
+                    for owner, files in self.file_storage.items():
+                        for file_id, stored in files.items():
+                            if owner == session_id and file_id == file.file_id:
+                                continue  # 即將被覆蓋
+                            size = _cost(stored)
+                            all_bytes += size
+                            all_files += 1
+                            if owner == session_id:
+                                own_bytes += size
+                                own_files += 1
+                new = _cost(file)
+                if (
+                    own_bytes + new > SESSION_MAX_BYTES
+                    or own_files >= SESSION_MAX_FILES
+                    or all_bytes + new > GLOBAL_MAX_BYTES
+                    or all_files >= GLOBAL_MAX_FILES
+                ):
+                    raise HTTPException(status_code=413, detail="Upload quota exceeded")
+                original(self, session_id, file)
+
+        MemoryUploadedFileManager.add_file = add_file  # type: ignore[method-assign]
+        setattr(MemoryUploadedFileManager, _MARK, True)
