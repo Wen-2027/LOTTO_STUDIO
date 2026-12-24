@@ -19,6 +19,10 @@ from typing import Callable
 ALLOWED_HOSTS: frozenset[str] = frozenset({"data.gov.tw", "gaze.nta.gov.tw"})
 INDEX_URL = "https://gaze.nta.gov.tw/dntmb/OpenData/csvDw?ntaCode=D423F"
 METADATA_URL = "https://data.gov.tw/api/v2/rest/dataset/72921"
+# The platform's own converted copy of the index (the URL its dataset page loads).
+# It is a snapshot, not live; md5_url may change when the platform re-converts.
+PLATFORM_INDEX_URL = ("https://data.gov.tw/qc_download/dq_download_json.php"
+                      "?nid=72921&md5_url=40557756e985e1f69a29a825f5cde93f")
 USER_AGENT = "lotto-studio-data/0.1"
 MAX_BYTES = 20_000_000
 RETRY_STATUS: frozenset[int] = frozenset({429, 500, 502, 503, 504})

@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import http.client
 import io
+import json
 import sys
 import tempfile
 import unittest
@@ -101,6 +102,15 @@ class IndexTest(unittest.TestCase):
                "x,b,https://example.invalid/b,x,x\nx,c,http://gaze.nta.gov.tw/c,x,x\n")
         self.assertEqual(list(index.parse_index(raw.encode())["downloadable"]),
                          [True, False, False])
+
+    def test_json_copy(self) -> None:
+        item = dict.fromkeys(index.COLUMNS, "x") | {"下載連結": "https://example.invalid/a.zip"}
+        frame = index.parse_index(json.dumps([item]).encode("utf-8-sig"))
+        self.assertEqual(list(frame["downloadable"]), [False])
+        for bad in (b"[]", b"[1]", b'[{"a":"1"}]', b"[{", json.dumps([item, {}]).encode(),
+                    json.dumps([item | {"下載連結": None}]).encode()):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                index.parse_index(bad)
 
     def test_bad_input(self) -> None:
         for raw in (b"", b"a,b\n1,2\n", "年度".encode("big5")):

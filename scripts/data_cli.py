@@ -1,7 +1,9 @@
 """Data pipeline entry point.
 
   probe                      test that the official endpoints answer (saves nothing)
-  index [--file PATH]        download (or read an Owner-downloaded) 72921 index
+  index [--source platform|agency] [--file PATH]
+                             download (or read) the 72921 index; default is the
+                             data.gov.tw converted copy
   import --game L --file CSV --mapping JSON --date-format FMT --source-id ID
          [--first-period YYYNNNNNN]
                              validate and merge one authorised draw file
@@ -23,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from lotto_studio.data.fetch import (  # noqa: E402
-    INDEX_URL, METADATA_URL, AccessDenied, FetchError, Fetcher)
+    INDEX_URL, METADATA_URL, PLATFORM_INDEX_URL, AccessDenied, FetchError, Fetcher)
 from lotto_studio.data.store import now_utc, save_raw, write_atomic  # noqa: E402
 
 
@@ -53,9 +55,10 @@ def probe() -> int:
 def index(args: argparse.Namespace) -> int:
     from lotto_studio.data.index import parse_index
 
-    raw = args.file.read_bytes() if args.file else Fetcher().get(INDEX_URL)
+    url = INDEX_URL if args.source == "agency" else PLATFORM_INDEX_URL
+    raw = args.file.read_bytes() if args.file else Fetcher().get(url)
     frame = parse_index(raw)  # validate before saving
-    save_raw(args.data_dir, raw, "data.gov.tw:72921:index", str(args.file or INDEX_URL))
+    save_raw(args.data_dir, raw, "data.gov.tw:72921:index", str(args.file or url))
     print(frame[["資料所屬年度", "檔案名稱", "host", "downloadable"]].to_string(index=False))
     print(f"{len(frame)} links, {int(frame['downloadable'].sum())} on authorised hosts")
     return 0
@@ -84,7 +87,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("probe")
-    sub.add_parser("index").add_argument("--file", type=Path)
+    idx = sub.add_parser("index")
+    idx.add_argument("--file", type=Path)
+    idx.add_argument("--source", choices=("platform", "agency"), default="platform")
     imp = sub.add_parser("import")
     imp.add_argument("--game", choices=("L", "P"), required=True)
     imp.add_argument("--file", type=Path, required=True)
