@@ -101,19 +101,29 @@ class Candidate:
 class CandidateBuilder:
     """Builds F, caching each condition's pass bitmap (np.packbits) for one request.
 
-    A relaxation step therefore evaluates only the condition it changed. At most
-    one bitmap per condition is held (about 1.75 MB each for C(49,6)).
+    A relaxation step therefore evaluates only the condition it changed. At most two
+    bitmaps per condition are held (about 1.75 MB each for C(49,6)): the first
+    version seen, which going back to an earlier stage mostly needs, and the latest.
     """
 
     def __init__(self, ctx: Context) -> None:
         self.ctx = ctx
-        self._cache: dict[str, tuple[Condition, list[np.ndarray], int]] = {}
+        self._first: dict[str, tuple[Condition, list[np.ndarray], int]] = {}
+        self._latest: dict[str, tuple[Condition, list[np.ndarray], int]] = {}
+
+    def _cached(self, cid: str, condition: Condition
+                ) -> tuple[Condition, list[np.ndarray], int] | None:
+        for store in (self._first, self._latest):
+            entry = store.get(cid)
+            if entry is not None and entry[0] == condition:
+                return entry
+        return None
 
     def build(self, conditions: Mapping[str, Condition], deadline: float) -> Candidate:
         ctx = self.ctx
         active = [cid for cid, c in conditions.items() if c.enabled and cid != "S01"]
-        stale = {cid: conditions[cid] for cid in active
-                 if cid not in self._cache or self._cache[cid][0] != conditions[cid]}
+        known = {cid: self._cached(cid, conditions[cid]) for cid in active}
+        stale = {cid: conditions[cid] for cid in active if known[cid] is None}
         predicates = _active(stale, ctx)
         fresh: dict[str, list[np.ndarray]] = {cid: [] for cid in stale}
         passed_rows = dict.fromkeys(stale, 0)
@@ -128,7 +138,8 @@ class CandidateBuilder:
                 fresh[cid].append(np.packbits(passed))
             combined = np.full((len(chunk) + 7) // 8, 255, dtype=np.uint8)
             for cid in active:
-                combined &= (fresh[cid] if cid in fresh else self._cache[cid][1])[index]
+                entry = known[cid]
+                combined &= (fresh[cid] if entry is None else entry[1])[index]
             keep = np.unpackbits(combined, count=len(chunk)).view(bool)
             bits.append(np.packbits(keep))
             selected = masks[keep]
@@ -140,12 +151,15 @@ class CandidateBuilder:
             for k in range(len(weights)):
                 parts[k].append(selected[bucket == k])
         for cid, condition in stale.items():
-            self._cache[cid] = (condition, fresh[cid], passed_rows[cid])
+            entry = known[cid] = (condition, fresh[cid], passed_rows[cid])
+            if self._first.setdefault(cid, entry) is not entry:
+                self._latest[cid] = entry
         buckets: Candidates = []
         for k in range(len(weights)):
             buckets.append(np.concatenate(parts[k]) if parts[k] else np.empty(0, np.uint64))
             parts[k] = []  # release chunk pieces early to cap peak memory
-        return Candidate(buckets, weights, {cid: self._cache[cid][2] for cid in active}, bits)
+        counts = {cid: known[cid][2] for cid in active}  # type: ignore[index]
+        return Candidate(buckets, weights, counts, bits)
 
 
 def size(candidates: Candidates) -> int:

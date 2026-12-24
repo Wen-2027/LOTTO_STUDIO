@@ -25,6 +25,10 @@ from .verify import verify_tickets
 RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-3"
 _PARSE_ERRORS = (RequestError, ValueError, TypeError, OverflowError, RecursionError)
 _SECOND_STREAM = 2  # second zone uses its own stream: independent of the first-zone search
+# added to shortfall_reason when a limit stopped the search for the least relaxed stage
+EARLIER_STAGE_UNCHECKED = "fewer relaxation steps may also give this many tickets"
+# nodes one stage may use per round while looking for the least relaxed stage
+STAGE_NODE_SLICE, STAGE_SLICE_GROWTH = 4096, 8
 # One generation at a time per process keeps memory bounded (690 MB cloud floor).
 _MEMORY_LOCK = threading.Lock()
 # Counting keeps no candidates (tens of MB), so it must not block generation;
@@ -148,11 +152,13 @@ class _Solver:
         self.chain: list[int] = []               # most tickets found so far (masks)
         self.state = _State(conditions)          # current (widest) conditions
         self.chain_state = self.state            # conditions self.chain was found under
+        self.states = [self.state]               # states[i]: after i relaxation steps
+        self.found: list[int] = []               # tickets of the last successful search
         self.candidate: Candidate | None = None  # F of self.state, once built
         self.exhausted: list[np.ndarray] | None = None  # bits of the last F searched in vain
         self.log: list[RelaxationEntry] = []
 
-    def _attempt(self, m: int) -> tuple[int, str] | None:
+    def _attempt(self, m: int, node_limit: int | None = None) -> tuple[int, str] | None:
         """Look for m tickets under the current state.
 
         None = found. (proof number, reason) = proven impossible. LimitHit = unknown.
@@ -178,7 +184,7 @@ class _Solver:
         search = Search(
             m=m, disjoint=request.h4_disjoint, weights=candidate.weights,
             rng=np.random.Generator(np.random.PCG64(self.response.seed)),
-            node_limit=request.node_limit, deadline=self.deadline, nodes=self.nodes)
+            node_limit=node_limit or request.node_limit, deadline=self.deadline, nodes=self.nodes)
         try:
             masks = search.run(candidate.buckets)
         finally:
@@ -186,6 +192,7 @@ class _Solver:
             if len(search.best) > len(self.chain):  # ties keep the less relaxed state
                 self.chain, self.chain_state = search.best, state
         if masks is not None:
+            self.found = masks
             return None
         if m == self.target:
             self.exhausted = candidate.bits  # not the rows: F may be large
@@ -202,9 +209,46 @@ class _Solver:
         self.log.append(RelaxationEntry(
             cid, before.to_dict(), after.to_dict(),
             f"{action}: infeasible by proof {failure[0]} ({failure[1]})"))
-        self.state = _State({**self.state.conditions, cid: after}, len(self.log))
-        self.candidate = None
+        self.states.append(_State({**self.state.conditions, cid: after}, len(self.log)))
+        self._enter(len(self.log))
         return True
+
+    def _enter(self, stage: int) -> None:
+        self.state = self.states[stage]
+        self.candidate = None
+
+    def _least_relaxed_stage(self) -> None:
+        """Move the result to the first stage that still holds len(self.chain) tickets.
+
+        Each step only adds rows to F, so "holds that many tickets" is monotone in the
+        stage and can be bisected. Stage 0 is tried first: locked conditions often cap
+        the count, and then no relaxation was any use. Disproving one stage can cost
+        far more than finding tickets at the next, so every stage first gets a small
+        share of the nodes; undecided stages are retried with a larger one. Raises
+        LimitHit when the request's budget ends before the first stage is settled.
+        """
+        count, budget = len(self.chain), self.request.node_limit
+        ruled_out, high = 0, self.chain_state.steps  # stages < ruled_out cannot; `high` can
+        share = STAGE_NODE_SLICE
+        while ruled_out < high:
+            low = stage = ruled_out
+            while low < high:
+                self._enter(stage)
+                cap = min(budget, self.nodes + share)
+                try:
+                    failed = self._attempt(count, cap) is not None
+                except LimitHit as hit:
+                    if hit.limit != "node_limit" or cap >= budget:
+                        raise
+                    low = stage + 1          # undecided: look higher for now
+                else:
+                    if failed:
+                        ruled_out = low = stage + 1
+                    else:
+                        high = stage
+                        self.chain, self.chain_state = self.found, self.state
+                stage = (low + high) // 2
+            share *= STAGE_SLICE_GROWTH
 
     def run(self) -> None:
         request = self.request
@@ -232,10 +276,20 @@ class _Solver:
                     ruled_out = m
         except LimitHit as hit:
             limit = hit.limit
-        self._finish(failure, limit, ruled_out <= len(self.chain) + 1)
+        proven_above = ruled_out <= len(self.chain) + 1
+        least_relaxed = True
+        if 0 < len(self.chain) < self.target and self.chain_state.steps:
+            least_relaxed = False
+            if limit is None:
+                try:
+                    self._least_relaxed_stage()
+                    least_relaxed = True
+                except LimitHit as hit:
+                    limit = hit.limit
+        self._finish(failure, limit, proven_above, least_relaxed)
 
     def _finish(self, failure: tuple[int, str] | None, limit: str | None,
-                proven_above: bool) -> None:
+                proven_above: bool, least_relaxed: bool) -> None:
         """`failure`: why the target is impossible; `proven_above`: nothing longer exists."""
         request, response, over = self.request, self.response, self.over
         diag = response.diagnostics
@@ -261,6 +315,9 @@ class _Solver:
                 diag.messages.append(f"stopped by {limit}; infeasibility not proven")
             elif count < self.target and not proven_above:
                 diag.messages.append(f"stopped by {limit}; smaller ticket counts not fully searched")
+        if not least_relaxed:
+            causes.append(EARLIER_STAGE_UNCHECKED)
+            diag.messages.append(EARLIER_STAGE_UNCHECKED)
 
         if not count:
             # INFEASIBLE = m proven impossible and not even one ticket in hand

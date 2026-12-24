@@ -104,6 +104,11 @@ class CacheTest(unittest.TestCase):
         self.assertEqual(second.counts, fresh.counts)
         for a, b in zip(second.buckets, fresh.buckets):
             self.assertTrue(np.array_equal(a, b))
+        with mock.patch.object(sampler, "build_predicate", wraps=sampler.build_predicate) as spy:
+            again = builder.build(request.conditions, time.monotonic() + 60)
+        self.assertEqual(spy.call_args_list, [])          # the earlier stage is still cached
+        self.assertTrue(again.same_rows(first.bits))
+        self.assertEqual(again.counts, first.counts)
 
 
 class WeightTest(unittest.TestCase):
