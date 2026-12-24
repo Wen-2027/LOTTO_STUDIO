@@ -62,7 +62,7 @@
 
 併入 `next`：含既有連結提交（3e30a74、c6a8c57）的分支，以單一壓縮提交併入，其檔案樹須與受審 head 完全相同（`git rev-parse <sha>^{tree}`），PR 註記後關閉。之後的短期分支一律由 `next` 開出。
 
-**治理變更另需簽核**（回寫 Issue）：CONSTITUTION 須 Owner 確認；GOVERNANCE、AGENT_ASSIGNMENT 須 L-A00 ACK。`tools/`、`.github/`、`.claude/` 變更一律稽核。
+**治理變更另需簽核**（回寫 Issue）：CONSTITUTION 須 Owner 確認後才可併入；GOVERNANCE、AGENT_ASSIGNMENT 的 L-A00 ACK 為進 `main` 的前置，不阻擋併入 `next`（[D-021](DECISION_LOG.md)）。`tools/`、`.github/`、`.claude/` 變更一律稽核。
 S0 例外：初始化內容經 L-A07 PASS 可先併 `next`；取得上述簽核前不得進 `main`。
 
 **G-REL 發布清單**（寫在發布 PR 本文）：資料權利依據、秘密掃描結果、回復用的前一版 `main` SHA。

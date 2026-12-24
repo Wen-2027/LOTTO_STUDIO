@@ -1,37 +1,44 @@
 # CHECKPOINT｜唯一交接入口
 
-更新：2026-12-24 UTC。階段：**S1 規格**（[BLUEPRINT](BLUEPRINT.md)）。產品程式 0、部署 0。
+更新：2026-12-24 UTC。階段：**S2＋S3a 平行施工**（[BLUEPRINT](BLUEPRINT.md)）。產品程式 0、部署 0。
 
 ## 基準
-`main`＝7667446（初始 commit）。`next` 由 `main` 建立。最新 SHA 以 git 為準。
+[SPEC](SPEC.md) v1.0 施工基準（D-019）。`main`＝7667446。最新 SHA 以 git 為準。
+
+## 資料現況
+大樂透、威力彩：真實資料 0 筆，最早／最新日期與缺期數未知。
+阻塞：官方下載主機 `gaze.nta.gov.tw` 已放行但 TLS 交握被重置（原因未定）；下載檔授權範圍未確認。
 
 ## 任務池（唯一）
 | ID | 任務 | 角色 | 狀態 | 可寫路徑 | 依賴／解除條件 | 驗收 |
 |---|---|---|---|---|---|---|
-| T-01 | 治理初始化併入 `next` | L-A04 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/2#issuecomment-8013582151)） | 根目錄文件、`tools/`、`tests/`、`.github/`、`.claude/` | L-A07 複核 PASS | CI＋指定 SHA 稽核 |
-| T-02 | L-A00 雙向通訊核證 | L-A00 | BLOCKED | Issue #1 | 回覆 ACK `LS-7Q4M` | 回覆含讀到的 SHA |
-| T-03 | `main`／`next` 分支保護 | Owner | BLOCKED | GitHub 設定 | 須 Owner 操作 | API 顯示 protected |
-| T-04 | SPEC、UI_UX 候選版 | L-A04 | REVIEW | `SPEC.md`、`UI_UX.md` | L-A07 稽核、L-A00 稽核 | Owner 確認八項 |
-| T-05 | 資料集索引查證（年度、下載主機、授權範圍） | L-A02 | BLOCKED | `ARCHITECTURE.md` 第 4 節 | 放行 `gaze.nta.gov.tw` | 列出主機與年度，不下載開獎檔 |
-| T-06 | 台彩／國庫署再利用詢問稿 | L-A02 | READY | 工作 Issue | — | 草稿交 Owner；不得代寄 |
-| T-07 | Streamlit 條款與預覽 APP 查證 | L-A08 | READY | `ARCHITECTURE.md` 第 3、5 節 | 條款頁須可讀 | 附原文出處 |
-| T-08 | L-A00 補驗治理、Owner 確認 CONSTITUTION | L-A00、Owner | BLOCKED | Issue #1 | T-01、T-02 | 簽核留言；進 `main` 前必備 |
+| T-01 | 治理初始化併入 `next` | L-A04 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/2#issuecomment-8013582151)） | 根目錄文件、`tools/`、`tests/`、`.github/`、`.claude/` | — | CI＋指定 SHA 稽核 |
+| T-04 | SPEC、UI_UX v1.0（#8） | L-A01、L-A04 | REVIEW | `SPEC.md`、`UI_UX.md` | L-A07 稽核 | 併入 `next` |
+| T-06 | 再利用詢問稿（#3） | L-A02 | READY | 工作 Issue | — | 草稿交 Owner；不得代寄 |
+| T-07 | Streamlit 條款與部署研究（#4） | L-A08 | LEASED | `ARCHITECTURE.md` 第 3、5 節（由 L-A04 落檔） | — | 附原文出處 |
+| T-09 | S0 稽核後續（#6），秘密樣式優先 | L-A04 | READY | `tools/`、`tests/`、`.github/` | 資料入庫前完成 P2 | 負向測試＋L-A07 |
+| T-10 | S2 歷史資料（#9） | L-A02 | LEASED | `src/lotto_studio/data/`、`scripts/`、`tests/unit/test_data_*`、`/data/` | 不阻塞 T-11 | 日期、筆數、缺期、阻塞；L-A07 |
+| T-11 | S3a 選號引擎（#10） | L-A05 | READY | `src/lotto_studio/domain/`、`engine/`、`tests/unit/test_engine_*` | T-04 併入 `next` | 性質測試＋L-A07 |
 
-產品施工任務在 T-04 完成且 Owner 確認前**不得建立**。
+原 T-05 併入 T-10。S3b 待 SPEC 第 8 節 G-DATA；S4 待引擎介面驗收。
+
+## 發布前置（只擋進 `main`，不擋開發，D-021）
+L-A00 對治理文件 ACK；Owner 確認 CONSTITUTION；`main`／`next` 分支保護（Owner 設定）。
 
 ## Agent 啟用
 | 角色 | 狀態 |
 |---|---|
+| L-A01、L-A08 | 啟用（子代理） |
+| L-A02 | 啟用（獨立會話） |
 | L-A04 | 啟用（工程主會話） |
+| L-A05 | 待 T-04 併入即啟動 |
 | L-A07 | 按需啟用（稽核時） |
-| L-A00 | GitHub 通道 NOT VERIFIED（裁示由 Owner 轉達） |
-| 其他 | 未啟用，依 [AGENT_ASSIGNMENT](AGENT_ASSIGNMENT.md) 時機啟用 |
+| L-A00 | 裁示由 Owner 轉達 |
 
-通訊實測（2026-12-23）：跨會話 L-A04↔L-A07 通過；會話內具名子代理互傳通過。原生 Agent Teams 建團、teammate、共用清單、自領 FAIL；額度中斷與容器重啟 NOT VERIFIED。證據在 Issue #1。
+原生 Agent Teams 實測不可用，改用跨會話訊息與子代理；不阻塞施工。
 
 ## 自主續工
-事件驅動：PR 事件、跨會話訊息、Issue 指示喚醒工作階段後，依 [GOVERNANCE](GOVERNANCE.md) 第 6 節恢復，取第一個可做的 `READY`。
-定時巡檢未啟用（S2 前無足夠工作，避免耗用額度）。額度中斷後的自動恢復未核證。
+事件驅動：PR 事件、跨會話訊息、Issue 指示喚醒後，依 [GOVERNANCE](GOVERNANCE.md) 第 6 節恢復，取第一個可做的 `READY`。額度中斷後的自動恢復未核證。
 
 ## 下一步
-L-A00 稽核與 Owner 確認 SPEC；通過後建立 S2（L-A02）與 S3a（L-A05）任務並同步施工。
+T-04 併入 → 啟動 T-11；收 T-10、T-07 回報後整合。
