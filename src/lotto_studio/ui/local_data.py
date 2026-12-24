@@ -16,7 +16,7 @@ from typing import Any
 
 import streamlit as st
 
-from ..domain.models import RequestError, history_hash, parse_request
+from ..domain.models import Draw, RequestError, history_hash, parse_request
 
 ENV_VAR = "LOTTO_STUDIO_DATA_DIR"
 LOOPBACK = ("localhost", "127.0.0.1", "::1")
@@ -28,6 +28,7 @@ NOT_LOOPBACK = ("只在伺服器限定本機位址時載入（server.address 須
 class LocalData:
     """Latest verified segment of one game, or `problem` and nothing else."""
     history: tuple[dict[str, Any], ...] = ()  # SPEC 5.1 history items, oldest first
+    draws: tuple[Draw, ...] = ()  # the same segment as parsed draws (statistics, back-test)
     history_hash: str = ""
     first_period: str = ""
     last_period: str = ""
@@ -110,7 +111,8 @@ def _read(root: Path, game: str) -> LocalData:
     parsed = parse_request({"game": game, "m": 1, "history": history})
     newer = (observations["period"] > last) | (observations["draw_date"] > segment["last_date"])
     return LocalData(
-        history=tuple(history), history_hash=history_hash(parsed.history),
+        history=tuple(history), draws=parsed.history,
+        history_hash=history_hash(parsed.history),
         first_period=first, last_period=last, last_date=segment["last_date"],
         stale="STALE" in report["status"], newer_unverified=bool(newer.any()),
         notes=tuple(report["notes"]))
