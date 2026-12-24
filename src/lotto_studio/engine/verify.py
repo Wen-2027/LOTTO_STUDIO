@@ -1,16 +1,37 @@
 """Independent re-check of produced tickets.
 
-Deliberately plain Python that shares no predicate or statistics code with the
-solver, so a defect on one side is caught by the other.
+Deliberately plain Python that shares no predicate, statistics or data-shortage
+code with the solver, so a defect on one side is caught by the other.
 """
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 from itertools import combinations
 from typing import Mapping, Sequence
 
 from ..domain.conditions import Condition
-from ..domain.models import Request, Ticket
+from ..domain.models import Request, Suspension, Ticket
+
+
+def _previous(request: Request) -> tuple[int, ...] | None:
+    if request.previous_draw is not None:
+        return request.previous_draw
+    return request.history[-1].main if request.history else None
+
+
+def _lacks_data(cid: str, p: Mapping, request: Request) -> bool:
+    """Whether the data supplied cannot support this condition."""
+    have = len(request.history)
+    if cid in ("S01", "S14"):
+        return _previous(request) is None
+    if cid == "S06":
+        return have < (p["W"] if p["W"] else 20)
+    if cid == "S07":
+        return have < 50 or have < p["theta"]
+    if cid == "S13":
+        return have < p["W"]
+    return False
 
 
 def _run_length(a: Sequence[int]) -> int:
@@ -35,7 +56,7 @@ def _passes(cid: str, p: Mapping, a: tuple[int, ...], request: Request) -> bool:
     def inside(value: int, key: str = "range") -> bool:
         return p[key][0] <= value <= p[key][1]
 
-    previous = set(request.previous_main or ())
+    previous = set(_previous(request) or ())
     deltas = [y - x for x, y in zip(a, a[1:])]
     if cid == "S01":
         return True
@@ -46,13 +67,14 @@ def _passes(cid: str, p: Mapping, a: tuple[int, ...], request: Request) -> bool:
     if cid == "S04":
         return _run_length(a) <= p["c"]
     if cid == "S05":
-        return inside(len([x for x in a if x > p["tau"]]))
+        return len([x for x in a if x > p["tau"]]) in p["big"]
     if cid == "S06":
-        freq = Counter(x for d in request.history[-p["W"]:] for x in d.main)
+        window = request.history[-p["W"]:] if p["W"] else request.history
+        freq = Counter(x for d in window for x in d.main)
         ranked = sorted(range(1, request.game.n + 1),
                         key=lambda x: (-freq[x], _gap(request, x), x))
-        return (inside(len(set(a) & set(ranked[:p["h"]])), "hot_range")
-                and inside(len(set(a) & set(ranked[-p["h"]:])), "cold_range"))
+        return (inside(len(set(a) & set(ranked[:p["hot_n"]])), "hot_range")
+                and inside(len(set(a) & set(ranked[-p["cold_n"]:])), "cold_range"))
     if cid == "S07":
         return inside(sum(_gap(request, x) >= p["theta"] for x in a))
     if cid == "S08":
@@ -75,20 +97,55 @@ def _passes(cid: str, p: Mapping, a: tuple[int, ...], request: Request) -> bool:
     return False  # unknown condition: fail closed
 
 
-def verify_tickets(request: Request, tickets: Sequence[Ticket],
-                   applied: Mapping[str, Condition]) -> list[str]:
-    """Return every violation of H1-H7 and the enabled conditions (empty = valid)."""
-    game, errors = request.game, []
-    if len(tickets) != request.m:
-        errors.append(f"expected {request.m} tickets, got {len(tickets)}")
+def _conditions(request: Request, applied: Mapping[str, Condition],
+                suspended: Sequence[Suspension]) -> list[str]:
+    """Check that only permitted changes were made to the requested conditions."""
+    errors: list[str] = []
+    over_capacity = bool(
+        (request.h4_disjoint and request.m > request.game.n // 6)
+        or (request.game.second_n and request.h6_second_disjoint
+            and request.m > request.game.second_n))
+    fixed_all = request.mode == "strict" or over_capacity
+    paused = [s.condition for s in suspended]
+    if len(set(paused)) != len(paused) or set(paused) - set(request.conditions):
+        errors.append("suspended list is malformed")
     for cid, original in request.conditions.items():
         final = applied.get(cid)
         if final is None:
             errors.append(f"{cid}: missing from applied conditions")
-        elif (original.locked or request.mode == "strict" or cid == "S01") and final != original:
+            continue
+        lacking = original.enabled and _lacks_data(cid, original.params, request)
+        if cid in paused:
+            if not lacking or original.locked:
+                errors.append(f"{cid}: suspended without reason or although locked")
+            if final != replace(original, enabled=False):
+                errors.append(f"{cid}: suspended condition is not simply switched off")
+            continue
+        if lacking:
+            errors.append(f"{cid}: used although data are missing")
+        if (original.locked or fixed_all or cid == "S01") and final != original:
             errors.append(f"{cid}: changed although not relaxable")
         elif final.enabled and not original.enabled:
             errors.append(f"{cid}: enabled by the engine")
+        elif final.locked != original.locked:
+            errors.append(f"{cid}: lock changed")
+    return errors
+
+
+def verify_tickets(request: Request, tickets: Sequence[Ticket],
+                   applied: Mapping[str, Condition], *,
+                   suspended: Sequence[Suspension] = (), partial: bool = False) -> list[str]:
+    """Return every violation of H1-H7 and the applied conditions (empty = valid).
+
+    partial=True checks a PARTIAL result: at least 1 and fewer than m tickets.
+    """
+    game = request.game
+    errors: list[str] = []
+    if partial and not 1 <= len(tickets) < request.m:
+        errors.append(f"partial result must hold 1 to {request.m - 1} tickets, got {len(tickets)}")
+    elif not partial and len(tickets) != request.m:
+        errors.append(f"expected {request.m} tickets, got {len(tickets)}")
+    errors += _conditions(request, applied, suspended)
     for index, ticket in enumerate(tickets):
         a = ticket.main
         if len(a) != 6 or len(set(a)) != 6 or tuple(sorted(a)) != tuple(a) \
@@ -99,12 +156,14 @@ def verify_tickets(request: Request, tickets: Sequence[Ticket],
                      else ticket.second is not None and 1 <= ticket.second <= game.second_n)
         if not second_ok:
             errors.append(f"ticket {index}: H5 violated")
+        # a condition without data cannot be evaluated; _conditions already reported it
         errors += [f"ticket {index}: {cid} violated" for cid, c in applied.items()
-                   if c.enabled and not _passes(cid, c.params, a, request)]
+                   if c.enabled and not _lacks_data(cid, c.params, request)
+                   and not _passes(cid, c.params, a, request)]
     for (i, x), (j, y) in combinations(enumerate(tickets), 2):
         if request.h4_disjoint and set(x.main) & set(y.main):
             errors.append(f"tickets {i},{j}: H4 violated")
-        if x.main == y.main:
+        if set(x.main) == set(y.main):
             errors.append(f"tickets {i},{j}: identical")
     if game.second_n and request.h6_second_disjoint:
         if len({t.second for t in tickets}) != len(tickets):

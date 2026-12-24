@@ -1,4 +1,8 @@
-"""Vectorised predicates for S02-S14: (rows, 6) ascending int16 -> bool mask."""
+"""Vectorised predicates for S02-S14: (rows, 6) int16 + uint64 masks -> bool mask.
+
+Category conditions work on the bit masks (popcount), which is several times
+faster than indexing per column.
+"""
 from __future__ import annotations
 
 from itertools import combinations
@@ -7,10 +11,11 @@ from typing import Callable
 import numpy as np
 
 from ..domain.conditions import Condition
+from ..domain.games import PICK
 from .context import Context
 
-Predicate = Callable[[np.ndarray], np.ndarray]
-_PAIRS = tuple(combinations(range(6), 2))
+Predicate = Callable[[np.ndarray, np.ndarray], np.ndarray]
+_PAIRS = tuple(combinations(range(PICK), 2))
 
 
 def _within(values: np.ndarray, bounds: object) -> np.ndarray:
@@ -18,17 +23,21 @@ def _within(values: np.ndarray, bounds: object) -> np.ndarray:
     return (values >= lo) & (values <= hi)
 
 
-def _count(chunk: np.ndarray, flags: np.ndarray) -> np.ndarray:
-    return flags[chunk].sum(axis=1, dtype=np.int8)
+def mask_of(numbers: np.ndarray) -> np.uint64:
+    """uint64 with bit x-1 set for every number x in `numbers`."""
+    return np.uint64(sum(1 << (int(x) - 1) for x in numbers))
 
 
-def longest_run(chunk: np.ndarray) -> np.ndarray:
-    run = np.ones(len(chunk), dtype=np.int8)
-    best = run.copy()
-    for i in range(5):  # fixed 5 gaps, not a loop over rows
-        run = np.where(chunk[:, i + 1] - chunk[:, i] == 1, run + 1, 1).astype(np.int8)
-        np.maximum(best, run, out=best)
-    return best
+def _hits(masks: np.ndarray, category: np.uint64) -> np.ndarray:
+    return np.bitwise_count(masks & category)
+
+
+def short_runs(masks: np.ndarray, c: int) -> np.ndarray:
+    """True where no c+1 consecutive numbers are present."""
+    run = masks
+    for i in range(1, c + 1):
+        run = run & (masks >> np.uint64(i))
+    return run == 0
 
 
 def ac_value(chunk: np.ndarray) -> np.ndarray:
@@ -38,60 +47,90 @@ def ac_value(chunk: np.ndarray) -> np.ndarray:
     return np.bitwise_count(seen).astype(np.int8) - 5
 
 
-def max_same_tail(chunk: np.ndarray) -> np.ndarray:
-    tail = chunk % 10
-    return (tail[:, :, None] == tail[:, None, :]).sum(axis=2, dtype=np.int8).max(axis=1)
+def _same_tail(n: int, limit: int) -> Predicate:
+    digits = [mask_of(np.arange(d or 10, n + 1, 10)) for d in range(10)]
+
+    def predicate(chunk: np.ndarray, masks: np.ndarray) -> np.ndarray:
+        keep = np.ones(len(masks), dtype=bool)
+        for digit in digits:
+            keep &= _hits(masks, digit) <= limit
+        return keep
+    return predicate
 
 
-def _sections(chunk: np.ndarray, u: int, v: int) -> np.ndarray:
-    section = np.minimum((chunk - 1) // 10, 4)
-    counts = np.stack([(section == s).sum(axis=1, dtype=np.int8) for s in range(5)], axis=1)
-    return (counts.max(axis=1) <= u) & ((counts > 0).sum(axis=1) >= v)
+def _sections(n: int, u: int, v: int) -> Predicate:
+    numbers = np.arange(1, n + 1)
+    sections = [mask_of(numbers[np.minimum((numbers - 1) // 10, 4) == s]) for s in range(5)]
+
+    def predicate(chunk: np.ndarray, masks: np.ndarray) -> np.ndarray:
+        keep = np.ones(len(masks), dtype=bool)
+        used = np.zeros(len(masks), dtype=np.uint8)
+        for section in sections:
+            count = _hits(masks, section)
+            keep &= count <= u
+            used += count > 0
+        return keep & (used >= v)
+    return predicate
 
 
-def _cooccurrence(chunk: np.ndarray, bad: np.ndarray) -> np.ndarray:
-    hit = np.zeros(len(chunk), dtype=bool)
-    for i, j in _PAIRS:
-        hit |= bad[chunk[:, i], chunk[:, j]]
-    return ~hit
+def _cooccurrence(bad: np.ndarray) -> Predicate:
+    """`bad[i, j]` marks pairs seen together too often (the diagonal is ignored)."""
+    partners = np.array([0] + [int(mask_of(np.flatnonzero(bad[i, 1:]) + 1)) & ~(1 << (i - 1))
+                               for i in range(1, len(bad))], dtype=np.uint64)
+
+    def predicate(chunk: np.ndarray, masks: np.ndarray) -> np.ndarray:
+        hit = np.zeros(len(masks), dtype=np.uint64)
+        for i in range(PICK):
+            hit |= partners[chunk[:, i]] & masks
+        return hit == 0
+    return predicate
 
 
 def build_predicate(cid: str, condition: Condition, ctx: Context) -> Predicate:
     """S01 only re-weights and therefore has no predicate."""
     p = condition.params
-    numbers = np.arange(ctx.n + 1)
+    numbers = np.arange(1, ctx.n + 1)
+
+    def category(flags: np.ndarray) -> np.uint64:
+        return mask_of(np.flatnonzero(flags))
+
+    def counted(members: np.uint64, bounds: object) -> Predicate:
+        return lambda c, m: _within(_hits(m, members), bounds)
+
     if cid == "S02":
-        odd = numbers % 2 == 1
-        return lambda c: _within(_count(c, odd), p["range"])
+        return counted(mask_of(numbers[numbers % 2 == 1]), p["range"])
     if cid == "S03":
-        return lambda c: _within(c.sum(axis=1, dtype=np.int16), p["range"])
+        return lambda c, m: _within(c.sum(axis=1, dtype=np.int16), p["range"])
     if cid == "S04":
-        return lambda c: longest_run(c) <= p["c"]
+        return lambda c, m: short_runs(m, int(p["c"]))
     if cid == "S05":
-        big = numbers > p["tau"]
-        return lambda c: _within(_count(c, big), p["range"])
+        big = mask_of(numbers[numbers > p["tau"]])
+        allowed = np.isin(np.arange(PICK + 1), p["big"])
+        return lambda c, m: allowed[_hits(m, big)]
     if cid == "S06":
-        return lambda c: (_within(_count(c, ctx.hot), p["hot_range"])
-                          & _within(_count(c, ctx.cold), p["cold_range"]))
+        hot = counted(category(ctx.hot), p["hot_range"])
+        cold = counted(category(ctx.cold), p["cold_range"])
+        return lambda c, m: hot(c, m) & cold(c, m)
     if cid == "S07":
-        return lambda c: _within(_count(c, ctx.missing), p["range"])
+        return counted(category(ctx.missing), p["range"])
     if cid == "S08":
-        return lambda c: _within(ac_value(c), p["range"])
+        return lambda c, m: _within(ac_value(c), p["range"])
     if cid == "S09":
-        return lambda c: max_same_tail(c) <= p["M"]
+        return _same_tail(ctx.n, int(p["M"]))
     if cid == "S10":
-        return lambda c: _sections(c, int(p["u"]), int(p["v"]))
+        return _sections(ctx.n, int(p["u"]), int(p["v"]))
     if cid == "S11":
-        return lambda c: _within(c[:, 5] - c[:, 0], p["range"])
+        return lambda c, m: _within(c[:, 5] - c[:, 0], p["range"])
     if cid == "S12":
-        def gaps(c: np.ndarray) -> np.ndarray:
-            delta = np.diff(c, axis=1)
-            return (delta.min(axis=1) >= p["p"]) & (delta.max(axis=1) <= p["q"])
+        def gaps(c: np.ndarray, m: np.ndarray) -> np.ndarray:
+            keep = np.ones(len(c), dtype=bool)
+            for i in range(PICK - 1):
+                keep &= _within(c[:, i + 1] - c[:, i], (p["p"], p["q"]))
+            return keep
         return gaps
     if cid == "S13":
         assert ctx.pair_counts is not None
-        bad = ctx.pair_counts > p["cmax"]
-        return lambda c: _cooccurrence(c, bad)
+        return _cooccurrence(ctx.pair_counts > p["cmax"])
     if cid == "S14":
-        return lambda c: _within(_count(c, ctx.previous), p["range"])
+        return counted(category(ctx.previous), p["range"])
     raise ValueError(f"no predicate for {cid}")

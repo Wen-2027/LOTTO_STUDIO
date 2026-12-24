@@ -1,4 +1,4 @@
-"""Request / response contract (SPEC 5.1) and history_hash."""
+"""Request / response contract (SPEC 5.1, D-025) and history_hash."""
 from __future__ import annotations
 
 import hashlib
@@ -8,12 +8,12 @@ from datetime import date
 from enum import Enum
 from typing import Any, Mapping, Sequence
 
-from .conditions import (CONDITION_IDS, Condition, RequestError, as_bool, as_int,
-                         default_conditions, parse_condition)
+from .conditions import (CONDITION_IDS, DEFAULT_RELAX_ORDER, Condition, RequestError, as_bool,
+                         as_int, default_conditions, parse_condition)
 from .games import GAMES, PICK, GameSpec
 
 __all__ = ["Status", "Draw", "Request", "Ticket", "RelaxationEntry", "Diagnostics",
-           "Response", "PassCounts", "RequestError", "history_hash", "parse_request"]
+           "Response", "PassCounts", "Suspension", "RequestError", "history_hash", "parse_request"]
 
 DEFAULT_NODE_LIMIT = 2_000_000
 DEFAULT_TIME_LIMIT_MS = 30_000
@@ -21,7 +21,7 @@ MAX_TICKETS_WITHOUT_H4 = 50
 MAX_PERIOD_LENGTH = 32
 _REQUEST_KEYS = frozenset({
     "game", "m", "mode", "conditions", "h4_disjoint", "h6_second_disjoint", "seed",
-    "history", "previous_draw", "node_limit", "time_limit_ms",
+    "history", "previous_draw", "node_limit", "time_limit_ms", "relax_order",
 })
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -30,6 +30,7 @@ class Status(str, Enum):
     FEASIBLE = "FEASIBLE"
     INFEASIBLE = "INFEASIBLE"
     UNKNOWN = "UNKNOWN"
+    PARTIAL = "PARTIAL"
     DATA_UNAVAILABLE = "DATA_UNAVAILABLE"
     INVALID_REQUEST = "INVALID_REQUEST"
 
@@ -54,7 +55,8 @@ class Request:
     history: tuple[Draw, ...]
     previous_draw: tuple[int, ...] | None
     node_limit: int
-    time_limit_ms: int
+    time_limit_ms: int                     # node_limit and time_limit_ms cover the whole request
+    relax_order: tuple[str, ...] = DEFAULT_RELAX_ORDER
 
     @property
     def previous_main(self) -> tuple[int, ...] | None:
@@ -84,13 +86,20 @@ class RelaxationEntry:
     reason: str
 
 
+@dataclass(frozen=True)
+class Suspension:
+    """An unlocked condition switched off for this request because data are missing."""
+    condition: str
+    reason: str
+
+
 @dataclass
 class Diagnostics:
     feasible_count: int | None = None   # |F|; None when a proof made enumeration unnecessary
     pass_count_by_condition: dict[str, int] = field(default_factory=dict)
     proof: int | None = None            # SPEC 5.2 proof number 1-5
     limit_hit: str | None = None        # "node_limit" | "time_limit_ms"
-    nodes: int = 0
+    nodes: int = 0                      # cumulative over the whole request
     messages: list[str] = field(default_factory=list)
 
 
@@ -105,6 +114,9 @@ class Response:
     seed: int | None = None
     rng_version: str = ""
     history_hash: str | None = None
+    requested: int = 0                  # m of the request; 0 when the request is invalid
+    suspended: list[Suspension] = field(default_factory=list)
+    shortfall_reason: str | None = None  # set exactly when status is PARTIAL
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -117,6 +129,9 @@ class Response:
             "seed": self.seed,
             "rng_version": self.rng_version,
             "history_hash": self.history_hash,
+            "requested": self.requested,
+            "suspended": [asdict(s) for s in self.suspended],
+            "shortfall_reason": self.shortfall_reason,
         }
 
 
@@ -132,6 +147,7 @@ class PassCounts:
     pass_count_by_condition: dict[str, int] = field(default_factory=dict)  # each alone
     joint_count: int | None = None      # all enabled filters together, |F|
     messages: list[str] = field(default_factory=list)
+    suspended: list[Suspension] = field(default_factory=list)  # left out of every count
 
     def to_dict(self) -> dict[str, Any]:
         out = asdict(self)
@@ -201,7 +217,7 @@ def parse_request(payload: Any) -> Request:
     h6 = as_bool(payload.get("h6_second_disjoint", True), "h6_second_disjoint")
     if not h4 and m > MAX_TICKETS_WITHOUT_H4:
         raise RequestError(f"m must be <= {MAX_TICKETS_WITHOUT_H4} when h4_disjoint is off")
-    mode = payload.get("mode", "strict")
+    mode = payload.get("mode", "auto_relax")
     if not isinstance(mode, str) or mode not in ("strict", "auto_relax"):
         raise RequestError('mode must be "strict" or "auto_relax"')
 
@@ -211,6 +227,13 @@ def parse_request(payload: Any) -> Request:
     conditions = default_conditions(game)
     for cid, raw in raw_conditions.items():
         conditions[cid] = parse_condition(game, cid, raw)
+
+    order = payload.get("relax_order")
+    if order is None:
+        order = DEFAULT_RELAX_ORDER
+    elif not isinstance(order, (list, tuple)) or len(order) != len(DEFAULT_RELAX_ORDER) \
+            or not all(isinstance(c, str) for c in order) or set(order) != set(DEFAULT_RELAX_ORDER):
+        raise RequestError("relax_order must list each of S02..S14 exactly once")
 
     seed = payload.get("seed")
     if seed is not None:
@@ -238,4 +261,5 @@ def parse_request(payload: Any) -> Request:
         node_limit=as_int(payload.get("node_limit", DEFAULT_NODE_LIMIT), 1, 10**12, "node_limit"),
         time_limit_ms=as_int(payload.get("time_limit_ms", DEFAULT_TIME_LIMIT_MS),
                              1, 10**9, "time_limit_ms"),
+        relax_order=tuple(order),
     )
