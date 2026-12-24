@@ -55,7 +55,12 @@ def _default_open(url: str, timeout: float):  # type: ignore[no-untyped-def]
 def _read_complete(response) -> bytes:  # type: ignore[no-untyped-def]
     """Read the whole body or raise; ``read(n)`` returns short bodies silently."""
     headers = response.headers
-    chunked = "chunked" in (headers.get("Transfer-Encoding") or "").lower()
+    encoding = headers.get("Transfer-Encoding")
+    # http.client de-chunks only on this exact value (any letter case). Anything
+    # else ("gzip, chunked", "xchunked") would leave framing we cannot verify.
+    chunked = encoding is not None and encoding.lower() == "chunked"
+    if encoding is not None and not chunked:
+        raise FetchError(f"unsupported Transfer-Encoding: {encoding!r}")
     declared = None if chunked else (headers.get("Content-Length") or "").strip()
     if declared is not None and not (declared.isascii() and declared.isdigit()):
         # Without a length, a cut connection looks exactly like a complete body.

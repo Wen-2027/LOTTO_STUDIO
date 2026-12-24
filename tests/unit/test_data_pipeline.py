@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -214,6 +215,63 @@ class GapTest(unittest.TestCase):
         for value in ("", "999", "999000000", "999000004"):
             with self.subTest(value=value), self.assertRaises(draws.DataError):
                 draws.missing_periods(frame["period"], value)
+
+
+class TransferEncodingTest(unittest.TestCase):
+    def get(self, headers: str, body: bytes) -> bytes:
+        return fetch.Fetcher(opener=lambda url, timeout: wire(headers, body),
+                             sleep=lambda s: None, clock=lambda: 0.0,
+                             min_interval=0.0).get(fetch.INDEX_URL)
+
+    def test_exact_chunked_in_any_case(self) -> None:
+        body = b"8\r\nabstract\r\n0\r\n\r\n"
+        self.assertEqual(self.get("Transfer-Encoding: Chunked", body), b"abstract")
+
+    def test_other_values_rejected_even_with_length(self) -> None:
+        for value in ("gzip, chunked", "xchunked", "chunked, gzip", "identity", ""):
+            headers = f"Transfer-Encoding: {value}\r\nContent-Length: 8"
+            with self.subTest(value=value), self.assertRaises(fetch.FetchError):
+                self.get(headers, b"abstract")
+
+
+class DataDirTest(unittest.TestCase):
+    def test_repository_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            (repo / "tests").mkdir(parents=True)
+            for good in (repo / "data", repo / "data" / "x", Path(tmp) / "outside"):
+                data_cli.check_data_dir(good, repo)
+            (repo / "link").symlink_to(repo / "tests")
+            (Path(tmp) / "back").symlink_to(repo / "tests")
+            for bad in (repo, repo / "tests", repo / "datax", repo / "data" / ".." / "tests",
+                        repo / "link", Path(tmp) / "back"):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    data_cli.check_data_dir(bad, repo)
+
+    def test_cli_refuses_before_writing(self) -> None:
+        target = ROOT / "tests" / "unit" / "abstract-refused"
+        errors = io.StringIO()
+        with mock.patch.object(data_cli, "Fetcher") as fetcher, \
+                contextlib.redirect_stderr(errors):
+            self.assertEqual(data_cli.main(["--data-dir", str(target), "index"]), 1)
+        fetcher.assert_not_called()
+        self.assertIn("--data-dir", errors.getvalue())
+        self.assertFalse(target.exists())
+
+
+class YearEndTest(unittest.TestCase):
+    def test_earlier_year_end_is_never_reported_ok(self) -> None:
+        later = ("998000001", "1999-01-01", *row(1)[2:])
+        frame = canonical(later, row(1))
+        report = draws.health(frame, today=date(2000, 1, 2), first_period="998000001")
+        self.assertEqual(report["missing"], [])
+        self.assertEqual(report["unverified_year_ends"], [998])
+        self.assertEqual(report["status"], ["GAP_UNVERIFIED"])
+
+    def test_single_year_with_launch_period_can_be_ok(self) -> None:
+        report = draws.health(canonical(row(1)), today=date(2000, 1, 2),
+                              first_period="999000001")
+        self.assertEqual((report["unverified_year_ends"], report["status"]), ([], ["OK"]))
 
 
 class StoreTest(unittest.TestCase):
