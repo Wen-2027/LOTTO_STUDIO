@@ -1,7 +1,7 @@
 # LOTTO_STUDIO
 大樂透與威力彩智慧選號、歷史統計分析及 Streamlit 平台
 
-**狀態：Beta 測試版。程式在 `next` 分支；尚無歷史開獎資料。部署網址與進度見 [CHECKPOINT](CHECKPOINT.md)。**
+**狀態：內部 Beta，尚未公開部署。程式在 `next` 分支；尚無歷史開獎資料。進度見 [CHECKPOINT](CHECKPOINT.md)。**
 
 本專案不保證中獎，任何選號方式都不會提高單注中獎機率。
 
