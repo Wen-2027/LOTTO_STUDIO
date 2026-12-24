@@ -724,16 +724,27 @@ class OfficialCalendarTest(unittest.TestCase):
 
     def test_coverage(self) -> None:
         lotto, super_lotto = schedule.CALENDARS["L"], schedule.CALENDARS["P"]
-        self.assertEqual(sum(len(schedule.announced(y)) for y in schedule.LOTTO_ADDED), 113)
-        for year in range(2007, 2027):
+        self.assertEqual(sum(len(schedule.announced(y)) for y in schedule.LOTTO_ADDED), 127)
+        for year in range(2007, 2028):
             self.assertIsNotNone(lotto.year_end(year), year)
         self.assertIsNone(lotto.year_end(2006))
+        self.assertIsNone(lotto.year_end(2028))
         for year in range(2008, 2024):
             self.assertIsNotNone(super_lotto.year_end(year), year)
-        for year in (2007, 2024, 2026):
+        for year in (2007, 2024, 2025, 2026, 2027):
             self.assertIsNone(super_lotto.year_end(year), year)
         self.assertFalse(super_lotto.is_draw_day(date(2008, 1, 3)))
         self.assertTrue(super_lotto.is_draw_day(date(2008, 1, 24)))
+
+    def test_2027_lunar_new_year(self) -> None:
+        cal = schedule.CALENDARS["L"]
+        added = [day for day, _ in schedule.announced(116)]
+        self.assertEqual((len(added), min(added), max(added)),
+                         (14, date(2027, 2, 1), date(2027, 2, 20)))
+        self.assertEqual(cal.year_end(2026), (118, date(2026, 12, 29)))
+        self.assertTrue(cal.adjacent(date(2026, 12, 29), date(2027, 1, 1)))
+        self.assertTrue(cal.adjacent(date(2027, 1, 29), date(2027, 2, 1)))
+        self.assertFalse(cal.adjacent(date(2027, 2, 2), date(2027, 2, 5)))  # added in between
 
 
 class StoreTest(unittest.TestCase):

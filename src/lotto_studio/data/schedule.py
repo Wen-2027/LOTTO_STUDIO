@@ -5,7 +5,8 @@ Read on 2026-12-24 from the issuer's announcements at lotto.ctbcbank.com.
 Not verified: postponed or cancelled draws (no announcement title seen, which is
 not an official statement that there were none); added draws in ROC 96-101; a
 written weekday rule for ROC 113 on (Lotto: the announced period numbers of
-113-115 agree with Tuesday/Friday; Super Lotto: not covered at all). D-033
+113-116 agree with Tuesday/Friday; Super Lotto: not covered at all). ROC 116 was
+announced before the year began, so later changes to it may exist. D-033
 guards these: a year joins the next only if its draw count and last draw date
 match this calendar.
 """
@@ -16,7 +17,7 @@ from datetime import date, timedelta
 
 BASE_URL = "https://lotto.ctbcbank.com/"
 VERIFIED_ON = date(2026, 12, 24)
-CALENDAR_VERSION = "2026-12-24.1"
+CALENDAR_VERSION = "2026-12-24.2"
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,8 @@ LOTTO_ADDED: dict[int, tuple[str, str]] = {
           "0125:8 0126:9 0127:10 0129:12 0130:13 0201:15 0202:16 0203:17 0205:19 0206:20 0208:22 0209:23 0210:24 0212:26"),
     115: ("news1141212",
           "0212:13 0214:15 0215:16 0216:17 0218:19 0219:20 0221:22 0222:23 0223:24 0225:26 0226:27 0228:29 0301:30 0302:31"),
+    116: ("news1151201",
+          "0201:10 0203:12 0204:13 0206:15 0207:16 0208:17 0210:19 0211:20 0213:22 0214:23 0215:24 0217:26 0218:27 0220:29"),
 }
 
 
@@ -117,6 +120,7 @@ CALENDARS: dict[str, DrawCalendar] = {
         _rule("2007-01-01", "2013-12-31", {1, 4}, "news951228"),
         _rule("2014-01-01", "2023-12-31", {1, 4}, "news1021227-2"),
         _rule("2024-01-01", "2026-12-31", {1, 4}, "news1141212"),
+        _rule("2027-01-01", "2027-12-31", {1, 4}, "news1151201"),
     ), added=frozenset(d for year in LOTTO_ADDED for d, _ in announced(year))),
     "P": DrawCalendar(CALENDAR_VERSION, (
         _rule("2008-01-22", "2013-12-31", {0, 3}, "news970116_1"),
