@@ -6,12 +6,13 @@
                              data.gov.tw converted copy
   import --game L --file CSV --mapping JSON --date-format FMT --source-id ID
          [--first-period YYYNNNNNN]
-                             validate and merge one authorised draw file
+                             validate one authorised draw file, add it to the
+                             observations, rebuild canonical and quarantine
 
 The same ``import`` command does the first load and every incremental update.
 --data-dir may be outside the repository or under its git-ignored data/ only.
-Year-end completeness cannot be checked from one source: earlier years are
-reported as unverified_year_ends (GAP_UNVERIFIED).
+Year boundaries stay GAP_UNVERIFIED until an official draw calendar is
+registered. Conflicting periods are quarantined, never overwritten.
 Exit codes: 0 ok, 1 failed, 2 access denied (do not retry).
 """
 from __future__ import annotations
@@ -65,18 +66,22 @@ def index(args: argparse.Namespace) -> int:
 
 
 def import_draws(args: argparse.Namespace) -> int:
-    from lotto_studio.data import draws
+    from lotto_studio.data import draws, quality
 
     raw = args.file.read_bytes()
     mapping = json.loads(args.mapping.read_text(encoding="utf-8"))
     incoming = draws.normalise(draws.read_csv(raw), args.game, mapping, args.date_format,
                                args.source_id, now_utc())
-    target = args.data_dir / "canonical" / f"draws_{args.game}.csv"
-    existing = draws.load_canonical(target.read_bytes()) if target.exists() else None
-    merged = draws.merge(existing, incoming)
-    report = draws.health(merged, first_period=args.first_period)  # may reject: before writes
+    name = f"draws_{args.game}.csv"
+    log = args.data_dir / "observations" / name
+    existing = draws.load_canonical(log.read_bytes()) if log.exists() else None
+    observations = quality.union(existing, incoming)
+    # May reject the arguments, so it runs before any write.
+    resolved, report = quality.assess(observations, first_period=args.first_period)
     save_raw(args.data_dir, raw, args.source_id, args.file.name)
-    write_atomic(target, merged.to_csv(index=False).encode("utf-8"))
+    for folder, frame in (("observations", observations), ("quarantine", resolved.quarantine),
+                          ("canonical", resolved.clean[list(draws.CANONICAL)])):
+        write_atomic(args.data_dir / folder / name, frame.to_csv(index=False).encode("utf-8"))
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 

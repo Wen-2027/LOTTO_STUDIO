@@ -1,4 +1,4 @@
-"""Canonical draw table (SPEC section 8): validation, merge, gaps, health.
+"""Canonical draw table (SPEC section 8): validation and per-year gaps.
 
 The layout of the official draw files is unverified, so there is no default
 column mapping: the caller supplies one after reading a real authorised file.
@@ -10,7 +10,7 @@ import hashlib
 import io
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -29,7 +29,6 @@ MAIN: tuple[str, ...] = ("m1", "m2", "m3", "m4", "m5", "m6")
 KEY: tuple[str, ...] = ("game", "period")
 CONTENT: tuple[str, ...] = ("game", "period", "draw_date", *MAIN, "extra")
 CANONICAL: tuple[str, ...] = (*CONTENT, "source_id", "retrieved_at", "content_sha256")
-STALE_DAYS = 7
 
 
 class DataError(ValueError):
@@ -129,19 +128,6 @@ def _row_hashes(frame: pd.DataFrame) -> pd.Series:
     return lines.map(lambda s: hashlib.sha256(s.encode()).hexdigest()).astype("string")
 
 
-def merge(existing: pd.DataFrame | None, incoming: pd.DataFrame) -> pd.DataFrame:
-    """Idempotent incremental merge; differing content for a period is a CONFLICT."""
-    if existing is None or existing.empty:
-        return incoming.sort_values(list(KEY), ignore_index=True)
-    both = existing.merge(incoming, on=list(KEY), suffixes=("_old", "_new"))
-    clash = both[both["content_sha256_old"] != both["content_sha256_new"]]
-    if not clash.empty:
-        raise DataError(f"CONFLICT in periods {clash['period'].tolist()[:20]}")
-    joined = pd.concat([existing, incoming], ignore_index=True)
-    return joined.drop_duplicates(list(KEY), keep="first").sort_values(
-        list(KEY), ignore_index=True)
-
-
 def load_canonical(raw: bytes) -> pd.DataFrame:
     """Reload a canonical CSV and verify every row hash."""
     frame = read_csv(raw)
@@ -159,7 +145,7 @@ def missing_periods(periods: pd.Series, first_period: str | None = None) -> list
 
     ``first_period`` is the game's launch period, supplied by the caller from an
     authoritative source. Without it, anything before the earliest row is unknown
-    and is not reported (``health`` then says GAP_UNVERIFIED). Returns None when
+    and is not reported (``quality.assess`` then says GAP_UNVERIFIED). Returns None when
     the period format does not match. Draws missing after the last row of any
     year cannot be detected from sequence numbers.
     """
@@ -186,38 +172,3 @@ def missing_periods(periods: pd.Series, first_period: str | None = None) -> list
         lost = np.setdiff1d(np.arange(start, have.max() + 1), have)
         gaps.extend(f"{year * 1_000_000 + int(s)}" for s in lost)
     return gaps
-
-
-def health(
-    frame: pd.DataFrame, today: date | None = None, first_period: str | None = None
-) -> dict[str, object]:
-    """Summary for one game. CONFLICT is raised by merge; BLOCKED is a rights state.
-
-    A single source cannot show that draws are missing after the last row of a
-    year, so every earlier year is listed in ``unverified_year_ends`` and the
-    status carries GAP_UNVERIFIED. Comparing with a second source (not
-    implemented) is needed to clear it. For the latest year only STALE applies,
-    so a draw missing for up to STALE_DAYS days is not noticed.
-    """
-    if frame.empty:
-        return {"rows": 0, "earliest": None, "latest": None, "status": [], "missing": None,
-                "unverified_year_ends": None}
-    today = today or datetime.now(timezone.utc).date()
-    latest = date.fromisoformat(frame["draw_date"].max())
-    gaps = missing_periods(frame["period"], first_period)
-    status = (["STALE"] if (today - latest).days > STALE_DAYS else []) + (["GAP"] if gaps else [])
-    year_ends = None
-    if gaps is not None:
-        years = np.unique(frame["period"].astype("int64").to_numpy() // 1_000_000)
-        year_ends = [int(y) for y in years[:-1]]
-    if gaps is None or first_period is None or year_ends:
-        status.append("GAP_UNVERIFIED")
-    return {
-        "rows": len(frame),
-        "earliest": frame["draw_date"].min(),
-        "latest": latest.isoformat(),
-        "missing": gaps,
-        "unverified_year_ends": year_ends,
-        "missing_extra": int(frame["extra"].isna().sum()),
-        "status": status or ["OK"],
-    }

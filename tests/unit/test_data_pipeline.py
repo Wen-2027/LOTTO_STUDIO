@@ -13,7 +13,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -25,7 +25,7 @@ import pandas as pd  # noqa: E402
 
 import data_cli  # noqa: E402
 
-from lotto_studio.data import draws, fetch, index, store  # noqa: E402
+from lotto_studio.data import draws, fetch, index, quality, store  # noqa: E402
 
 COLS = ("period", "draw_date", *draws.MAIN, "extra")
 MAPPING = {c: c for c in COLS}
@@ -36,7 +36,17 @@ def table(*rows: tuple[str, ...]) -> pd.DataFrame:
 
 
 def row(seq: int, numbers=("6", "5", "4", "3", "2", "1"), extra="7") -> tuple[str, ...]:
-    return (f"999{seq:06d}", "2000-01-01", *numbers, extra)
+    day = date(2000, 1, 1) + timedelta(days=seq - 1)  # one abstract date per period
+    return (f"999{seq:06d}", day.isoformat(), *numbers, extra)
+
+
+OK_SOURCES = {"abstract-test": quality.Source(official=True, rights_confirmed=True),
+              "abstract-other": quality.Source(official=False, rights_confirmed=True)}
+
+
+def report(frame: pd.DataFrame, **kwargs: object) -> dict[str, object]:
+    kwargs.setdefault("sources", OK_SOURCES)
+    return quality.assess(frame, **kwargs)[1]  # type: ignore[arg-type]
 
 
 def canonical(*rows: tuple[str, ...], game: str = "L") -> pd.DataFrame:
@@ -71,23 +81,17 @@ class DrawTest(unittest.TestCase):
             canonical(row(1, extra="9"), game="P")
         frame = canonical(row(1, extra=""))
         self.assertTrue(pd.isna(frame.loc[0, "extra"]))  # never zero-filled
-        self.assertEqual(draws.health(frame)["missing_extra"], 1)
+        self.assertEqual(report(frame)["missing_extra"], 1)
 
     def test_no_default_mapping(self) -> None:
         with self.assertRaises(draws.DataError):
             draws.normalise(table(row(1)), "L", {}, "%Y-%m-%d", "abstract-test", "t")
 
-    def test_merge_idempotent_and_conflict(self) -> None:
-        first = canonical(row(1), row(3))
-        self.assertEqual(len(draws.merge(first, first)), 2)
-        with self.assertRaises(draws.DataError):
-            draws.merge(first, canonical(row(1, extra="8")))
-
     def test_roc_date_and_health_status(self) -> None:
         frame = draws.normalise(table(("abc", "089/01/01", *row(1)[2:])), "L", MAPPING,
                                 "ROC", "abstract-test", "t")
         self.assertEqual(frame.loc[0, "draw_date"], "2000-01-01")
-        self.assertEqual(draws.health(frame)["status"], ["STALE", "GAP_UNVERIFIED"])
+        self.assertEqual(report(frame)["status"], ["STALE", "GAP_UNVERIFIED"])
 
     def test_gaps(self) -> None:
         self.assertEqual(draws.missing_periods(canonical(row(1), row(3))["period"]),
@@ -207,10 +211,10 @@ class CompletenessTest(unittest.TestCase):
 class GapTest(unittest.TestCase):
     def test_leading_gap(self) -> None:
         frame = canonical(row(3), row(4))
-        unknown = draws.health(frame)
+        unknown = report(frame)
         self.assertEqual(unknown["missing"], [])
         self.assertIn("GAP_UNVERIFIED", unknown["status"])
-        known = draws.health(frame, first_period="999000001")
+        known = report(frame, first_period="999000001")
         self.assertEqual(known["missing"], ["999000001", "999000002"])
         self.assertEqual(known["status"], ["STALE", "GAP"])
 
@@ -269,19 +273,103 @@ class DataDirTest(unittest.TestCase):
         self.assertFalse(target.exists())
 
 
-class YearEndTest(unittest.TestCase):
-    def test_earlier_year_end_is_never_reported_ok(self) -> None:
-        later = ("998000001", "1999-01-01", *row(1)[2:])
-        frame = canonical(later, row(1))
-        report = draws.health(frame, today=date(2000, 1, 2), first_period="998000001")
-        self.assertEqual(report["missing"], [])
-        self.assertEqual(report["unverified_year_ends"], [998])
-        self.assertEqual(report["status"], ["GAP_UNVERIFIED"])
+def dated(period: str, day: str, extra: str = "7", source: str = "abstract-test"
+          ) -> pd.DataFrame:
+    values = (period, day, "1", "2", "3", "4", "5", "6", extra)
+    return draws.normalise(table(values), "L", MAPPING, "%Y-%m-%d", source, "t")
 
-    def test_single_year_with_launch_period_can_be_ok(self) -> None:
-        report = draws.health(canonical(row(1)), today=date(2000, 1, 2),
-                              first_period="999000001")
-        self.assertEqual((report["unverified_year_ends"], report["status"]), ([], ["OK"]))
+
+def observed(*frames: pd.DataFrame) -> pd.DataFrame:
+    log = None
+    for frame in frames:
+        log = quality.union(log, frame)
+    return log
+
+
+def calendar(end: date = date(2000, 12, 31), **kwargs: object) -> quality.DrawCalendar:
+    """Abstract calendar: draws on Mondays (not a real schedule)."""
+    rule = quality.ScheduleRule(date(1999, 1, 1), end, frozenset({0}),
+                                "abstract-test", date(2000, 1, 1))
+    return quality.DrawCalendar("abstract", (rule,), **kwargs)  # type: ignore[arg-type]
+
+
+class QuarantineTest(unittest.TestCase):
+    def test_reimport_is_idempotent(self) -> None:
+        a = dated("999000001", "2000-01-03")
+        self.assertEqual(len(observed(a, a)), 1)
+
+    def test_conflict_is_isolated_and_stays_isolated(self) -> None:
+        a, b = dated("999000001", "2000-01-03"), dated("999000002", "2000-01-10")
+        changed = dated("999000001", "2000-01-03", extra="8")
+        log = observed(a, b, changed, a)
+        resolved, result = quality.assess(log, sources=OK_SOURCES)
+        self.assertEqual(resolved.clean["period"].tolist(), ["999000002"])
+        self.assertEqual(len(resolved.quarantine), 2)
+        self.assertEqual(result["quarantined_periods"], ["999000001"])
+        self.assertIn("CONFLICT", result["status"])
+
+    def test_second_source_corroborates(self) -> None:
+        a = dated("999000001", "2000-01-03")
+        self.assertEqual(report(a)["single_source_rows"], 1)
+        both = observed(a, dated("999000001", "2000-01-03", source="abstract-other"))
+        self.assertEqual(report(both)["single_source_rows"], 0)
+
+    def test_unofficial_or_unregistered_alone_is_blocked(self) -> None:
+        for source in ("abstract-other", "abstract-unregistered"):
+            with self.subTest(source=source):
+                result = report(dated("999000001", "2000-01-03", source=source))
+                self.assertEqual((result["verified_rows"], result["segments"]), (0, []))
+                self.assertIn("BLOCKED", result["status"])
+
+    def test_real_registry_counts_nothing_before_a_ruling(self) -> None:
+        frame = dated("999000001", "2000-01-03", source="tlc:72921-linked-zip")
+        self.assertEqual(quality.assess(frame)[1]["verified_rows"], 0)
+
+    def test_two_periods_on_one_date(self) -> None:
+        log = observed(dated("999000001", "2000-01-03"), dated("999000002", "2000-01-03"))
+        result = report(log)
+        self.assertEqual(result["integrity_errors"], ["999000001", "999000002"])
+        self.assertEqual(result["verified_rows"], 0)
+
+
+class BoundaryTest(unittest.TestCase):
+    LAST, FIRST = ("998000009", "1999-12-27"), ("999000001", "2000-01-03")
+
+    def run_pair(self, cal: quality.DrawCalendar | None, last=None) -> dict[str, object]:
+        log = observed(dated(*(last or self.LAST)), dated(*self.FIRST))
+        return report(log, calendar=cal, today=date(2000, 1, 4), first_period="998000009")
+
+    def test_default_calendar_is_unverified(self) -> None:
+        result = self.run_pair(None)
+        self.assertEqual(result["unverified_boundaries"], [998])
+        self.assertEqual([s["rows"] for s in result["segments"]], [1, 1])
+        self.assertIn("GAP_UNVERIFIED", result["status"])
+
+    def test_verified_boundary_joins_segments(self) -> None:
+        result = self.run_pair(calendar())
+        self.assertEqual((result["unverified_boundaries"], result["status"]), ([], ["OK"]))
+        self.assertEqual([s["rows"] for s in result["segments"]], [2])
+
+    def test_scheduled_draw_in_between_or_uncovered_splits(self) -> None:
+        cases = (
+            (calendar(), ("998000009", "1999-12-20")),
+            (calendar(added=frozenset({date(1999, 12, 30)})), None),
+            (calendar(end=date(1999, 12, 31)), None),
+        )
+        for cal, last in cases:
+            with self.subTest(cal=cal, last=last):
+                self.assertEqual(self.run_pair(cal, last)["unverified_boundaries"], [998])
+
+    def test_cancelled_draw_is_not_expected(self) -> None:
+        cal = calendar(cancelled=frozenset({date(1999, 12, 27)}))
+        result = self.run_pair(cal, ("998000009", "1999-12-20"))
+        self.assertEqual(result["unverified_boundaries"], [])
+
+    def test_inner_gap_splits_segments(self) -> None:
+        log = observed(dated("999000001", "2000-01-03"), dated("999000003", "2000-01-17"))
+        result = report(log)
+        self.assertEqual(result["missing"], ["999000002"])
+        self.assertEqual(len(result["segments"]), 2)
 
 
 class StoreTest(unittest.TestCase):
