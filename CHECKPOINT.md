@@ -10,7 +10,7 @@
 72921 索引已由 data.gov.tw 取得（20 個年度 ZIP，民國 96～115）；下載主機已放行。連結檔本機下載、保存、分析經 L-A00 有條件接受（D-029、D-031：限私人使用、標記授權未完全核實）；原始資料不入公開庫（再散布權利未確認）。
 
 ## 任務池（唯一）
-任務 T-01～T-65 共 65 號（T-05 併入，有效 64）：DONE 25、LEASED 3、REVIEW 2、READY 4、WAIT 18、BLOCKED 12。
+任務 T-01～T-65 共 65 號（T-05 併入，有效 64）：DONE 25、LEASED 1、REVIEW 3、READY 4、WAIT 18、BLOCKED 13。
 
 | ID | M | P | 任務 | 角色 | 狀態 | 依賴／解除條件 | 可寫範圍 | 驗收／證據 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -26,12 +26,12 @@
 | T-32 | M2 | P1 | 永久儲存架構研究（[#39](https://github.com/Wen-2027/LOTTO_STUDIO/issues/39)） | L-A02、L-A08 | REVIEW | 研究已交付，待 L-A00 裁示 | Issue | 推薦架構與風險 |
 | T-43 | M2 | P1 | 再散布與第三方雲端書面依據 | Owner、L-A00 | BLOCKED | 解除：寄出詢問稿（[#3](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3)）與裁示 | Issue | 書面回覆 |
 | T-37 | M2 | P2 | 威力彩 113～116 年開獎日程官方出處 | L-A02 | BLOCKED | 解除：取得官方公告 | `data/schedule.py` | 出處與測試 |
-| T-39 | M2 | P2 | 單一更新指令：增量、缺期補抓、指定範圍（[#42](https://github.com/Wen-2027/LOTTO_STUDIO/issues/42)） | L-A02 | LEASED | ZIP 欄位對應留待 T-38 | `data/`、`scripts/` | 抽象輸入測試含錯誤路徑；L-A07 |
+| T-39 | M2 | P2 | 單一更新指令：增量、缺期補抓、指定範圍（[#42](https://github.com/Wen-2027/LOTTO_STUDIO/issues/42)） | L-A02 | REVIEW | 本批稽核；ZIP 欄位對應留待 T-38 | `data/`、`scripts/` | 抽象輸入測試含錯誤路徑；L-A07 |
 | T-41 | M2 | P2 | 私人永久儲存部署（建議 NAS） | L-A02、Owner | BLOCKED | 解除：L-A00 裁示、Owner 提供 NAS 資訊 | 部署腳本 | 不開入站埠、隔離 STOCK_FUND |
 | T-40 | M2 | P3 | 版本化快照、雜湊清單與還原驗證指令 | L-A02 | WAIT | T-32 裁示 | `data/`、`scripts/` | 還原比對一致 |
 | T-42 | M2 | P3 | 備份 3-2-1 與還原演練 | L-A02 | WAIT | T-41 | 部署腳本 | 一次成功還原紀錄 |
 | T-44 | M2 | P4 | 第二合法來源交叉核對（Q11） | L-A02 | WAIT | 出現第二個已確認權利的來源 | `data/` | 衝突隔離測試 |
-| T-45 | M3 | P2 | 本機私人資料載入層（公開部署無資料即尚未啟用）（[#43](https://github.com/Wen-2027/LOTTO_STUDIO/issues/43)） | L-A06 | LEASED | 資料契約已定（SPEC 5.1、8） | `ui/`、`tests/unit/test_ui_*` | 缺檔、壞檔、雜湊不符皆安全；不連網；L-A07 |
+| T-45 | M3 | P2 | 本機私人資料載入層（公開部署無資料即尚未啟用）（[#43](https://github.com/Wen-2027/LOTTO_STUDIO/issues/43)） | L-A06 | BLOCKED | 解除：L-A00 裁示守門測試（[選項](https://github.com/Wen-2027/LOTTO_STUDIO/issues/43#issuecomment-8032983287)） | `ui/`、`tests/unit/test_ui_*` | 缺檔、壞檔、雜湊不符皆安全；不連網；L-A07 |
 | T-46 | M3 | P2 | 統計頁：主號分布、特別號／第二區面板、樣本與截止期 | L-A06 | WAIT | T-30 併入、T-45 | `ui/` | UI_UX；L-A07 |
 | T-47 | M3 | P2 | 以真實資料驗收統計與均勻性檢定 | L-A03 | WAIT | T-38、T-46 | `tests/` | 結果與資料雜湊紀錄 |
 | T-48 | M4 | P2 | S06、S07、S13 啟用；真實歷史可行性與預設值 | L-A05 | WAIT | T-38、T-45 | `engine/`、`ui/` | SPEC 1.4 重測；L-A07 |
@@ -60,8 +60,6 @@
 | ID | 鎖／代次 | 租約到期（UTC） | 心跳 | 修復 |
 |---|---|---|---|---|
 | T-33 | 工程主會話 | 13:36 | 本批提交 | 0 |
-| T-39 | `claude/lock-T-39-g1` | 14:25 | 已派工 | 0 |
-| T-45 | `claude/lock-T-45-g1` | 14:25 | 子代理施工中 | 0 |
 
 ## 已完成（保留證據，不重做）
 逐項驗收連結見[前版本表](https://github.com/Wen-2027/LOTTO_STUDIO/blob/4719b6ae78ca0b4448ef1d0bf3c240b132a9a0bc/CHECKPOINT.md)；T-27 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/35#issuecomment-8028226254)；T-26、T-28 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/38#issuecomment-8032461852)；T-23、T-30、T-34、T-36 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/48#issuecomment-8032795988)。T-05 併入 T-10。
