@@ -13,9 +13,9 @@ import streamlit as st
 
 from ..domain.models import PassCounts
 from ..engine import count_passes
-from .messages import STATUS_NAMES, translate
+from .messages import STATUS_NAMES, counting_time_limited, translate
 from .results import suspended_table
-from .texts import GAME_NAMES, condition_label
+from .texts import BUSY_NOTE, GAME_NAMES, condition_label
 
 MAX_CACHED = 20
 
@@ -44,6 +44,8 @@ def _show(game: str, result: PassCounts, s01_enabled: bool) -> None:
         reasons = [translate(m) for m in result.messages] or ["引擎未提供原因。"]
         st.error(f"通過比例｜{STATUS_NAMES[status]}（{status}）\n"
                  + "\n".join(f"- {r}" for r in reasons))
+        if counting_time_limited(result.messages):
+            st.info(BUSY_NOTE)
         return
     total, joint = result.total_count, result.joint_count
     assert total is not None and joint is not None  # guaranteed when error is None

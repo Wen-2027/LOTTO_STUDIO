@@ -9,7 +9,7 @@ from ..domain.games import GAMES
 from ..domain.models import Draw
 from ..stats import DEFAULT_EXTRA_PARAMS, ExtraStats, extra_statistics
 from .messages import translate
-from .texts import NO_DATA
+from .texts import NO_DATA, NOT_ENABLED
 from .widgets import init, window_input
 
 PANELS = {"L": "大樂透特別號", "P": "威力彩第二區"}
@@ -45,14 +45,21 @@ def _show(stats: ExtraStats) -> None:
 def _panel(game: str) -> None:
     default, pool = DEFAULT_EXTRA_PARAMS[game], GAMES[game].extra_n
     prefix = f"w_x_{game}_"
-    window = window_input("統計週期", prefix, default.W)
+    draws = history(game)
+    if not draws:  # inputs stay visible but must not look usable
+        st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
+    off = not draws
+    window = window_input("統計週期", prefix, default.W, off)
     fields = (("hot_n", "熱號取前幾名", default.hot_n, 1, pool - 1),
               ("cold_n", "冷號取後幾名", default.cold_n, 1, pool - 1),
               ("theta", "幾期以上未開出算遺漏", default.theta, 1, 200),
               ("r", "鄰號距離", default.r, 1, 5))
-    params = {name: int(st.number_input(label, low, high, step=1, key=init(prefix + name, value)))
+    params = {name: int(st.number_input(label, low, high, step=1, key=init(prefix + name, value),
+                                        disabled=off))
               for name, label, value, low, high in fields}
-    stats = extra_statistics(history(game), game, {"W": window, **params})
+    if off:
+        return
+    stats = extra_statistics(draws, game, {"W": window, **params})
     if stats.error is None:
         _show(stats)
     elif stats.error.value == "DATA_UNAVAILABLE":

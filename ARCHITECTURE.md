@@ -53,6 +53,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 設計規則：
 - 依賴檔為根目錄 `requirements.txt` 並鎖版本；只放 `pyproject.toml` 會被當 Poetry 處理。
+- Beta（D-034）：Community Cloud 由 `next` 分支、入口 `streamlit_app.py`、Python 3.12 部署，不需 secrets；不含開獎資料。
 - 正式版部署自 `main`。預覽版部署自 `next`（不同子網域）**文件上可行、尚未實測**，列 S5 驗收項。
 - 本機檔案與 SQLite 一律視為暫存，不承諾保存。
 - 個人選號只放 `st.session_state`，以下載／匯入保存；不得進 `st.cache_data`（預設跨使用者共用）、不寫伺服器檔案、不寫 GitHub。
@@ -74,7 +75,10 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 匯入流程：索引解析與主機分類 → 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
 
-更新排程候選：GitHub Actions。權利未確認前不建排程。以下出自 GitHub 官方文件原始碼（L-A08 於 2026-12-24 實讀）：
+更新排程（D-035，SPEC 8.5；尚未實作）：優先 GitHub Actions，`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/main/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-24 實讀），另加 `workflow_dispatch` 供手動更新與補抓。
+- 啟用前置：①官方開獎時間出處 ②資料保存位置 ③來源更新及時性實測 ④workflow 併入 `main`。
+- 保存位置（正式版前裁示）：公開庫不得保存開獎資料（D-031）。候選：私有庫保存並執行（GitHub Free 每月含 $12 額度，約 2,000 分鐘 Linux；無付款方式時用盡即停，不扣款）；或取得再散布書面同意後公開保存；或只在本機執行。
+- 公開 APP 顯示開獎號碼屬散布，未取得同意前不得顯示，即使資料已自動更新。以下出自 GitHub 官方文件原始碼（L-A08 於 2026-12-24 實讀）：
 - 公開庫標準 runner 免費（[billing](https://github.com/github/docs/blob/4810584f/content/billing/concepts/product-billing/github-actions.md)）。
 - 排程只跑預設分支（目前 `main`）；公開庫 60 天無活動自動停用（[events](https://github.com/github/docs/blob/4810584f/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md)）。
 - 高負載時可能延遲或丟棄（[schedule-delay](https://github.com/github/docs/blob/4810584f/data/reusables/actions/schedule-delay.md)）。
