@@ -19,8 +19,8 @@ from .combos import from_mask
 from .context import Context, build_context, data_gaps, gap_message
 from .proofs import capacity, proof_counting, proof_sum
 from .relax import relax_sequence, relaxation_steps
-from .sampler import (Candidate, CandidateBuilder, LimitHit, Search, check_deadline,
-                      iter_filtered, size)
+from .sampler import (Candidate, CandidateBuilder, LimitHit, Search, SharedBitmaps,
+                      check_deadline, iter_filtered, size)
 from .verify import verify_tickets
 
 RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-3"
@@ -69,8 +69,14 @@ def _degrade(request: Request, ignore: tuple[str, ...] = ()
     return blocked, conditions, suspended
 
 
-def generate(payload: Mapping[str, Any]) -> Response:
-    """Produce tickets for a request. Never raises on bad input."""
+def generate(payload: Mapping[str, Any], *,
+             shared_bitmaps: SharedBitmaps | None = None) -> Response:
+    """Produce tickets for a request. Never raises on bad input.
+
+    `shared_bitmaps` is internal (back-test only), not part of the request contract: a
+    dict the caller keeps between calls so history-independent filters are evaluated
+    once. Within the time limits the response is the same with or without it.
+    """
     try:
         request = parse_request(payload)
     except _PARSE_ERRORS as exc:
@@ -102,7 +108,7 @@ def generate(payload: Mapping[str, Any]) -> Response:
         response.diagnostics.messages.append("engine busy with another request")
         return response
     try:
-        _Solver(request, response, conditions, deadline, turn).run()
+        _Solver(request, response, conditions, deadline, turn, shared_bitmaps).run()
     except MemoryError:
         response.status, response.tickets = Status.UNKNOWN, []
         response.shortfall_reason = None
@@ -197,11 +203,12 @@ class _Solver:
     """Solves one request within one shared node / time budget."""
 
     def __init__(self, request: Request, response: Response,
-                 conditions: dict[str, Condition], deadline: float, turn: _Turn) -> None:
+                 conditions: dict[str, Condition], deadline: float, turn: _Turn,
+                 shared_bitmaps: SharedBitmaps | None = None) -> None:
         self.request, self.response, self.deadline = request, response, deadline
         self.turn = turn
         self.ctx: Context = build_context(request, conditions)
-        self.builder = CandidateBuilder(self.ctx)
+        self.builder = CandidateBuilder(self.ctx, shared_bitmaps)
         self.over = capacity(request)            # proof 2: never relaxed
         self.target = self.over[0] if self.over else request.m
         self.nodes = 0
