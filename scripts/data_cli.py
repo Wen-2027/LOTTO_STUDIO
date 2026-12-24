@@ -5,8 +5,8 @@
                              download (or read) the 72921 index; default is the
                              data.gov.tw converted copy
   years [--years 96-115] [--refresh 115]
-                             download the yearly ZIPs (robots.txt first); refused
-                             until the Owner confirms (quality.SOURCES)
+                             download the yearly ZIPs (robots.txt first); private
+                             use only (D-031), rights not fully verified
   register --zip PATH --url URL --owner-supplied --decision ISSUE_COMMENT_URL
                              record a yearly ZIP the Owner fetched by hand
   import --game L (--archive SHA256 --member NAME | --file CSV --source-id ID)
@@ -76,7 +76,7 @@ def years(args: argparse.Namespace) -> int:
     from lotto_studio.data.index import parse_index
 
     if not quality.SOURCES[SOURCE_ID].download_confirmed:
-        raise AccessDenied("yearly files: awaiting Owner confirmation (D-029); not downloading")
+        raise AccessDenied("yearly files: download not confirmed in quality.SOURCES")
 
     first, _, last = args.years.partition("-")
     wanted = range(int(first), int(last or first) + 1)
