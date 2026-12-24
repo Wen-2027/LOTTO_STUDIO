@@ -18,7 +18,7 @@
 當時年內缺期 0、衝突 0，狀態 STALE：年度檔推定無法滿足 D-035 的 4 小時更新（單一快照，未核實）。下載主機 `robots.txt` 仍 503（12:51）。
 
 ## 任務池（唯一）
-任務 T-01～T-71 共 71 號（T-05 併入、T-49 依 D-043 取消，有效 69）：DONE 37、LEASED 5、REVIEW 0、READY 1、WAIT 14、BLOCKED 12。
+任務 T-01～T-71 共 71 號（T-05 併入、T-49 依 D-043 取消，有效 69）：DONE 37、LEASED 2、REVIEW 4、READY 0、WAIT 14、BLOCKED 12。
 
 | ID | M | P | 任務 | 角色 | 狀態 | 依賴／解除條件 | 可寫範圍 | 驗收／證據 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -36,24 +36,24 @@
 | T-41 | M2 | P2 | 私人永久儲存部署（建議 NAS） | L-A02、Owner | BLOCKED | 解除：L-A00 允許上機、Owner 提供 NAS 型號、DSM、Container Manager、空間、STOCK_FUND 時段、USB | 部署腳本 | 不開入站埠、隔離 STOCK_FUND |
 | T-42 | M2 | P3 | 備份 3-2-1 與還原演練 | L-A02 | WAIT | T-41 | 部署腳本 | 一次成功還原紀錄 |
 | T-44 | M2 | P4 | 第二合法來源交叉核對（Q11） | L-A02 | WAIT | 出現第二個已確認權利的來源 | `data/` | 衝突隔離測試 |
-| T-46 | M3 | P2 | 統計頁：主號分布、特別號／第二區面板、樣本與截止期（[#59](https://github.com/Wen-2027/LOTTO_STUDIO/issues/59)） | L-A06 | LEASED | 施工中 | `ui/` | UI_UX；L-A07 |
+| T-46 | M3 | P2 | 統計頁：主號分布、特別號／第二區面板、樣本與截止期（[#59](https://github.com/Wen-2027/LOTTO_STUDIO/issues/59)） | L-A06 | REVIEW | 本批稽核；真實資料、瀏覽器版面未驗 | `ui/` | UI_UX；L-A07 |
 | T-47 | M3 | P2 | 以真實資料驗收統計與均勻性檢定 | L-A03 | WAIT | T-38、T-46、T-70；Owner 端執行（D-044） | `tests/` | 結果與資料雜湊紀錄 |
 | T-48 | M4 | P2 | S06、S07、S13 啟用；真實歷史可行性與預設值 | L-A05 | WAIT | T-38、T-45、T-70；Owner 端執行 | `engine/`、`ui/` | SPEC 1.4 重測；L-A07 |
 | T-50 | M7 | P3 | 雲端引擎耗時與併發容量（正式發布驗收） | L-A05 | WAIT | T-29 | `engine/` | 雲端量測 |
-| T-51 | M5 | P2 | 回測頁：設定、期間、結果、隨機基準（[#59](https://github.com/Wen-2027/LOTTO_STUDIO/issues/59)） | L-A06 | LEASED | 施工中 | `ui/` | SPEC 6.3；L-A07 |
+| T-51 | M5 | P2 | 回測頁：設定、期間、結果、隨機基準（[#59](https://github.com/Wen-2027/LOTTO_STUDIO/issues/59)） | L-A06 | REVIEW | 本批稽核；真實資料、瀏覽器版面未驗 | `ui/` | SPEC 6.3；L-A07 |
 | T-52 | M5 | P2 | 113 年起獎級規則原文與版本化 | L-A08 | BLOCKED | 解除：Owner 手動下載規則原文（來源禁自動取得） | `domain/prizes.py` | 官方出處；L-A07 |
 | T-53 | M5 | P2 | 真實走步回測與報告 | L-A03 | WAIT | T-38、T-51、T-70；Owner 端執行 | 報告 | 重現與洩漏測試 |
-| T-54 | M5 | P3 | 依歷史期別批次對獎（[#59](https://github.com/Wen-2027/LOTTO_STUDIO/issues/59)） | L-A06 | READY | 排在 T-46、T-55、T-51 之後（同改介面） | `ui/` | 無資料時尚未啟用；L-A07 |
+| T-54 | M5 | P3 | 依歷史期別批次對獎（[#59](https://github.com/Wen-2027/LOTTO_STUDIO/issues/59)） | L-A06 | LEASED | 施工中 | `ui/` | 無資料時尚未啟用；L-A07 |
 | T-56 | M6 | P1 | 開獎時間官方出處 | L-A08 | BLOCKED | 解除：讀到官方原文（Owner 開台彩問答頁確認）；目前僅摘要 20:30 | Issue | 出處與核實日 |
 | T-31 | M6 | P2 | 開獎後 4 小時自動更新（D-035，SPEC 8.5） | L-A02 | BLOCKED | 解除：T-56、T-38、T-67 | `.github/`、`data/` | L-A07 |
-| T-55 | M6 | P2 | 資料健康頁（狀態、缺期、衝突、顯名）（[#59](https://github.com/Wen-2027/LOTTO_STUDIO/issues/59)） | L-A06 | LEASED | 施工中 | `ui/` | SPEC 8；L-A07 |
+| T-55 | M6 | P2 | 資料健康頁（狀態、缺期、衝突、顯名）（[#59](https://github.com/Wen-2027/LOTTO_STUDIO/issues/59)） | L-A06 | REVIEW | 本批稽核；真實資料、瀏覽器版面未驗 | `ui/` | SPEC 8；L-A07 |
 | T-57 | M6 | P3 | 更新失敗通知與 STALE 監看 | L-A02 | WAIT | T-31 | `data/` | 失敗情境實測 |
 | T-58 | M7 | P3 | 雲端部署回復與休眠喚醒驗證（正式發布驗收） | L-A08 | WAIT | T-29 | Issue | 實測紀錄 |
 | T-60 | M7 | P0 | 併入 `main`（正式版本） | L-A04 | WAIT | T-59、L-A00 驗收 | `main` | 正式網址與回復點 |
 | T-03 | M7 | P1 | `main`／`next` 分支保護 | Owner | BLOCKED | 解除：Owner 設定（步驟 [#37](https://github.com/Wen-2027/LOTTO_STUDIO/issues/37)） | GitHub 設定 | API 顯示 protected |
 | T-59 | M7 | P1 | G-REL 發布清單與發布稽核 | L-A04、L-A07 | WAIT | T-03、T-08、M1～M6（T-44 除外） | Issue | PASS |
 | T-63 | M8 | P2 | 117 年起開獎日程 | L-A02 | WAIT | 官方公告發布 | `data/schedule.py` | 出處與測試 |
-| T-64 | M8 | P4 | 回測效能（大樂透走步每期約 2.4 秒）（[#46](https://github.com/Wen-2027/LOTTO_STUDIO/issues/46)） | L-A05 | LEASED | 施工中 | `engine/`、`backtest/` | 前後量測、結果不變；L-A07 |
+| T-64 | M8 | P4 | 回測效能（大樂透走步每期約 2.4 秒）（[#46](https://github.com/Wen-2027/LOTTO_STUDIO/issues/46)） | L-A05 | REVIEW | 本批稽核；690MB 環境未驗 | `engine/`、`backtest/` | 前後量測、結果不變；L-A07 |
 
 ## 施工中紀錄
 未列者無有效租約、修復 0；`claude/lock-*` 分支不刪，是否持有以本表為準。心跳以可觀察進展為準（GOVERNANCE 6.1）。
@@ -61,10 +61,7 @@
 | ID | 鎖／代次 | 租約到期（UTC） | 心跳 | 修復 |
 |---|---|---|---|---|
 | T-70 | `claude/lock-T-70-g1` | 15:45 | 派工 | 0 |
-| T-46 | `claude/lock-T-46-g1` | 15:36 | 派工 | 0 |
-| T-55 | `claude/lock-T-55-g1` | 15:36 | 派工 | 0 |
-| T-51 | `claude/lock-T-51-g1` | 15:36 | 派工 | 0 |
-| T-64 | `claude/lock-T-64-g2` | 15:36 | 派工 | 0 |
+| T-54 | `claude/lock-T-54-g1` | 15:55 | 派工 | 0 |
 
 ## 已完成（保留證據，不重做）
 逐項驗收連結見[前版本表](https://github.com/Wen-2027/LOTTO_STUDIO/blob/4719b6ae78ca0b4448ef1d0bf3c240b132a9a0bc/CHECKPOINT.md)；T-27 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/35#issuecomment-8028226254)；T-26、T-28 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/38#issuecomment-8032461852)；T-23、T-30、T-34、T-36 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/48#issuecomment-8032795988)；T-39 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/51#issuecomment-8033145895)；T-33、T-61、T-65 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/52#issuecomment-8033379785)；T-18 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/55#issuecomment-8033636685)；T-45、T-62 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/57#issuecomment-8034119262)；T-32、T-66 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/58#issuecomment-8034536948)；T-40、T-67、T-69 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/61#issuecomment-8035097962)（NAS 未上機）。T-05 併入 T-10。
