@@ -19,9 +19,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - run: python3 tools/check_repo.py
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python3 -m pip install --disable-pip-version-check -r requirements.txt
+      - run: python3 -m pip install -r requirements.txt
+      - run: python3 tools/check_repo.py
       - run: python3 -m unittest discover -s tests/unit -v

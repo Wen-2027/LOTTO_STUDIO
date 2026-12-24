@@ -1,0 +1,141 @@
+"""Data pipeline tests.
+
+Every input here is an ABSTRACT TEST VALUE (periods 999..., sources
+"abstract-test"). None of it is a draw record; none is written to data/.
+"""
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+import urllib.error
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+import pandas as pd  # noqa: E402
+
+from lotto_studio.data import draws, fetch, index, store  # noqa: E402
+
+COLS = ("period", "draw_date", *draws.MAIN, "extra")
+MAPPING = {c: c for c in COLS}
+
+
+def table(*rows: tuple[str, ...]) -> pd.DataFrame:
+    return pd.DataFrame(list(rows), columns=list(COLS), dtype="string")
+
+
+def row(seq: int, numbers=("6", "5", "4", "3", "2", "1"), extra="7") -> tuple[str, ...]:
+    return (f"999{seq:06d}", "2000-01-01", *numbers, extra)
+
+
+def canonical(*rows: tuple[str, ...], game: str = "L") -> pd.DataFrame:
+    return draws.normalise(table(*rows), game, MAPPING, "%Y-%m-%d",
+                           "abstract-test", "2000-01-02T00:00:00Z")
+
+
+class DrawTest(unittest.TestCase):
+    def test_sorted_and_hash_round_trip(self) -> None:
+        frame = canonical(row(1))
+        self.assertEqual(list(frame.loc[0, list(draws.MAIN)]), [1, 2, 3, 4, 5, 6])
+        back = draws.load_canonical(frame.to_csv(index=False).encode())
+        self.assertEqual(back.loc[0, "content_sha256"], frame.loc[0, "content_sha256"])
+
+    def test_invalid_rows_reject_whole_import(self) -> None:
+        bad = (
+            row(1, numbers=("1", "1", "2", "3", "4", "5")),
+            row(1, numbers=("", "2", "3", "4", "5", "6")),
+            row(1, numbers=("0", "2", "3", "4", "5", "6")),
+            row(1, numbers=("1.5", "2", "3", "4", "5", "6")),
+            row(1, numbers=("50", "2", "3", "4", "5", "6")),
+            row(1, extra="6"),
+            row(1, extra="x"),
+        )
+        for case in bad:
+            with self.subTest(case=case), self.assertRaises(draws.DataError):
+                canonical(row(2), case)
+
+    def test_second_zone_rules_and_missing_extra(self) -> None:
+        self.assertEqual(canonical(row(1, extra="6"), game="P").loc[0, "extra"], 6)
+        with self.assertRaises(draws.DataError):
+            canonical(row(1, extra="9"), game="P")
+        frame = canonical(row(1, extra=""))
+        self.assertTrue(pd.isna(frame.loc[0, "extra"]))  # never zero-filled
+        self.assertEqual(draws.health(frame)["missing_extra"], 1)
+
+    def test_no_default_mapping(self) -> None:
+        with self.assertRaises(draws.DataError):
+            draws.normalise(table(row(1)), "L", {}, "%Y-%m-%d", "abstract-test", "t")
+
+    def test_merge_idempotent_and_conflict(self) -> None:
+        first = canonical(row(1), row(3))
+        self.assertEqual(len(draws.merge(first, first)), 2)
+        with self.assertRaises(draws.DataError):
+            draws.merge(first, canonical(row(1, extra="8")))
+
+    def test_roc_date_and_health_status(self) -> None:
+        frame = draws.normalise(table(("abc", "089/01/01", *row(1)[2:])), "L", MAPPING,
+                                "ROC", "abstract-test", "t")
+        self.assertEqual(frame.loc[0, "draw_date"], "2000-01-01")
+        self.assertEqual(draws.health(frame)["status"], ["STALE", "GAP_UNVERIFIED"])
+
+    def test_gaps(self) -> None:
+        self.assertEqual(draws.missing_periods(canonical(row(1), row(3))["period"]),
+                         ["999000002"])
+        self.assertIsNone(draws.missing_periods(pd.Series(["abc"])))
+
+
+class IndexTest(unittest.TestCase):
+    def test_hosts_classified(self) -> None:
+        header = ",".join(index.COLUMNS)
+        raw = (f"{header}\nx,a,https://gaze.nta.gov.tw/a,x,x\n"
+               "x,b,https://example.invalid/b,x,x\nx,c,http://gaze.nta.gov.tw/c,x,x\n")
+        self.assertEqual(list(index.parse_index(raw.encode())["downloadable"]),
+                         [True, False, False])
+
+    def test_bad_input(self) -> None:
+        for raw in (b"", b"a,b\n1,2\n", "年度".encode("big5")):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                index.parse_index(raw)
+
+
+class FetchTest(unittest.TestCase):
+    def run_get(self, error: Exception) -> tuple[list[str], list[float]]:
+        calls: list[str] = []
+        waits: list[float] = []
+
+        def opener(url: str, timeout: float):  # type: ignore[no-untyped-def]
+            calls.append(url)
+            raise error
+
+        fetcher = fetch.Fetcher(opener=opener, sleep=waits.append, clock=lambda: 0.0,
+                                min_interval=0.0)
+        with self.assertRaises(fetch.FetchError):
+            fetcher.get(fetch.INDEX_URL)
+        return calls, waits
+
+    def test_403_stops_after_one_call(self) -> None:
+        calls, _ = self.run_get(urllib.error.HTTPError(fetch.INDEX_URL, 403, "no", {}, None))
+        self.assertEqual(len(calls), 1)
+
+    def test_reset_backs_off_and_gives_up(self) -> None:
+        calls, waits = self.run_get(ConnectionResetError("abstract"))
+        self.assertEqual((len(calls), waits), (3, [2.0, 4.0]))
+
+    def test_unauthorised_hosts(self) -> None:
+        for url in ("https://www.taiwanlottery.com/x", "http://data.gov.tw/x"):
+            with self.subTest(url=url), self.assertRaises(fetch.AccessDenied):
+                fetch.check_url(url)
+
+
+class StoreTest(unittest.TestCase):
+    def test_raw_snapshot_and_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = store.save_raw(Path(tmp), b"abstract", "abstract-test", "memory")
+            self.assertEqual(path.read_bytes(), b"abstract")
+            self.assertEqual(len((Path(tmp) / "manifest.jsonl").read_text().splitlines()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
