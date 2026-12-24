@@ -233,5 +233,14 @@ class ChanceTest(unittest.TestCase):
             simulate(result, runs=999, h4_disjoint=False)
 
 
+    def test_repeated_second_numbers_need_h6_off(self) -> None:
+        result = walk_forward("P", segment("P", 6), lambda past, period: [
+            Ticket((1, 2, 3, 4, 5, 6), 3), Ticket((7, 8, 9, 10, 11, 12), 3)],
+            warmup=1, resolve=use_latest)
+        with self.assertRaises(ValueError):
+            simulate(result)
+        self.assertEqual(simulate(result, h6_second_disjoint=False).runs, 1000)
+
+
 if __name__ == "__main__":
     unittest.main()
