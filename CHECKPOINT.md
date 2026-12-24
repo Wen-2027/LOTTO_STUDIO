@@ -3,7 +3,7 @@
 更新：2026-12-24 UTC。階段：**SPEC 差額修復（D-024）＋平行施工**（[BLUEPRINT](BLUEPRINT.md)）。S4 選號頁已併入 `next`，S2 受阻；部署 0。
 
 ## 基準
-[SPEC](SPEC.md) v1.1 施工基準。`main`＝7667446。最新 SHA 以 git 為準。
+[SPEC](SPEC.md) v1.2 施工基準。`main`＝7667446。最新 SHA 以 git 為準。
 
 ## 資料現況
 大樂透、威力彩：真實資料 0 筆，最早／最新日期與缺期數未知。匯入程式已併入 `next`，未以真實檔案驗證。
@@ -21,25 +21,25 @@
 | T-11 | S3a 選號引擎（#10） | L-A05 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/15#issuecomment-8017789585)） | `src/lotto_studio/domain/`、`engine/`、`tests/unit/test_engine_*` | — | 性質測試＋L-A07 |
 | T-12 | S4 Streamlit UI（#16） | L-A06 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/18#issuecomment-8018417438)） | `src/lotto_studio/ui/`、`streamlit_app.py`、`.streamlit/`、`requirements.txt`、`tests/unit/test_ui_*` | — | 手機寬度可操作；L-A07 |
 | T-13 | 上傳總量上限（#16，T-12 稽核 P2） | L-A04 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/19#issuecomment-8019436458)） | `src/lotto_studio/ui/`、`tests/unit/test_ui_*` | 公開部署前須併入 | 實測超量被拒；L-A07 |
-| T-14 | Q1～Q10 逐題差額表與修正 | L-A01、L-A04 | BLOCKED | `SPEC.md`、`DECISION_LOG.md` | 解除：Owner／L-A00 提供裁示原文 | 每題原文／SPEC／引擎／UI／測試 |
-| T-15 | Q11 落實與紀錄更正 | L-A04 | REVIEW | `SPEC.md`、`DECISION_LOG.md`、`CHECKPOINT.md` | T-13 已併入 | 無文件稱推薦值已核准；L-A07 |
-| T-16 | 引擎：條件通過比例 API | L-A05 | REVIEW | `src/lotto_studio/domain/`、`engine/`、`tests/unit/test_engine_*` | — | 同種子輸出不變；L-A07 |
-| T-17 | UI：對獎命中、條件面板差額 | L-A06 | REVIEW | `src/lotto_studio/ui/`、`tests/unit/test_ui_*` | 獎級表待 T-18 | 360px；L-A07 |
+| T-14 | Q1～Q10 逐題差額表與修正 | L-A01、L-A04 | BLOCKED | `SPEC.md`、`DECISION_LOG.md`、`src/`、`tests/` | 解除：Owner／L-A00 提供裁示原文 | 每題原文／SPEC／引擎／UI／測試 |
+| T-15 | Q11 落實與紀錄更正 | L-A04 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/21#issuecomment-8019615973)） | `SPEC.md`、`DECISION_LOG.md`、`CHECKPOINT.md` | T-13 已併入 | 無文件稱推薦值已核准；L-A07 |
+| T-16 | 引擎：條件通過比例 API | L-A05 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/21#issuecomment-8019615973)） | `src/lotto_studio/domain/`、`engine/`、`tests/unit/test_engine_*` | — | 同種子輸出不變；L-A07 |
+| T-17 | UI：對獎命中、條件面板差額 | L-A06 | LEASED | `src/lotto_studio/ui/`、`tests/unit/test_ui_*` | 獎級表待 T-18 | 360px；L-A07 |
 | T-18 | 替代資料來源與獎級規則查證（#9） | L-A02 | DONE（[回報](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8018904254)） | 工作 Issue | 無權利已確認的替代來源；獎級規則 NOT VERIFIED | 網址、授權、可達性證據 |
 | T-19 | 規格差額與引擎重新獨立驗收 | L-A07 | BLOCKED | PR 留言 | T-14～T-17 | 基準為裁示原文 |
 
 原 T-05 併入 T-10。S3b 待 SPEC 第 8 節 G-DATA（Q11 見 D-024）。匯入真實資料前另須處理 #9 所列 P3。
 
 ## 發布前置（只擋進 `main`，不擋開發，D-021）
-L-A00 對 SPEC 八項全文驗收（D-022）；L-A00 對治理文件 ACK；Owner 確認 CONSTITUTION；`main`／`next` 分支保護（Owner 設定）。
+L-A00 對 SPEC 八項全文驗收（D-022）；L-A00 對治理文件 ACK；Owner 確認 CONSTITUTION；`main`／`next` 分支保護（Owner 設定）；T-14 修正完成且 T-19 PASS（D-024）。
 
 ## Agent 啟用
 | 角色 | 狀態 |
 |---|---|
-| L-A05、L-A06 | 啟用（T-16、T-17） |
+| L-A06 | 啟用（T-17 後續：通過比例接 UI） |
 | L-A02 | 待命（資料受阻） |
 | L-A04 | 啟用（工程主會話） |
-| L-A01、L-A08 | 本輪任務完成 |
+| L-A01、L-A05、L-A08 | 本輪任務完成 |
 | L-A07 | 按需啟用（稽核時） |
 | L-A00 | 裁示由 Owner 轉達；GitHub 通道 NOT VERIFIED |
 
@@ -49,4 +49,4 @@ L-A00 對 SPEC 八項全文驗收（D-022）；L-A00 對治理文件 ACK；Owner
 事件驅動：PR 事件、跨會話訊息、Issue 指示喚醒後，依 [GOVERNANCE](GOVERNANCE.md) 第 6 節恢復，取第一個可做的 `READY`。額度中斷後的自動恢復未核證。
 
 ## 下一步
-T-15～T-17 整合稽核併入 → UI 接上通過比例（T-17）；取得 Q1～Q10 原文啟動 T-14；取得官方索引恢復 T-10；取得官方遊戲規則 PDF 後建獎級表。
+T-17 通過比例接 UI → L-A07 稽核；取得 Q1～Q10 原文啟動 T-14；取得官方索引恢復 T-10；取得官方遊戲規則 PDF 後建獎級表。
