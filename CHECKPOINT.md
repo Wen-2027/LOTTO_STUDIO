@@ -17,7 +17,7 @@
 | T-06 | 再利用詢問稿（#3） | L-A02 | DONE（[草稿](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8019868453)，未寄送） | 工作 Issue | — | 草稿交 Owner；不得代寄 |
 | T-07 | Streamlit 條款與部署研究（#4） | L-A08 | REVIEW | `ARCHITECTURE.md` 第 3、5 節（由 L-A04 落檔） | 條款原文仍未讀到 | 附原文出處 |
 | T-09 | S0 稽核後續（#6）；秘密樣式 P2 已併入 | L-A04 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/23#issuecomment-8020117558)） | `tools/`、`tests/`、`.github/`、`requirements.txt`、`AGENTS.md`、`README.md`、`CHECKPOINT.md` | — | 負向測試＋L-A07 |
-| T-10 | S2 歷史資料取得（#9，D-027） | L-A02 | BLOCKED | `src/lotto_studio/data/`、`scripts/`、`tests/unit/test_data_*`、`/data/`（僅限授權已確認） | 解除：年度檔主機 robots.txt 可讀（現回 503） | 端點、年度、筆數、授權依據、缺期；L-A07 |
+| T-10 | S2 歷史資料取得（#9，D-027） | L-A02 | BLOCKED | `src/lotto_studio/data/`、`scripts/`、`tests/unit/test_data_*`、`/data/`（僅限授權已確認） | 解除：Owner 確認 D-029，且年度檔主機 robots.txt 可讀（現回 503） | 端點、年度、筆數、授權依據、缺期；L-A07 |
 | T-11 | S3a 選號引擎（#10） | L-A05 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/15#issuecomment-8017789585)） | `src/lotto_studio/domain/`、`engine/`、`tests/unit/test_engine_*` | — | 性質測試＋L-A07 |
 | T-12 | S4 Streamlit UI（#16） | L-A06 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/18#issuecomment-8018417438)） | `src/lotto_studio/ui/`、`streamlit_app.py`、`.streamlit/`、`requirements.txt`、`tests/unit/test_ui_*` | — | 手機寬度可操作；L-A07 |
 | T-13 | 上傳總量上限（#16，T-12 稽核 P2） | L-A04 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/19#issuecomment-8019436458)） | `src/lotto_studio/ui/`、`tests/unit/test_ui_*` | 公開部署前須併入 | 實測超量被拒；L-A07 |
@@ -26,10 +26,11 @@
 | T-16 | 引擎：條件通過比例 API | L-A05 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/21#issuecomment-8019615973)） | `src/lotto_studio/domain/`、`engine/`、`tests/unit/test_engine_*` | — | 同種子輸出不變；L-A07 |
 | T-17 | UI：對獎命中、條件面板差額 | L-A06 | DONE（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/22#issuecomment-8019819791)） | `src/lotto_studio/ui/`、`tests/unit/test_ui_*` | 獎級表待 T-18 | 360px；L-A07 |
 | T-18 | 替代資料來源與獎級規則查證（#9） | L-A02 | DONE（[回報](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8018904254)） | 工作 Issue | 無權利已確認的替代來源；獎級規則 NOT VERIFIED | 網址、授權、可達性證據 |
-| T-19 | 規格差額與引擎重新獨立驗收 | L-A07 | READY | PR 留言 | 受審對象：整合 PR head | 基準為 D-025 原文；可行性重新實測 |
+| T-19 | 規格差額與引擎重新獨立驗收 | L-A07 | READY | PR 留言 | 首驗 FAIL（P1、P2）；修正後複驗 | 基準為 D-025 原文；可行性重新實測 |
 | T-20 | 引擎與第二區統計依 D-025（#26） | L-A05 | REVIEW | `src/lotto_studio/domain/`、`engine/`、`stats/`、`tests/unit/test_engine_*`、`test_stats_*` | 整合 PR 稽核中 | 性質測試、新版可行性實測；L-A07 |
 | T-21 | UI 依 D-025（#27） | L-A06 | REVIEW | `src/lotto_studio/ui/`、`tests/unit/test_ui_*` | 整合 PR 稽核中 | 360px；L-A07 |
 | T-22 | `single_source`、衝突隔離、跨年缺期方案 A、分段；日程與獎級規則查證 | L-A02 | REVIEW | `src/lotto_studio/data/`、`tests/unit/test_data_*`、Issue | 整合 PR 稽核中 | 附官方出處；未核實即 GAP_UNVERIFIED；L-A07 |
+| T-23 | 特別號／第二區對獎回測（D-025 Q7） | L-A05 | BLOCKED | `src/lotto_studio/backtest/`、`tests/unit/test_backtest_*` | 解除：真實資料通過 G-DATA＋官方獎級規則版本化 | 走步、無洩漏；L-A07 |
 
 原 T-05 併入 T-10。S3b 待 SPEC 第 8 節 G-DATA（Q11 見 D-024）。#9 匯入前 P3 已修。跨年缺期採方案 A（D-025）。回測另需版本化官方獎級規則。
 

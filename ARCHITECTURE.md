@@ -10,8 +10,8 @@
 |---|---|
 | engine、domain | v1.2 範圍已實作；v1.3 為 engine-3 |
 | ui | 選號頁等 v1.2 範圍已實作；v1.3 項目見 [UI_UX](UI_UX.md) |
-| data（含 `scripts/data_cli.py`） | 已實作；未以真實索引與開獎檔驗證；v1.3 需 `single_source`、衝突隔離、版本化開獎日程與區段切分（SPEC 第 8 節） |
-| stats | 未完成；`stats/extra.py` 放特別號／第二區統計純函式（SPEC 4.1） |
+| data（含 `scripts/data_cli.py`） | 含 `single_source`、衝突隔離、版本化開獎日程（登記表空白）與區段切分（SPEC 第 8 節）；索引已解析，未以真實開獎檔驗證 |
+| stats | `stats/extra.py` 特別號／第二區統計（SPEC 4.1）已實作；其餘統計未完成 |
 | backtest | 未完成 |
 
 目前鎖定相依見 [requirements.txt](requirements.txt)。
@@ -55,17 +55,17 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 | 來源 | 讀取 | 保存 | 分析 | 公開再散布 |
 |---|---|---|---|---|
 | [data.gov.tw 72921](https://data.gov.tw/dataset/72921) 資料集（財政部國庫署） | 可 | 可 | 可 | 可，須顯名（[政府資料開放授權條款第1版](https://data.gov.tw/license)） |
-| 資料集連結的開獎檔（外部檔案） | 另行認定 | 未確認 | 未確認 | 未確認 |
+| 資料集連結的年度開獎檔（`cdn.taiwanlottery.com.tw`） | 本機下載：D-029 推定 | 僅本機：D-029 推定 | 僅本機：D-029 推定 | 未確認 |
 | [台彩官網](https://www.taiwanlottery.com) | 可瀏覽 | 未授權 | 未明文 | 不可（除非書面同意） |
 
 依據：資料集頁、授權頁、台彩隱私權政策頁已實讀（2026-12-23）；72921 標示政府資料開放授權條款第1版、免費、CSV、提供 OAS API 說明，經 L-A00 確認（[D-027](DECISION_LOG.md)）。
 - 國庫署回覆：[建議案 136623](https://data.gov.tw/suggests/136623)（2022-12-05）指明開獎資料可由 72921 下載；[建議案 38702](https://data.gov.tw/suggests/38702)（2016-11-11）指開兌獎屬發行機構業務。
-- 資料集本身的開放授權與外部連結檔案的授權分開認定。**未確認**：連結檔的權利、主機、涵蓋年度、格式、更新是否及時；授權條款未提及外部檔案，不能由 72921 授權推定。
+- 資料集本身的開放授權與外部連結檔案的授權分開認定。連結檔為 20 個年度 ZIP（民國 96～115）；授權條款未提及外部檔案，不能由 72921 授權推定。**未確認**：台彩網站使用條款、再散布權利、ZIP 內容與格式、更新是否及時。
 - 2026-12-24 連 `gaze.nta.gov.tw`：本雲端環境 TLS 交握被重置、GitHub runner 連線逾時，原因未核實。不繞過。
 - 本檔撰寫時真實資料 0 筆（最新狀態見 [CHECKPOINT](CHECKPOINT.md)）。外部檔案權利確認前不入庫。台彩歷史頁曾回 403，不繞過。
-- 取得途徑（D-027）：L-A02 查證平台搜尋入口、AI-Ready Data 資源、API／M2M 與資料集清單下載、其他官方資料集與合法端點；檔案授權及可達性確認後自動下載、驗證、保存。Owner 手動下載不是唯一解除條件；不新增付費服務。連結落在台彩網域時須另向國庫署詢問。
+- 取得途徑（D-027）：L-A02 查證平台搜尋入口、AI-Ready Data 資源、API／M2M 與資料集清單下載、其他官方資料集與合法端點；檔案授權及可達性確認後自動下載、驗證、保存。Owner 手動下載不是唯一解除條件；不新增付費服務。連結主機經 Owner 放行（[D-028](DECISION_LOG.md)）。本機下載、保存、分析之權利為 L-A04 依國庫署「可供下載應用」回覆所作**推定**（D-029），**待 Owner 確認；確認前不下載年度檔**。再散布另須書面依據（[詢問稿](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8019868453)未寄）。
 
-匯入流程：索引解析與主機分類 → 取得授權主機的開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`；CLI 尚無下載連結檔的指令，`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（內容衝突即中止）→ 存原始檔雜湊清單與正規檔。
+匯入流程：索引解析與主機分類 → 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
 
 更新排程候選：GitHub Actions。權利未確認前不建排程。以下出自 GitHub 官方文件原始碼（L-A08 於 2026-12-24 實讀）：
 - 公開庫標準 runner 免費（[billing](https://github.com/github/docs/blob/4810584f/content/billing/concepts/product-billing/github-actions.md)）。
@@ -75,5 +75,5 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 ## 5. 未驗證
 - 部署：Streamlit 服務條款、樂透內容適用性、`next` 預覽 APP、喚醒耗時、手機實機表現、stlite 相容性。
-- 引擎：v1.3 預設（14 項全開）可行性（T-20）、雲端實機時間與記憶體（含整次請求 30 秒預算是否足夠）、以真實歷史執行 S06／S07／S13、真實高緊度條件下回溯最壞時間。
-- 資料：第 4 節未確認項、真實索引與開獎檔解析、真實下載成功路徑、`gaze.nta.gov.tw` 連線失敗原因、歷年開獎日／加開／停開日程、官方獎級規則。
+- 引擎：雲端實機時間與記憶體（含整次請求 30 秒預算是否足夠）、以真實歷史執行 S06／S07／S13、真實高緊度條件下回溯最壞時間。
+- 資料：第 4 節未確認項、真實開獎檔解析、真實下載成功路徑、`gaze.nta.gov.tw` 連線失敗原因、歷年開獎日／加開／停開日程、官方獎級規則。
