@@ -16,8 +16,8 @@ import urllib.request
 from typing import Callable
 
 # Hosts whose content we may store (ARCHITECTURE section 4). Changing this list is
-# a data-rights decision, not a code tweak. CDN_HOST: D-029 L-A04 工程推定（僅本機
-# 下載、保存、分析），待 Owner 確認；never commit or publish.
+# a data-rights decision, not a code tweak. CDN_HOST: D-031（私人下載、保存、
+# 驗證、分析；授權未完全核實）；never commit or publish.
 CDN_HOST = "cdn.taiwanlottery.com.tw"
 ALLOWED_HOSTS: frozenset[str] = frozenset({"data.gov.tw", "gaze.nta.gov.tw", CDN_HOST})
 # On the CDN only the files dataset 72921 links to (and robots.txt).
