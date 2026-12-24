@@ -18,6 +18,7 @@
 | T-28 | Beta 介面：尚未啟用標示、併發提示、360px（D-034） | L-A06 | LEASED | `src/lotto_studio/ui/`、`streamlit_app.py`、`.streamlit/`、`tests/unit/test_ui_*` | — | L-A07 |
 | T-29 | Streamlit Beta 建立 APP 與分支保護（D-034） | Owner | BLOCKED | GitHub／Streamlit 帳號設定 | 解除：T-26、T-28 併入 `next` 後由 Owner 操作（步驟見 Issue） | Beta 網址可操作 |
 | T-30 | 主號歷史統計與回測（SPEC 項目四、六） | L-A05、L-A06 | BLOCKED | `src/lotto_studio/`、`tests/unit/` | 解除：真實資料通過 G-DATA；純函式可先行 | 走步、無洩漏；L-A07 |
+| T-31 | 開獎後 4 小時自動更新（D-035，SPEC 8.5） | L-A02 | BLOCKED | `.github/`、`src/lotto_studio/data/`、`tests/unit/test_data_*` | 解除：開獎時間出處、資料保存位置裁示、T-10 取得首批資料；正式版前處理 | L-A07 |
 
 已完成（逐項稽核連結見[前版本表](https://github.com/Wen-2027/LOTTO_STUDIO/blob/4719b6ae78ca0b4448ef1d0bf3c240b132a9a0bc/CHECKPOINT.md)）：T-01、T-04、T-06、T-07、T-09、T-11～T-22、T-24、T-25；T-27（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/35#issuecomment-8028226254)）。
 
