@@ -11,4 +11,4 @@
 | S5 | Streamlit Community Cloud 部署 | S4 | 雲端實測、休眠喚醒與回復驗證 |
 | S6 | 整體稽核與發布 | 全部 | G-REL 通過 |
 
-S3a 不需等資料完成，可與 S2 平行。
+SPEC 八項經 Owner 確認後，S2 與 S3a 同步施工；資料權利查證不阻塞 S3a。S3b 於 [SPEC](SPEC.md) 第 8 節 G-DATA 通過後啟動。S4 依已驗收的介面契約接線。雲端部署研究可提前（[D-017](DECISION_LOG.md)）。
