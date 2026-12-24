@@ -14,6 +14,7 @@ import streamlit as st
 from ..domain.models import PassCounts
 from ..engine import count_passes
 from .messages import STATUS_NAMES, translate
+from .results import suspended_table
 from .texts import GAME_NAMES, condition_label
 
 MAX_CACHED = 20
@@ -52,6 +53,7 @@ def _show(game: str, result: PassCounts, s01_enabled: bool) -> None:
     rows.append({"條件": "全部同時通過", "通過組合數": f"{joint:,}",
                  "比例": format_ratio(joint, total)})
     st.table(rows, hide_index=True)
+    suspended_table(result.suspended)
     st.caption(f"{GAME_NAMES[game]}第一區全部組合共 {total:,} 組。比例只反映條件的鬆緊，"
                "與中獎機率無關。" + ("S01 只調整抽樣權重、不排除組合，因此不列入。" if s01_enabled else ""))
 

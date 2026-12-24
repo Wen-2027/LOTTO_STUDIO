@@ -1,8 +1,4 @@
-"""Input widgets. Returns the SPEC 5.1 request dict; validation is the engine's job.
-
-Every widget key starts with "w_" so that values survive page and game switches
-(see app.keep_widget_values).
-"""
+"""Selection settings. Returns the SPEC 5.1 request dict; validation is the engine's job."""
 from __future__ import annotations
 
 from typing import Any
@@ -11,23 +7,28 @@ import streamlit as st
 
 from ..domain.conditions import CONDITION_IDS, default_conditions, param_bounds
 from ..domain.games import GAMES, PICK, GameSpec
-from . import pass_ratio
-from .texts import (CONDITIONS, GAME_NAMES, MODE_NAMES, NEEDS_HISTORY, NO_DATA, PARAM_NAMES,
-                    USER_INPUT, condition_label)
+from . import order_view, pass_ratio, profile_view
+from .limits import DEFAULT_TICKETS, ticket_cap
+from .profile import build_profile
+from .texts import (CONDITIONS, GAME_NAMES, MODE_NAMES, NEEDS_HISTORY, NEEDS_PREVIOUS, NO_DATA,
+                    PARAM_NAMES, USER_INPUT, condition_label, ratio_name)
+from .widgets import init, window_input
 
-MAX_TICKETS_INPUT = 50
-
-
-def _init(key: str, value: Any) -> str:
-    if key not in st.session_state:
-        st.session_state[key] = value
-    return key
+GROUPS = (("基本條件（S02～S05）", CONDITION_IDS[1:5]), ("進階條件（S06～S14）", CONDITION_IDS[5:]))
 
 
 def _param_widget(game: GameSpec, cid: str, name: str, default: Any, disabled: bool) -> Any:
-    key = _init(f"w_{game.code}_{cid}_{name}", default)
+    prefix = f"w_{game.code}_{cid}_"
     label = PARAM_NAMES[cid, name]
-    if name == "beta":
+    if cid == "S06" and name == "W":
+        return window_input(label, prefix, default, disabled)
+    if name == "big":
+        key = init(prefix + name, list(default))
+        chosen = st.pills(label, list(range(PICK + 1)), selection_mode="multi",
+                          format_func=ratio_name, key=key, disabled=disabled)
+        return sorted(chosen)
+    key = init(prefix + name, default)
+    if name in ("beta", "beta_prev"):
         return st.slider(label, 0.0, 4.0, step=0.1, key=key, disabled=disabled)
     low, high = param_bounds(game, cid)[name]
     if name.endswith("range"):
@@ -36,38 +37,38 @@ def _param_widget(game: GameSpec, cid: str, name: str, default: Any, disabled: b
 
 
 def condition_card(game: GameSpec, cid: str) -> dict[str, Any]:
+    """All three fields, parameters included even while the condition is off."""
     default = default_conditions(game)[cid]
     with st.container(border=True):
         enabled = st.toggle(condition_label(cid),
-                            key=_init(f"w_{game.code}_{cid}_enabled", default.enabled))
+                            key=init(f"w_{game.code}_{cid}_enabled", default.enabled))
         st.caption(CONDITIONS[cid][1])
         if enabled and cid in NEEDS_HISTORY:
-            st.warning(f"{NO_DATA}：啟用此條件後無法產生號碼。")
+            st.caption(f":orange[{NO_DATA}：本次會暫停此條件；鎖定時則停止選號。]")
         # lock and parameters stay visible while the condition is off, but cannot be changed
-        locked = st.checkbox("鎖定（自動放寬時也不更動）",
-                             key=_init(f"w_{game.code}_{cid}_locked", default.locked),
+        needs_data = cid in NEEDS_HISTORY or cid in NEEDS_PREVIOUS
+        locked = st.checkbox("鎖定（不放寬；缺資料時停止選號）" if needs_data else "鎖定（不放寬）",
+                             key=init(f"w_{game.code}_{cid}_locked", default.locked),
                              disabled=not enabled)
         params = {name: _param_widget(game, cid, name, value, not enabled)
                   for name, value in default.params.items()}
-    if not enabled:
-        return {"enabled": False}
-    return {"enabled": True, "locked": locked, "params": params}
+    return {"enabled": enabled, "locked": locked, "params": params}
 
 
 def _previous_draw(game: GameSpec, needed: list[str]) -> dict[str, list[int]] | None:
     numbers = st.multiselect(
         f"上期第一區號碼（{USER_INPUT}，6 個）", list(range(1, game.n + 1)),
-        key=_init(f"w_{game.code}_previous", []), max_selections=PICK,
+        key=init(f"w_{game.code}_previous", []), max_selections=PICK,
         placeholder="請自行查詢後選入 6 個號碼")
     if needed and len(numbers) != PICK:
         names = "、".join(condition_label(c) for c in needed)
-        st.info(f"{names}需要上一期號碼。請在上方輸入 6 個號碼，或關閉該條件"
-                f"（已選 {len(numbers)} 個）。本工具不會代填號碼。")
+        st.info(f"{names}需要上一期號碼（已選 {len(numbers)} 個，需剛好 6 個或全部清空）。"
+                "清空時本次會暫停這些條件，鎖定時則停止選號。本工具不會代填號碼。")
     return {"main": sorted(numbers)} if numbers else None
 
 
 def _seed() -> Any:
-    text = st.text_input("亂數種子（選填）", key=_init("w_seed", ""), max_chars=10,
+    text = st.text_input("亂數種子（選填）", key=init("w_seed", ""), max_chars=10,
                          help="留空則自動產生。相同設定與種子會得到相同結果。").strip()
     if not text:
         return None
@@ -75,43 +76,64 @@ def _seed() -> Any:
     return int(text) if text.isascii() and text.isdigit() else text
 
 
+def _tickets_input(game: GameSpec) -> int:
+    # the switches are drawn below, but their values are already in the session state
+    h4 = st.session_state.get("w_h4", True)
+    h6 = st.session_state.get("w_h6", True)
+    cap = ticket_cap(game, h4, h6)
+    key = init("w_m", DEFAULT_TICKETS)
+    if st.session_state[key] > cap:
+        st.caption(f"注數已由 {st.session_state[key]} 調整為目前上限 {cap}。")
+        st.session_state[key] = cap
+    return int(st.number_input(f"注數（目前上限 {cap}）", 1, cap, step=1, key=key))
+
+
 def build_request() -> dict[str, Any]:
     code = st.radio("彩種", list(GAMES), format_func=GAME_NAMES.__getitem__,
-                    horizontal=True, key=_init("w_game", "L"))
+                    horizontal=True, key=init("w_game", "L"))
     game = GAMES[code]
-    m = int(st.number_input("注數", 1, MAX_TICKETS_INPUT, step=1, key=_init("w_m", 1)))
+    m = _tickets_input(game)
     mode = st.radio("模式", list(MODE_NAMES), format_func=MODE_NAMES.__getitem__,
-                    horizontal=True, key=_init("w_mode", "strict"))
-    st.caption("嚴格：不更動任何條件。自動放寬：只有證明無解時，才依固定順序放寬未鎖定的條件並列出紀錄。")
+                    horizontal=True, key=init("w_mode", "auto_relax"))
+    st.caption("自動放寬：只有證明無解時，才依順序放寬未鎖定的條件並列出紀錄。嚴格：不更動任何條件。")
 
     st.subheader("硬性條件（永不放寬）")
     st.caption(f"固定套用：號碼在 1～{game.n}、每注 {PICK} 個且不重複"
                + (f"、第二區在 1～{game.second_n}。" if game.second_n else "。")
                + "鎖定的軟性條件也視同硬性。")
-    h4 = st.toggle(f"H4 跨組零重疊（開啟時最多 {game.n // PICK} 注）", key=_init("w_h4", True))
+    h4 = st.toggle("H4 跨組零重疊", key=init("w_h4", True))
     st.caption("各注的第一區號碼互不重複。關閉後仍不會出現完全相同的兩注。")
     h6 = True
     if game.second_n:
-        h6 = st.toggle("H6 第二區跨組不重複", key=_init("w_h6", True))
+        h6 = st.toggle("H6 第二區跨組不重複", key=init("w_h6", True))
         st.caption("各注的第二區號碼互不重複。")
 
     st.subheader("軟性條件")
-    conditions = {"S01": condition_card(game, "S01")}
+    st.caption("14 項預設全部啟用。可逐項停用、鎖定或調整參數。")
+    cards = {"S01": condition_card(game, "S01")}
     previous_slot = st.container()
-    with st.expander("其他軟性條件（S02～S14）"):
-        for cid in CONDITION_IDS[1:]:
-            conditions[cid] = condition_card(game, cid)
-    needed = [c for c in ("S01", "S14") if conditions[c]["enabled"]]
+    for title, ids in GROUPS:
+        with st.expander(title):
+            for cid in ids:
+                cards[cid] = condition_card(game, cid)
+    needed = [c for c in NEEDS_PREVIOUS if cards[c]["enabled"]]
     with previous_slot:
         previous = _previous_draw(game, needed)
-    active = "、".join(condition_label(c) for c, v in conditions.items() if v["enabled"])
-    st.caption(f"目前啟用的軟性條件：{active or '無'}")
+    off = [condition_label(c) for c, v in cards.items() if not v["enabled"]]
+    locked = [condition_label(c) for c, v in cards.items() if v["enabled"] and v["locked"]]
+    st.caption(f"啟用 {len(cards) - len(off)} 項；停用：{'、'.join(off) or '無'}；"
+               f"鎖定：{'、'.join(locked) or '無'}")
+    conditions = {cid: card if card["enabled"] else {"enabled": False}
+                  for cid, card in cards.items()}
     pass_ratio.render(code, conditions, previous)
+
+    order = order_view.render(cards, mode)
+    profile_view.render(build_profile(code, mode, m, h4, h6, cards, order))
     seed = _seed()
 
     request: dict[str, Any] = {
         "game": code, "m": m, "mode": mode, "h4_disjoint": h4,
-        "conditions": conditions, "previous_draw": previous,
+        "conditions": conditions, "previous_draw": previous, "relax_order": order,
     }
     if game.second_n:
         request["h6_second_disjoint"] = h6

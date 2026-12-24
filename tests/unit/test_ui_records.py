@@ -35,6 +35,25 @@ class RecordsTest(unittest.TestCase):
         self.assertEqual(loaded, [{**r, "settings": None} for r in records])
         self.assertEqual(len(json.loads(to_json(records))["settings"]), 1)
 
+    def test_settings_keep_the_relax_order(self) -> None:
+        order = ["S03", "S02", "S04", "S05", "S06", "S07", "S08",
+                 "S09", "S10", "S11", "S12", "S13", "S14"]
+        record = {**sample()[0], "settings": {"m": 2, "relax_order": order}}
+        loaded, errors = parse_upload("a.json", to_json([record]).encode())
+        self.assertEqual((errors, loaded[0]["settings"]["relax_order"]), ([], order))
+
+    def test_old_settings_are_refused_with_a_reason(self) -> None:
+        good = {"game": "P", "main": [1, 2, 3, 4, 5, 6], "second": 1, "settings_ref": 0}
+        for old in ({"S05": {"enabled": True, "params": {"tau": 19, "range": [1, 6]}}},
+                    {"S06": {"enabled": True, "params": {"h": 10}}}):
+            with self.subTest(old=old):
+                data = {"format": "lotto_studio_records", "version": 1,
+                        "settings": [{"m": 1, "conditions": old}], "records": [good]}
+                loaded, errors = parse_upload("a.json", json.dumps(data).encode())
+                self.assertEqual(loaded, [])
+                self.assertIn("舊版", errors[0])
+                self.assertIn("不支援的參數", errors[0])
+
     def test_full_session_stays_importable(self) -> None:
         records = sample()[:1] * 1000
         for text, name in ((to_json(records), "a.json"), (to_csv(records), "a.csv")):
