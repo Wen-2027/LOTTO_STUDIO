@@ -30,7 +30,7 @@ import check_repo  # noqa: E402
 import data_cli  # noqa: E402
 
 from lotto_studio.data import (  # noqa: E402
-    archive, download, draws, fetch, index, quality, robots, schedule, store)
+    archive, download, draws, fetch, index, quality, robots, schedule, store, update)
 
 COLS = ("period", "draw_date", *draws.MAIN, "extra")
 MAPPING = {c: c for c in COLS}
@@ -745,6 +745,104 @@ class OfficialCalendarTest(unittest.TestCase):
         self.assertTrue(cal.adjacent(date(2026, 12, 29), date(2027, 1, 1)))
         self.assertTrue(cal.adjacent(date(2027, 1, 29), date(2027, 2, 1)))
         self.assertFalse(cal.adjacent(date(2027, 2, 2), date(2027, 2, 5)))  # added in between
+
+
+class UpdateTest(unittest.TestCase):
+    """Abstract years 998/999; nothing here is a draw record."""
+
+    class Site:
+        def __init__(self, files: dict[str, bytes], error: Exception | None = None) -> None:
+            self.files, self.error, self.min_interval, self.calls = files, error, 0.0, []
+
+        def get(self, url: str) -> bytes:
+            self.calls.append(url)
+            if url == fetch.PLATFORM_INDEX_URL:
+                rows = [dict.fromkeys(index.COLUMNS, "x") | {
+                    "資料所屬年度": year, "下載連結": f"{DownloadTest.BASE}2{year}.zip"}
+                    for year in ("998", "999")]
+                return json.dumps(rows).encode()
+            if self.error:
+                raise self.error
+            return b"" if url.endswith("robots.txt") else self.files[url[-7:-4]]
+
+        def zips(self) -> list[str]:
+            return [u[-8:] for u in self.calls if u.endswith(".zip")]
+
+    PLAN = json.dumps({"date_format": "%Y-%m-%d", "games": {
+        "L": {"member": "l*.csv", "mapping": MAPPING}}}).encode()
+
+    def files(self, *older: int) -> dict[str, bytes]:
+        def archive_of(year: str, numbers: tuple[int, ...]) -> bytes:
+            rows = [(f"{year}{n:06d}", f"2000-{int(year) - 997:02d}-{n:02d}", *row(1)[2:])
+                    for n in numbers]
+            return zipped(**{"l.csv": table(*rows).to_csv(index=False).encode()})
+
+        return {"998": archive_of("998", older or (1, 2)), "999": archive_of("999", (1,))}
+
+    def run_update(self, data: Path, site: "UpdateTest.Site", plan: bytes | None = PLAN):
+        loaded = update.load_plan(plan) if plan else None
+        return update.run_update(site, data, None, loaded)  # type: ignore[arg-type]
+
+    def test_incremental_and_idempotent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data, files = Path(tmp), self.files()
+            pending = self.run_update(data, self.Site(files), plan=None)
+            self.assertIn("pending", pending["import"])
+            self.assertFalse((data / "observations").exists())
+            site = self.Site(files)
+            first = self.run_update(data, site)  # already stored years are imported now
+            self.assertEqual(site.zips(), ["2999.zip"])  # only the latest is fetched again
+            self.assertEqual(first["import"]["imported"], ["999:L", "998:L"])
+            self.assertEqual(first["health"]["L"]["rows"], 3)
+            again = self.run_update(data, self.Site(files))
+            self.assertEqual(again["import"]["imported"], [])
+            self.assertEqual(again["health"]["L"]["rows"], 3)
+
+    def test_gap_year_is_fetched_again(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            self.run_update(data, self.Site(self.files(1, 3)))
+            self.assertEqual(update.years_with_gaps(data, 999), {998})
+            site = self.Site(self.files(1, 2, 3))
+            result = self.run_update(data, site)
+            self.assertEqual(site.zips(), ["2999.zip", "2998.zip"])
+            self.assertEqual(result["health"]["L"]["missing"], [])
+            self.assertEqual(update.years_with_gaps(data, 999), set())
+
+    def test_failed_import_is_retried(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data, files = Path(tmp), self.files()
+            with mock.patch.object(update, "import_csv", side_effect=draws.DataError("x")), \
+                    self.assertRaises(draws.DataError):
+                self.run_update(data, self.Site(files))
+            result = self.run_update(data, self.Site(files))
+            self.assertEqual(result["import"]["imported"], ["999:L", "998:L"])
+
+    def test_bad_plan_or_no_match(self) -> None:
+        two = {"998": zipped(**{"l1.csv": b"a", "l2.csv": b"a"})}
+        other = {"998": zipped(x=b"a")}
+        for files in (two, other):
+            files["999"] = files["998"]
+            with self.subTest(files=files), tempfile.TemporaryDirectory() as tmp, \
+                    self.assertRaises(ValueError):
+                self.run_update(Path(tmp), self.Site(files))
+        for bad in (b"", b"[]", b"{}", b'{"date_format": "x", "games": {}}',
+                    b'{"date_format": "x", "games": {"Z": {"member": "a", "mapping": {}}}}'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                update.load_plan(bad)
+
+    def test_cli_logs_and_stops(self) -> None:
+        for error, code, status in ((fetch.FetchError("HTTP 503", 503), 1, "failed"),
+                                    (fetch.AccessDenied("HTTP 403"), 2, "denied")):
+            site = self.Site({}, error)
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(data_cli, "Fetcher", return_value=site) as factory, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(data_cli.main(["--data-dir", tmp, "update"]), code)
+                self.assertEqual(factory.call_args.kwargs["attempts"], 1)
+                self.assertEqual(len(site.calls), 2)  # index, then robots; no file
+                entry = json.loads((Path(tmp) / "update_log.jsonl").read_text("utf-8"))
+                self.assertEqual(entry["status"], status)
 
 
 class StoreTest(unittest.TestCase):
