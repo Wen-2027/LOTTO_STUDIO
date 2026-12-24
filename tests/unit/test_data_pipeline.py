@@ -682,6 +682,27 @@ class OwnerSuppliedTest(unittest.TestCase):
             self.assertFalse(quality.SOURCES[key].redistribution_confirmed)
 
 
+class RightsMarkerTest(unittest.TestCase):
+    def test_manifest_marks_unverified_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for number, key in enumerate((download.SOURCE_ID, download.OWNER_SOURCE_ID,
+                                          "abstract-test")):
+                store.save_raw(Path(tmp), str(number).encode(), key, "memory")
+            lines = (Path(tmp) / "manifest.jsonl").read_text("utf-8").splitlines()
+        entries = [json.loads(line) for line in lines]
+        for entry in entries[:2]:
+            self.assertEqual((entry["rights_fully_verified"], entry["rights_note"]),
+                             (False, quality.RIGHTS_NOTE))
+        self.assertNotIn("rights_note", entries[2])
+
+    def test_marker_survives_when_everything_is_quarantined(self) -> None:
+        log = observed(*(dated("999000001", "2000-01-03", extra=value,
+                               source=download.SOURCE_ID) for value in ("7", "8")))
+        result = quality.assess(log)[1]
+        self.assertEqual((result["rows"], result["rights_fully_verified"], result["notes"]),
+                         (0, False, [quality.RIGHTS_NOTE]))
+
+
 class StoreTest(unittest.TestCase):
     def test_raw_snapshot_and_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

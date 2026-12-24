@@ -8,6 +8,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .quality import RIGHTS_NOTE, SOURCES
+
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -35,6 +37,9 @@ def save_raw(root: Path, content: bytes, source_id: str, origin: str,
         write_atomic(path, content)
     entry = {"sha256": digest, "bytes": len(content), "source_id": source_id,
              "origin": origin, "retrieved_at": now_utc(), **details}
+    source = SOURCES.get(source_id)
+    if source is not None and not source.rights_fully_verified:
+        entry.update(rights_fully_verified=False, rights_note=RIGHTS_NOTE)
     with (root / "manifest.jsonl").open("a", encoding="utf-8") as manifest:
         manifest.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return path

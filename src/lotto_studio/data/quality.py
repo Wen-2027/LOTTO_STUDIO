@@ -239,7 +239,8 @@ def assess(
     for run in runs:
         in_segment |= clean["period"].between(run["first_period"], run["last_period"])
     claimed = int((in_segment & clean["claimed_only"]).sum())
-    unverified = clean["source_id"].map(
+    # From every observation: quarantined files are still held under these rights.
+    unverified = observations["source_id"].map(
         lambda s: s not in sources or not sources[s].rights_fully_verified).astype(bool)
     notes = [CLAIMED_ORIGIN_NOTE] if claimed else []
     if unverified.any():
