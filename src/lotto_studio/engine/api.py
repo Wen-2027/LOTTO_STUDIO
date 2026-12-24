@@ -24,6 +24,9 @@ RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-2"
 _PARSE_ERRORS = (RequestError, ValueError, TypeError, OverflowError, RecursionError)
 # One generation at a time per process keeps memory bounded (690 MB cloud floor).
 _MEMORY_LOCK = threading.Lock()
+# Counting keeps no candidates (tens of MB), so it must not block generation;
+# its own lock still allows only one count at a time.
+_COUNT_LOCK = threading.Lock()
 
 
 def _parse_reason(exc: Exception) -> str:
@@ -89,8 +92,8 @@ def count_passes(payload: Mapping[str, Any]) -> PassCounts:
         return PassCounts(Status.DATA_UNAVAILABLE, messages=gaps)
 
     deadline = time.monotonic() + request.time_limit_ms / 1000
-    if not _MEMORY_LOCK.acquire(timeout=request.time_limit_ms / 1000):
-        return PassCounts(Status.UNKNOWN, messages=["engine busy with another request"])
+    if not _COUNT_LOCK.acquire(timeout=request.time_limit_ms / 1000):
+        return PassCounts(Status.UNKNOWN, messages=["another count is running"])
     try:
         ctx = build_context(request)
         counts: dict[str, int] = {}
@@ -101,7 +104,7 @@ def count_passes(payload: Mapping[str, Any]) -> PassCounts:
     except MemoryError:
         return PassCounts(Status.UNKNOWN, messages=["out of memory"])
     finally:
-        _MEMORY_LOCK.release()
+        _COUNT_LOCK.release()
     return PassCounts(None, comb(request.game.n, PICK), counts, joint)
 
 

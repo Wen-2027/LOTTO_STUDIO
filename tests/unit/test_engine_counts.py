@@ -5,6 +5,7 @@ import json
 import tracemalloc
 import unittest
 from math import comb
+from unittest import mock
 
 from test_engine_support import ABSTRACT_PREVIOUS, abstract_history, only
 
@@ -56,10 +57,31 @@ class CountTest(unittest.TestCase):
         slow = count_passes({"game": "L", "m": 1, "time_limit_ms": 1})
         self.assertEqual((slow.error.value, slow.joint_count, slow.pass_count_by_condition),
                          ("UNKNOWN", None, {}))
-        with api._MEMORY_LOCK:
+        with api._COUNT_LOCK:
             busy = count_passes({"game": "P", "m": 1, "time_limit_ms": 20})
         self.assertEqual(busy.error.value, "UNKNOWN")
-        self.assertFalse(api._MEMORY_LOCK.locked())
+        self.assertFalse(api._COUNT_LOCK.locked())
+
+    def test_generate_is_not_busy_while_counting(self) -> None:
+        real, seen = api.iter_filtered, []
+        request = {"game": "P", "m": 1, "seed": 1, "time_limit_ms": 20_000,
+                   "previous_draw": ABSTRACT_PREVIOUS}
+
+        def patched(*args: object) -> object:
+            # generate() enumerates through sampler, so only the count is intercepted
+            self.assertTrue(api._COUNT_LOCK.locked())
+            seen.append(generate(request))
+            return real(*args)  # type: ignore[arg-type]
+
+        with mock.patch.object(api, "iter_filtered", patched):
+            result = count_passes({"game": "P", "m": 1})
+        self.assertIsNone(result.error)
+        self.assertEqual([r.status.value for r in seen], ["FEASIBLE"])
+
+    def test_counting_is_not_blocked_by_generation(self) -> None:
+        with api._MEMORY_LOCK:
+            result = count_passes({"game": "P", "m": 1, "conditions": only()})
+        self.assertIsNone(result.error)
 
     def test_counting_keeps_no_candidates(self) -> None:
         tracemalloc.start()
