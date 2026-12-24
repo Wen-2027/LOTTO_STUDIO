@@ -48,6 +48,8 @@ def translate(message: str) -> str:
         "stopped by node_limit; infeasibility not proven": "搜尋達到次數上限就停止，尚未證明無解。",
         "stopped by time_limit_ms; infeasibility not proven": "搜尋達到時間上限就停止，尚未證明無解。",
         "engine busy with another request": "系統正在處理其他請求，請稍後再試。",
+        "another count is running": "系統正在計算另一份通過比例，請稍後再按一次。",
+        "stopped by time_limit_ms": "計算超過時間上限，沒有完成。",
         "out of memory": "伺服器記憶體不足，這次沒有完成。",
         "verification failed": "產生的號碼未通過獨立複核，已全部捨棄。",
     }

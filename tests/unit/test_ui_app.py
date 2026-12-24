@@ -160,6 +160,26 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(app.selectbox(key="w_prize_L_extra").value, 4)
         self.assertEqual(len(app.table), 1)
 
+    def test_prize_table_is_paged(self) -> None:
+        app = start()
+        app.radio(key="w_page").set_value("對獎").run()
+        # abstract tickets and an abstract "draw", not draw records
+        app.session_state["records"] = [
+            {"game": "L", "main": [1, 2, 3, 4, 5, 6], "second": None,
+             "seed": None, "previous_source": None}] * 1000
+        app.multiselect(key="w_prize_L_main").set_value([1, 2, 3, 10, 11, 12]).run()
+        app.selectbox(key="w_prize_L_extra").set_value(4).run()
+        self.assert_clean(app)
+        self.assertEqual(list(app.table[0].value["注"]), list(range(1, 51)))
+        app.number_input(key="w_prize_page").set_value(20).run()
+        self.assert_clean(app)
+        self.assertEqual(list(app.table[0].value["注"]), list(range(951, 1001)))
+        # fewer records than the chosen page: fall back to the last page
+        app.session_state["records"] = app.session_state["records"][:60]
+        app.run()
+        self.assert_clean(app)
+        self.assertEqual(list(app.table[0].value["注"]), list(range(51, 61)))
+
     def test_other_pages_have_no_figures(self) -> None:
         app = start()
         for page in ("統計", "回測", "資料健康"):
