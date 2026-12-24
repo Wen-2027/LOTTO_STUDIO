@@ -31,6 +31,8 @@ _FIXED = {
         "搜尋達到節點上限，較少注數的可能性尚未搜尋完。",
     "stopped by time_limit_ms; smaller ticket counts not fully searched":
         "搜尋達到時間上限，較少注數的可能性尚未搜尋完。",
+    "fewer relaxation steps may also give this many tickets":
+        "放寬步數可能不是最少：較少步數也許能得到同樣注數，但未在上限內確認。",
     "engine busy with another request": "系統正在處理其他請求，請稍後再試。",
     "another count is running": "系統正在計算另一份通過比例，請稍後再按一次。",
     "out of memory": "伺服器記憶體不足，這次沒有完成。",
