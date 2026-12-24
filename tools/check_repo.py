@@ -1,4 +1,4 @@
-"""Repository gate: file allowlist, document limits, local links, secrets, session links.
+"""Repository gate: file allowlist, document limits, local links, secrets, session links/IDs.
 
 Standard library only. Checks git-tracked files; exit code 1 on any violation.
 It is a safety net, not a secret scanner: only commit messages are read from
@@ -50,16 +50,26 @@ SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)(api[_-]?key|password|secret|token)[\"']?\s*[:=]\s*[\"'][^\"'\s]{12,}[\"']"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"(?i)[?&](api[_-]?key|access_token|token|secret|password)=[A-Za-z0-9_-]{12,}"),
+    # user:password@ inside a URL; placeholders such as ${VAR} or <password> are not secrets.
+    re.compile(
+        r"://[^\s/?#@:\"'`]*:(?!(?:\$\{\w+\}|\$\w+|<[^<>\s@]*>|\{\w+\}|\*+)@)[^\s/?#@\"'`]+@"
+    ),
 )
+# Installers read these files: there any http(s) user info is a credential, token-only included.
+DEPENDENCY_FILES: frozenset[str] = frozenset({"requirements.txt", "packages.txt", "uv.lock"})
+DEPENDENCY_USERINFO = re.compile(r"(?i)https?://(?!\$\{\w+\}(?::\$\{\w+\})?@)[^\s/?#]*@")
 # Unquoted values are only unambiguous in config files; in Python they would match code.
 CONFIG_SUFFIXES: frozenset[str] = frozenset({".yml", ".yaml", ".toml"})
+# Linear time: the indent/dash prefix has one viable end, and the key is looked up once from there.
 UNQUOTED_SECRET = re.compile(
-    r"(?im)^[ \t-]*[\w.-]*(api[_-]?key|password|secret|token)[\w.-]*[ \t]*[:=][ \t]*"
-    r"(?![$<{\[\"'])[^\s#\"']{12,}"
+    r"(?im)^[ \t-]*(?![ \t-])(?=[\w.-]*?(?:api[_-]?key|password|secret|token))[\w.-]+"
+    r"[ \t]*[:=][ \t]*(?![$<{\[\"'])[^\s#\"']{12,}"
 )
 LINK = re.compile(r"\]\(\s*<?([^)\s>]+)")
 FENCE = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
-SESSION_LINK = re.compile(r"claude\.ai/code/session_[0-9A-Za-z]+")
+SESSION_LINK = re.compile(r"(?i)claude\.ai/code/session_[0-9a-z]+")
+# Bare ID (D-011): a long token containing a digit, so names such as session_state pass.
+SESSION_ID = re.compile(r"(?i)(?:session|cse)_(?=[a-z]*[0-9])[0-9a-z]{16,}")
 # Published before D-011; history is not rewritten. Never extend without an Owner ruling.
 KNOWN_LINK_COMMITS: frozenset[str] = frozenset(
     {
@@ -78,13 +88,17 @@ def tracked_files(root: Path) -> list[Path]:
     return [root / name for name in out.decode("utf-8", "surrogateescape").split("\0") if name]
 
 
+def has_session_reference(text: str) -> bool:
+    return bool(SESSION_LINK.search(text) or SESSION_ID.search(text))
+
+
 def scan_messages(log: str) -> list[str]:
-    """Scan `git log -z --format=%H%n%B` output for session links."""
+    """Scan `git log -z --format=%H%n%B` output for session links and IDs."""
     errors: list[str] = []
     for record in filter(None, log.split("\0")):
         sha, _, message = record.partition("\n")
-        if sha not in KNOWN_LINK_COMMITS and SESSION_LINK.search(message):
-            errors.append(f"commit {sha[:7]}: session link in message")
+        if sha not in KNOWN_LINK_COMMITS and has_session_reference(message):
+            errors.append(f"commit {sha[:7]}: session link or ID in message")
     return errors
 
 
@@ -133,8 +147,10 @@ def check_file(root: Path, path: Path) -> list[str]:
     errors = [f"{rel}: possible secret" for p in SECRET_PATTERNS if p.search(text)]
     if path.suffix.lower() in CONFIG_SUFFIXES and UNQUOTED_SECRET.search(text):
         errors.append(f"{rel}: possible secret")
-    if SESSION_LINK.search(text):
-        errors.append(f"{rel}: session link")
+    if rel in DEPENDENCY_FILES and DEPENDENCY_USERINFO.search(text):
+        errors.append(f"{rel}: credentials in dependency URL")
+    if has_session_reference(text):
+        errors.append(f"{rel}: session link or ID")
     limit = LINE_LIMITS.get(rel)
     lines = len(text.splitlines())
     if limit is not None and lines > limit:

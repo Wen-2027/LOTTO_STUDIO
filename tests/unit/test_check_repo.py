@@ -1,12 +1,20 @@
-"""Negative tests for the repository gate. All inputs are abstract test values."""
+"""Tests for the repository gate and CI setup. All inputs are abstract test values."""
 from __future__ import annotations
 
+import io
+import re
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from contextlib import redirect_stdout
+from importlib import metadata
 from pathlib import Path
+from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
 import check_repo  # noqa: E402
 
 
@@ -45,6 +53,86 @@ class GateTest(unittest.TestCase):
             with self.subTest(rel=rel):
                 self.assertEqual(self.check(rel, body.encode()), [])
 
+    def test_unquoted_prefixes_still_match(self) -> None:
+        value = "e" * 20
+        for prefix in ("", "  ", "- ", "  - ", "- - ", "-", "--- ", "\t-\t", "x.y-", "tokenizer."):
+            with self.subTest(prefix=prefix):
+                self.assertTrue(self.check("p.yml", (prefix + "pass" + "word: " + value).encode()))
+        self.assertEqual(self.check("ok.yml", ("- - name: " + value).encode()), [])
+
+    def test_long_lines_are_checked_in_linear_time(self) -> None:
+        for name, body in (("dashes", "-" * 40_000), ("spaced", "- " * 20_000),
+                           ("keywords", "tok" "en" * 8_000), ("indent", " " * 40_000)):
+            with self.subTest(name=name):
+                start = time.perf_counter()
+                self.assertEqual(self.check("long.yml", body.encode()), [])
+                self.assertLess(time.perf_counter() - start, 5.0)
+
+    def test_url_credentials(self) -> None:
+        value = "f" * 16
+        bad = (("u.md", "https://user:" + value + "@h.example/x"),
+               ("u.py", 'DSN = "redis://:' + value + '@h.example:6379"'),
+               ("u.yml", "url: postgres://admin:p" + "w@h.example/db"),
+               ("requirements.txt", "--extra-index-url https://user:" + value + "@h.example/simple"),
+               ("requirements.txt", "pkg @ git+https://" + value + "@h.example/o/r.git"),
+               ("requirements.txt", "--index-url HTTPS://user:$" + value + "@h.example/simple"),
+               ("uv.lock", 'url = "https://' + value + '@h.example/a.whl"'),
+               ("packages.txt", "http://" + value + "@h.example"))
+        for rel, body in bad:
+            with self.subTest(bad=body[:24], rel=rel):
+                self.assertTrue(self.check(rel, body.encode()))
+        good = (("u.md", "https://user:<password>@h.example https://user:${PASSWORD}@h.example"),
+                ("u.py", 'URL = f"https://{user}:{password}@h.example"'),
+                ("u.md", "https://h.example:8080/a@b mailto:a@h.example git@h.example:o/r.git"),
+                ("requirements.txt", "--index-url https://${PIP_USER}:${PIP_PASS}@h.example/simple"),
+                ("requirements.txt", "--index-url https://${PIP_TOKEN}@h.example/simple"),
+                ("requirements.txt", "pkg @ git+https://h.example/o/r.git@v1.0"),
+                ("requirements.txt", "pkg @ git+ssh://git@h.example/o/r.git"))
+        for rel, body in good:
+            with self.subTest(good=body[:40]):
+                self.assertEqual(self.check(rel, body.encode()), [])
+
+    def test_bare_session_id_and_case_variants(self) -> None:
+        token = "01Ab" * 6
+        bad = ("session_" + token, "SESSION_" + token.upper(), "Session_" + token,
+               "cse_" + token, "see%2Fsession_" + token,
+               "https://Claude.AI/Code/" + "Session_" + "0" * 12,
+               "HTTPS://CLAUDE.AI/CODE/" + "SESSION_" + token)
+        for sample in bad:
+            with self.subTest(bad=sample[:20]):
+                self.assertTrue(self.check("i.md", sample.encode()))
+                self.assertTrue(check_repo.scan_messages("a" * 40 + "\nmsg " + sample + "\0"))
+        good = ("st.session_state", "session_statistics_handler", "session_" + "a" * 24,
+                "session_" + "1" * 8, "https://claude.ai/code", "session_01XXXX")
+        for sample in good:
+            with self.subTest(good=sample):
+                self.assertEqual(self.check("i.md", sample.encode()), [])
+                self.assertEqual(check_repo.scan_messages("a" * 40 + "\n" + sample + "\0"), [])
+
+    def test_commit_history_is_scanned_below_head(self) -> None:
+        bad = "session_" + "01Ab" * 6
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args: str) -> None:
+                subprocess.run(
+                    ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                     "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
+                    cwd=tmp, check=True, capture_output=True, timeout=60)
+
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "clean root")
+            self.assertEqual(check_repo.scan_messages(check_repo.commit_log(Path(tmp))), [])
+            git("commit", "-q", "--allow-empty", "-m", "subject", "-m", "body " + bad)
+            git("commit", "-q", "--allow-empty", "-m", "clean head")
+            errors = check_repo.scan_messages(check_repo.commit_log(Path(tmp)))
+            self.assertEqual(len(errors), 1)
+
+    def test_main_reports_commit_messages(self) -> None:
+        log = "a" * 40 + "\nsession_" + "01Ab" * 6 + "\0"
+        out = io.StringIO()
+        with mock.patch.object(check_repo, "commit_log", return_value=log), redirect_stdout(out):
+            self.assertEqual(check_repo.main(), 1)
+        self.assertIn("commit aaaaaaa: session link or ID in message", out.getvalue())
+
     def test_quoted_key_and_session_link(self) -> None:
         self.assertTrue(self.check("k.md", ('{"api_' + 'key": "' + "d" * 32 + '"}').encode()))
         link = "https://claude.ai/code/" + "session_" + "0" * 12
@@ -74,6 +162,62 @@ class GateTest(unittest.TestCase):
         self.assertTrue(self.check("big.md", b"x" * 200_001))
         self.assertTrue(self.check("bin.md", b"\xff\xfe"))
         self.assertEqual(self.check("empty.md", b""), [])
+
+
+class CiWorkflowTest(unittest.TestCase):
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+    def test_checkout_keeps_full_history_of_the_reviewed_head(self) -> None:
+        # A shallow checkout would hide older commit messages from scan_messages.
+        step = re.search(r"- uses: actions/checkout@.*?(?=\n {6}- |\Z)", self.text, re.DOTALL)
+        self.assertIsNotNone(step)
+        for line in ("fetch-depth: 0", "persist-credentials: false",
+                     "ref: ${{ github.event.pull_request.head.sha || github.sha }}"):
+            with self.subTest(line=line):
+                self.assertRegex(step.group(0), r"(?m)^ +" + re.escape(line) + "$")
+
+    def test_actions_are_pinned_to_full_commit_sha(self) -> None:
+        uses = re.findall(r"uses:\s*(\S+)", self.text)
+        self.assertTrue(uses)
+        for action in uses:
+            with self.subTest(action=action):
+                self.assertRegex(action, r"@[0-9a-f]{40}$")
+
+
+class LockTest(unittest.TestCase):
+    lines = [
+        line for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+        if line and not line.startswith("#")
+    ]
+
+    def test_every_requirement_is_an_exact_pin(self) -> None:
+        for line in self.lines:
+            with self.subTest(line=line):
+                self.assertRegex(line, r"^[A-Za-z0-9._-]+==[0-9][0-9A-Za-z.+]*( ; .+)?$")
+
+    def test_lock_covers_installed_dependency_closure(self) -> None:
+        try:
+            from packaging.requirements import Requirement
+            from packaging.utils import canonicalize_name
+        except ImportError:
+            self.skipTest("requirements.txt is not installed")
+        pins = {canonicalize_name(r.name): r for r in map(Requirement, self.lines)}
+        todo = [(name, frozenset()) for name in ("numpy", "pandas", "streamlit")]
+        seen = set()
+        while todo:
+            name, extras = todo.pop()
+            if (name, extras) in seen:
+                continue
+            seen.add((name, extras))
+            self.assertIn(name, pins)
+            try:
+                dist = metadata.distribution(name)
+            except metadata.PackageNotFoundError:
+                self.skipTest(f"{name} is not installed")
+            self.assertTrue(pins[name].specifier.contains(dist.version), f"{name} {dist.version}")
+            for req in map(Requirement, dist.requires or []):
+                if req.marker is None or any(req.marker.evaluate({"extra": e}) for e in {"", *extras}):
+                    todo.append((canonicalize_name(req.name), frozenset(req.extras)))
 
 
 if __name__ == "__main__":
