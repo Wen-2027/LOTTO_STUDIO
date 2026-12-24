@@ -59,7 +59,11 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 匯入流程：索引解析與主機分類 → 取得授權主機的開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`；CLI 尚無下載連結檔的指令，`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（內容衝突即中止）→ 存原始檔雜湊清單與正規檔。
 
-更新排程候選：GitHub Actions（公開庫標準 runner 免費）；排程只跑預設分支（目前 `main`），公開庫 60 天無活動停用，高負載可能延遲或丟棄。以下僅搜尋摘要：`GITHUB_TOKEN` 的 push 不觸發其他 workflow。權利未確認前不建排程。
+更新排程候選：GitHub Actions。權利未確認前不建排程。以下出自 GitHub 官方文件原始碼（L-A08 於 2026-12-24 實讀）：
+- 公開庫標準 runner 免費（[billing](https://github.com/github/docs/blob/4810584f/content/billing/concepts/product-billing/github-actions.md)）。
+- 排程只跑預設分支（目前 `main`）；公開庫 60 天無活動自動停用（[events](https://github.com/github/docs/blob/4810584f/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md)）。
+- 高負載時可能延遲或丟棄（[schedule-delay](https://github.com/github/docs/blob/4810584f/data/reusables/actions/schedule-delay.md)）。
+- `GITHUB_TOKEN` 產生的事件原則上不觸發其他 workflow，有例外（[do-not-trigger](https://github.com/github/docs/blob/4810584f/data/reusables/actions/actions-do-not-trigger-workflows.md)）。
 
 ## 5. 未驗證
 - 部署：Streamlit 服務條款、樂透內容適用性、`next` 預覽 APP、喚醒耗時、手機實機表現、stlite 相容性。
