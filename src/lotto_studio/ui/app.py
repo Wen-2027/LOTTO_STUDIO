@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from . import pages, selection, upload_guard
+from . import pages, selection
 from .texts import FOOTER
 
 PAGES = {
@@ -23,7 +23,6 @@ def keep_widget_values() -> None:
 
 
 def main() -> None:
-    upload_guard.install()
     st.set_page_config(page_title="LOTTO STUDIO", layout="centered")
     keep_widget_values()
     st.title("LOTTO STUDIO")
