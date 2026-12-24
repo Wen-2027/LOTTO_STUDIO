@@ -43,10 +43,14 @@ def _header_width(raw: bytes) -> int:
     rows silently become an index and every column shifts.
     """
     rows = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""))
-    width = len(next(rows, []))
+    header = next(rows, [])
+    width = len(header)
+    blank = [i for i, name in enumerate(header) if not name.strip()]
     for number, row in enumerate(rows, start=2):
         if any(cell.strip() for cell in row[width:]):
             raise DataError(f"line {number}: values beyond the {width} header columns")
+        if any(i < len(row) and row[i].strip() for i in blank):
+            raise DataError(f"line {number}: value under a blank header column")
     return width
 
 
@@ -106,9 +110,13 @@ def normalise(
     out = pd.DataFrame(index=frame.index)
     out["game"] = pd.Series(game, index=frame.index, dtype="string")
     period = frame[mapping["period"]].astype("string").str.strip()
-    # 民國 96～99 年官方檔的期別為 8 碼（年 2 碼），補成 YYY + 6 碼序號。
-    out["period"] = period.mask(period.str.fullmatch(r"\d{8}", na=False), "0" + period)
     dates = _dates(frame[mapping["draw_date"]], date_format)
+    # 民國 96～99 年官方檔的期別為 8 碼（年 2 碼），補成 YYY + 6 碼序號。僅限年份與開獎日
+    # 相符者；其他 8 碼（例如缺一碼的壞資料）一律拒收。
+    short = period.str.fullmatch(r"\d{8}", na=False)
+    year_of_draw = (dates.dt.year - 1911).astype("Int64").astype("string")
+    official = short & (period.str[:2] == year_of_draw).fillna(False) & period.str.match(r"9[6-9]", na=False)
+    out["period"] = period.mask(official, "0" + period)
     main = pd.concat([_integers(frame[mapping[m]]) for m in MAIN], axis=1, keys=MAIN)
     extra_text = frame[mapping["extra"]].astype("string").str.strip().fillna("")
     extra = _integers(extra_text)
@@ -116,6 +124,7 @@ def normalise(
     values = np.sort(main.fillna(0).to_numpy(dtype=np.int64), axis=1)
     problems = {
         "period empty": out["period"].fillna("") == "",
+        "period is 8 digits but not an official 96-99 period": short & ~official,
         "period duplicated": out["period"].duplicated(keep=False),
         "date invalid": dates.isna(),
         "date in the future": dates > pd.Timestamp(date.today()),

@@ -50,6 +50,17 @@ class PaddedRowTest(unittest.TestCase):
         out = normalise(table("113000001,2024/01/02,1,2,3,4,5,6,7"))
         self.assertEqual(out["period"].tolist(), ["113000001"])
 
+    def test_other_eight_digit_periods_are_rejected(self) -> None:
+        for period, day in (("11300001", "2024/01/02"),   # a digit missing
+                            ("96000001", "2008/01/02"),   # year does not match the date
+                            ("95000001", "2006/01/02")):  # outside 96-99
+            with self.subTest(period=period), self.assertRaisesRegex(draws.DataError, "8 digits"):
+                normalise(table(f"{period},{day},1,2,3,4,5,6,7"))
+
+    def test_value_under_a_blank_header_is_rejected(self) -> None:
+        with self.assertRaisesRegex(draws.DataError, "blank header"):
+            draws.read_csv(table("100000001,2011/01/01,1,2,3,4,5,6,7,9"))
+
     def test_header_only_and_empty_files(self) -> None:
         self.assertTrue(draws.read_csv(table()).empty)
         with self.assertRaises(draws.DataError):
