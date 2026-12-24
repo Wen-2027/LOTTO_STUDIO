@@ -411,6 +411,28 @@ class RefineCapTest(SolvingCase):
         self.assertEqual((first[0].status.value, len(first[0].tickets)), ("PARTIAL", 5))
 
 
+class RefineSpeedTest(SolvingCase):
+    """What refinement returns is set by node shares, not by how fast the machine is."""
+
+    def test_no_relaxation_is_checked_however_slow_the_machine(self) -> None:
+        payload = {"game": "P", "m": 6,
+                   "conditions": {"S02": {"locked": True, "params": {"range": [5, 5]}}}}
+        with mock.patch.object(api, "REFINE_TIME_LIMIT_S", 0.0):   # guard already over
+            response = self.check_partial(payload, 3)
+        self.assertEqual(response.relaxation_log, [])
+        self.assertNotIn(api.EARLIER_STAGE_UNCHECKED, response.shortfall_reason)
+
+    def test_an_undecided_stage_is_given_up_at_the_largest_share(self) -> None:
+        payload = LeastRelaxedStageTest.PARTWAY
+        with mock.patch.object(api, "STAGE_NODE_SLICE", 1), \
+                mock.patch.object(api, "STAGE_MAX_SLICE", 1):    # three tickets need 3 nodes
+            response = self.check_partial(payload, 3)
+        self.assertIsNone(response.diagnostics.limit_hit)
+        self.assertIn(api.EARLIER_STAGE_UNCHECKED, response.shortfall_reason)
+        self.assertNotIn("stopped by", response.shortfall_reason)
+        self.assertGreater(len(response.relaxation_log), 3)    # 3 is the least, see above
+
+
 class StepAsideTest(unittest.TestCase):
     """A long search gives up the process lock so that other requests are served."""
 
