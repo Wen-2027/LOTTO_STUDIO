@@ -7,7 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from lotto_studio.ui.prize import draw_problem, match  # noqa: E402
+from lotto_studio.ui.prize import (NOT_WON, TIER_UNVERIFIED, draw_problem, match,  # noqa: E402
+                                   read_period, tier_labels, unverified_reason)
 
 DRAW = [1, 2, 3, 4, 5, 6]
 
@@ -38,6 +39,45 @@ class PrizeTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     match(game, [], main, extra)
         self.assertIsNone(draw_problem("P", DRAW, 6))
+
+
+class TierTest(unittest.TestCase):
+    """Period numbers only select a rule table; no draw results are involved."""
+
+    def test_period_format(self) -> None:
+        self.assertEqual(read_period(""), (None, None))
+        self.assertEqual(read_period("   "), (None, None))
+        self.assertEqual(read_period(" 112000001 "), ("112000001", None))
+        for text in ("11200001", "1120000011", "112000000", "112-00001", "abcdefghi",
+                     "１１２００００００１", "-12000001", "1.2e8"):
+            with self.subTest(text=text):
+                period, problem = read_period(text)
+                self.assertIsNone(period)
+                self.assertIn("格式不正確", problem)
+
+    def test_verified_periods_name_the_tier(self) -> None:
+        hits, bonus = [6, 5, 3, 2, 2, 0], [False, True, False, True, False, False]
+        self.assertEqual(tier_labels("L", "112000001", hits, bonus),
+                         ["頭獎", "貳獎", "普獎", "柒獎", NOT_WON, NOT_WON])
+        # the older table has no tier for two numbers plus the special number
+        self.assertEqual(tier_labels("L", "100000001", [2], [True]), [NOT_WON])
+        self.assertEqual(tier_labels("P", "112000001", [6, 3, 1, 1], [True, False, True, False]),
+                         ["頭獎", "玖獎", "普獎", NOT_WON])
+
+    def test_boundaries_and_unverified_reasons(self) -> None:
+        for game, period in (("L", "096000001"), ("L", "112000116"), ("P", "097000001"),
+                             ("P", "112000104")):
+            self.assertIsNone(unverified_reason(game, period), period)
+        for game, period, word in (("L", "112000117", "晚於"), ("P", "112000105", "晚於"),
+                                   ("L", "113000001", "113 年起"), ("P", "115000001", "113 年起"),
+                                   ("L", "095000001", "早於"), ("P", "096000001", "早於"),
+                                   ("L", "", "未輸入"), ("L", "112", "格式不正確")):
+            with self.subTest(game=game, period=period):
+                self.assertIn(word, unverified_reason(game, period))
+                self.assertEqual(tier_labels(game, period, [6], [True]), [TIER_UNVERIFIED])
+
+    def test_no_tickets(self) -> None:
+        self.assertEqual(tier_labels("L", "112000001", [], []), [])
 
 
 if __name__ == "__main__":

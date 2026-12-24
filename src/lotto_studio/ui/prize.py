@@ -1,19 +1,61 @@
 """Compare the user's tickets with a draw the user typed in. No Streamlit, no data access.
 
-Only hit counts are reported: the tier rules are NOT VERIFIED (SPEC 4).
+Tier names are given only when the typed period has a verified prize table (SPEC 4.2);
+otherwise the hit counts stand alone. The period is never guessed.
 """
 from __future__ import annotations
 
+import re
 from typing import Sequence
 
 import numpy as np
 
 from ..domain.games import GAMES, PICK
+from ..domain.prizes import NO_PRIZE, TABLES, grade, prize_table, tier_name
 from .records import Record
 
 # name of the drawn number that is not part of the first zone
 EXTRA_NAMES = {"L": "特別號", "P": "第二區"}
 TIER_UNVERIFIED = "獎級規則尚未驗證"
+NOT_WON = "未中獎"
+PERIOD_FORMAT = "9 位半形數字：民國年 3 碼＋當年序號 6 碼"
+_PERIOD = re.compile(r"[0-9]{3}(?!000000)[0-9]{6}")
+
+
+def read_period(text: str) -> tuple[str | None, str | None]:
+    """(period, None), (None, None) when left empty, or (None, what is wrong)."""
+    text = text.strip()
+    if not text:
+        return None, None
+    if not _PERIOD.fullmatch(text):
+        return None, f"期別格式不正確，需要 {PERIOD_FORMAT}（序號不可全為 0）。"
+    return text, None
+
+
+def unverified_reason(game: str, text: str) -> str | None:
+    """Why no tier can be named for this input; None when a verified table covers it."""
+    period, problem = read_period(text)
+    if period is None:
+        return "期別格式不正確。" if problem else "未輸入開獎期別，無法判斷適用哪一版獎級表。"
+    if prize_table(game, period) is not None:
+        return None
+    covered = [t for t in TABLES if t.game == game]
+    first, last = covered[0].first_period, covered[-1].last_period
+    if int(period) < int(first):
+        return f"期別 {period} 早於已核實範圍（{first}～{last}），該期間的獎級表未核實。"
+    reason = f"期別 {period} 晚於已核實範圍（{first}～{last}）"
+    return reason + ("；113 年起的獎級表尚未核實。" if int(period[:3]) >= 113 else "，該期間的獎級表未核實。")
+
+
+def tier_labels(game: str, text: str, hits: Sequence[int], bonus: Sequence[bool]) -> list[str]:
+    """One label per ticket: tier name, not won, or unverified."""
+    if unverified_reason(game, text) is not None:
+        return [TIER_UNVERIFIED] * len(hits)
+    period = text.strip()
+    ranks = grade(game, period, np.asarray(hits, dtype=np.int8), np.asarray(bonus, dtype=bool))
+    names = {r: NOT_WON if r == NO_PRIZE else tier_name(game, period, r)
+             for r in np.unique(ranks).tolist()}
+    return [names[r] for r in ranks.tolist()]
 
 
 def draw_problem(game: str, main: Sequence[int], extra: int | None) -> str | None:
