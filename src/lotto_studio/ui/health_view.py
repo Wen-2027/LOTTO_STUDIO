@@ -7,6 +7,8 @@ import streamlit as st
 
 from ..domain.games import GAMES
 from . import local_data
+from .attribution import (DATASET_NAME, DATASET_URL, LICENCE_NAME, LICENCE_URL, PROVIDER,
+                          VERIFIED_ON)
 from .main_stats_view import data_problem
 from .texts import GAME_NAMES
 from .widgets import init
@@ -20,15 +22,6 @@ STATUS_TEXT = {
     "CONFLICT": "來源不一致或日期順序異常；相關期別不納入可用集合。",
     "BLOCKED": "有期別未能通過來源與使用權利檢查。",
 }
-
-# SPEC 8.4 attribution; title and licence read from the data.gov.tw metadata of dataset 72921
-PROVIDER = "財政部國庫署"
-DATASET_NAME = "公益彩券開獎號碼及各獎項彩金相關資料"
-DATASET_URL = "https://data.gov.tw/dataset/72921"
-LICENCE_NAME = "政府資料開放授權條款第1版"
-LICENCE_URL = "https://data.gov.tw/license"
-VERIFIED_ON = "2026-12-24"
-
 
 def _listing(title: str, column: str, values: Sequence[str]) -> None:
     st.markdown(f"**{title}：{len(values):,} 筆**")

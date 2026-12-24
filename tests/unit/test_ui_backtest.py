@@ -13,6 +13,7 @@ from streamlit.testing.v1 import AppTest
 import test_ui_local_data as fixtures
 from test_ui_stats_page import PageBase
 from lotto_studio.backtest import EngineStrategy, walk_forward
+from lotto_studio.domain.models import Ticket
 from lotto_studio.ui import backtest_view, local_data
 from lotto_studio.ui.texts import NOT_ENABLED
 
@@ -125,6 +126,35 @@ class BacktestPageTest(PageBase):
         outcome = self.outcome(app)
         self.assertEqual((outcome["requested"], outcome["judged"]), (100, 1))
         self.assertTrue(any("只完成" in w.value for w in app.warning))
+
+    def test_peeking_strategy_is_flagged_with_many_compared_settings(self) -> None:
+        # period ids inside a verified tier table, so the tier checks are counted too
+        fixtures.write(self.root, fixtures.abstract_frame(list(range(1, 21)), year=112))
+        segment = local_data.load(str(self.root), "L").draws
+        answers = {d.period: d for d in segment}
+
+        def peek(past: tuple, period: str) -> list:  # reads the answer on purpose
+            drawn = list(answers[period].main)
+            rest = [n for n in range(1, 50) if n not in drawn]
+            groups = [drawn] + [rest[i:i + 6] for i in range(0, 24, 6)]
+            return [Ticket(tuple(sorted(g)), None) for g in groups]
+
+        result = walk_forward("L", segment, peek, warmup=5, stop=20)
+        for configurations in (1, 5, 40):
+            with self.subTest(configurations=configurations):
+                data = backtest_view.assess(result, {"game": "L", "m": 5}, configurations,
+                                            seed=1, h4=True, h6=True)
+                level = data["alpha"] / data["tests_counted"]
+                check = data["checks"][0]
+                self.assertTrue(check["significant"], check)
+                self.assertTrue(backtest_view.decidable(check, data["simulation"]["runs"], level))
+
+    def test_too_few_runs_is_not_reported_as_within_chance(self) -> None:
+        check = {"method": "simulation"}
+        self.assertFalse(backtest_view.decidable(check, 1_000, 0.05 / 26))
+        self.assertTrue(backtest_view.decidable({"method": "binomial"}, 1_000, 1e-9))
+        self.assertEqual(backtest_view.simulation_runs(1), backtest_view.MIN_RUNS)
+        self.assertEqual(backtest_view.simulation_runs(10**9), backtest_view.MAX_RUNS)
 
     def test_nothing_without_usable_data(self) -> None:
         fixtures.write(self.root, b"broken")

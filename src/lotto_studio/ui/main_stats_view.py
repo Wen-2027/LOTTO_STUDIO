@@ -13,6 +13,7 @@ from ..domain.games import GAMES, PICK
 from ..stats import MainStats, main_statistics
 from ..stats.main import ZONE_STARTS
 from . import local_data
+from .attribution import attribution_line
 from .texts import GAME_NAMES, NO_DATA, NOT_ENABLED
 from .widgets import init
 
@@ -103,6 +104,7 @@ def _show(data: local_data.LocalData, game: str) -> None:
     _shape(stats, n)
     _pairs(stats, n)
     _uniformity(stats)
+    attribution_line(game)
 
 
 def render() -> None:
