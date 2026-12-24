@@ -213,7 +213,7 @@ params 鍵名（區間一律為 [lo,hi] 兩整數陣列）：
 
 證明 3、4 成立時不窮舉。H4 關閉時任意相異組合即為解，不需回溯；0<\|F\|<target 時至多取得 \|F\| 注。
 
-重現性：RNG 固定為 NumPy PCG64；`rng_version` 為 `numpy-<NumPy 版本>/PCG64/engine-3`，重現性以同一 `rng_version` 為範圍。以 node_limit 決定搜尋終點：未觸及 time_limit_ms 時，相同輸入、種子、`rng_version` 結果相同；觸及時結果依執行速度而定，回 `PARTIAL` 或 `UNKNOWN`。
+重現性：RNG 固定為 NumPy PCG64；`rng_version` 為 `numpy-<NumPy 版本>/PCG64/engine-3`，重現性以同一 `rng_version` 為範圍。以 node_limit 決定搜尋終點：未觸及 time_limit_ms 時，相同輸入、種子、`rng_version` 結果相同；觸及時結果依執行速度而定，回 `PARTIAL` 或 `UNKNOWN`。放寬精修另有 3 秒牆鐘上限（5.5）：觸及時回傳的放寬步數亦可能隨速度而異，結果帶未確認標記。
 
 ### 5.3 模式與放寬〔Q2、Q3〕
 - **自動放寬（預設）**：僅在**已證明**目標注數無解時放寬；逾時或節點用盡**絕不**觸發放寬。
