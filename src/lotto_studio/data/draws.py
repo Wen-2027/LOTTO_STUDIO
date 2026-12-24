@@ -191,20 +191,33 @@ def missing_periods(periods: pd.Series, first_period: str | None = None) -> list
 def health(
     frame: pd.DataFrame, today: date | None = None, first_period: str | None = None
 ) -> dict[str, object]:
-    """Summary for one game. CONFLICT is raised by merge; BLOCKED is a rights state."""
+    """Summary for one game. CONFLICT is raised by merge; BLOCKED is a rights state.
+
+    A single source cannot show that draws are missing after the last row of a
+    year, so every earlier year is listed in ``unverified_year_ends`` and the
+    status carries GAP_UNVERIFIED. Comparing with a second source (not
+    implemented) is needed to clear it. For the latest year only STALE applies,
+    so a draw missing for up to STALE_DAYS days is not noticed.
+    """
     if frame.empty:
-        return {"rows": 0, "earliest": None, "latest": None, "status": [], "missing": None}
+        return {"rows": 0, "earliest": None, "latest": None, "status": [], "missing": None,
+                "unverified_year_ends": None}
     today = today or datetime.now(timezone.utc).date()
     latest = date.fromisoformat(frame["draw_date"].max())
     gaps = missing_periods(frame["period"], first_period)
     status = (["STALE"] if (today - latest).days > STALE_DAYS else []) + (["GAP"] if gaps else [])
-    if gaps is None or first_period is None:
+    year_ends = None
+    if gaps is not None:
+        years = np.unique(frame["period"].astype("int64").to_numpy() // 1_000_000)
+        year_ends = [int(y) for y in years[:-1]]
+    if gaps is None or first_period is None or year_ends:
         status.append("GAP_UNVERIFIED")
     return {
         "rows": len(frame),
         "earliest": frame["draw_date"].min(),
         "latest": latest.isoformat(),
         "missing": gaps,
+        "unverified_year_ends": year_ends,
         "missing_extra": int(frame["extra"].isna().sum()),
         "status": status or ["OK"],
     }

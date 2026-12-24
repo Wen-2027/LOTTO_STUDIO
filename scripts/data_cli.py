@@ -7,6 +7,9 @@
                              validate and merge one authorised draw file
 
 The same ``import`` command does the first load and every incremental update.
+--data-dir may be outside the repository or under its git-ignored data/ only.
+Year-end completeness cannot be checked from one source: earlier years are
+reported as unverified_year_ends (GAP_UNVERIFIED).
 Exit codes: 0 ok, 1 failed, 2 access denied (do not retry).
 """
 from __future__ import annotations
@@ -22,6 +25,14 @@ sys.path.insert(0, str(ROOT / "src"))
 from lotto_studio.data.fetch import (  # noqa: E402
     INDEX_URL, METADATA_URL, AccessDenied, FetchError, Fetcher)
 from lotto_studio.data.store import now_utc, save_raw, write_atomic  # noqa: E402
+
+
+def check_data_dir(path: Path, root: Path = ROOT) -> Path:
+    """Resolve ``path`` (symlinks included); inside the repository only data/ is allowed."""
+    repo, target = root.resolve(), path.resolve()
+    if target.is_relative_to(repo) and not target.is_relative_to(repo / "data"):
+        raise ValueError(f"--data-dir inside the repository must be under data/: {target}")
+    return target
 
 
 def probe() -> int:
@@ -85,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "probe":
             return probe()
+        args.data_dir = check_data_dir(args.data_dir)  # before any network or write
         return index(args) if args.command == "index" else import_draws(args)
     except AccessDenied as exc:
         print(f"DENIED: {exc}", file=sys.stderr)
