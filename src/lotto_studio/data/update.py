@@ -7,8 +7,9 @@ caller supplies an import plan; there is no default column mapping::
      "games": {"L": {"member": "<glob>", "mapping": {...}, "first_period": "..."}}}
 
 ``first_period`` is optional. Re-running is safe: stored years are not fetched
-again (except the latest one and years with detectable gaps), and a ZIP member
-already imported is skipped.
+again (except the latest one and years with detectable gaps). Every stored ZIP is
+imported on every run: the merge is idempotent, and the data itself is then the
+only record of what was imported, so deleted observations come back.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from .download import SOURCE_ID, download_years, read_recorded
 from .fetch import PLATFORM_INDEX_URL, AccessDenied, Fetcher
 from .index import parse_index
 from .schedule import CALENDARS
-from .store import now_utc, save_raw, write_atomic
+from .store import now_utc, recorded, save_raw, write_atomic
 
 
 @dataclass(frozen=True)
@@ -46,9 +47,13 @@ def load_plan(raw: bytes) -> dict[str, GamePlan]:
         raise ValueError(f"unreadable import plan: {exc!r}") from exc
     valid = bool(plan) and all(
         game in draws.GAMES and isinstance(p.member, str) and isinstance(p.date_format, str)
-        and isinstance(p.mapping, dict) for game, p in plan.items())
+        and isinstance(p.mapping, dict)
+        and all(isinstance(column, str) for column in p.mapping.values())
+        and (p.first_period is None or isinstance(p.first_period, str))
+        for game, p in plan.items())
     if not valid:
-        raise ValueError("import plan needs date_format and games L/P with member and mapping")
+        raise ValueError("import plan needs string date_format and games L/P with string "
+                         "member, mapping values and optional first_period")
     return plan
 
 
@@ -64,8 +69,11 @@ def parse_years(text: str) -> list[int]:
 def import_csv(
     data_dir: Path, game: str, raw: bytes, source_id: str, origin: str,
     mapping: dict[str, str], date_format: str, first_period: str | None,
-) -> dict[str, object]:
-    """Validate one file, add it to the observations, rebuild the derived files."""
+) -> tuple[dict[str, object], int]:
+    """Validate one file, add it to the observations, rebuild the derived files.
+
+    Returns the health report and the number of observations this file added.
+    """
     incoming = draws.normalise(draws.read_csv(raw), game, mapping, date_format,
                                source_id, now_utc())
     name = f"draws_{game}.csv"
@@ -74,11 +82,12 @@ def import_csv(
     observations = quality.union(existing, incoming)
     # May reject the arguments, so it runs before any write.
     resolved, report = quality.assess(observations, first_period=first_period)
-    save_raw(data_dir, raw, source_id, origin)
+    if not recorded(data_dir, raw, source_id, origin):
+        save_raw(data_dir, raw, source_id, origin)
     for folder, frame in (("observations", observations), ("quarantine", resolved.quarantine),
                           ("canonical", resolved.clean[list(draws.CANONICAL)])):
         write_atomic(data_dir / folder / name, frame.to_csv(index=False).encode("utf-8"))
-    return report
+    return report, len(observations) - (0 if existing is None else len(existing))
 
 
 def _observations(data_dir: Path, game: str):  # type: ignore[no-untyped-def]
@@ -105,15 +114,9 @@ def years_with_gaps(data_dir: Path, latest: int) -> set[int]:
     return found
 
 
-def _marker(sha256: str, member: str, game: str) -> str:
-    return json.dumps({"sha256": sha256, "member": member, "game": game}, ensure_ascii=False)
-
-
 def _import_archives(
     data_dir: Path, items: list[dict[str, str]], plan: dict[str, GamePlan]
 ) -> dict[str, object]:
-    done_file = data_dir / "imported.jsonl"
-    done = set(done_file.read_text("utf-8").splitlines()) if done_file.exists() else set()
     imported, missing, matched = [], [], 0
     for item in items:
         raw, source_id = read_recorded(data_dir, item["sha256"])
@@ -126,17 +129,11 @@ def _import_archives(
                 missing.append(f"{item['year']}:{game}")
                 continue
             matched += 1
-            marker = _marker(item["sha256"], names[0], game)
-            if marker in done:
-                continue
-            import_csv(data_dir, game, members[names[0]], source_id,
-                       f"{item['sha256']}!{names[0]}", entry.mapping, entry.date_format,
-                       entry.first_period)
-            # Written only after the data is stored, so a failed import is retried.
-            with done_file.open("a", encoding="utf-8") as out:
-                out.write(marker + "\n")
-            done.add(marker)
-            imported.append(f"{item['year']}:{game}")
+            _, added = import_csv(
+                data_dir, game, members[names[0]], source_id, f"{item['sha256']}!{names[0]}",
+                entry.mapping, entry.date_format, entry.first_period)
+            if added:
+                imported.append(f"{item['year']}:{game}")
     if not matched:
         raise ValueError("import plan matches no member of any archive")
     return {"imported": imported, "no_member": missing}
