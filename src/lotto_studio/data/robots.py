@@ -1,15 +1,17 @@
 """robots.txt matching per RFC 9309 (the standard library ignores ``*`` and ``$``).
 
 Longest matching pattern wins; Allow wins a tie. Anything that cannot be read
-with certainty raises RobotsError, which means: fetch nothing.
+with certainty raises RobotsError, which means: fetch nothing. The non-standard
+Crawl-delay is honoured and does not affect grouping.
 """
 from __future__ import annotations
 
+import math
 import re
 import urllib.parse
 
 # Widespread non-standard fields that never widen access.
-_IGNORED = frozenset({"sitemap", "crawl-delay", "host", "clean-param",
+_IGNORED = frozenset({"sitemap", "host", "clean-param",
                       "request-rate", "visit-time", "noindex"})
 _ESCAPE = re.compile(r"%([0-9A-Fa-f]{2})")
 _UNRESERVED = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
@@ -59,6 +61,7 @@ class Robots:
         token = agent.split("/")[0].strip().lower()
         groups: list[tuple[set[str], list[tuple[bool, str]]]] = []
         collecting_agents = False
+        delays: list[tuple[int, float]] = []  # (group index, seconds); -1: before any group
         for number, line in enumerate(text.splitlines(), 1):
             line = line.split("#", 1)[0].strip()
             if not line:
@@ -81,10 +84,20 @@ class Robots:
                 if not value.startswith(("/", "*")) or "$" in value[:-1]:
                     raise RobotsError(f"line {number}: unsupported pattern")
                 groups[-1][1].append((key == "allow", _normalise(value)))
+            elif key == "crawl-delay":
+                try:
+                    seconds = float(value)
+                except ValueError as exc:
+                    raise RobotsError(f"line {number}: bad crawl-delay") from exc
+                if not (math.isfinite(seconds) and seconds >= 0):
+                    raise RobotsError(f"line {number}: bad crawl-delay")
+                delays.append((len(groups) - 1, seconds))
             elif key not in _IGNORED:
                 raise RobotsError(f"line {number}: unknown field {key!r}")
-        chosen = [g for g in groups if token in g[0]] or [g for g in groups if "*" in g[0]]
-        self.rules = [rule for _, rules in chosen for rule in rules]
+        chosen = ([i for i, g in enumerate(groups) if token in g[0]]
+                  or [i for i, g in enumerate(groups) if "*" in g[0]])
+        self.rules = [rule for i in chosen for rule in groups[i][1]]
+        self.crawl_delay = max((s for i, s in delays if i < 0 or i in chosen), default=0.0)
 
     def can_fetch(self, url: str) -> bool:
         parts = urllib.parse.urlsplit(url)

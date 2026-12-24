@@ -17,6 +17,7 @@ import pandas as pd
 from .draws import CANONICAL, KEY, DataError, missing_periods
 
 STALE_DAYS = 7
+CLAIMED_ORIGIN_NOTE = "來源網址為宣稱值、非平台直接下載"
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ class Source:
     download_confirmed: bool = False  # Owner confirmation to fetch the files
     basis: str = ""  # evidence and scope of the two flags
     origin: str = ""  # ids with the same origin never corroborate each other
+    claimed_origin: bool = False  # handed over by hand, not downloaded by us
 
 
 # Unregistered source ids count as unofficial with no confirmed rights.
@@ -47,6 +49,7 @@ SOURCES: dict[str, Source] = {
     ),
     "tlc:72921-linked-zip:owner_supplied": Source(
         origin="tlc:72921",
+        claimed_origin=True,
         official=True,
         analysis_confirmed=True,
         redistribution_confirmed=False,
@@ -118,7 +121,7 @@ def union(existing: pd.DataFrame | None, incoming: pd.DataFrame) -> pd.DataFrame
 
 @dataclass(frozen=True)
 class Resolved:
-    clean: pd.DataFrame  # one row per period, plus source_count / eligible
+    clean: pd.DataFrame  # one row per period, plus source_count / eligible / claimed_only
     quarantine: pd.DataFrame  # every observation of a conflicting period
 
 
@@ -136,15 +139,20 @@ def resolve(observations: pd.DataFrame,
         lambda s: s in sources and sources[s].analysis_confirmed).astype(bool)
     # Only sources with confirmed rights count, both as evidence and as backup.
     origin = rest["source_id"].map(lambda s: (sources[s].origin if s in sources else "") or s)
+    observed_directly = rest["source_id"].map(
+        lambda s: s not in sources or not sources[s].claimed_origin).astype(bool)
     usable = pd.DataFrame({
         "period": keys[~conflict],
         "source": origin.where(rights),
         "official": official & rights,
-    }).groupby("period").agg(source_count=("source", "nunique"), official=("official", "any"))
+        "direct": observed_directly & rights,
+    }).groupby("period").agg(source_count=("source", "nunique"), official=("official", "any"),
+                             direct=("direct", "any"))
     clean = rest.drop_duplicates("period", keep="first").join(usable, on="period")
     clean["eligible"] = (clean["source_count"] >= 2) | clean["official"]
+    clean["claimed_only"] = clean["eligible"] & ~clean["direct"]
     return Resolved(
-        clean.drop(columns="official").sort_values("period", ignore_index=True),
+        clean.drop(columns=["official", "direct"]).sort_values("period", ignore_index=True),
         observations.loc[conflict, list(CANONICAL)].reset_index(drop=True))
 
 
@@ -224,8 +232,15 @@ def assess(
         "CONFLICT": not resolved.quarantine.empty or bool(errors),
         "BLOCKED": bool((~clean["eligible"]).any()),
     }
+    # Counted like verified_rows: only rows inside segments.
+    in_segment = pd.Series(False, index=clean.index)
+    for run in runs:
+        in_segment |= clean["period"].between(run["first_period"], run["last_period"])
+    claimed = int((in_segment & clean["claimed_only"]).sum())
     return resolved, {
         "rows": len(clean),
+        "owner_supplied_rows": claimed,
+        "notes": [CLAIMED_ORIGIN_NOTE] if claimed else [],
         "verified_rows": verified,
         "single_source_rows": int((clean["eligible"] & (clean["source_count"] == 1)).sum()),
         "earliest": clean["draw_date"].min() if not clean.empty else None,
