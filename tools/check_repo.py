@@ -6,6 +6,9 @@ history, and draw data pasted into an allowed text file is not detected.
 
 CHECKPOINT.md is the one task record (D-078): its counts are computed here, never typed.
 After changing a task: python3 tools/check_repo.py --write
+
+Before writing files, and once per clone so that git itself refuses a commit without a lease:
+python3 tools/check_repo.py --lease [T-NN] ; python3 tools/check_repo.py --install-hook
 """
 from __future__ import annotations
 
@@ -13,6 +16,7 @@ import json
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 LINE_LIMITS: dict[str, int] = {
@@ -95,6 +99,10 @@ TYPED_COUNT = re.compile(
     r"|完成率\D{0,6}\d|(?:已完成|待審|待辦|阻塞|有效|任務)\s*[:：]?\s*(?:共\s*)?\d+\s*[項個件號]|共\s*\d+\s*號")
 NOTHING: frozenset[str] = frozenset({"", "—", "-", "－", "無", "待定", "未定", "TBD"})
 MAX_LEASES = 3
+LEASE_EVENT = re.compile(r"\[(CLAIM|RELEASE)\][^\n]*?(T-\d{2,}) (?:gen=|g)(\d+)")
+LEASE_UNTIL = re.compile(r"until=(\d{4}-\d\d-\d\dT\d\d:\d\dZ)")
+TASK_BRANCH = re.compile(r"claude/t(\d{2,})-")
+HOOK = "#!/bin/sh\nexec python3 tools/check_repo.py --lease\n"
 MAX_BYTES = 200_000
 MAX_TOTAL_BYTES = 5_000_000
 
@@ -302,8 +310,75 @@ def write_stats(path: Path) -> None:
     path.write_text(re.sub(rf"(?m)^{STATS}.*$", lambda _: stats, text), encoding="utf-8")
 
 
+def lease_problem(task: str, comments: list[dict[str, object]], locks: set[str],
+                  now: datetime) -> str:
+    """Why `task` may not be worked on now; empty if its newest event is a valid CLAIM.
+
+    Only the owner's account counts: anyone can comment on a public repository."""
+    events = sorted((str(c["created_at"]), found[1], int(found[3]), str(c["body"]).split("\n")[0])
+                    for c in comments if c.get("author_association") == "OWNER"
+                    for found in [LEASE_EVENT.search(str(c["body"]).split("\n")[0])]
+                    if found and found[2] == task)
+    if not events:
+        return "no CLAIM found"
+    _, kind, generation, line = events[-1]
+    if kind != "CLAIM":
+        return f"g{generation} was released: take the next lock and CLAIM first"
+    until = LEASE_UNTIL.search(line)
+    if not until or datetime.strptime(until[1], "%Y-%m-%dT%H:%MZ") <= now:
+        return f"the CLAIM of g{generation} has expired or names no end"
+    if f"claude/lock-{task}-g{generation}" not in locks:
+        return f"g{generation} was claimed without its lock"
+    return ""
+
+
+def check_lease(root: Path, task: str = "") -> int:
+    """For the working copy: 0 only if its task is leased now. Needs gh and the network."""
+    def run(*command: str) -> str:
+        return subprocess.run(command, cwd=root, check=True, capture_output=True, timeout=60,
+                              encoding="utf-8").stdout
+    try:
+        branch = run("git", "rev-parse", "--abbrev-ref", "HEAD").strip()
+        found = TASK_BRANCH.match(branch)
+        task = task or (f"T-{found[1]}" if found else "")
+        if not TASK.fullmatch(task):
+            print(f"lease: {branch} names no task (claude/tNN-…)")
+            return 1
+        repo = re.search(r"[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?$",
+                         run("git", "remote", "get-url", "origin").strip())[1]
+        comments = [c for page in (1, 2, 3) for c in json.loads(run(
+            "gh", "api", f"repos/{repo}/issues/comments?sort=created&direction=desc"
+                         f"&per_page=100&page={page}"))]
+        locks = {line.split("refs/heads/")[-1] for line in run(
+            "git", "ls-remote", "origin", f"refs/heads/claude/lock-{task}-g*").splitlines()}
+        problem = lease_problem(task, comments, locks, datetime.now(timezone.utc).replace(tzinfo=None))
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        problem = f"cannot be confirmed ({type(error).__name__})"  # unknown is not a lease
+    print(f"lease: {task} {problem or 'held'}")
+    return 1 if problem else 0
+
+
+def install_hook(root: Path) -> int:
+    """A pre-commit hook for this clone and its worktrees. Another hook is never replaced."""
+    path = Path(subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-path",
+                                "hooks/pre-commit"], cwd=root, check=True, capture_output=True,
+                               timeout=60, encoding="utf-8").stdout.strip())
+    if path.exists() and path.read_text(encoding="utf-8") != HOOK:
+        print(f"{path}: another hook is there")
+        return 1
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(HOOK, encoding="utf-8")
+    path.chmod(0o755)
+    print(f"{path}: installed")
+    return 0
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
+    if sys.argv[1:2] == ["--lease"]:
+        return check_lease(root, *sys.argv[2:3])
+    if sys.argv[1:] == ["--install-hook"]:
+        return install_hook(root)
     if sys.argv[1:] == ["--write"]:
         write_stats(root / "CHECKPOINT.md")
     files = tracked_files(root)
