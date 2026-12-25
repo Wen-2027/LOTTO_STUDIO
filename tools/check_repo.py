@@ -36,7 +36,8 @@ REQUIRED: tuple[str, ...] = (
 # Allowlist: anything else needs a reviewed change here (CONSTITUTION 1, 5, 10).
 ALLOWED_SUFFIXES: frozenset[str] = frozenset({".md", ".py", ".yml", ".yaml", ".toml"})
 ALLOWED_FILES: frozenset[str] = frozenset(
-    {".gitignore", ".claude/settings.json", "requirements.txt", "packages.txt", "uv.lock"}
+    {".gitignore", ".claude/settings.json", "requirements.txt", "packages.txt", "uv.lock",
+     "deploy/nas/backup_task.ps1"}
 )
 REQUIRED_DENY: frozenset[str] = frozenset({"mcp__Gemini", "mcp__Zapier"})
 SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (

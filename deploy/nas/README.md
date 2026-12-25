@@ -269,25 +269,42 @@ $tool = "C:\ls-nas\LOTTO_STUDIO-$toolsha\deploy\nas\owner_pc.py"
 py -3.12 -I -B $tool backup --ssh $me --port $port --to $to
 ```
 
-**自動，每週三、六 12:00**（手動成功一次後才設定；電腦須開機且已登入，錯過則之後補跑）。先建立備份專用金鑰：
+**自動，每週三、六 12:00**（手動成功一次後才設定；電腦須開機且已登入，錯過則之後補跑一次）。先建立備份專用金鑰：
 
 ```powershell
 $key = "$env:USERPROFILE\.ssh\lotto_backup"
 py -3.12 -I -B $tool backup-key --ssh $me --port $port --key $key
 ```
 
-看到「[2/2]」才登記排程並立即試跑：
+看到「[2/2]」才下載並核對排程腳本 [`backup_task.ps1`](backup_task.ps1)。`$jobsha`、`$want` 換成 L-A04 提供的版本與雜湊；印出 `JOB-OK` 才繼續：
 
 ```powershell
-$run = "/c py -3.12 -I -B $tool backup --ssh $me --port $port --to $to --key ""$key"" || pause"
+$jobsha = '<排程腳本版本>'; $want = '<腳本 SHA-256>'; $job = "$to\backup_task.ps1"
+Invoke-WebRequest "https://raw.githubusercontent.com/Wen-2027/LOTTO_STUDIO/$jobsha/deploy/nas/backup_task.ps1" -OutFile $job -UseBasicParsing
+if ((Get-FileHash $job).Hash -eq $want) { 'JOB-OK' } else { '停止：腳本雜湊不符' }
+```
+
+登記排程並立即試跑（重跑會覆寫同名排程，不會多出一份）：
+
+```powershell
+$arg = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File ""$job"" -Tool ""$tool"" -Nas $me -Port $port -To ""$to"" -Key ""$key"""
 $when = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Wednesday,Saturday -At 12:00
-$set = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-Register-ScheduledTask -TaskName LOTTO_STUDIO_backup -Action (New-ScheduledTaskAction -Execute cmd.exe -Argument $run) -Trigger $when -Settings $set
+$set = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3)
+Register-ScheduledTask -TaskName LOTTO_STUDIO_backup -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument $arg) -Trigger $when -Settings $set -Force
 Start-ScheduledTask -TaskName LOTTO_STUDIO_backup
 ```
 
-成功時視窗自動關閉；失敗時視窗停在錯誤訊息，等你看到。排程若根本沒有執行則不會有任何提示，請偶爾看 `$to\backup_log.jsonl` 最後一筆 `"ok": true` 的時間。
+確認結果（等排程跑完才印出；`LastTaskResult` 須為 0，兩份紀錄最後一筆須成功）：
 
+```powershell
+while ((Get-ScheduledTask LOTTO_STUDIO_backup).State -eq 'Running') { Start-Sleep 2 }
+Get-Content "$to\backup_task.log" -Encoding UTF8 -Tail 1
+Get-Content "$to\backup_log.jsonl" -Encoding UTF8 -Tail 1
+Get-ScheduledTaskInfo LOTTO_STUDIO_backup | Select-Object LastRunTime, LastTaskResult, NextRunTime
+```
+
+- **排程的行為**：不詢問、不停在視窗、不重試，失敗就等下一次排程；執行中不會再開第二份，最長 3 小時。18:45～20:15 之間啟動（多為錯過後補跑）時，等到 20:15 才連 NAS；提早到 18:45 是因為一次取回最長 30 分鐘。
+- **失敗時沒有通知**：結束碼在工作排程器的「上次執行結果」，原因在 `backup_task.log` 與 `backup_log.jsonl`。請偶爾看最後一筆成功的時間。
 - **金鑰的權限**：它在 NAS 上被限定為只能執行「送出最新快照」這一個指令，不能開指令列、改檔、轉送連線或讀其他資料夾；登記時會實測，沒有受限就拒絕使用。不修改 DSM 設定，也不更改家目錄權限：帳號沒有家目錄或 NAS 不接受金鑰時，程式停止並改用手動。撤銷：刪除 NAS 上 `~/.ssh/authorized_keys` 中以 `lotto-backup` 結尾的各行。
 - **失敗與重跑**：未通過檢查的內容一律自動清除，直接重跑即可。執行中斷電或強制關閉時可能留下 `unchecked-…`，不影響重跑，可自行刪除。已存入的備份不刪除、不覆寫；發現既有備份損壞時，先取得並驗證新副本，再把損壞的移到 `damaged-…` 保留。NAS 的同名快照與完好的既有備份內容不同時，保留既有備份並停止；既有備份一時讀不到（防毒或同步軟體占用）時也停止，不移動；若每次都讀不到（壞軌、權限被改），把該時間戳資料夾改名後重跑，即另存一份新的。
 - **這不是完整的 3-2-1**：NAS 與 Windows 是兩台設備各一份，通常在同一地點，沒有異地副本；火災、竊盜或同時中勒索軟體時可能一起失去。原始年度檔可由官方來源重新取得（不保證持續提供）。
