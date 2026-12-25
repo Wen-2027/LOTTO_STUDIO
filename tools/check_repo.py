@@ -97,7 +97,7 @@ LAST_TASK = re.compile(r"(?m)^任務編號：T-01～T-(\d{2,})")  # typed, so th
 TYPED_COUNT = re.compile(
     rf"(?:{'|'.join(STATES)})`?\s*[:：]?\s*\d+|(?<![\w-])\d+\s*[項個件]?\s*`?(?:{'|'.join(STATES)})"
     r"|完成率\D{0,6}\d|(?:已完成|待審|待辦|阻塞|有效|任務)\s*[:：]?\s*(?:共\s*)?\d+\s*[項個件號]|共\s*\d+\s*號")
-NOTHING: frozenset[str] = frozenset({"", "—", "-", "－", "無", "待定", "未定", "TBD"})
+NOTHING: frozenset[str] = frozenset({"", "—", "-", "－", "無", "待定", "未定", "暫無", "TBD", "N/A"})
 MAX_LEASES = 3
 LEASE_EVENT = re.compile(r"\[(CLAIM|RELEASE)\][^\n]*?(T-\d{2,}) (?:gen=|g)(\d+)")
 LEASE_UNTIL = re.compile(r"until=(\d{4}-\d\d-\d\dT\d\d:\d\dZ)")
