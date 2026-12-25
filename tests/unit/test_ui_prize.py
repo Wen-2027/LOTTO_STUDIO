@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
@@ -55,6 +56,16 @@ class TierTest(unittest.TestCase):
                 period, problem = read_period(text)
                 self.assertIsNone(period)
                 self.assertIn("格式不正確", problem)
+
+    def test_a_mistyped_future_year_is_refused(self) -> None:
+        this_year = date.today().year - 1911
+        for year, accepted in ((this_year, True), (this_year + 1, True), (this_year + 2, False), (915, False)):
+            period = f"{year:03d}000001"
+            with self.subTest(period=period):
+                self.assertEqual(read_period(period)[0], period if accepted else None)
+                if not accepted:
+                    self.assertIn("尚未到", unverified_reason("L", period))
+                    self.assertNotIn("頭獎", tier_labels("L", period, [6], [False]))
 
     def test_verified_periods_name_the_tier(self) -> None:
         hits, bonus = [6, 5, 3, 2, 2, 0], [False, True, False, True, False, False]

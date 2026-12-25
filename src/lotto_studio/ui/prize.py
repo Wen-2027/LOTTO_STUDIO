@@ -6,6 +6,7 @@ otherwise the hit counts stand alone. The period is never guessed.
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Iterable, Sequence
 
 import numpy as np
@@ -29,6 +30,10 @@ def read_period(text: str) -> tuple[str | None, str | None]:
         return None, None
     if not _PERIOD.fullmatch(text):
         return None, f"期別格式不正確，需要 {PERIOD_FORMAT}（序號不可全為 0）。"
+    # the newest rule table has no end, so a mistyped year would look verified
+    latest = date.today().year - 1911 + 1
+    if int(text[:3]) > latest:
+        return None, f"期別年度 {text[:3]} 尚未到，最多可輸入 {latest} 年。"
     return text, None
 
 
@@ -54,7 +59,7 @@ def unverified_reason(game: str, text: str) -> str | None:
     """Why no tier can be named for this input; None when a verified table covers it."""
     period, problem = read_period(text)
     if period is None:
-        return "期別格式不正確。" if problem else "未輸入開獎期別，無法判斷適用哪一版獎級表。"
+        return problem or "未輸入開獎期別，無法判斷適用哪一版獎級表。"
     if prize_table(game, period) is not None:
         return None
     covered = [t for t in TABLES if t.game == game]
