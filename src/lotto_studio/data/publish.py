@@ -1,9 +1,9 @@
-"""Send the observation files to a remote store. DENIED by default (T-75, D-052).
+"""Send the observation files, encrypted, to a remote store (T-75, D-052, D-068).
 
 A row may leave this machine only if its source id is in CLOUD_TRANSFER_ALLOWED.
 That is a right of its own: permission to download or analyse (quality.SOURCES)
-does not imply it. The list is empty, so every source is refused; adding an id
-needs a ruling that confirms the right. Test data is no exception.
+does not imply it. Every other source is refused, test data included; adding an id
+needs a ruling that confirms the right. Never sent: source files (ZIP, CSV, documents).
 
 The check holds at the store: BlobStore.put accepts a ClearedBundle only, and
 publish() is the one place that makes it. This stops mistakes, not code that
@@ -25,7 +25,11 @@ from .store import write_atomic
 if TYPE_CHECKING:  # blobstore imports this module
     from .blobstore import BlobStore
 
-CLOUD_TRANSFER_ALLOWED: frozenset[str] = frozenset()
+# The Owner's conditional permission of 2026-12-25 (D-068): draw facts and source records
+# of the official yearly files, encrypted, to the Owner's private repository only. It
+# claims no right of a third party and does not allow publishing (quality.SOURCES).
+CLOUD_TRANSFER_ALLOWED: frozenset[str] = frozenset({
+    "tlc:72921-linked-zip", "tlc:72921-linked-zip:owner_supplied"})
 
 
 class TransferDenied(RuntimeError):

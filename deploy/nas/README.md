@@ -1,13 +1,13 @@
 # NAS 永久儲存與更新工作（T-41、T-42）
 
-**狀態：已在 Docker 20.10.3＋Compose 1.28.5 以虛構資料實跑檢查、安裝（含套件下載失敗後重跑）、升級、升級失敗與回復，未在 NAS 實機驗收。** 本庫不含開獎資料；資料只留在 NAS（D-031：僅私人保存與分析，不得散布）。
+**狀態：已在 Docker 20.10.3＋Compose 1.28.5 以虛構資料實跑檢查、安裝（含套件下載失敗後重跑）、升級、升級失敗與回復，未在 NAS 實機驗收。** 本庫不含開獎資料；資料留在 NAS（D-031：僅私人保存與分析，不得散布）；唯一可傳出的是加密的開獎事實，條件見「發布加密資料包到私人庫」（D-068）。
 
 ## 隔離與安全
 - 只使用一個專用共用資料夾（以下稱 `LOTTO_ROOT`，建議名稱 `LOTTO_STUDIO`），容器只掛它底下的 `code`、`data`、`deps`。
 - 容器以編號 61041 執行，安裝前確認沒有任何 DSM 帳號使用它，因此不必另建帳號，也沒有其他資料夾的權限。
 - 不開任何入站埠、不做 DSM 公網曝露、不掛 docker socket、不改 DSM 設定、不安裝套件；容器唯讀根檔案系統、移除 capabilities、上限 512 MB 記憶體與 128 程序，CPU 只設相對權重。
 - 安裝程式只操作自己的 compose 專案 `lotto-studio-nas`，不停止、不刪除其他容器、映像或網路；安裝前後比對其他容器狀態。每天 19:45～20:15（台北）拒絕執行。
-- **安裝程式以 root 執行**，而共用資料夾可由你的帳號寫入（含掛載它的 Windows 上任何以你身分執行的程式）。因此主機端只在安裝、驗證、回復時執行它，且先核對兩個程式檔的雜湊；稽核摘要由指令帶入，不讀共用資料夾內的值；日常指令與每日監看一律在受限容器內執行，**不要把 `install.py` 排成 DSM 定時任務**。殘餘風險：核對後到啟動之間的極短空檔，以及能改寫共用資料夾者可換掉容器所用的程式或資料（仍受容器限制）。共用資料夾只給自己的帳號權限。
+- **安裝程式以 root 執行**，而共用資料夾可由你的帳號寫入（含掛載它的 Windows 上任何以你身分執行的程式）。因此主機端只在安裝、驗證、回復、變更發布設定時執行它，且先核對兩個程式檔的雜湊；稽核摘要由指令帶入，不讀共用資料夾內的值；日常指令與每日監看一律在受限容器內執行，**不要把 `install.py` 排成 DSM 定時任務**。殘餘風險：核對後到啟動之間的極短空檔，以及能改寫共用資料夾者可換掉容器所用的程式或資料（仍受容器限制）。共用資料夾只給自己的帳號權限。
 - compose 不限制對外連線。程式只請求自身白名單內的官方主機；啟用「發布」時另連 `api.github.com`；安裝時另需 Docker Hub 與 pypi.org。
 
 ## 目錄（皆由程式建立）
@@ -148,7 +148,13 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 
 ## 發布加密資料包到私人庫（D-063）
 
-**現況：傳輸未授權。** 程式內放行清單 `CLOUD_TRANSFER_ALLOWED` 為空，發布一律拒絕、不連線；排程只記一行訊息，資料更新照常算成功。**只做下列設定不會生效**：Owner 授權傳輸後，工程端須另開 PR 把來源 ID（Owner 匯入與 NAS 下載是兩個不同 ID）加入放行清單，經 L-A07 稽核，再更新 NAS 與 APP 的程式版本。清單非空後若有資料列不在清單內，該次發布算失敗，`status` 列 `publish_failed`。下列項目可待授權後建立，未在真實 GitHub 驗證。
+**現況：Owner 已有條件授權（[D-068](../../DECISION_LOG.md)），真實資料尚未傳輸。** 放行清單 `CLOUD_TRANSFER_ALLOWED` 只含官方年度檔的兩個來源 ID（NAS 下載、Owner 匯入）；其他來源一律拒絕。**L-A07 完成權限、資料範圍、來源使用條件及安全四項核證，並由 L-A04 通知之前，不要執行 `publish-on`**：沒有發布設定就不會傳送，資料更新照常。
+
+- **會傳**：加密後的開獎事實（彩種、期別、日期、號碼、來源 ID、取得時間、雜湊）與來源紀錄（網址、SHA-256、時間）。加密在 NAS 上完成。
+- **不傳**：官方原始 ZIP、CSV、完整原始文件，以及銷售額、獎金。
+- 有任何一列不在清單內，該次整批不送，`status` 列 `publish_failed`。
+
+順序：建立下列五項 → `check-store` 權限檢查 → L-A07 核證 → NAS 更新到通知的版本 → `publish-on` → 立即發布並取回核對。
 
 ### Owner 需建立（約 10 分鐘；依 GitHub 官方文件 4810584，畫面不同時以實際為準）
 開啟預填連結後核對粗體項目即可。權杖與金鑰只顯示一次，存進自己的密碼管理工具；**不要貼到對話、Issue 或任何 Repository**。
@@ -169,13 +175,50 @@ py -3.12 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
 [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", [cultureinfo]::InvariantCulture)
 ```
 
-### NAS 設定
-`config/nas.env` 只有 root 可寫：在 SSH 內執行 `sudo vi /volume1/LOTTO_STUDIO/config/nas.env` 加入下列三行，不要用 `echo`（會留在指令紀錄）。NAS 管理員可由容器設定看到這些值；安裝程式升級時保留它們：`LOTTO_STUDIO_BUNDLE_REPO=<擁有者>/<庫名>`、`LOTTO_STUDIO_BUNDLE_WRITE_TOKEN=<寫入權杖>`、`LOTTO_BUNDLE_KEY=<金鑰>`，再重跑安裝步驟 5。`LOTTO_STUDIO_BUNDLE_REPO` 留空即不發布。權杖只由環境變數讀取，不作指令參數。
+### 權限檢查（傳輸前必做，L-A07 依此核證）
+`$tool` 是備份工具路徑（見「備份」；須為含本功能的版本）。權杖與金鑰在隱藏輸入時貼上，不會顯示、不會留在指令紀錄：
+
+```powershell
+py -3.12 -I -B $tool check-store --repo '<擁有者>/<庫名>'
+```
+
+共 15 項：該庫為私人、不是公開程式庫、沒有發布成網站、協作者只有本人；讀取權杖不能寫、寫入權杖不能寫公開程式庫；兩把都只看得到這一個私人庫且 90 天內到期等。輸出只有「通過／未通過／需人工確認」，可以直接貼回。它只以固定文字 `permission test` 試寫（不屬於任何分支或檔案），不傳開獎資料。「需人工確認」不算通過，請對照 GitHub 畫面並回報。GitHub 的實際回應未在真實服務驗證。
+
+### NAS 設定（收到 L-A04 通知後）
+先用新版重做安裝步驟 2（省略 `--data $data`）至 5，再執行；`$pre` 見安裝步驟 4：
+
+```powershell
+ssh -t -p $port $me "$pre publish-on"
+```
+
+依序輸入庫名、寫入權杖、金鑰（後兩項不顯示）。三項寫入 `config/nas.env`（只有 root 可讀），更新服務隨即以新設定重新啟動；升級與回復都會保留。NAS 管理員可由容器設定看到這些值。格式不符時不變更任何設定。
+
+立即發布第一份，再於電腦以讀取權杖取回：
+
+```powershell
+$cli = "sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data"
+ssh -t -p $port $me "$cli publish --github"
+```
+
+```powershell
+py -3.12 -I -B $tool check-store --repo '<擁有者>/<庫名>' --save C:\ls-nas\draws.lsbundle
+```
 
 - 更新與快照成功後自動發布；兩個觀測檔、金鑰與程式版本都沒變就不重送（紀錄在 `data/publish_state.json`）。
-- 只寫入回報 `private=true` 的庫，且拒絕公開程式庫。
-- 傳輸未授權以外的失敗（權杖、網路、庫非私人等）：該次執行結束碼非 0，`status` 列 `publish_failed`。下次有到期期別時再送；要立即重送用下列指令。
-- 立即發布（前綴見「日常指令」）：`cli publish --github`；加 `--force` 則資料未變也重送。
+- 每次寫入前都確認該庫回報 `private=true`，否則不送；一律拒絕公開程式庫。
+- 失敗（權杖、網路、庫非私人等）時，該次執行結束碼非 0，`status` 列 `publish_failed`。下次有到期期別時再送；要立即重送用上面的指令，加 `--force` 則資料未變也重送。
+
+### 停止傳輸
+發現來源授權衝突、平台條款限制、資料外流或安全異常時（D-068 第 8 點），立即依序做並回報：
+
+1. 在 <https://github.com/settings/personal-access-tokens> 刪除 `lotto-nas-write`：**立刻生效**，NAS 之後送不出去。懷疑外流時連 `lotto-app-read` 一起刪除，並刪除該私人庫。
+2. 清除 NAS 上的發布設定（資料更新照常）：
+
+```powershell
+ssh -t -p $port $me "$pre publish-off"
+```
+
+已送出的密文與 Streamlit 依條款取得的授權收不回（見 E-4）；金鑰外洩時換金鑰不能補救舊版。
 
 ### APP（Streamlit secrets）
 下列四項須是**最上層**鍵（寫在任何 `[區段]` 之前，Streamlit 才會設成環境變數）；不要同時設定 `LOTTO_STUDIO_BUNDLE_DIR`。另需 `[auth]`（OIDC 登入）與 `[owner]`。
@@ -197,7 +240,7 @@ python -I -B scripts/data_cli.py unpack --bundle <下載的檔案> --to <新資�
 ```
 
 ### 輪替（至多每 90 天；懷疑外洩時立即）
-1. 建立兩把新權杖與新金鑰，更新 `config/nas.env` 並重跑安裝步驟 5。
+1. 建立兩把新權杖與新金鑰，重跑「權限檢查」與 `publish-on`。
 2. 記下目前 UTC 時間 T，執行 `cli publish --github --force`。
 3. APP 更新讀取權杖與金鑰，並把**最低時間提高到 T**（縮小 APP 重啟後可回放舊資料包的範圍），重啟 APP。Community Cloud 閒置 12 小時即休眠，重啟是常態，平時真正擋舊包的就是這個時間；可隨時只做第 2、3 步提高它，不必等輪替。
 4. 刪除舊權杖。

@@ -397,8 +397,11 @@ class PublishTest(Temp):
             publish.publish(self.data, store, KEY_TEXT, SHA)
         store.put.assert_not_called()
 
-    def test_allow_list_is_empty(self) -> None:
-        self.assertEqual(publish.CLOUD_TRANSFER_ALLOWED, frozenset())
+    def test_allow_list_is_what_the_owner_permitted(self) -> None:  # D-068; no more
+        self.assertEqual(publish.CLOUD_TRANSFER_ALLOWED, {
+            "tlc:72921-linked-zip", "tlc:72921-linked-zip:owner_supplied"})
+        for source in publish.CLOUD_TRANSFER_ALLOWED:  # sending is not publishing
+            self.assertFalse(quality.SOURCES[source].redistribution_confirmed)
 
     def test_pack_then_put_cannot_skip_the_check(self) -> None:
         blob = bundle.pack(FAKE, SHA, KEY, WHEN)
@@ -415,10 +418,9 @@ class PublishTest(Temp):
             publish.ClearedBundle(blob, object())
         self.assertFalse(self.remote.exists())
 
-    def test_every_source_is_refused(self) -> None:
-        ids = (*quality.SOURCES, "data.gov.tw:72921:index", "abstract-test", "")
-        self.assertIn("tlc:72921-linked-zip", ids)
-        for source in ids:
+    def test_every_other_source_is_refused(self) -> None:
+        for source in ("data.gov.tw:72921:index", "abstract-test", "", "tlc:72921",
+                       "tlc:72921-linked-zip "):
             with self.subTest(source=source):
                 self.write_both((source,))
                 self.denied("not confirmed")
@@ -486,7 +488,7 @@ class PublishTest(Temp):
         return code, errors.getvalue()
 
     def test_command_line_refuses_with_exit_2(self) -> None:
-        self.write_both(("tlc:72921-linked-zip",))
+        self.write_both()  # a source nobody permitted
         code, errors = self.cli()
         self.assertEqual(code, 2)
         self.assertIn("DENIED", errors)

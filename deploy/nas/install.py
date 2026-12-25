@@ -5,6 +5,8 @@
   install.py verify          prove that the installed version works (safe at any time)
   install.py rollback        back to the previous version; without one, stop the updater.
                              After an unfinished installation: keep the version in use
+  install.py publish-on      ask for repository, write token and key; restart the updater
+  install.py publish-off     forget them; nothing is sent from then on
 
 DIGEST is the audited code digest. It comes from the Owner's command, not from the shared
 folder, which the Owner's account (and whatever runs under it) can write to.
@@ -15,6 +17,7 @@ Every step can be repeated; the first failure stops the run.
 """
 from __future__ import annotations
 
+import getpass
 import hashlib
 import importlib.util
 import json
@@ -45,6 +48,11 @@ MIN_DISK, MIN_MEMORY = 5 * 10**9, 10**9
 TIMEOUT = 3600  # nas_run.py --once may run two commands of 1800 s
 SHARE = re.compile(r"/volume[0-9]+/[^/]+")
 RELEASE = re.compile(r"[0-9]{8}T[0-9]{6}Z(-[0-9]{2})?")
+PUBLISHING = {  # what the Owner types, and its form; no character special to Compose
+    "LOTTO_STUDIO_BUNDLE_REPO": ("私人庫（擁有者/庫名）", r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}"),
+    "LOTTO_STUDIO_BUNDLE_WRITE_TOKEN": ("寫入權杖（不顯示）", r"[A-Za-z0-9_]{20,255}"),
+    "LOTTO_BUNDLE_KEY": ("金鑰（不顯示）", r"[A-Za-z0-9+/]{43}="),
+}
 # Old seccomp profiles break threads in newer images: start one before anything else.
 PROBE = """
 import threading
@@ -233,10 +241,14 @@ class Nas:
         config.mkdir(exist_ok=True)
         os.chown(str(config), 0, 0)
         config.chmod(0o700)
-        handle, name = tempfile.mkstemp(dir=str(config), prefix="new-")  # mode 600
+        self.save(self.pending, {**kept, **self.managed(note)})
+
+    @staticmethod
+    def save(target: Path, values: dict[str, str]) -> None:
+        handle, name = tempfile.mkstemp(dir=str(target.parent), prefix="new-")  # mode 600
         with os.fdopen(handle, "w", encoding="utf-8") as out:
-            out.writelines(f"{key}={value}\n" for key, value in {**kept, **self.managed(note)}.items())
-        os.replace(name, str(self.pending))
+            out.writelines(f"{key}={value}\n" for key, value in values.items())
+        os.replace(name, str(target))
 
     def install_packages(self, env: Path) -> None:
         data = self.root / "data"
@@ -415,13 +427,43 @@ class Nas:
         print(f"已回到前一版 {self.code(self.config).name}；資料原封不動。")
 
 
+    # -- publishing (D-068) ------------------------------------------------------
+    def publish_with(self, values: dict[str, str]) -> None:
+        """In every settings file, so that a rollback neither revives nor loses them."""
+        env = self.active()
+        guard_time()  # before the first change
+        for file in (self.config, self.previous, self.pending):
+            if file.exists():
+                kept = {k: v for k, v in self.settings(file).items() if k not in PUBLISHING}
+                self.save(file, {**kept, **values})
+        self.compose(env, "up", "-d", "--no-deps", "updater")
+
+    def publish_on(self) -> None:
+        self.active()
+        if not sys.stdin.isatty():
+            raise Stop("需要可輸入的連線：請用 ssh -t。")
+        values = {}
+        for name, (label, form) in PUBLISHING.items():
+            ask = input if name.endswith("REPO") else getpass.getpass
+            print(f"{label}：", end="", flush=True)  # sudo may leave no locale to the prompt
+            values[name] = ask("").strip()
+            if not re.fullmatch(form, values[name]):
+                raise Stop("格式不符，沒有變更任何設定：請重跑並重新貼上。")
+        self.publish_with(values)
+        print("發布設定已存入（只有 root 可讀），更新服務已用新設定重新啟動。")
+
+    def publish_off(self) -> None:
+        self.publish_with({})
+        print("發布設定已清除，此後不再傳送。GitHub 上的寫入權杖請一併刪除。")
+
+
 def main(argv: list[str]) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")  # sudo may leave no locale
     command, extra = (argv[0] if argv else ""), argv[1:]
-    if not (command in ("verify", "rollback") and not extra or command in ("check", "install")
-            and len(extra) == 1 and re.fullmatch(r"[0-9a-f]{64}", extra[0])):
+    if not (command in ("verify", "rollback", "publish-on", "publish-off") and not extra
+            or command in ("check", "install") and len(extra) == 1 and re.fullmatch(r"[0-9a-f]{64}", extra[0])):
         print(__doc__, file=sys.stderr)
         return 2
     source = Path(__file__).resolve().parents[2]
@@ -429,7 +471,7 @@ def main(argv: list[str]) -> int:
     try:
         if os.geteuid() != 0:
             raise Stop("需要 root：請用 sudo 執行。")
-        getattr(nas, command)()
+        getattr(nas, command.replace("-", "_"))()
     except (Stop, OSError) as exc:
         print(f"\n停止：{exc}", file=sys.stderr)
         return 1

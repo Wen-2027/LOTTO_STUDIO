@@ -514,8 +514,8 @@ class PublishTest(RepositoryBase):
         return json.loads(output.getvalue())["problems"]
 
     def test_refused_while_transfer_is_not_authorised(self) -> None:
-        self.assertEqual(publish.CLOUD_TRANSFER_ALLOWED, frozenset())
-        code, output = self.cli()
+        with mock.patch.object(publish, "CLOUD_TRANSFER_ALLOWED", frozenset()):
+            code, output = self.cli()
         self.assertEqual(code, 2)
         self.assertIn("DENIED", output)
         self.assertEqual(self.fake.requests, [])

@@ -43,7 +43,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 服務條款（[Terms of Use](https://streamlit.io/terms-of-use) 2025-11 版、[Community Guidelines](https://streamlit.io/community-guidelines)，2026-12-24 實讀；非法律意見）：兩頁未見賭博、樂透條款。部署限制：
 - 帳號持有人須滿 18 歲。
-- 上傳內容授權平台廣泛使用（含再授權，6.2），且使用者須擁有授權所需權利（6.3） → 開獎資料不得入公開庫或隨程式部署；私人雲端處理依第 4 節，這兩條是主要殘餘風險（E-4 [L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8056530499)：無具體衝突只繫於「逐期事實非著作」推論；傳輸仍須 Owner 授權）。
+- 上傳內容授權平台廣泛使用（含再授權，6.2），且使用者須擁有授權所需權利（6.3） → 開獎資料不得入公開庫或隨程式部署；私人雲端處理依第 4 節，這兩條是主要殘餘風險（E-4 [L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8056530499)：無具體衝突只繫於「逐期事實非著作」推論；Owner 已知此風險並有條件授權，D-068）。
 - 禁以自動化程式存取服務 → 不做防休眠定時請求。
 - 平台得以任何理由移除內容（法律、安全、聲譽風險並得終止帳號）→ 保留備援。
 - 不處理金融、健康、生物辨識等資料（不加投注金額或花費紀錄）；處理個資時限個人及非商業用途。公開 APP 任何人可看。
@@ -55,7 +55,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - 依賴檔為根目錄 `requirements.txt` 並鎖版本；只放 `pyproject.toml` 會被當 Poetry 處理。
 - Beta 為內部里程碑，不公開部署（D-041）；正式版通過發布 Gate 後才由 Owner 部署。
 - 本機私人資料：僅在設定 `LOTTO_STUDIO_DATA_DIR` 且伺服器位址為本機時讀取（D-042；擋不住反向代理或通訊埠轉發）。
-- 正式版為 Streamlit Community Cloud，不做 NAS 私人完整版分軌；NAS 作私人儲存、自動更新與內部驗收（D-051）。保留手機與外出使用（D-044）；第 4 節雲端條件未達成前不傳輸任何歷史資料。
+- 正式版為 Streamlit Community Cloud，不做 NAS 私人完整版分軌；NAS 作私人儲存、自動更新與內部驗收（D-051）。保留手機與外出使用（D-044）；第 4 節雲端條件（D-068）未達成前不傳輸任何歷史資料。
 - Tailscale 僅為備用研究方案，未經裁示不得安裝或啟用（D-044）。
 - 工程容器不保存真實開獎資料；真實資料匯入與驗收在 Owner 私人電腦或 NAS 執行（D-044）。
 - 正式版部署自 `main`。
@@ -74,7 +74,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - 適用條款第1版的資料無須另向機關取得書面授權；不以個別書面回函作為發布前置。
 - 資料集檔案與國庫署 API（規格及 115 年實際回應由 Owner 於 2026-12-25 取得，[#63](https://github.com/Wen-2027/LOTTO_STUDIO/issues/63)）只含年度下載連結，不含號碼；API 的 `gameType` 實際為發行銀行名稱，不得用於遊戲分類。連結的 20 個年度 ZIP（民國 96～115）是否在條款內評等「部分」：支持者為國庫署 2026-05-25 回覆稱開獎資料「可供下載應用」、資料集作用即提供連結；反對者為檔案在發行機構網域、查無機關擁有權利或取得再授權的證據、條款未提外部連結、回覆未提授權。
 - 逐期事實（期別、日期、號碼）的私人利用，著作權面評等充分（推論）。公開顯示、公開庫保存、再散布無法確認，維持禁止；如要開放須另有書面依據並上呈（D2）。
-- 私人第三方雲端處理為有條件建議（條件見 SPEC 8.4）；L-A07 核證通過且 Owner 授權前不傳輸。
+- 私人第三方雲端處理為有條件建議（條件見 SPEC 8.4）；Owner 已有條件授權（D-068），L-A07 核證完成前不傳輸。
 - 國庫署另有回覆：[建議案 136623](https://data.gov.tw/suggests/136623)（指明可由 72921 下載）、[建議案 38702](https://data.gov.tw/suggests/38702)（開兌獎屬發行機構業務）。
 - 自動存取與授權分開認定：年度 ZIP 的程式私人下載依 D-031 有條件接受（先讀 `robots.txt`，拒絕或讀不到即停止，遵守 Crawl-delay）；台彩主站未表示許可，不自動讀取。開獎後 4 小時能否取得最新期**未驗**（CDN `robots.txt` 於工程環境持續 503，年度檔更新時效未知）。人工下載後 `import` 一律可用。工程環境連 `gaze.nta.gov.tw` 於 2026-12-24、25 皆被重置，原因未核實，Owner 的瀏覽器可取得；台彩歷史頁曾回 403。一律不繞過。
 - 取得途徑研究（D-027）：平台搜尋入口、API／M2M、資料集清單下載與其他合法端點；不新增付費服務。連結主機經 Owner 放行（[D-028](DECISION_LOG.md)），不等於網站許可自動讀取。
@@ -83,8 +83,8 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 匯入流程：索引解析與主機分類（平台索引是快照；新年度尚未列入時，先讀 robots 再向國庫署 API `restful/D423F` 查該年度連結，查不到不影響既有年度）→ 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
 
 更新排程（D-035、D-049，SPEC 8.5；NAS 版已實作、未實機驗收）：資料取得、加密與發布由 NAS 負責（D-063）。下列 GitHub Actions 事實保留備查：`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/4810584f/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-25 重讀）。
-- 雲端啟用前置：①私人資料庫、權杖、金鑰、傳輸授權與第三方雲端處理權利 ②來源自動存取依據與更新及時性實測。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
-- 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端為只存密文的獨立私人 GitHub 庫（D-063，[#90](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90)）；真實資料傳輸須 Owner 授權（[GOVERNANCE](GOVERNANCE.md) 第 1 節），放行清單現為空白。
+- 雲端啟用前置：①私人資料庫、權杖、金鑰，以及 L-A07 對權限、資料範圍、來源使用條件與安全的核證（Owner 授權見 D-068） ②來源自動存取依據與更新及時性實測。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
+- 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端為只存密文的獨立私人 GitHub 庫（D-063，[#90](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90)）；放行清單只含官方年度檔的兩個來源 ID（D-068），L-A07 核證完成前不傳輸。
 - 雲端讀取（T-81）：設定資料包來源後只走資料包模式，任一步失敗即不顯示資料；擁有者閘門通過前不讀取、不連線。兩種來源不可同時設定：
   - 私人庫（D-063，正式版）：`LOTTO_STUDIO_BUNDLE_REPO`、`LOTTO_STUDIO_BUNDLE_REPO_TOKEN`、`LOTTO_BUNDLE_KEY`、`LOTTO_STUDIO_BUNDLE_MIN_TIME`。主機固定 `api.github.com`、不跟隨轉址；密文只在行程內暫存，10 分鐘後以 ETag 重驗。Community Cloud 本機磁碟預期不持久（推論），故下限為固定最低時間加行程內只進不退；重啟後的殘餘回放風險見 SPEC 8.5。
   - 目錄（本機驗證）：`LOTTO_STUDIO_BUNDLE_DIR`、`LOTTO_BUNDLE_KEY`、`LOTTO_STUDIO_BUNDLE_FLOOR`（時間下限檔，須先由 Owner 建立）。
