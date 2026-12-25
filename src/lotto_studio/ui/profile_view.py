@@ -6,7 +6,8 @@ from typing import Any
 import streamlit as st
 
 from ..domain.conditions import CONDITION_IDS
-from ..domain.models import Request
+from ..domain.models import Request, parse_request
+from .limits import DEFAULT_TICKETS
 from .profile import ProfileError, parse_profile
 from .texts import CUSTOM_WINDOW, GAME_NAMES, WINDOW_CHOICES
 
@@ -38,6 +39,11 @@ def apply(request: Request) -> None:
                 state[prefix + name] = list(value)  # type: ignore[arg-type]
             else:
                 state[prefix + name] = value
+
+
+def reset(code: str) -> None:
+    """Defaults of this game, from the same source the engine uses for omitted settings."""
+    apply(parse_request({"game": code, "m": DEFAULT_TICKETS}))
 
 
 def _import() -> None:

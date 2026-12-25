@@ -27,7 +27,7 @@ class PageBase(fixtures.Base):
         self.addCleanup(patch.stop)
         app = AppTest.from_file(str(fixtures.ROOT / "streamlit_app.py"),
                                 default_timeout=180).run()
-        app.radio(key="w_page").set_value(page).run()
+        app.segmented_control(key="w_page").set_value(page).run()
         self.assert_clean(app)
         return app
 
@@ -39,7 +39,7 @@ class StatisticsPageTest(PageBase):
     def test_segment_figures_with_sample_and_cutoff(self) -> None:
         # 4 and 5 are missing: only 6..605 may be counted
         fixtures.write(self.root, fixtures.abstract_frame([1, 2, 3, *range(6, 606)]))
-        app = self.open("統計")
+        app = self.open("歷史統計")
         self.assertTrue(any("樣本 600 期" in i.value and "資料截止 2002-08-29" in i.value
                             and "999000006～999000605" in i.value for i in app.info))
         frequency = app.table[0].value
@@ -61,7 +61,7 @@ class StatisticsPageTest(PageBase):
 
     def test_second_game_panel_and_zones(self) -> None:
         fixtures.write(self.root, fixtures.abstract_frame(list(range(1, 101)), game="P"), "P")
-        app = self.open("統計")
+        app = self.open("歷史統計")
         app.radio(key="w_stats_game").set_value("P").run()
         self.assert_clean(app)
         self.assertEqual(len(app.table[0].value), 38)
@@ -74,7 +74,7 @@ class StatisticsPageTest(PageBase):
         fixtures.write(self.root, b"broken")
         for configured, address in ((False, "localhost"), (True, "localhost"), (True, "0.0.0.0")):
             with self.subTest(configured=configured, address=address):
-                app = self.open("統計", configured, address)
+                app = self.open("歷史統計", configured, address)
                 self.assertEqual(len(app.table), 0)
                 self.assertTrue(any(i.value.startswith(NOT_ENABLED) for i in app.info))
 

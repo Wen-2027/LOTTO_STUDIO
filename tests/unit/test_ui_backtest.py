@@ -33,7 +33,7 @@ class BacktestPageTest(PageBase):
     def test_random_control_runs_only_on_the_button_and_is_capped(self) -> None:
         self.data()
         with mock.patch.object(backtest_view, "walk_forward", wraps=walk_forward) as walk:
-            app = self.open("回測")
+            app = self.open("策略回測")
             app.radio(key="w_bt_strategy").set_value("random").run()
             self.assertEqual((walk.call_count, len(app.table)), (0, 0))
             field = app.number_input(key="w_bt_periods_random")
@@ -67,7 +67,7 @@ class BacktestPageTest(PageBase):
 
     def test_engine_matches_a_plain_walk_and_saved_settings_are_used(self) -> None:
         self.data()
-        app = self.open("回測")
+        app = self.open("策略回測")
         field = app.number_input(key="w_bt_periods_engine")
         self.assertEqual((field.value, field.max), (10, 30))
         app.number_input(key="w_bt_periods_engine").set_value(2).run()
@@ -81,11 +81,11 @@ class BacktestPageTest(PageBase):
         self.assertEqual(outcome["report"]["hit_counts"], plain.hit_counts())
         self.assertEqual(outcome["statuses"], {"FEASIBLE": 2})
 
-        app.radio(key="w_page").set_value("選號").run()
+        app.segmented_control(key="w_page").set_value("策略選號").run()
         app.number_input(key="w_m").set_value(1).run()
         app.toggle(key="w_L_S09_enabled").set_value(False).run()
         self.press(app, "產生號碼")
-        app.radio(key="w_page").set_value("回測").run()
+        app.segmented_control(key="w_page").set_value("策略回測").run()
         app.radio(key="w_bt_source").set_value("selection").run()
         self.assert_clean(app)
         self.press(app)
@@ -99,7 +99,7 @@ class BacktestPageTest(PageBase):
     def test_verified_tier_table_rows_and_rejected_settings(self) -> None:
         # abstract numbers under period ids that fall inside a verified tier table
         fixtures.write(self.root, fixtures.abstract_frame(list(range(1, 41)), year=112))
-        app = self.open("回測")
+        app = self.open("策略回測")
         app.radio(key="w_bt_strategy").set_value("random").run()
         app.number_input(key="w_bt_L_m").set_value(1).run()
         self.press(app)
@@ -122,7 +122,7 @@ class BacktestPageTest(PageBase):
     def test_time_budget_keeps_the_finished_periods(self) -> None:
         self.data()
         with mock.patch.object(backtest_view, "TIME_BUDGET_S", -1):
-            app = self.open("回測")
+            app = self.open("策略回測")
             app.radio(key="w_bt_strategy").set_value("random").run()
             self.press(app)
         outcome = self.outcome(app)
@@ -162,7 +162,7 @@ class BacktestPageTest(PageBase):
         fixtures.write(self.root, b"broken")
         for configured, address in ((False, "localhost"), (True, "localhost"), (True, "0.0.0.0")):
             with self.subTest(configured=configured, address=address):
-                app = self.open("回測", configured, address)
+                app = self.open("策略回測", configured, address)
                 self.assertEqual((len(app.table), len(app.button)), (0, 0))
                 self.assertTrue(any(i.value.startswith(NOT_ENABLED) for i in app.info))
 

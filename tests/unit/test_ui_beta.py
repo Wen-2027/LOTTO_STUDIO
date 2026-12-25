@@ -32,8 +32,8 @@ app.radio(key="w_game").set_value("P").run()
 for label in ("產生號碼", "計算通過比例"):
     next(b for b in app.button if b.label == label).click()
     app.run()
-for page in ("統計", "回測", "對獎", "資料健康"):
-    app.radio(key="w_page").set_value(page).run()
+for page in ("歷史統計", "策略回測", "歷史對獎", "資料健康"):
+    app.segmented_control(key="w_page").set_value(page).run()
     assert not app.exception, page
 assert not attempts, attempts
 loaded = [m for m in sys.modules if m.startswith("lotto_studio.data")]
@@ -60,8 +60,8 @@ class StatusNoticeTest(unittest.TestCase):
         app = start()
         self.assertEqual([c.value for c in app.caption][0], FOOTER)
         self.assertEqual(shown(app)[0], NO_DATA_NOTICE)
-        for page in ("統計", "回測", "對獎", "資料健康"):
-            app.radio(key="w_page").set_value(page).run()
+        for page in ("歷史統計", "策略回測", "歷史對獎", "資料健康"):
+            app.segmented_control(key="w_page").set_value(page).run()
             self.assertEqual(shown(app)[0], NO_DATA_NOTICE, page)
 
     def test_each_notice_states_its_setting_and_claims_no_release(self) -> None:
@@ -83,7 +83,7 @@ class StatusNoticeTest(unittest.TestCase):
 
     def test_statistics_inputs_are_disabled_without_data(self) -> None:
         app = start()
-        app.radio(key="w_page").set_value("統計").run()
+        app.segmented_control(key="w_page").set_value("歷史統計").run()
         self.assertTrue(app.number_input(key="w_x_L_hot_n").disabled)
         self.assertTrue(app.selectbox(key="w_x_P_Wsel").disabled)
         self.assertEqual(sum(NOT_ENABLED in x for x in shown(app)[1:]), 3)

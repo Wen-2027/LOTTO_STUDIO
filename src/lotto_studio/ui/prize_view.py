@@ -67,7 +67,7 @@ def _results(game: str, main: list[int], extra: int | None, period: str) -> None
     rows = records_view.records()
     mine = [r for r in rows if r["game"] == game]
     if not mine:
-        st.info(f"目前沒有可對的{GAME_NAMES[game]}紀錄。請在選號頁「存入我的紀錄」，或在下方匯入。")
+        st.info(f"目前沒有可對的{GAME_NAMES[game]}紀錄。請在策略選號頁「存入我的紀錄」，或在下方匯入。")
         return
     if problem := draw_problem(game, main, extra):
         st.info(problem)

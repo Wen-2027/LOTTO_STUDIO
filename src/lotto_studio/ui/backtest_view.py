@@ -29,7 +29,7 @@ from .texts import (GAME_NAMES, MODE_NAMES, NO_DATA, NOT_ENABLED, condition_labe
 from .widgets import corroborated_warning, init
 
 STRATEGY_NAMES = {"engine": "本工具引擎", "random": "隨機選號（對照）"}
-SOURCE_NAMES = {"default": "預設條件", "selection": "選號頁上次產生號碼時的設定"}
+SOURCE_NAMES = {"default": "預設條件", "selection": "策略選號頁上次產生號碼時的設定"}
 # (most periods, preset) per strategy: the engine takes seconds per period
 PERIOD_LIMITS = {"engine": (30, 10), "random": (500, 100)}
 TIME_BUDGET_S = 300  # checked between periods
@@ -54,7 +54,7 @@ def _settings(game: str, strategy: str) -> dict[str, Any]:
                           horizontal=True, key=init("w_bt_source", "default"))
     saved = _saved_settings(game) if source == "selection" else None
     if source == "selection" and saved is None:
-        st.caption("這個彩種在本次工作階段還沒有在選號頁產生過號碼，改用預設條件。")
+        st.caption("這個彩種在本次工作階段還沒有在策略選號頁產生過號碼，改用預設條件。")
     if saved is None:
         cap = ticket_cap(GAMES[game], True, True)
         m = int(st.number_input(f"每期注數（上限 {cap}）", 1, cap, step=1,
@@ -66,7 +66,7 @@ def _settings(game: str, strategy: str) -> dict[str, Any]:
     else:
         settings = saved
         st.caption(f"注數 {settings['m']}、模式 {MODE_NAMES.get(settings['mode'], settings['mode'])}，"
-                   "沿用選號頁；手動輸入的上期號碼不使用。")
+                   "沿用策略選號頁；手動輸入的上期號碼不使用。")
     seed = st.number_input("亂數種子", 0, 2**32 - 1, step=1, key=init("w_bt_seed", 1))
     return {**settings, "seed": int(seed)}
 
@@ -284,7 +284,7 @@ def _body(game: str, data: local_data.LocalData) -> None:
                                                                warmup, stop))
         except ValueError as exc:
             st.session_state.pop("backtest_result", None)
-            st.error("回測無法執行：這組設定不被接受，請到選號頁修正後重新產生號碼。")
+            st.error("回測無法執行：這組設定不被接受，請到策略選號頁修正後重新產生號碼。")
             st.caption(str(exc))
     if last := st.session_state.get("backtest_result"):
         used, outcome = last

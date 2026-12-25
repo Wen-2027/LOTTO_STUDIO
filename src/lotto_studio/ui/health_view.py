@@ -212,7 +212,7 @@ def _segments(health: local_data.Health) -> None:
         st.table([{"起始期別": _plain(s["first_period"]), "結束期別": _plain(s["last_period"]),
                    "起始日期": _plain(s["first_date"]), "結束日期": _plain(s["last_date"]),
                    "期數": s["rows"]} for s in health.segments], hide_index=True)
-    st.caption("選號與統計頁只使用最後一段；不同區段不合併。")
+    st.caption("策略選號與歷史統計頁只使用最後一段；不同區段不合併。")
 
 
 def _source_files(health: local_data.Health) -> None:

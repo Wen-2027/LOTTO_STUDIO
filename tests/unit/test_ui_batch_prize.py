@@ -108,13 +108,13 @@ class BatchPageTest(PageBase):
 
     def test_single_draw_entry_stays_the_default(self) -> None:
         self.data()
-        app = self.open("對獎")
+        app = self.open("歷史對獎")
         self.assertEqual(app.radio(key="w_prize_mode").value, "single")
         self.assertEqual(app.radio(key="w_prize_game").value, "L")
 
     def test_range_counts_and_pages(self) -> None:
         self.data(year=112, first=201)  # period ids after 112000116: in no table
-        app = self.batch(self.open("對獎"), [ticket(), ticket(second=1)])
+        app = self.batch(self.open("歷史對獎"), [ticket(), ticket(second=1)])
         self.assertEqual(app.selectbox(key="w_batch_L_from").value, "112000221")
         self.assertTrue(any("100 期、1 注" in i.value and "其他彩種" in i.value
                             for i in app.info))
@@ -141,7 +141,7 @@ class BatchPageTest(PageBase):
 
     def test_verified_periods_show_tiers_and_data_changes_reset_the_range(self) -> None:
         self.data(40, year=112)
-        app = self.batch(self.open("對獎"), [ticket((2, 8, 14, 20, 26, 32))])
+        app = self.batch(self.open("歷史對獎"), [ticket((2, 8, 14, 20, 26, 32))])
         tiers = next(t.value for t in app.table if "規則表起始期別" in t.value.columns)
         self.assertEqual(len(tiers), 8)
         self.assertGreater(sum(int(x) for x in tiers["注期數"]), 0)
@@ -156,7 +156,7 @@ class BatchPageTest(PageBase):
 
     def test_no_records_and_no_usable_data(self) -> None:
         self.data()
-        app = self.batch(self.open("對獎"), [])
+        app = self.batch(self.open("歷史對獎"), [])
         self.assertTrue(any("沒有可對的大樂透紀錄" in i.value for i in app.info))
         self.assertEqual(len(app.table), 0)
         app.radio(key="w_batch_game").set_value("P").run()
@@ -166,7 +166,7 @@ class BatchPageTest(PageBase):
         fixtures.write(self.root, b"broken")
         for configured, address in ((False, "localhost"), (True, "0.0.0.0"), (True, "localhost")):
             with self.subTest(configured=configured, address=address):
-                app = self.batch(self.open("對獎", configured, address), [ticket()])
+                app = self.batch(self.open("歷史對獎", configured, address), [ticket()])
                 self.assertEqual(len(app.table), 0)
                 self.assertTrue(any(i.value.startswith(NOT_ENABLED) for i in app.info))
 

@@ -24,7 +24,7 @@ def abstract_history(game: str) -> tuple[Draw, ...]:
 
 def open_page() -> AppTest:
     app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180).run()
-    return app.radio(key="w_page").set_value("統計").run()
+    return app.segmented_control(key="w_page").set_value("歷史統計").run()
 
 
 class ExtraPanelTest(unittest.TestCase):
