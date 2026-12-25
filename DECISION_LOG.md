@@ -53,6 +53,8 @@
 | D-047 | L-A00（Owner 轉達，2026-12-24） | 有條件接受 D-046／engine-4；硬性與鎖定條件、30 秒、200 萬節點不變；僅證明無解才放寬，逾時不得觸發；低 CPU／併發限制留 T-50 實機驗收，不得提前標通過；驗收報告到後啟動依賴任務；已裁示事項不再問 Owner；維持 D-041。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8050023205) |
 | D-048 | L-A00（Owner 轉達，2026-12-25） | 接受 PARTIAL 最少放寬步數未確認之揭露（不得宣稱最佳解）；優先補齊一次性驗收工具涵蓋 T-38、T-47、T-48、T-53，只輸出彙總；舊版報告照收；盤點 BLOCKED／WAIT 拆出不靠真實資料的工程，不虛增任務、不降標準；維持 D-041。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8052207463) |
 | D-049 | Owner（L-A00 轉達，2026-12-25） | 固定例行排程：大樂透週二、五、威力彩週一、四 20:30 開獎，開獎後 4 小時（次日 00:30，`Asia/Taipei`）更新；保留加開、延期、停開、手動更新、有限重試與補抓；不再由歷史資料推定例行星期；解除 T-37、T-56 對例行排程之阻塞，官方出處與歷史特殊日程核實另行保留；授權、安全與發布閘門不變；不再詢問 Owner 日程。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8053292664) |
+| D-050 | L-A00（Owner 轉達，2026-12-25） | 真實資料驗收交接：Owner 已完成 Windows 驗收；L-A07 審查後依符合程度更新任務（不得全標 DONE）；處理威力彩 GAP_UNVERIFIED、STALE 與更新來源；Windows 長路徑入文件；提議 2027-01-08 為正式版目標日，不得為趕期降標；維持不發 Beta、Community Cloud 正式部署、NAS 候選、開獎後 4 小時、月費 NT$0、未授權原始資料不上雲、不得要求 Owner 重跑已完成驗收，除非有具體必要性及稽核證據；手機與電腦可操作、Windows 可關機。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054288468) |
+| D-051 | L-A00（Owner 轉達，2026-12-25） | 正式交付路徑：以 Streamlit Community Cloud 正式版為最終目標，不做 NAS 私人完整版分軌；NAS 作私人儲存、自動更新與內部驗收，可平行施工；2027-01-08 為目標日非期限，不得為趕期改架構或降標；優先資料授權、最新資料取得、雲端安全連線；PR #73 須 CI 與 L-A07 通過；維持 D-041；授權造成延期須回報原因、替代方案與修訂日期。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054426669) |
 
 D-007 取代初始化指令中「支援 Windows、NAS」作為必要部署目標的要求。
 
