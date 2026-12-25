@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import streamlit as st
 
-from . import local_data, pages, prize_view, selection
-from .texts import BETA_NOTICE, FOOTER, LOCAL_DATA_NOTICE
+from . import local_data, owner_gate, pages, prize_view, selection
+from .texts import BETA_NOTICE, FOOTER, LOCAL_DATA_NOTICE, REMOTE_DATA_NOTICE
 
 PAGES = {
     "選號": selection.render,
@@ -27,7 +27,11 @@ def main() -> None:
     keep_widget_values()
     st.title("LOTTO STUDIO")
     st.caption(FOOTER)  # also at the foot; here so that it is on the first screen
-    st.info(LOCAL_DATA_NOTICE if local_data.configured() else BETA_NOTICE)
+    if local_data.remote():
+        st.info(REMOTE_DATA_NOTICE)
+        owner_gate.panel()  # login or logout; local_data checks the gate again itself
+    else:
+        st.info(LOCAL_DATA_NOTICE if local_data.configured() else BETA_NOTICE)
     page = st.radio("頁面", list(PAGES), horizontal=True, key="w_page",
                     label_visibility="collapsed")
     PAGES[page]()

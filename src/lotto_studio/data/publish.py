@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from .bundle import MAX_MEMBER, MEMBERS, BundleError, pack, parse_key
 from .draws import load_canonical
+from .provenance import read_facts
 
 if TYPE_CHECKING:  # blobstore imports this module
     from .blobstore import BlobStore
@@ -64,8 +65,13 @@ def _checked(data_dir: Path, name: str) -> bytes:
 
 
 def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str) -> dict[str, int]:
-    """Check every row of both files, then encrypt exactly the checked bytes and store."""
+    """Check every row of both files, then encrypt exactly the checked bytes and store.
+
+    The source facts of manifest.jsonl (URL, SHA-256, time) go along for attribution.
+    """
     members = {name: _checked(data_dir, name) for name in MEMBERS}
-    blob = pack(members, code_sha, parse_key(key_text))
+    sources, skipped = read_facts(data_dir)
+    blob = pack(members, code_sha, parse_key(key_text), sources=sources,
+                sources_skipped=skipped)
     store.put(ClearedBundle(blob, _SEAL))
     return {"bytes": len(blob), "members": len(members)}

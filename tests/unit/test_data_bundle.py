@@ -28,12 +28,19 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.append(str(ROOT / "scripts"))
 
 import data_cli  # noqa: E402
-from lotto_studio.data import blobstore, bundle, draws, publish, quality  # noqa: E402
+from lotto_studio.data import (blobstore, bundle, draws, provenance, publish,  # noqa: E402
+                               quality, reader)
 
 KEY = bytes(range(32))  # test key only
 KEY_TEXT = base64.b64encode(KEY).decode()
 SHA = "0123456789" * 4
 WHEN = "2001-01-01T00:00:00Z"
+FLOOR = "2000-01-01T00:00:00Z"
+YEARLY = "tlc:72921-linked-zip"  # label only; every file fact below is made up
+FACT = provenance.SourceFact(YEARLY, "https://cdn.taiwanlottery.com.tw/abstract/a.zip",
+                             "a" * 64, WHEN)
+INDEX_FACT = provenance.SourceFact(provenance.INDEX_SOURCE,
+                                   "https://data.gov.tw/abstract", "d" * 64, WHEN)
 L_NAME, P_NAME = bundle.MEMBERS
 FAKE = {L_NAME: b"made-up L\n", P_NAME: b"made-up P\n"}
 
@@ -65,7 +72,7 @@ def seal(plain: bytes) -> bytes:
 def forged(change=lambda manifest: None, body: bytes = FAKE[L_NAME] + FAKE[P_NAME]) -> bytes:
     manifest = {"created_at": WHEN, "code_sha": SHA, "members": [
         {"name": n, "size": len(FAKE[n]), "sha256": hashlib.sha256(FAKE[n]).hexdigest()}
-        for n in bundle.MEMBERS]}
+        for n in bundle.MEMBERS], "sources": [], "sources_skipped": False}
     change(manifest)
     text = json.dumps(manifest).encode()
     return seal(len(text).to_bytes(4, "big") + text + body)
@@ -74,21 +81,21 @@ def forged(change=lambda manifest: None, body: bytes = FAKE[L_NAME] + FAKE[P_NAM
 class BundleTest(unittest.TestCase):
     def refused(self, blob: bytes, reason: str, key: bytes = KEY) -> None:
         with self.assertRaisesRegex(bundle.BundleError, reason):
-            bundle.unpack(blob, key)
+            bundle.unpack(blob, key, FLOOR)
 
     def test_round_trip(self) -> None:
         blob = bundle.pack(FAKE, SHA, KEY, WHEN)
-        self.assertEqual(bundle.unpack(blob, KEY), bundle.Bundle(WHEN, SHA, FAKE))
+        self.assertEqual(bundle.unpack(blob, KEY, FLOOR), bundle.Bundle(WHEN, SHA, FAKE))
         self.assertNotIn(b"made-up", blob)
         self.assertNotEqual(blob, bundle.pack(FAKE, SHA, KEY, WHEN))  # fresh nonce
-        self.assertEqual(bundle.unpack(forged(), KEY).members, FAKE)  # the helper is valid
+        self.assertEqual(bundle.unpack(forged(), KEY, FLOOR).members, FAKE)  # the helper is valid
 
     def test_any_changed_byte_is_refused(self) -> None:
         blob = bundle.pack(FAKE, SHA, KEY, WHEN)
         for index in range(len(blob)):
             changed = blob[:index] + bytes([blob[index] ^ 1]) + blob[index + 1:]
             with self.subTest(index=index), self.assertRaises(bundle.BundleError):
-                bundle.unpack(changed, KEY)
+                bundle.unpack(changed, KEY, FLOOR)
 
     def test_wrong_key_and_bad_keys(self) -> None:
         blob = bundle.pack(FAKE, SHA, KEY, WHEN)
@@ -105,9 +112,9 @@ class BundleTest(unittest.TestCase):
         blob = bundle.pack(FAKE, SHA, KEY, WHEN)
         for length in range(len(blob)):
             with self.subTest(length=length), self.assertRaises(bundle.BundleError):
-                bundle.unpack(blob[:length], KEY)
+                bundle.unpack(blob[:length], KEY, FLOOR)
         with self.assertRaises(bundle.BundleError):
-            bundle.unpack(blob + b"\0", KEY)
+            bundle.unpack(blob + b"\0", KEY, FLOOR)
 
     def test_size_limits(self) -> None:
         self.refused(bytes(bundle.MAX_BUNDLE + 1), "too large")
@@ -130,15 +137,58 @@ class BundleTest(unittest.TestCase):
 
     def test_reader_refuses_a_bundle_older_than_its_floor(self) -> None:
         blob = bundle.pack(FAKE, SHA, KEY, WHEN)
-        for floor in (None, "2000-12-31T23:59:59Z", WHEN):
+        for floor in ("2000-12-31T23:59:59Z", WHEN):
             with self.subTest(floor=floor):
                 self.assertEqual(bundle.unpack(blob, KEY, not_before=floor).created_at, WHEN)
         with self.assertRaisesRegex(bundle.BundleError, "older than"):
             bundle.unpack(blob, KEY, not_before="2001-01-01T00:00:01Z")
-        for floor in ("", "2001-01-01", "9999-99-99T99:99:99Z", 0):
+        for floor in (None, "", "2001-01-01", "9999-99-99T99:99:99Z", 0):
             with self.subTest(floor=floor), \
                     self.assertRaisesRegex(bundle.BundleError, "not_before must be"):
                 bundle.unpack(blob, KEY, not_before=floor)
+
+    def test_reader_refuses_a_bundle_dated_ahead_of_now(self) -> None:
+        blob = bundle.pack(FAKE, SHA, KEY, WHEN)
+        for now in (WHEN, "2000-12-31T23:55:00Z"):  # at most CLOCK_SKEW ahead
+            with self.subTest(now=now):
+                self.assertEqual(bundle.unpack(blob, KEY, FLOOR, now).created_at, WHEN)
+        with self.assertRaisesRegex(bundle.FutureBundle, "ahead"):
+            bundle.unpack(blob, KEY, FLOOR, "2000-12-31T23:54:59Z")
+        with self.assertRaises(bundle.FutureBundle):  # against this machine's clock
+            bundle.unpack(bundle.pack(FAKE, SHA, KEY, "9999-12-31T23:59:59Z"), KEY, FLOOR)
+        with self.assertRaisesRegex(bundle.BundleError, "now must be"):
+            bundle.unpack(blob, KEY, FLOOR, "")
+
+    def test_source_records_round_trip(self) -> None:
+        blob = bundle.pack(FAKE, SHA, KEY, WHEN, (FACT, INDEX_FACT), True)
+        opened = bundle.unpack(blob, KEY, FLOOR)
+        self.assertEqual((opened.sources, opened.sources_skipped), ((FACT, INDEX_FACT), True))
+        self.assertNotIn(b"abstract/a.zip", blob)
+
+    def test_bad_source_records_are_refused_both_ways(self) -> None:
+        good = vars(FACT)
+        bad = [good | change for change in (
+            {"source_id": "abstract-test"}, {"source_id": 1},
+            {"url": "http://cdn.taiwanlottery.com.tw/a.zip"},
+            {"url": "https://example.invalid/a.zip"}, {"url": "https://data.gov.tw/a.zip"},
+            {"url": good["url"] + " b"}, {"url": good["url"] + "\n"},
+            {"url": good["url"] + "a" * 300}, {"url": None},
+            {"sha256": "A" * 64}, {"sha256": "a" * 63}, {"time": "yesterday"}, {"time": 0})]
+        for record in bad:
+            with self.subTest(record=record):
+                self.refused(forged(lambda m: m.update(sources=[record])), "source records")
+                with self.assertRaisesRegex(bundle.BundleError, "source records"):
+                    bundle.pack(FAKE, SHA, KEY, WHEN, (provenance.SourceFact(**record),))
+        cases = [{"sources": {}}, {"sources": [[]]}, {"sources": [good | {"extra": 1}]},
+                 {"sources": [{k: v for k, v in good.items() if k != "time"}]},
+                 {"sources": [good] * (bundle.MAX_SOURCES + 1)}, {"sources_skipped": 1}]
+        for change in cases:
+            with self.subTest(change=str(change)[:60]):
+                self.refused(forged(lambda m: m.update(change)), "source records")
+        self.refused(forged(lambda m: m.pop("sources")), "manifest fields")
+        with mock.patch.object(bundle, "MAX_MANIFEST", 300), \
+                self.assertRaisesRegex(bundle.BundleError, "manifest too large"):
+            bundle.pack(FAKE, SHA, KEY, WHEN, (FACT,))
 
     def test_only_the_two_known_members(self) -> None:
         for members in ({L_NAME: b""}, FAKE | {"observations/draws_X.csv": b""},
@@ -166,7 +216,7 @@ class BundleTest(unittest.TestCase):
         self.refused(forged(body=FAKE[L_NAME] + FAKE[P_NAME] + b"!"), "after the last")
         for text in (b"not json", b"[" * 4000, b'{"code_sha":1,"code_sha":2}'):
             with self.subTest(text=text[:20]), self.assertRaises(bundle.BundleError):
-                bundle.unpack(seal(len(text).to_bytes(4, "big") + text), KEY)
+                bundle.unpack(seal(len(text).to_bytes(4, "big") + text), KEY, FLOOR)
         for plain in (b"", b"\0\0", (99).to_bytes(4, "big")):
             with self.subTest(plain=plain):
                 self.refused(seal(plain), "manifest")
@@ -214,6 +264,102 @@ class StoreTest(Temp):
             self.store.path.write_bytes(b"12345")
             with self.assertRaises(bundle.BundleError):
                 self.store.get()
+
+
+class TemplateTest(unittest.TestCase):
+    """The base class holds the check, whatever the implementation does."""
+
+    class Memory(blobstore.BlobStore):
+        def __init__(self) -> None:
+            self.written: list[bytes] = []
+
+        def _read(self, limit: int) -> bytes | None:
+            return self.written[-1][:limit] if self.written else None
+
+        def _write(self, blob: bytes) -> None:
+            self.written.append(blob)
+
+    def test_every_implementation_refuses_raw_bytes(self) -> None:
+        store = self.Memory()
+        for item in (b"raw", bytearray(b"raw"), memoryview(b"raw"), None):
+            with self.subTest(item=type(item).__name__), \
+                    self.assertRaises(publish.TransferDenied):
+                store.put(item)
+        self.assertEqual(store.written, [])
+        store.put(cleared(b"ok"))
+        self.assertEqual((store.written, store.get()), ([b"ok"], b"ok"))
+        with mock.patch.object(blobstore, "MAX_BUNDLE", 1), \
+                self.assertRaises(bundle.BundleError):
+            store.get()
+
+    def test_get_and_put_cannot_be_replaced(self) -> None:
+        def put(self: object, blob: bytes) -> None:
+            pass
+
+        for bases, body in (((self.Memory,), {"put": put}),
+                            ((blobstore.DirectoryStore,), {"put": put}),
+                            ((self.Memory,), {"get": lambda self: None}),
+                            ((type("Mixin", (), {"put": put}), blobstore.BlobStore), {})):
+            with self.subTest(body=list(body), bases=bases), \
+                    self.assertRaisesRegex(TypeError, "_read and _write"):
+                type("Skips", bases, body)
+        with self.assertRaises(TypeError):
+            blobstore.BlobStore()  # abstract
+
+
+class ReaderTest(Temp):
+    def setUp(self) -> None:
+        super().setUp()
+        self.floor = reader.FloorFile(self.root / "floor")
+        self.floor.path.write_text(FLOOR + "\n", "ascii")
+
+    def store_bundle(self, created_at: str) -> None:
+        self.store.put(cleared(bundle.pack(FAKE, SHA, KEY, created_at)))
+
+    def open(self) -> bundle.Bundle:
+        return reader.open_bundle(self.store, KEY_TEXT, self.floor, "2001-06-01T00:00:00Z")
+
+    def test_accepting_raises_the_floor_and_old_bundles_stay_out(self) -> None:
+        self.store_bundle(WHEN)
+        old = self.store.get()
+        self.assertEqual(self.open().members, FAKE)
+        self.assertEqual(self.floor.read(), WHEN)
+        self.store_bundle("2001-02-01T00:00:00Z")
+        self.open()
+        self.open()  # the same bundle again is fine
+        self.store.put(cleared(old))
+        with self.assertRaises(bundle.StaleBundle):
+            self.open()
+        self.assertEqual(self.floor.read(), "2001-02-01T00:00:00Z")
+        self.floor.advance(WHEN)  # never backwards
+        self.assertEqual(self.floor.read(), "2001-02-01T00:00:00Z")
+
+    def test_a_future_bundle_does_not_poison_the_floor(self) -> None:
+        self.store_bundle("9999-12-31T23:59:59Z")
+        with self.assertRaises(bundle.FutureBundle):
+            self.open()
+        self.assertEqual(self.floor.read(), FLOOR)
+
+    def test_no_floor_no_data(self) -> None:
+        self.store_bundle(WHEN)
+        for content in (None, "", "yesterday", "9999-99-99T99:99:99Z"):
+            with self.subTest(content=content):
+                self.floor.path.unlink(missing_ok=True)
+                if content is not None:
+                    self.floor.path.write_text(content, "ascii")
+                with self.assertRaises(reader.NoFloor):
+                    self.open()
+        self.floor.path.write_text(FLOOR, "ascii")
+        with mock.patch("os.replace", side_effect=OSError("read-only")), \
+                self.assertRaises(reader.NoFloor):
+            self.open()
+
+    def test_no_bundle_and_bad_key(self) -> None:
+        with self.assertRaises(reader.NoBundle):
+            self.open()
+        for text in ("", "not base64!"):
+            with self.subTest(text=text), self.assertRaises(bundle.BadKey):
+                reader.open_bundle(self.store, text, self.floor)
 
 
 class PublishTest(Temp):
@@ -280,10 +426,25 @@ class PublishTest(Temp):
             result = publish.publish(self.data, self.store, KEY_TEXT, SHA)
         blob = self.store.get()
         self.assertEqual(result, {"bytes": len(blob), "members": 2})
-        opened = bundle.unpack(blob, KEY)
+        opened = bundle.unpack(blob, KEY, FLOOR)
+        self.assertEqual((opened.sources, opened.sources_skipped), ((), False))
         self.assertEqual(opened.code_sha, SHA)
         self.assertEqual(opened.members,
                          {n: (self.data / n).read_bytes() for n in bundle.MEMBERS})
+
+    def test_source_facts_of_the_manifest_go_along(self) -> None:
+        self.write_both()
+        record = {"source_id": FACT.source_id, "origin": FACT.url, "sha256": FACT.sha256,
+                  "retrieved_at": FACT.time}
+        link = {"source_id": INDEX_FACT.source_id, "origin": INDEX_FACT.url,
+                "sha256": INDEX_FACT.sha256, "retrieved_at": INDEX_FACT.time}
+        self.write("manifest.jsonl", "\n".join(
+            [json.dumps(record), json.dumps(link), "not json"]).encode())
+        with mock.patch.object(publish, "CLOUD_TRANSFER_ALLOWED",
+                               frozenset({"abstract-test"})):
+            publish.publish(self.data, self.store, KEY_TEXT, SHA)
+        opened = bundle.unpack(self.store.get(), KEY, FLOOR)
+        self.assertEqual((opened.sources, opened.sources_skipped), ((FACT, INDEX_FACT), True))
 
     def cli(self) -> tuple[int, str]:
         errors = io.StringIO()
