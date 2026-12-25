@@ -15,8 +15,8 @@ from .batch_prize import Batch, compare
 from .main_stats_view import data_problem
 from .prize import EXTRA_NAMES, TIER_UNVERIFIED
 from .records import Record
-from .texts import GAME_NAMES, NO_DATA, NOT_ENABLED
-from .widgets import init
+from .texts import GAME_NAMES, NO_DATA, NOT_ENABLED, segment_name
+from .widgets import corroborated_warning, init
 
 DEFAULT_SPAN = 100  # periods preselected, newest
 DEFAULT_MINIMUM = 3
@@ -123,8 +123,9 @@ def render() -> None:
     if not data.draws:
         st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
         return
-    st.caption(f"可比對範圍：最新已驗證連續區段 {len(data.draws):,} 期"
+    st.caption(f"可比對範圍：最新{segment_name(data.corroborated_boundaries)} {len(data.draws):,} 期"
                f"（期別 {data.first_period}～{data.last_period}），資料截止 {data.last_date}。")
+    corroborated_warning("本段歷史", data.corroborated_boundaries)
     if data.newer_unverified:
         st.warning("資料檔另有較新但未通過驗證的期別，未納入。")
     if data.stale:

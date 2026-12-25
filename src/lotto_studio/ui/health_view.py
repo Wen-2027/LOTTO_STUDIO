@@ -10,8 +10,8 @@ from . import local_data
 from .attribution import (DATASET_NAME, DATASET_URL, LICENCE_NAME, LICENCE_URL, PROVIDER,
                           VERIFIED_ON)
 from .main_stats_view import data_problem
-from .texts import GAME_NAMES
-from .widgets import init
+from .texts import CORROBORATED, GAME_NAMES, boundary_name, segment_name
+from .widgets import corroborated_warning, init
 
 # SPEC 8 status words and what they mean here
 STATUS_TEXT = {
@@ -35,13 +35,15 @@ def _missing_text(entry: str) -> str:
 
 
 def _summary(health: local_data.Health) -> None:
+    years = health.corroborated_boundaries
     st.markdown("**狀態：" + "、".join(health.status) + "**")
     for flag in health.status:
         st.markdown(f"- {flag}：{STATUS_TEXT.get(flag, '未定義的狀態。')}")
+    corroborated_warning("本資料檔的區段", years)
     span = f"{health.earliest}～{health.latest}" if health.latest else "無可用期別"
     st.table([{"項目": name, "值": value} for name, value in (
         ("未隔離期別數", f"{health.rows:,}"),
-        ("已驗證連續區段內期別數", f"{health.verified_rows:,}"),
+        (f"{segment_name(years)}內期別數", f"{health.verified_rows:,}"),
         ("開獎日期範圍", span),
         ("單一來源期別數（single_source）", f"{health.single_source_rows:,}"),
         ("使用者手動提供之期別數（owner_supplied）", f"{health.owner_supplied_rows:,}"),
@@ -60,14 +62,19 @@ def _gaps(health: local_data.Health) -> None:
     if health.unverified_boundaries is None:
         st.markdown("**跨年邊界：無法判定**")
     else:
-        _listing("未確認的跨年邊界", "年度",
-                 [f"民國 {y} 年底與次年之間" for y in health.unverified_boundaries])
+        joined = health.corroborated_boundaries
+        _listing("未確認且未接合的跨年邊界" if joined else "未確認的跨年邊界", "年度",
+                 [boundary_name(y) for y in health.unverified_boundaries if y not in joined])
+        if joined:
+            _listing(f"已接合的跨年邊界，{CORROBORATED}", "年度",
+                     [boundary_name(y) for y in joined])
     _listing("隔離的衝突期別（不納入可用集合）", "期別", health.quarantined_periods)
     _listing("日期順序異常的期別", "期別", health.integrity_errors)
 
 
 def _segments(health: local_data.Health) -> None:
-    st.markdown(f"**已驗證連續區段：{len(health.segments):,} 段**")
+    st.markdown(f"**{segment_name(health.corroborated_boundaries)}："
+                f"{len(health.segments):,} 段**")
     if health.segments:
         st.table([{"起始期別": s["first_period"], "結束期別": s["last_period"],
                    "起始日期": s["first_date"], "結束日期": s["last_date"],

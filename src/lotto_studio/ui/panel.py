@@ -11,8 +11,8 @@ from . import local_data, order_view, pass_ratio, profile_view
 from .limits import DEFAULT_TICKETS, ticket_cap
 from .profile import build_profile
 from .texts import (CONDITIONS, GAME_NAMES, MODE_NAMES, NEEDS_HISTORY, NEEDS_PREVIOUS, NOT_ENABLED,
-                    PARAM_NAMES, USER_INPUT, condition_label, ratio_name)
-from .widgets import init, window_input
+                    PARAM_NAMES, USER_INPUT, condition_label, ratio_name, segment_name)
+from .widgets import corroborated_warning, init, window_input
 
 GROUPS = (("基本條件（S02～S05）", CONDITION_IDS[1:5]), ("進階條件（S06～S14）", CONDITION_IDS[5:]))
 
@@ -43,8 +43,10 @@ def _data_status(data: local_data.LocalData | None) -> None:
     if data.problem:
         st.warning(f"本機資料未載入：{data.problem}依無資料狀態運作。")
         return
-    st.info(f"本機資料：最新已驗證連續區段 {len(data.history):,} 期"
+    years = data.corroborated_boundaries
+    st.info(f"本機資料：最新{segment_name(years)} {len(data.history):,} 期"
             f"（期別 {data.first_period}～{data.last_period}），資料截止 {data.last_date}。")
+    corroborated_warning("本段歷史", years)
     if data.newer_unverified:
         st.warning("資料檔另有較新但未通過驗證的期別，未納入；"
                    "上期號碼可能不是最近一期，可手動輸入覆蓋。")

@@ -40,7 +40,8 @@ class Health:
     latest: str = ""
     years: tuple[int, ...] = ()   # ROC years that have a period, quarantined ones included
     missing: tuple[str, ...] | None = None  # None: period format gives no sequence
-    unverified_boundaries: tuple[int, ...] | None = None  # ROC years not joined to the next
+    unverified_boundaries: tuple[int, ...] | None = None  # ROC years not officially verified
+    corroborated_boundaries: tuple[int, ...] = ()  # ... of those, joined anyway (D-052)
     segments: tuple[dict[str, Any], ...] = ()
     quarantined_periods: tuple[str, ...] = ()
     integrity_errors: tuple[str, ...] = ()
@@ -63,6 +64,7 @@ class LocalData:
     stale: bool = False
     newer_unverified: bool = False  # later rows exist that are not in the segment
     notes: tuple[str, ...] = ()  # rights / origin notes of the health report
+    corroborated_boundaries: tuple[int, ...] = ()  # those inside this segment (D-052)
     problem: str = ""
 
 
@@ -165,6 +167,7 @@ def _read_health(root: Path, game: str) -> Health:
         years=tuple(sorted(years)),
         missing=None if missing is None else tuple(missing),
         unverified_boundaries=None if boundaries is None else tuple(boundaries),
+        corroborated_boundaries=tuple(report.get("corroborated_boundaries", ())),
         segments=tuple(report["segments"]),
         quarantined_periods=tuple(report["quarantined_periods"]),
         integrity_errors=tuple(report["integrity_errors"]),
@@ -195,9 +198,11 @@ def _read(root: Path, game: str) -> LocalData:
     # the request contract is the final check, so the engine cannot reject this history
     parsed = parse_request({"game": game, "m": 1, "history": history})
     newer = (observations["period"] > last) | (observations["draw_date"] > segment["last_date"])
+    corroborated = tuple(y for y in report.get("corroborated_boundaries", ())
+                         if int(first[:-6]) <= y < int(last[:-6]))
     return LocalData(
         history=tuple(history), draws=parsed.history,
         history_hash=history_hash(parsed.history),
         first_period=first, last_period=last, last_date=segment["last_date"],
         stale="STALE" in report["status"], newer_unverified=bool(newer.any()),
-        notes=tuple(report["notes"]))
+        notes=tuple(report["notes"]), corroborated_boundaries=corroborated)

@@ -11,7 +11,7 @@ from ..stats import DEFAULT_EXTRA_PARAMS, ExtraStats, extra_statistics
 from . import local_data
 from .messages import translate
 from .texts import NO_DATA, NOT_ENABLED
-from .widgets import init, window_input
+from .widgets import corroborated_warning, init, window_input
 
 PANELS = {"L": "大樂透特別號", "P": "威力彩第二區"}
 
@@ -48,6 +48,9 @@ def _panel(game: str) -> None:
     default, pool = DEFAULT_EXTRA_PARAMS[game], GAMES[game].extra_n
     prefix = f"w_x_{game}_"
     draws = history(game)
+    data = local_data.current(game)
+    if data is not None:
+        corroborated_warning("本段歷史", data.corroborated_boundaries)
     if not draws:  # inputs stay visible but must not look usable
         st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
     off = not draws
