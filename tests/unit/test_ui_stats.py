@@ -24,7 +24,11 @@ def abstract_history(game: str) -> tuple[Draw, ...]:
 
 def open_page() -> AppTest:
     app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180).run()
-    return app.radio(key="w_page").set_value("統計").run()
+    return app.segmented_control(key="w_page").set_value("歷史統計").run()
+
+
+def panels(app: AppTest) -> list:
+    return [t.value for t in app.table if "冷熱" in t.value.columns]
 
 
 class ExtraPanelTest(unittest.TestCase):
@@ -38,14 +42,14 @@ class ExtraPanelTest(unittest.TestCase):
         with mock.patch("lotto_studio.ui.stats_view.history", abstract_history):
             app = open_page()
             self.assertEqual([e.value for e in app.exception], [])
-            special, second = app.table[0].value, app.table[1].value
+            special, second = panels(app)
             self.assertEqual((len(special), len(second)), (49, 8))
             self.assertEqual(second["遺漏"].iloc[-1], "未出現")  # never 0 for unseen numbers
             self.assertEqual((app.number_input(key="w_x_L_hot_n").value,
                               app.number_input(key="w_x_P_hot_n").value), (9, 2))
             app.number_input(key="w_x_P_hot_n").set_value(3).run()
             self.assertEqual(app.number_input(key="w_x_L_hot_n").value, 9)
-            self.assertEqual(sum(app.table[1].value["冷熱"] == "熱"), 3)
+            self.assertEqual(sum(panels(app)[1]["冷熱"] == "熱"), 3)
             app.number_input(key="w_x_P_cold_n").set_value(7).run()
             self.assertTrue(any("設定有誤" in e.value for e in app.error))
 

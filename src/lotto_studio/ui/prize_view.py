@@ -67,7 +67,7 @@ def _results(game: str, main: list[int], extra: int | None, period: str) -> None
     rows = records_view.records()
     mine = [r for r in rows if r["game"] == game]
     if not mine:
-        st.info(f"目前沒有可對的{GAME_NAMES[game]}紀錄。請在選號頁「存入我的紀錄」，或在下方匯入。")
+        st.info(f"目前沒有可對的{GAME_NAMES[game]}紀錄。請在策略選號頁「存入我的紀錄」，或在下方匯入。")
         return
     if problem := draw_problem(game, main, extra):
         st.info(problem)
@@ -95,12 +95,16 @@ def _results(game: str, main: list[int], extra: int | None, period: str) -> None
 
 
 def render() -> None:
-    st.header("對獎")
+    st.header("歷史對獎")
     mode = st.radio("對獎方式", list(MODES), format_func=MODES.__getitem__, horizontal=True,
                     key=init("w_prize_mode", "single"))
     if mode == "batch":
         batch_view.render()
     else:
-        _results(*_draw_input())
+        left, right = st.columns([2, 3], gap="medium")
+        with left:
+            entered = _draw_input()
+        with right:
+            _results(*entered)
     st.divider()
     records_view.render_import()

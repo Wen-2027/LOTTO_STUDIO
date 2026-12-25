@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -12,7 +13,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from lotto_studio.domain import CONDITION_IDS, DEFAULT_RELAX_ORDER  # noqa: E402
+from lotto_studio.domain.conditions import default_conditions, param_bounds  # noqa: E402
+from lotto_studio.domain.games import GAMES  # noqa: E402
 from lotto_studio.engine import count_passes, generate as engine_generate  # noqa: E402
+from lotto_studio.ui import results  # noqa: E402
 from lotto_studio.ui.messages import shortfall  # noqa: E402
 from lotto_studio.ui.texts import BUSY_NOTE, FOOTER, NO_DATA_NOTICE, NOT_ENABLED  # noqa: E402
 
@@ -79,7 +83,12 @@ class AppTestCase(unittest.TestCase):
         app = generate(start("P"))
         self.assert_clean(app)
         self.assertEqual(len(ticket_lines(app)), 5)
-        self.assertEqual(len(app.table), 1)  # suspensions only: nothing was relaxed
+        # suspensions and the check of every condition: nothing was relaxed
+        self.assertEqual([list(t.value.columns)[0] for t in app.table], ["條件", "策略"])
+        checks = app.table[1].value.set_index("策略")
+        self.assertEqual([x.split()[0] for x in checks.index], list(CONDITION_IDS))
+        for label, row in checks.iterrows():
+            self.assertEqual(row["實際值（①＝第 1 注）"] == "未取得", label.split()[0] in NEEDS_DATA)
         self.assertEqual([x.split()[0] for x in app.table[0].value["條件"]], NEEDS_DATA)
         self.assertTrue(any("不是放寬" in m.value for m in app.markdown))
         self.assertFalse(any("放寬紀錄" in w.value for w in app.warning))
@@ -106,8 +115,8 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(len(app.session_state["records"]), 2)
         self.assertEqual(app.session_state["records"][0]["settings"]["relax_order"],
                          list(DEFAULT_RELAX_ORDER))
-        app.radio(key="w_page").set_value("統計").run()
-        app.radio(key="w_page").set_value("選號").run()
+        app.segmented_control(key="w_page").set_value("歷史統計").run()
+        app.segmented_control(key="w_page").set_value("策略選號").run()
         self.assert_clean(app)
         self.assertEqual(app.radio(key="w_game").value, "P")
         self.assertFalse(app.toggle(key="w_P_S09_enabled").value)
@@ -187,15 +196,19 @@ class AppTestCase(unittest.TestCase):
         generate(app)
         self.assert_clean(app)
         self.assertEqual(len(ticket_lines(app)), 2)
-        self.assertEqual(len(app.table), 2)
+        self.assertEqual(len(app.table), 4)
         self.assertEqual(list(app.table[0].value.columns), ["條件", "缺少的資料"])
-        log = app.table[1].value
+        net = app.table[1].value
+        self.assertEqual(list(net.columns), ["策略", "放寬前", "放寬後", "步數"])
+        log = app.table[2].value
+        self.assertEqual({x: int(n) for x, n in zip(net["策略"], net["步數"])},
+                         log["條件"].value_counts().to_dict())
         self.assertEqual(list(log.columns), ["條件", "原值", "新值", "處置"])
         self.assertTrue(any(m.value.startswith("- 原因 1：前一次嘗試無解") for m in app.markdown))
         self.assertTrue(all("（原因 " in x for x in log["處置"]))
         self.assertFalse(set(x.split()[0] for x in log["條件"]) & set(NEEDS_DATA))
         order = list(walk(app.main))
-        last_table = max(i for i, n in enumerate(order) if n.type in ("table", "arrow_table"))
+        last_table = [i for i, n in enumerate(order) if n.type in ("table", "arrow_table")][2]
         first = next(i for i, n in enumerate(order)
                      if n.type == "markdown" and n.value.startswith("**第 "))
         self.assertLess(last_table, first)
@@ -217,7 +230,9 @@ class AppTestCase(unittest.TestCase):
         app.run()
         generate(app)
         self.assert_clean(app)
-        self.assertTrue(any("允許的大：小比例 3:3" in m.value for m in app.markdown))
+        row = app.table[1].value.set_index("策略").loc["S05 大小比例"]
+        self.assertIn("允許的大：小比例 3:3", row["設定值"])
+        self.assertEqual([x[2:] for x in row["實際值（①＝第 1 注）"].split()], ["3:3"] * 5)
         app.session_state["w_P_S05_big"] = []
         app.run()
         generate(app)
@@ -242,7 +257,10 @@ class AppTestCase(unittest.TestCase):
             self.assertEqual(sent["relax_order"][:2], ["S13", "S03"])
             app.selectbox(key="w_P_S06_Wsel").set_value(0).run()
             self.assertEqual(engine.call_count, 1)  # a changed setting does not regenerate
-            self.assertTrue(any("設定已變更" in i.value for i in app.info))
+            stale = next(w.value for w in app.warning if "設定已變更" in w.value)
+            self.assertIn("依先前設定", stale)
+            self.assertIn("已變更：S06 冷熱號", stale)
+            self.assertTrue(app.success[0].value.startswith("依先前設定｜"))
             button(app, "還原原順序").click()
             app.run()
             self.assertEqual(app.session_state["relax_order"], list(DEFAULT_RELAX_ORDER))
@@ -252,9 +270,94 @@ class AppTestCase(unittest.TestCase):
                 mock.patch("lotto_studio.ui.pass_ratio.count_passes", wraps=count_passes) as count:
             app = start("P")
             app.number_input(key="w_m").set_value(3).run()
-            app.radio(key="w_page").set_value("統計").run()
-            app.radio(key="w_page").set_value("選號").run()
+            app.segmented_control(key="w_page").set_value("歷史統計").run()
+            app.segmented_control(key="w_page").set_value("策略選號").run()
             self.assertEqual((engine.call_count, count.call_count), (0, 0))
+
+    def test_every_parameter_is_on_the_page_and_none_is_collapsed(self) -> None:
+        for code, game in GAMES.items():
+            app = start(code)
+            inside = {id(n) for box in app.expander for n in walk(box)}
+            shown = {n.key for n in walk(app.main)
+                     if id(n) not in inside and getattr(n, "key", None)}
+            for cid, condition in default_conditions(game).items():
+                prefix = f"w_{code}_{cid}_"
+                for name in ("enabled", "locked", *condition.params):
+                    key = prefix + ("Wsel" if (cid, name) == ("S06", "W") else name)
+                    self.assertIn(key, shown)
+                for name, (low, high) in param_bounds(game, cid).items():
+                    boxes = [b for b in [*app.number_input, *app.slider] if b.key == prefix + name]
+                    for box in boxes:
+                        self.assertEqual((box.min, box.max), (low, high), prefix + name)
+
+    def test_untouched_settings_are_the_engine_defaults(self) -> None:
+        with mock.patch("lotto_studio.ui.selection.generate",
+                        side_effect=lambda request: engine_generate({})) as engine:
+            for code, game in GAMES.items():
+                app = generate(start(code))
+                self.assert_clean(app)
+                sent = engine.call_args.args[0]
+                self.assertEqual(sent["conditions"], {
+                    cid: c.to_dict() for cid, c in default_conditions(game).items()})
+
+    def test_settings_are_restored_but_not_the_typed_draw_and_seed(self) -> None:
+        app = start("P")
+        app.number_input(key="w_m").set_value(2).run()
+        app.radio(key="w_mode").set_value("strict").run()
+        app.toggle(key="w_h6").set_value(False).run()
+        app.slider(key="w_P_S03_range").set_range(100, 120).run()
+        app.toggle(key="w_P_S09_enabled").set_value(False).run()
+        app.checkbox(key="w_P_S02_locked").set_value(True).run()
+        app.text_input(key="w_seed").set_value("5").run()
+        app.multiselect(key="w_P_previous").set_value(ABSTRACT_PREVIOUS).run()
+        button(app, "恢復預設值").click()
+        app.run()
+        self.assert_clean(app)
+        self.assertEqual((app.number_input(key="w_m").value, app.radio(key="w_mode").value,
+                          app.toggle(key="w_h6").value), (5, "auto_relax", True))
+        self.assertEqual(app.slider(key="w_P_S03_range").value, GAMES["P"].sum_default)
+        self.assertTrue(app.toggle(key="w_P_S09_enabled").value)
+        self.assertFalse(app.checkbox(key="w_P_S02_locked").value)
+        self.assertEqual(app.text_input(key="w_seed").value, "5")
+        self.assertEqual(app.multiselect(key="w_P_previous").value, ABSTRACT_PREVIOUS)
+
+    def test_card_states_follow_the_settings_without_solving(self) -> None:
+        with mock.patch("lotto_studio.ui.selection.generate", wraps=engine_generate) as engine:
+            app = start("P")
+            app.toggle(key="w_P_S09_enabled").set_value(False).run()
+            app.checkbox(key="w_P_S06_locked").set_value(True).run()
+            app.checkbox(key="w_P_S02_locked").set_value(True).run()
+            badges = [m.value for m in app.markdown if "-badge[" in m.value]
+            self.assertEqual(len(badges), len(CONDITION_IDS))
+            by_id = dict(zip(CONDITION_IDS, badges))
+            self.assertIn("停用", by_id["S09"])
+            self.assertIn("會停止選號", by_id["S06"])
+            self.assertIn("本次暫停", by_id["S07"])
+            self.assertIn("鎖定", by_id["S02"])
+            app.session_state["w_P_S05_big"] = []
+            app.run()
+            self.assertTrue(any("設定不合法" in w.value and "S05" in w.value for w in app.warning))
+            self.assertEqual(engine.call_count, 0)
+
+    def test_result_reports_time_nodes_and_coverage(self) -> None:
+        app = generate(start("P"))
+        response = app.session_state["last_result"][1]
+        shown = {m.label: m.value for m in app.metric}
+        self.assertRegex(shown["求解時間"], r"^\d+\.\d\d 秒$")
+        self.assertEqual(shown["搜尋節點"], f"{response.diagnostics.nodes:,}")
+        self.assertEqual((shown["覆蓋號碼"], shown["兩注最多重疊"], shown["第二區覆蓋"]),
+                         ("30／38", "0 個", "5／8"))
+        self.assertTrue(any(f"亂數種子：{response.seed}" in c.value for c in app.caption))
+        # a result kept without its timing says so instead of making one up
+        app.session_state["last_result"] = app.session_state["last_result"][:2]
+        app.run()
+        self.assert_clean(app)
+        self.assertEqual({m.label: m.value for m in app.metric}["求解時間"], "未取得")
+
+    def test_values_carry_the_ticket_number(self) -> None:
+        text = results._numbered([str(i) for i in range(1, 51)])
+        for index, item in enumerate(text.split(), 1):
+            self.assertEqual((unicodedata.numeric(item[0]), item[2:]), (index, str(index)))
 
     def test_disabled_condition_shows_locked_out_controls(self) -> None:
         app = start()
@@ -266,7 +369,7 @@ class AppTestCase(unittest.TestCase):
 
     def test_prize_check_uses_only_typed_numbers(self) -> None:
         app = start()
-        app.radio(key="w_page").set_value("對獎").run()
+        app.segmented_control(key="w_page").set_value("歷史對獎").run()
         self.assert_clean(app)
         self.assert_footer(app)
         self.assertEqual(app.multiselect(key="w_prize_L_main").value, [])
@@ -287,15 +390,15 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(shown, [{"注": 1, "號碼": "01 02 03 04 05 06", "第一區命中": 3,
                                   "含特別號": "是", "獎級": "獎級規則尚未驗證"}])
         # the typed numbers survive a visit to another page
-        app.radio(key="w_page").set_value("統計").run()
-        app.radio(key="w_page").set_value("對獎").run()
+        app.segmented_control(key="w_page").set_value("歷史統計").run()
+        app.segmented_control(key="w_page").set_value("歷史對獎").run()
         self.assert_clean(app)
         self.assertEqual(app.selectbox(key="w_prize_L_extra").value, 4)
         self.assertEqual(len(app.table), 1)
 
     def test_prize_tier_needs_a_verified_period(self) -> None:
         app = start()
-        app.radio(key="w_page").set_value("對獎").run()
+        app.segmented_control(key="w_page").set_value("歷史對獎").run()
         self.assertEqual(app.text_input(key="w_prize_L_period").value, "")  # never prefilled
         # abstract ticket and abstract "draw", not draw records
         app.session_state["records"] = [
@@ -333,7 +436,7 @@ class AppTestCase(unittest.TestCase):
 
     def test_prize_table_is_paged(self) -> None:
         app = start()
-        app.radio(key="w_page").set_value("對獎").run()
+        app.segmented_control(key="w_page").set_value("歷史對獎").run()
         # abstract tickets and an abstract "draw", not draw records
         app.session_state["records"] = [
             {"game": "L", "main": [1, 2, 3, 4, 5, 6], "second": None,
@@ -353,9 +456,9 @@ class AppTestCase(unittest.TestCase):
 
     def test_other_pages_have_no_figures(self) -> None:
         app = start()
-        for page in ("統計", "回測", "資料健康"):
+        for page in ("歷史統計", "策略回測", "資料健康"):
             with self.subTest(page=page):
-                app.radio(key="w_page").set_value(page).run()
+                app.segmented_control(key="w_page").set_value(page).run()
                 self.assert_clean(app)
                 self.assert_footer(app)
                 info = [i.value for i in app.info if i.value != NO_DATA_NOTICE]

@@ -8,7 +8,7 @@ from .texts import NO_DATA, NOT_ENABLED
 
 
 def statistics() -> None:
-    st.header("統計")
+    st.header("歷史統計")
     if local_data.configured():
         main_stats_view.render()
     else:
@@ -17,7 +17,7 @@ def statistics() -> None:
 
 
 def backtest() -> None:
-    st.header("回測")
+    st.header("策略回測")
     if local_data.configured():
         backtest_view.render()
     else:

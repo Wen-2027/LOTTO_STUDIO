@@ -97,11 +97,11 @@ class ViewsTest(PageBase):
             self.assert_clean(app)
             return [c.value for c in app.caption if "資料來源顯名" in c.value]
 
-        out = {"選號": texts(self.open("選號"))}
-        app = self.open("統計")  # main figures plus the extra panel of the loaded game
-        out["統計"] = texts(app)
-        out["回測"] = texts(self.open("回測"))  # already before a run
-        app = self.open("對獎")
+        out = {"策略選號": texts(self.open("策略選號"))}
+        app = self.open("歷史統計")  # main figures plus the extra panel of the loaded game
+        out["歷史統計"] = texts(app)
+        out["策略回測"] = texts(self.open("策略回測"))  # already before a run
+        app = self.open("歷史對獎")
         app.session_state["records"] = [ticket()]
         app.radio(key="w_prize_mode").set_value("batch").run()
         out["批次對獎"] = texts(app)
@@ -118,7 +118,7 @@ class ViewsTest(PageBase):
         manifest(self.root, record(OWNER, f"owner_supplied:{CDN}/b.zip", "b"))
         views = self.views()
         self.assertEqual({k: len(v) for k, v in views.items()},
-                         {"選號": 1, "統計": 2, "回測": 1, "批次對獎": 1})
+                         {"策略選號": 1, "歷史統計": 2, "策略回測": 1, "批次對獎": 1})
         for name, found in views.items():
             with self.subTest(view=name):
                 for text in found:
@@ -138,7 +138,7 @@ class ViewsTest(PageBase):
         fixtures.write(self.root, rows(DIRECT, 3))
         manifest(self.root, record(DIRECT, f"{CDN}/a.zip"),
                  record("data.gov.tw:72921:index", "https://data.gov.tw/abstract", "d"))
-        app = self.open("統計")
+        app = self.open("歷史統計")
         text = next(c.value for c in app.caption if "資料來源顯名" in c.value)
         self.assertIn(f"年度檔取得時間（UTC）：{TIME}", text)
         self.assertIn(f"下載連結清單取得時間（UTC）{TIME}", text)

@@ -61,8 +61,8 @@ class RemoteBase(PageBase):
         for key, value in SECRETS.items():
             app.secrets[key] = value
         app.run()
-        if page != "選號":
-            app.radio(key="w_page").set_value(page).run()
+        if page != "策略選號":
+            app.segmented_control(key="w_page").set_value(page).run()
         return app
 
     def warnings(self, app: AppTest) -> str:
@@ -84,14 +84,14 @@ class RemoteTest(RemoteBase):
                     *(c.value for c in app.caption if "資料來源顯名" in c.value)]
 
         local = texts(self.open("資料健康"))
-        local_stats = texts(self.open("統計"))
+        local_stats = texts(self.open("歷史統計"))
         before = fixtures.snapshot(self.server)
         health = self.remote("資料健康")
         self.assertEqual(texts(health), local)
         for part in (f"{CDN}/a.zip", "a" * 64, "d" * 64, "取得時間（UTC）"):
             self.assertIn(part, "\n".join(local))
         self.assertEqual(health.info[0].value, REMOTE_DATA_NOTICE)
-        self.assertEqual(texts(self.remote("統計")), local_stats)
+        self.assertEqual(texts(self.remote("歷史統計")), local_stats)
         after = fixtures.snapshot(self.server)
         changed = {name for name in {*before, *after} if before.get(name) != after.get(name)}
         self.assertEqual(changed - {"."}, {"floor"})  # only the floor was written
@@ -102,7 +102,7 @@ class RemoteTest(RemoteBase):
                  (USER | {"email": "other@example.test"}, owner_gate.NOT_OWNER),
                  (USER | {"iat": 0}, owner_gate.STALE_LOGIN))
         for user, reason in cases:
-            for page in ("選號", "統計", "回測", "資料健康"):
+            for page in ("策略選號", "歷史統計", "策略回測", "資料健康"):
                 with self.subTest(reason=reason, page=page), \
                         mock.patch.object(bundle, "unpack") as unpack, \
                         mock.patch.object(blobstore.DirectoryStore, "get") as get:
@@ -116,12 +116,12 @@ class RemoteTest(RemoteBase):
 
     def test_logout_hides_the_draws_at_once(self) -> None:
         """Streamlit's own st.logout(); the browser's redirect is not part of AppTest."""
-        for page in ("選號", "統計", "回測", "資料健康"):
+        for page in ("策略選號", "歷史統計", "策略回測", "資料健康"):
             with self.subTest(page=page):
                 app = self.remote(page)
                 self.assertTrue(any("999000060" in str(e.value) for kind in (
                     app.info, app.caption, app.table) for e in kind))
-                if page == "選號":
+                if page == "策略選號":
                     next(b for b in app.button if b.label == "產生號碼").click()
                     app.run()
                 app.button(key="owner_logout").click().run()
@@ -188,7 +188,7 @@ class RemoteTest(RemoteBase):
             self.assertEqual(local_data.current("L").problem, local_data.REFUSALS["NoBundle"])
 
     def test_results_from_the_draws_are_dropped_when_access_ends(self) -> None:
-        app = self.remote("選號")
+        app = self.remote("策略選號")
         next(b for b in app.button if b.label == "產生號碼").click()
         app.run()
         self.assert_clean(app)
@@ -206,7 +206,7 @@ class RemoteTest(RemoteBase):
         """Ties the key pass_ratio writes to the rule by which _forget finds it."""
         counted = PassCounts(error=Status.UNKNOWN)
         with mock.patch.object(pass_ratio, "count_passes", return_value=counted) as count:
-            app = self.remote("選號")
+            app = self.remote("策略選號")
             next(b for b in app.button if b.label == "計算通過比例").click()
             app.run()
         self.assertEqual(len(count.call_args.args[0]["history"]), 60)

@@ -77,16 +77,16 @@ class CorroboratedTest(PageBase):
             self.assertEqual(local_data.load(str(self.root), "L").corroborated_boundaries, ())
 
     def test_pages_that_use_the_history_say_so(self) -> None:
-        app = self.open("選號")
+        app = self.open("策略選號")
         self.assert_labelled(app)
         # main statistics and the special-number panel
-        app.radio(key="w_page").set_value("統計").run()
+        app.segmented_control(key="w_page").set_value("歷史統計").run()
         self.assert_clean(app)
         self.assert_labelled(app, 2)
-        app.radio(key="w_page").set_value("回測").run()
+        app.segmented_control(key="w_page").set_value("策略回測").run()
         self.assert_clean(app)
         self.assert_labelled(app)
-        app.radio(key="w_page").set_value("對獎").run()
+        app.segmented_control(key="w_page").set_value("歷史對獎").run()
         app.radio(key="w_prize_mode").set_value("batch").run()
         self.assert_clean(app)
         self.assert_labelled(app)

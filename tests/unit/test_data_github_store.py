@@ -379,7 +379,7 @@ class EndToEndTest(RepositoryBase):
             block = next(c for c in app.code if c.value == value)
             self.assertTrue(block.proto.wrap_lines)
         self.assertIn("STALE", shown)
-        stats = self.remote("統計")
+        stats = self.remote("歷史統計")
         self.assert_clean(stats)
         self.assertTrue(any("樣本 60 期" in i.value for i in stats.info))
         self.assertEqual(before, fixtures.snapshot(self.server))  # nothing written
@@ -394,7 +394,7 @@ class EndToEndTest(RepositoryBase):
                  (USER | {"email": "other@example.test"}, owner_gate.NOT_OWNER),
                  (USER | {"iat": 0}, owner_gate.STALE_LOGIN))
         for user, reason in cases:
-            for page in ("選號", "統計", "回測", "對獎", "資料健康"):
+            for page in ("策略選號", "歷史統計", "策略回測", "歷史對獎", "資料健康"):
                 with self.subTest(reason=reason, page=page):
                     app = self.remote(page, user)
                     self.assert_clean(app)

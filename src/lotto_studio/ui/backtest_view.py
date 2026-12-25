@@ -19,7 +19,7 @@ from ..backtest.walk import Strategy
 from ..domain.conditions import CONDITION_IDS, default_conditions
 from ..domain.games import GAMES, PICK
 from ..domain.models import Draw
-from . import local_data
+from . import charts, local_data
 from .limits import DEFAULT_TICKETS, ticket_cap
 from .attribution import attribution_line
 from .main_stats_view import data_problem
@@ -29,7 +29,7 @@ from .texts import (GAME_NAMES, MODE_NAMES, NO_DATA, NOT_ENABLED, condition_labe
 from .widgets import corroborated_warning, init
 
 STRATEGY_NAMES = {"engine": "本工具引擎", "random": "隨機選號（對照）"}
-SOURCE_NAMES = {"default": "預設條件", "selection": "選號頁上次產生號碼時的設定"}
+SOURCE_NAMES = {"default": "預設條件", "selection": "策略選號頁上次產生號碼時的設定"}
 # (most periods, preset) per strategy: the engine takes seconds per period
 PERIOD_LIMITS = {"engine": (30, 10), "random": (500, 100)}
 TIME_BUDGET_S = 300  # checked between periods
@@ -54,7 +54,7 @@ def _settings(game: str, strategy: str) -> dict[str, Any]:
                           horizontal=True, key=init("w_bt_source", "default"))
     saved = _saved_settings(game) if source == "selection" else None
     if source == "selection" and saved is None:
-        st.caption("這個彩種在本次工作階段還沒有在選號頁產生過號碼，改用預設條件。")
+        st.caption("這個彩種在本次工作階段還沒有在策略選號頁產生過號碼，改用預設條件。")
     if saved is None:
         cap = ticket_cap(GAMES[game], True, True)
         m = int(st.number_input(f"每期注數（上限 {cap}）", 1, cap, step=1,
@@ -66,7 +66,7 @@ def _settings(game: str, strategy: str) -> dict[str, Any]:
     else:
         settings = saved
         st.caption(f"注數 {settings['m']}、模式 {MODE_NAMES.get(settings['mode'], settings['mode'])}，"
-                   "沿用選號頁；手動輸入的上期號碼不使用。")
+                   "沿用策略選號頁；手動輸入的上期號碼不使用。")
     seed = st.number_input("亂數種子", 0, 2**32 - 1, step=1, key=init("w_bt_seed", 1))
     return {**settings, "seed": int(seed)}
 
@@ -200,13 +200,14 @@ def _show(name: str, outcome: dict[str, Any]) -> None:
         ("每期注數", str(settings["m"])),
         ("亂數種子", str(settings["seed"])),
         ("區段", f"{data['segment']['first_period']}～{data['segment']['last_period']}"),
-        ("歷史雜湊 history_hash", data["history_hash"]),
         ("總注期數", f"{data['tickets']:,}"),
         ("沒有號碼的期數", f"{data['periods_without_tickets']:,}"),
         ("隨機基準模擬", f"{data['simulation']['runs']:,} 次，種子 {data['simulation']['seed']}"),
         ("顯著水準", f"{data['alpha']} 除以檢定數 {data['tests_counted']}"
                      f"（本工作階段已比較 {outcome['configurations']} 組設定）"),
     )], hide_index=True)
+    st.markdown("**歷史雜湊 history_hash**")  # a table would push it off a phone's screen
+    st.code(data["history_hash"], language=None, wrap_lines=True)
     if name == "engine":
         _conditions_table(settings)
 
@@ -216,8 +217,7 @@ def _show(name: str, outcome: dict[str, Any]) -> None:
         "項目": _check_name(game, c["name"]),
         "實際": f"{c['observed']:,}",
         "隨機期望": f"{c['expected']:.2f}",
-        "p 值": f"{c['p_value']:.4f}",
-        "方法": "二項精確檢定" if c["method"] == "binomial" else "隨機模擬",
+        "p 值": f"{c['p_value']:.4f}（{'二項精確' if c['method'] == 'binomial' else '模擬'}）",
         "超出隨機範圍": (UNDECIDABLE if not decidable(c, data["simulation"]["runs"], level)
                     else "是" if c["significant"] else "否"),
     } for c in data["checks"]], hide_index=True)
@@ -229,6 +229,10 @@ def _show(name: str, outcome: dict[str, Any]) -> None:
 
     st.markdown("**第一區命中數分布（注期）**")
     pmf = cell_pmf(game).sum(axis=1)
+    charts.paired_bars([str(x) for x in range(PICK + 1)],
+                       {"實際": data["hit_counts"],
+                        "隨機期望": [float(data["tickets"] * p) for p in pmf]},
+                       "命中數", "注期數", "第一區命中數：實際與隨機期望")
     st.table([{"命中數": str(x), "實際": f"{data['hit_counts'][x]:,}",
                "隨機期望": f"{data['tickets'] * pmf[x]:.2f}"} for x in range(PICK + 1)],
              hide_index=True)
@@ -269,27 +273,38 @@ def _body(game: str, data: local_data.LocalData) -> None:
     corroborated_warning("本段歷史", data.corroborated_boundaries)
     for note in data.notes:
         st.caption(note)
-    name = st.radio("策略", list(STRATEGY_NAMES), format_func=STRATEGY_NAMES.__getitem__,
-                    horizontal=True, key=init("w_bt_strategy", "engine"))
-    settings = _settings(game, name)
-    warmup, stop = _window(game, name, data.draws)
-    if name == "engine":
-        st.caption(f"引擎每期約需數秒；總時間上限 {TIME_BUDGET_S} 秒（逐期之間檢查）。"
-                   "調整設定與檢驗結果請使用不重疊的期間。")
+    left, right = st.columns([2, 3], gap="medium")
+    with left:
+        name = st.radio("策略", list(STRATEGY_NAMES), format_func=STRATEGY_NAMES.__getitem__,
+                        horizontal=True, key=init("w_bt_strategy", "engine"))
+        settings = _settings(game, name)
+        warmup, stop = _window(game, name, data.draws)
+        if name == "engine":
+            st.caption(f"引擎每期約需數秒；總時間上限 {TIME_BUDGET_S} 秒（逐期之間檢查）。"
+                       "調整設定與檢驗結果請使用不重疊的期間。")
 
-    chosen = (name, settings, warmup, stop, data.history_hash)
-    if st.button("執行回測", type="primary", width="stretch"):
-        try:
-            st.session_state["backtest_result"] = (chosen, run(data.draws, name, settings,
-                                                               warmup, stop))
-        except ValueError as exc:
-            st.session_state.pop("backtest_result", None)
-            st.error("回測無法執行：這組設定不被接受，請到選號頁修正後重新產生號碼。")
-            st.caption(str(exc))
+        chosen = (name, settings, warmup, stop, data.history_hash)
+        clicked = st.button("執行回測", type="primary", size="large", width="stretch")
+    with right:
+        if clicked:
+            try:
+                st.session_state["backtest_result"] = (chosen, run(data.draws, name, settings,
+                                                                   warmup, stop))
+            except ValueError as exc:
+                st.session_state.pop("backtest_result", None)
+                st.error("回測無法執行：這組設定不被接受，請到策略選號頁修正後重新產生號碼。")
+                st.caption(str(exc))
+        _last(game, chosen, data.history_hash)
+
+
+def _last(game: str, chosen: tuple, history_hash: str) -> None:
     if last := st.session_state.get("backtest_result"):
         used, outcome = last
-        if used[1]["game"] != game or used[4] != data.history_hash:
+        if used[1]["game"] != game or used[4] != history_hash:
             return  # another game or other data: nothing of it is shown here
         if used != chosen:
-            st.info("設定已變更；下面是上一次執行的結果。要套用新設定請再按一次「執行回測」。")
+            st.warning("**依先前設定**　設定已變更；下面是上一次執行的結果，不是目前設定的結果。"
+                       "要套用新設定請再按一次「執行回測」。")
         _show(used[0], outcome)
+    else:
+        st.info("尚未執行。調整設定不會自動計算，按「執行回測」才會計算。")

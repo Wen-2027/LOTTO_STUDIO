@@ -131,8 +131,9 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
         "成功入庫時間（以來源檔取得時間計）": lambda h: _taipei(h.stored_at),
         "下次預定更新": lambda h: _taipei(h.next_update),
     }
-    st.table([{"項目": name} | {GAME_NAMES[game]: value(h) for game, h in good.items()}
-              for name, value in rows.items()], hide_index=True)
+    left, right = st.columns(2, gap="medium")
+    left.table([{"項目": name} | {GAME_NAMES[game]: value(h) for game, h in good.items()}
+                for name, value in rows.items()], hide_index=True)
     one = next(iter(good.values()))
     missing = any(h.run_missing for h in good.values())
     facts = [("NAS：最近下載嘗試", _taipei(one.attempt_at)),
@@ -143,7 +144,7 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
         facts += [("雲端：最近同步時間（資料包建立）", _taipei(one.packed_at)),
                   ("雲端：同步是否過期", "過期" if missing else "未過期"),
                   ("雲端：讀取狀態", "失敗，沿用最後有效資料" if one.unconfirmed else "成功")]
-    st.table([{"更新狀態": name, "內容": value} for name, value in facts], hide_index=True)
+    right.table([{"更新狀態": name, "內容": value} for name, value in facts], hide_index=True)
     st.caption("時間為台灣時間。號碼取自未隔離的最新一期；缺期與來源標示見下方明細。"
                "下載成功不代表有新期別：是否入庫以最新期別為準。"
                "下次更新依固定開獎日程推算，是最早嘗試時間，不保證當時已有新資料。")
@@ -209,10 +210,10 @@ def _segments(health: local_data.Health) -> None:
     st.markdown(f"**{segment_name(health.corroborated_boundaries)}："
                 f"{len(health.segments):,} 段**")
     if health.segments:
-        st.table([{"起始期別": _plain(s["first_period"]), "結束期別": _plain(s["last_period"]),
-                   "起始日期": _plain(s["first_date"]), "結束日期": _plain(s["last_date"]),
+        st.table([{"期別": f"{_plain(s['first_period'])}～{_plain(s['last_period'])}",
+                   "開獎日期": f"{_plain(s['first_date'])}～{_plain(s['last_date'])}",
                    "期數": s["rows"]} for s in health.segments], hide_index=True)
-    st.caption("選號與統計頁只使用最後一段；不同區段不合併。")
+    st.caption("策略選號與歷史統計頁只使用最後一段；不同區段不合併。")
 
 
 def _source_files(health: local_data.Health) -> None:
@@ -262,8 +263,11 @@ def render() -> None:
     if health.problem:
         data_problem(health)
         return
-    _summary(health)
-    _bundle(health)
-    _segments(health)
-    _gaps(health)
+    left, right = st.columns(2, gap="medium")
+    with left:
+        _summary(health)
+        _bundle(health)
+    with right:
+        _segments(health)
+        _gaps(health)
     _attribution(health)

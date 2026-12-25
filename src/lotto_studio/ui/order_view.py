@@ -26,7 +26,8 @@ def _reset() -> None:
 
 def render(conditions: Mapping[str, Any], mode: str) -> list[str]:
     order = current_order()
-    with st.expander("放寬順序（自動放寬時使用）", key="order_box"):
+    st.subheader("放寬順序（自動放寬時使用）")
+    with st.container(border=True, gap="xsmall"):
         if mode != "auto_relax":
             st.caption("目前是嚴格模式，不會放寬任何條件。")
         st.caption("只有證明無解時，才由上往下依序放寬；步幅與次數固定。"
@@ -36,11 +37,11 @@ def render(conditions: Mapping[str, Any], mode: str) -> list[str]:
             condition = conditions[cid]
             note = ("（停用，略過）" if not condition["enabled"]
                     else "（鎖定，略過）" if condition["locked"] else "")
-            lines.append(f"{index}. {condition_label(cid)}{note}")
-        st.markdown("\n".join(lines))
+            lines.append(f"**{index}** {condition_label(cid)}{note}")
+        st.markdown("　".join(lines))
         st.selectbox("要移動的條件", list(DEFAULT_RELAX_ORDER), format_func=condition_label,
                      key="w_order_pick")
-        with st.container(horizontal=True):
+        with st.container(horizontal=True, gap="xsmall"):
             st.button("上移", on_click=_move, args=(-1,))
             st.button("下移", on_click=_move, args=(1,))
             st.button("移到最前", on_click=_move, args=(-len(order),))
