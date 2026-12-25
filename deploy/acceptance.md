@@ -43,12 +43,8 @@ python3.12 -m venv .venv && .venv/bin/python -m pip install --require-hashes -r 
 .venv/bin/python -I -B scripts/data_cli.py --data-dir ~/lotto/data accept --zips ~/lotto/zips --decision https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8036139629
 ```
 
-## NAS（完成 [NAS 部署](nas/README.md) 的 `setup` 之後；未在實機驗收）
-把 ZIP 放到 `LOTTO_ROOT/zips`，在 compose 專案目錄執行（`/volume1/lotto` 換成實際的 `LOTTO_ROOT`）：
-
-```
-docker compose run --rm -v /volume1/lotto/zips:/zips:ro updater /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data accept --zips /zips --decision https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8036139629
-```
+## NAS
+不在 NAS 重跑驗收：[NAS 部署](nas/README.md)直接沿用 Windows 已驗收的資料（快照逐檔雜湊驗證後還原）。
 
 ## 結果
 - 結束時印出 `report (aggregates only): …`。**只回傳這一個 JSON 檔**，不要回傳資料目錄或 ZIP。
@@ -65,7 +61,7 @@ docker compose run --rm -v /volume1/lotto/zips:/zips:ro updater /deps/venv/bin/p
   **沒有任何開獎號碼**、各號次數、遺漏期數、冷熱號清單或本機路徑。放寬步數是引擎回傳值，標記未確認者不代表最少。少於 50 期不輸出統計、回測與可行性。
 - 某個檔失敗、某一步出錯或任一核對未通過（交叉核對、洩漏與重現、隨機對照）時，會列出檔名、階段與原因（不引用檔案內容），其他部分照常處理；結束碼 1。報告仍會產生，照樣回傳。
 - 可重複執行，不會重複登錄或重複匯入。缺的年度之後補放進資料夾再跑一次即可。
-- 預設回測最近 100 期（`--backtest-periods N` 可改，少於 50 期不輸出回測）。4 核 x86 上以虛構資料（大樂透 2,100 期、威力彩 1,500 期）量測約 3 分鐘；真實資料若常觸發放寬會久很多（理論上限約 2 小時）。NAS 的 compose 限 1 vCPU，估計慢數倍（未實測）。
+- 預設回測最近 100 期（`--backtest-periods N` 可改，少於 50 期不輸出回測）。4 核 x86 上以虛構資料（大樂透 2,100 期、威力彩 1,500 期）量測約 3 分鐘；真實資料若常觸發放寬會久很多（理論上限約 2 小時）。
 - 已用舊版工具跑完的報告照收，不需為此重跑（D-048）。
 - 同一批資料回傳一次即可，不要用不同 `--backtest-periods` 各回傳一份（兩份的命中總數相減會透露單期線索）。
 

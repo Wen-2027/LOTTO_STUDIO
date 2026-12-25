@@ -103,7 +103,8 @@ def download_years(
 ) -> list[dict[str, str]]:
     """Fetch ``{year: url}`` in order. Stops at the first refusal or failure.
 
-    Each ZIP is checked before it is saved, so a bad file never enters raw/.
+    Each ZIP is checked before it is saved, so a bad file never enters raw/. A year the
+    Owner handed over counts as stored: it is not fetched again, and stays marked so.
     """
     if not links:
         raise ValueError("no links to download")
@@ -117,8 +118,9 @@ def download_years(
     have = known_origins(data_dir)
     done: list[dict[str, str]] = []
     for year, url in links.items():
-        if url in have and year not in refresh:
-            done.append({"year": year, "sha256": have[url], "state": "kept"})
+        stored = have.get(url) or have.get(f"owner_supplied:{url}")
+        if stored and year not in refresh:
+            done.append({"year": year, "sha256": stored, "state": "kept"})
             continue
         if not rules[urllib.parse.urlsplit(url).netloc].can_fetch(url):
             raise AccessDenied(f"robots.txt disallows {url}")

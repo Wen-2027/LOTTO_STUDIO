@@ -449,6 +449,21 @@ class DownloadTest(unittest.TestCase):
             _, third = self.run_years(b"", tmp, frozenset({"999"}))
             self.assertEqual(third[0]["state"], "downloaded")
 
+    def test_a_year_handed_over_by_the_owner_is_not_fetched_again(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            url = self.BASE + "2999.zip"
+            path = download.register_owner_supplied(
+                Path(tmp), zipped(a=b"abstract"), url,
+                "https://github.com/Wen-2027/LOTTO_STUDIO/issues/999#issuecomment-1")
+            fake, items = self.run_years(b"", tmp)
+            self.assertEqual((items[0]["state"], items[0]["sha256"]), ("kept", path.stem))
+            self.assertNotIn(url, fake.calls)
+            # The year still in progress is refreshed, and the direct copy then counts.
+            _, items = self.run_years(b"", tmp, frozenset({"999"}))
+            self.assertEqual(items[0]["state"], "downloaded")
+            _, again = self.run_years(b"", tmp)
+            self.assertEqual(again[0]["sha256"], items[0]["sha256"])
+
     def test_refusal_or_server_error_downloads_nothing(self) -> None:
         for robots in (b"User-agent: *\nDisallow: /\n", fetch.FetchError("x", 503),
                        fetch.AccessDenied("HTTP 403")):

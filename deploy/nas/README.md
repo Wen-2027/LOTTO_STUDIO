@@ -1,28 +1,61 @@
-# NAS 永久儲存與更新工作（T-67、T-40）
+# NAS 永久儲存與更新工作（T-41、T-42）
 
-**狀態：未在任何實機驗收。** 本庫不含開獎資料；資料只留在 NAS（D-031：僅私人保存與分析，不得散布）。
+**狀態：已在 Docker 20.10.3＋Compose 1.28.5 以虛構資料完整演練，未在 NAS 實機驗收。** 本庫不含開獎資料；資料只留在 NAS（D-031：僅私人保存與分析，不得散布）。
 
 ## 隔離與安全
-- 專用共用資料夾（以下稱 `LOTTO_ROOT`）與專用非管理員帳號；該帳號對 STOCK_FUND 資料夾設為拒絕存取。compose 只掛 `LOTTO_ROOT` 底下三個子目錄。
-- 不開任何入站埠、不做 DSM 公網曝露、不掛 self-hosted runner、不掛 docker socket。
-- 容器非 root、唯讀根檔案系統、移除 capabilities；上限 1 vCPU、1 GB、128 程序。
-- compose 不限制對外連線。程式只請求自身白名單內的官方主機；啟用「發布」時另連 `api.github.com`；安裝相依套件（`setup`）另需 pypi.org。要強制限制請用 NAS 防火牆。
-- 排程時刻請避開 STOCK_FUND 的工作時段。
+- 只使用一個專用共用資料夾（以下稱 `LOTTO_ROOT`，建議名稱 `LOTTO_STUDIO`），容器只掛它底下的 `code`、`data`、`deps`。
+- 容器以編號 61041 執行，安裝前確認沒有任何 DSM 帳號使用它，因此不必另建帳號，也沒有其他資料夾的權限。
+- 不開任何入站埠、不做 DSM 公網曝露、不掛 docker socket、不改 DSM 設定、不安裝套件；容器唯讀根檔案系統、移除 capabilities、上限 512 MB 記憶體與 128 程序，CPU 只設相對權重。
+- 安裝程式只操作自己的 compose 專案 `lotto-studio-nas`，不停止、不刪除其他容器、映像或網路；安裝前後比對其他容器狀態。每天 19:45～20:15（台北）拒絕執行。
+- compose 不限制對外連線。程式只請求自身白名單內的官方主機；啟用「發布」時另連 `api.github.com`；安裝時另需 Docker Hub 與 pypi.org。
 
-## 目錄
+## 目錄（皆由程式建立）
 | 路徑 | 內容 | 權限 |
 |---|---|---|
-| `LOTTO_ROOT/code` | 受審 SHA 的原始碼 | 容器唯讀 |
-| `LOTTO_ROOT/data` | 資料、快照 `releases/`、發布紀錄 `publish_state.json` | 專用帳號可寫 |
-| `LOTTO_ROOT/deps` | Python 虛擬環境 | 只有 `setup` 可寫 |
+| `incoming` | 電腦端交付的程式碼與驗收資料快照 | 由電腦寫入 |
+| `code/<SHA>`、`current` | 各版原始碼；`current` 指向使用中的版本 | root，容器唯讀 |
+| `config/nas.env`（`.previous`） | 使用中（前一版）的設定 | 只有 root 可讀 |
+| `deps/<代碼>` | 各組 Python 套件 | 只有安裝時可寫 |
+| `data` | 資料、快照 `releases/`、發布紀錄 `publish_state.json` | 只有容器可寫 |
+| `seed-…` | 首次匯入的驗收資料原樣副本 | root，唯讀 |
 
 ## 安裝（Owner 操作）
-1. 先建立 `code`、`data`、`deps` 三個子目錄並把擁有者設為專用帳號（否則 Docker 可能以 root 建立，容器寫不進去）。
-   取得**稽核通過的完整 SHA** 的原始碼，解壓到 `LOTTO_ROOT/code`。不要自動追 `main`。
-2. 在另一台電腦以同一 SHA 執行 `python3 deploy/nas/nas_run.py --print-digest`，取得程式摘要值。
-3. 在 NAS 的 compose 專案建立環境設定（勿放入版本庫）：`LOTTO_ROOT`、`LOTTO_UID`、`LOTTO_GID`、`LOTTO_CODE_SHA`、`LOTTO_CODE_DIGEST`。
-4. `docker compose --profile setup run --rm setup`（從 `code/requirements.txt` 取資料層需要的套件，以雜湊驗證安裝；含發布加密所需的 `cryptography`、`cffi`、`pycparser`。先前裝過的環境升級後須重跑一次）
-5. `docker compose up -d updater`
+`<SHA>`、`<摘要>` 由 L-A04 隨稽核通過的版本提供。密碼只在畫面提示時輸入，不要貼到對話或 GitHub。
+
+**1. 建立共用資料夾**：DSM「控制台 → 共用資料夾 → 新增」，名稱 `LOTTO_STUDIO`，只給自己的帳號「可讀寫」，不勾選加密。用檔案總管開一次 `\\<NAS>\LOTTO_STUDIO` 完成登入；「控制台 → 終端機」確認 SSH 已啟用。
+
+**2. 電腦端交付**（PowerShell）：下載稽核版本、對驗收過的資料做快照、複製並逐檔核對。不重新下載開獎檔、不重新分析，也不更動原資料。`$data` 是驗收時 `--data-dir` 後面的路徑。
+
+```powershell
+$sha = '<SHA>'; $digest = '<摘要>'; $nas = '\\<NAS>\LOTTO_STUDIO'; $data = 'D:\lotto\data'
+Invoke-WebRequest "https://github.com/Wen-2027/LOTTO_STUDIO/archive/$sha.zip" -OutFile "$env:TEMP\ls.zip"
+Expand-Archive "$env:TEMP\ls.zip" C:\ls-nas -Force
+py -3.12 -I -B "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\owner_pc.py" prepare --nas $nas --sha $sha --digest $digest --data $data
+```
+
+**3. 前置檢查**（同一個 PowerShell；只讀取，不變更任何東西）：
+
+```powershell
+ssh -t <帳號>@<NAS> "sudo python3 /volume*/LOTTO_STUDIO/incoming/code/deploy/nas/install.py check"
+```
+
+**4. 部署並驗證**（避開 19:15～20:15；會自動完成 10 個步驟，最後印出「完成。」）：
+
+```powershell
+ssh -t <帳號>@<NAS> "sudo python3 /volume*/LOTTO_STUDIO/incoming/code/deploy/nas/install.py install"
+```
+
+驗證內容：程式碼摘要、容器內執行緒與套件、快照逐檔雜湊、還原演練、期數、`due`／`status`、容器設定（無連接埠、非 root、只掛本資料夾）、其他容器狀態未變。事後可隨時把 `install` 改成 `verify` 重做。
+
+**5. 回復**：回到前一版；沒有前一版時停止更新服務。資料一律保留。
+
+```powershell
+ssh -t <帳號>@<NAS> "sudo python3 /volume*/LOTTO_STUDIO/current/deploy/nas/install.py rollback"
+```
+
+- **升級**：以新的 `<SHA>`、`<摘要>` 重做步驟 2（省略 `--data $data`）與步驟 4；既有資料不動。
+- **失敗時**：程式停在失敗的步驟，不刪除資料；排除後重跑同一指令。需要協助時只回傳畫面上從 `停止：` 起的文字；不要回傳 `nas.env`、資料檔或密碼。
+- 首次安裝後的 `status` 會列 `never_ran` 與 `stale_…`，直到第一次更新成功。
 
 ## 排程（D-049，Owner 固定設定）
 | 彩種 | 開獎（Asia/Taipei） | 自動更新 |
@@ -53,23 +86,20 @@
 - 若實測發現來源是月更，可把 `LOTTO_RETRY_MAX` 設為 0。
 
 ## 日常指令
-前綴：`docker compose run --rm updater /deps/venv/bin/python -I -B`
+在 SSH 內執行，前綴：`sudo python3 /volume1/LOTTO_STUDIO/current/deploy/nas/install.py`
 
 | 目的 | 接在前綴之後 |
 |---|---|
-| 立即更新並快照（不重試） | `/app/deploy/nas/nas_run.py --once` |
-| 查逾期開獎日 | `/app/scripts/data_cli.py --data-dir /data due` |
-| 監看（有問題時結束碼 1） | `/app/scripts/data_cli.py --data-dir /data status` |
-| 驗證快照 | `/app/scripts/data_cli.py --data-dir /data verify --snapshot /data/releases/<時間戳>` |
-| 還原演練（還原到暫存目錄後刪除） | `/app/scripts/data_cli.py --data-dir /data restore --snapshot /data/releases/<時間戳>` |
-| 實際還原到新的空目錄 | 同上再加 `--to /data/restore-<日期>` |
+| 立即更新並快照（不重試；會連官方來源） | `once` |
+| 查逾期開獎日 | `cli due` |
+| 監看（有問題時結束碼 1） | `cli status` |
+| 完整驗證（含還原演練） | `verify` |
+| 還原到新的空目錄 | `cli restore --snapshot /data/releases/<時間戳> --to /data/restore-<日期>` |
 
-`snapshot` 會印出 `sums_sha256`；另外記下它，驗證時加 `--expect <值>` 才能發現清單連同檔案一起被改。建議每月做一次還原演練。
-
-匯入真實年度檔的一次性指令見 [acceptance](../acceptance.md)。
+`cli snapshot` 會印出 `sums_sha256`；另外記下它，驗證時加 `--expect <值>` 才能發現清單連同檔案一起被改。首次更新時，Owner 已交付的年度不會重新下載，只抓索引、`robots.txt` 與當年度檔。
 
 ## 失敗通知
-`status` 在最近一次更新不是 `ok`、或有逾期超過一天的期別時回結束碼 1，不對外發送任何訊息。可用 DSM「任務排程表」每天執行上表指令，並勾選「僅在指令異常終止時寄送執行詳情」（DSM 功能，本專案未在實機驗證）。
+`status` 在最近一次更新不是 `ok`、或有逾期超過一天的期別時回結束碼 1，不對外發送任何訊息。可用 DSM「任務排程表」以 root 每天 08:00 執行上表的 `cli status`（不加 `sudo`），並勾選「僅在指令異常終止時寄送執行詳情」（DSM 功能，本專案未在實機驗證）。
 
 ## 發布加密資料包到私人庫（D-063）
 
@@ -85,12 +115,12 @@
 | 最低時間 | UTC，格式 `YYYY-MM-DDTHH:MM:SSZ`；早於此時間建立的資料包 APP 一律拒絕 |
 
 ### NAS 設定
-在 compose 環境設定加入（勿放入版本庫；NAS 管理員可由容器設定看到這些值）：`LOTTO_STUDIO_BUNDLE_REPO=<擁有者>/<庫名>`、`LOTTO_STUDIO_BUNDLE_WRITE_TOKEN=<寫入權杖>`、`LOTTO_BUNDLE_KEY=<金鑰>`，再 `docker compose up -d updater`。`LOTTO_STUDIO_BUNDLE_REPO` 留空即不發布。權杖只由環境變數讀取，不作指令參數。
+在 `config/nas.env` 加入（NAS 管理員可由容器設定看到這些值；安裝程式升級時保留它們）：`LOTTO_STUDIO_BUNDLE_REPO=<擁有者>/<庫名>`、`LOTTO_STUDIO_BUNDLE_WRITE_TOKEN=<寫入權杖>`、`LOTTO_BUNDLE_KEY=<金鑰>`，再重跑安裝步驟 4。`LOTTO_STUDIO_BUNDLE_REPO` 留空即不發布。權杖只由環境變數讀取，不作指令參數。
 
 - 更新與快照成功後自動發布；兩個觀測檔、金鑰與程式版本都沒變就不重送（紀錄在 `data/publish_state.json`）。
 - 只寫入回報 `private=true` 的庫，且拒絕公開程式庫。
 - 傳輸未授權以外的失敗（權杖、網路、庫非私人等）：該次執行結束碼非 0，`status` 列 `publish_failed`。下次有到期期別時再送；要立即重送用下列指令。
-- 立即發布（前綴見「日常指令」）：`/app/scripts/data_cli.py --data-dir /data publish --github`；加 `--force` 則資料未變也重送。
+- 立即發布（前綴見「日常指令」）：`cli publish --github`；加 `--force` 則資料未變也重送。
 
 ### APP（Streamlit secrets）
 下列四項須是**最上層**鍵（寫在任何 `[區段]` 之前，Streamlit 才會設成環境變數）；不要同時設定 `LOTTO_STUDIO_BUNDLE_DIR`。另需 `[auth]`（OIDC 登入）與 `[owner]`。
@@ -105,7 +135,7 @@ LOTTO_STUDIO_BUNDLE_MIN_TIME = "<最低時間>"
 APP 暫存密文最多 10 分鐘，NAS 新發布或修正最遲約 10 分鐘後生效（重啟 APP 立即生效）。
 
 ### 輪替（至多每 90 天；懷疑外洩時立即）
-1. 建立兩把新權杖與新金鑰，更新 NAS 設定並 `docker compose up -d updater`。
+1. 建立兩把新權杖與新金鑰，更新 `config/nas.env` 並重跑安裝步驟 4。
 2. 記下目前 UTC 時間 T，執行 `publish --github --force`。
 3. APP 更新讀取權杖與金鑰，並把**最低時間提高到 T**（縮小 APP 重啟後可回放舊資料包的範圍），重啟 APP。
 4. 刪除舊權杖。
@@ -116,7 +146,26 @@ APP 暫存密文最多 10 分鐘，NAS 新發布或修正最遲約 10 分鐘後�
 寫入資料的指令互斥（`data/.lock`）。鎖由核心持有，程序結束、被終止或重開機即自動釋放，殘留的鎖檔不需刪除。等待超過 `--lock-timeout`（預設 600 秒）即失敗並顯示持有者。只適用本機磁碟區，不要把 `data` 放在 SMB／NFS。
 
 ## 備份
-快照用硬連結節省空間，**不是備份**。把 `LOTTO_ROOT/data` 另存到 USB 硬碟（用戶端加密）與一份異地副本；密碼由 Owner 保管。快照不自動刪除，容量需自行監看。
+快照用硬連結節省空間，**不是備份**。備份是把最新快照複製到 Windows 電腦，逐檔驗證並演練還原（`$to` 換成電腦上的資料夾；結果記在其中的 `backup_log.jsonl`，失敗時結束碼 1）：
 
-## 未驗
-NAS 型號、DSM 版本、Container Manager 與 CPU 架構是否支援；compose 語法在該版本的相容性；硬連結；記憶體上限是否足夠（年度檔大小未知）；NAS 能否連到官方主機；年度檔實際更新頻率；`setup` 在 NAS CPU 架構上是否有對應的預編譯套件。
+```powershell
+$to = 'D:\LOTTO_BACKUP'; $tool = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\owner_pc.py"
+py -3.12 -I -B $tool backup --nas $nas --to $to
+```
+
+成功後登記為每週三、六 12:00 自動執行（電腦須開機且已登入；錯過則開機後補跑）：
+
+```powershell
+$action = New-ScheduledTaskAction -Execute py -Argument "-3.12 -I -B $tool backup --nas $nas --to $to"
+$when = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Wednesday,Saturday -At 12:00
+Register-ScheduledTask -TaskName LOTTO_STUDIO_backup -Action $action -Trigger $when -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable)
+```
+
+- **這不是完整的 3-2-1**：NAS 與 Windows 是兩台設備各一份，通常在同一地點，沒有異地副本；火災、竊盜或同時中勒索軟體時可能一起失去。原始年度檔可由官方來源重新取得（不保證持續提供）。
+- NAS 全毀時：`py -3.12 -I -B <程式目錄>\scripts\data_cli.py --data-dir <暫存目錄> restore --snapshot <備份> --to <新目錄>`（需要驗收時的 `.venv`），再以該新目錄作為 `$data` 重做安裝。
+- 舊快照與舊備份都不自動刪除，容量需自行監看。
+
+## 相容性與未驗
+- **已實測**（虛構資料，x86_64 主機）：Docker 20.10.3＋Compose 1.28.5 完成安裝、升級、回復；該版 Docker 的預設 seccomp 使 `python:3.12-slim`（Debian 12、13）無法開執行緒，故改用 musl 版映像；套件在模擬的無 AVX Atom（Denverton）CPU 與只有 Linux 4.4 系統呼叫的環境可用；更新、快照、還原、加密的記憶體峰值約 100 MB（年度檔接近 20 MB 上限時約 190 MB）。
+- **未驗**：NAS 實機；DSM 對共用資料夾 ACL 與 `chmod` 的處理（程式逐檔設定權限；不成立時會在「安裝並測試套件」或「還原驗收資料」停下）；SMB 能否讀到 `data/releases`；硬連結；NAS 能否連到官方主機、Docker Hub 與 PyPI；年度檔實際更新頻率；DSM 任務排程表與 Windows 工作排程器的通知。
+- 映像以 digest 固定，不會自動取得安全更新；升級時由 L-A04 更換 digest。

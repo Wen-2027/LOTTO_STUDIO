@@ -1,8 +1,8 @@
-# NAS 更新工作（說明見 README.md）。不開任何連接埠，只掛專用資料夾 ${LOTTO_ROOT}。
-name: lotto-studio-nas
-
+# NAS 更新工作（說明見 README.md）。由 install.py 以 -p lotto-studio-nas 呼叫；不開任何連接埠，
+# 只掛專用資料夾 ${LOTTO_ROOT}。須能由 Compose 1.28.5 讀取：不可有頂層 name。
 x-common: &common
-  image: python:3.12-slim  # 建議改用 image@sha256 固定（未驗）
+  # musl 版：Docker 20.10.10 以前的 seccomp 擋 clone3，glibc 2.34 以上的映像（slim）開不了執行緒。
+  image: python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc
   user: "${LOTTO_UID:?}:${LOTTO_GID:?}"
   read_only: true
   tmpfs:
@@ -11,8 +11,8 @@ x-common: &common
     - ALL
   security_opt:
     - no-new-privileges:true
-  mem_limit: 1g
-  cpus: 1.0
+  mem_limit: 512m
+  cpu_shares: 256  # 相對權重；核心無 CFS quota 時，用 CPU 上限會使容器無法建立
   pids_limit: 128
 
 services:
@@ -30,8 +30,8 @@ services:
         /deps/venv/bin/pip install --no-cache-dir --only-binary=:all:
         --require-hashes -r /tmp/req.txt
     volumes:
-      - "${LOTTO_ROOT:?}/code:/app:ro"
-      - "${LOTTO_ROOT:?}/deps:/deps"
+      - "${LOTTO_ROOT:?}/code/${LOTTO_CODE_SHA:?}:/app:ro"
+      - "${LOTTO_ROOT:?}/deps/${LOTTO_DEPS:?}:/deps"
 
   updater:
     <<: *common
@@ -55,6 +55,6 @@ services:
       LOTTO_STUDIO_BUNDLE_WRITE_TOKEN: ${LOTTO_STUDIO_BUNDLE_WRITE_TOKEN:-}
       LOTTO_BUNDLE_KEY: ${LOTTO_BUNDLE_KEY:-}
     volumes:
-      - "${LOTTO_ROOT:?}/code:/app:ro"
+      - "${LOTTO_ROOT:?}/code/${LOTTO_CODE_SHA:?}:/app:ro"
       - "${LOTTO_ROOT:?}/data:/data"
-      - "${LOTTO_ROOT:?}/deps:/deps:ro"
+      - "${LOTTO_ROOT:?}/deps/${LOTTO_DEPS:?}:/deps:ro"
