@@ -149,7 +149,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 
 ## 發布加密資料包到私人庫（D-063）
 
-**現況：Owner 已有條件授權（[D-068](../../DECISION_LOG.md)），先只到私人庫（D-069）；真實資料尚未傳輸。Streamlit 讀取真實資料未啟用，不要把讀取權杖或金鑰放進 APP。** 放行清單 `CLOUD_TRANSFER_ALLOWED` 只含官方年度檔的兩個來源 ID（NAS 下載、Owner 匯入）；其他來源一律拒絕。**L-A07 完成權限、資料範圍及安全核證（來源風險已由 D-069 裁定），並由 L-A04 通知之前，不要執行 `publish-on`**：沒有發布設定就不會傳送，資料更新照常。
+**現況：Owner 已有條件授權（[D-068](../../DECISION_LOG.md)），先只到私人庫（D-069）；真實資料尚未傳輸。Streamlit 讀取真實資料待 L-A07 核證後啟用（D-070），收到通知前不要把讀取權杖或金鑰放進 APP。** 放行清單 `CLOUD_TRANSFER_ALLOWED` 只含官方年度檔的兩個來源 ID（NAS 下載、Owner 匯入）；其他來源一律拒絕。**L-A07 完成權限、資料範圍及安全核證（來源風險已由 D-069 裁定），並由 L-A04 通知之前，不要執行 `publish-on`**：沒有發布設定就不會傳送，資料更新照常。
 
 - **會傳**：加密後的開獎事實（彩種、期別、日期、號碼、來源 ID、取得時間、雜湊）與來源紀錄（網址、SHA-256、時間）。加密在 NAS 上完成。
 - **不傳**：官方原始 ZIP、CSV、完整原始文件，以及銷售額、獎金。
@@ -222,6 +222,8 @@ ssh -t -p $port $me "$pre publish-off"
 已送出的密文與 Streamlit 依條款取得的授權收不回（見 E-4）；金鑰外洩時換金鑰不能補救舊版。
 
 ### APP（Streamlit secrets）
+**收到 L-A04 通知第二階段啟用前，不要填下列四項。**
+
 下列四項須是**最上層**鍵（寫在任何 `[區段]` 之前，Streamlit 才會設成環境變數）；不要同時設定 `LOTTO_STUDIO_BUNDLE_DIR`。另需 `[auth]`（OIDC 登入）與 `[owner]`。
 
 ```toml
