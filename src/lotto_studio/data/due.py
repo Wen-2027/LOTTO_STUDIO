@@ -1,18 +1,19 @@
 """Which draws should be here by now (SPEC 8.5). ``overdue`` is a pure function.
 
-A draw day is due at draw time + delay, Asia/Taipei. The draw time is a setting,
-not a verified official fact. Days the calendar cannot judge are reported as
-unverified and are never counted as overdue.
+A draw day is due at draw time + delay, Asia/Taipei. Which days are expected comes
+from the verified calendar first and the Owner's fixed schedule (routine.py, D-049)
+where the calendar cannot judge. Such days stay marked as not officially verified.
 """
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
+from functools import partial
 from pathlib import Path
 
-from . import draws
+from . import draws, routine
 from .schedule import CALENDARS, DrawCalendar
 
 TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
@@ -24,10 +25,11 @@ FRESH = timedelta(hours=24)  # only these are worth a retry before the next dail
 class Due:
     first_checked: date
     last_checked: date | None
-    overdue: tuple[date, ...]     # scheduled, due, not stored
+    overdue: tuple[date, ...]     # expected, due, not stored
     unverified: tuple[date, ...]  # due days the calendar cannot judge
     fresh: bool                   # an overdue draw became due within the last day
     no_data: bool
+    late: bool = False            # an overdue draw has been due for more than a day
 
     @property
     def status(self) -> list[str]:
@@ -47,8 +49,12 @@ def due_at(day: date, draw_time: str, delay_hours: float) -> datetime:
 def overdue(
     calendar: DrawCalendar, stored: Iterable[date], now: datetime, draw_time: str,
     delay_hours: float, lookback_days: int = LOOKBACK_DAYS,
+    expects: Callable[[date], bool] | None = None,
 ) -> Due:
-    """Compare scheduled, already due days with the stored draw dates."""
+    """Compare expected, already due days with the stored draw dates.
+
+    Without ``expects`` only days the calendar itself schedules are expected.
+    """
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
     have = set(stored)
@@ -59,12 +65,13 @@ def overdue(
     days = [first + timedelta(n) for n in range((today - first).days + 1)]
     days = [d for d in days if due_at(d, draw_time, delay_hours) <= now]
     judged = [(d, calendar.is_draw_day(d)) for d in days]
-    missing = tuple(d for d, scheduled in judged if scheduled and d not in have)
+    missing = tuple(d for d, scheduled in judged
+                    if d not in have and (expects(d) if expects else scheduled))
+    recent = [due_at(d, draw_time, delay_hours) > now - FRESH for d in missing]
     return Due(
         first_checked=first, last_checked=days[-1] if days else None, overdue=missing,
         unverified=tuple(d for d, scheduled in judged if scheduled is None and d not in have),
-        fresh=any(due_at(d, draw_time, delay_hours) > now - FRESH for d in missing),
-        no_data=not have)
+        fresh=any(recent), no_data=not have, late=not all(recent))
 
 
 def stored_dates(data_dir: Path, game: str) -> list[date]:
@@ -80,13 +87,20 @@ def report(
 ) -> dict[str, dict[str, object]]:
     """Dates and flags only, for both games."""
     out: dict[str, dict[str, object]] = {}
+    changes = routine.load_exceptions(data_dir)
     for game, calendar in CALENDARS.items():
-        due = overdue(calendar, stored_dates(data_dir, game), now, draw_time, delay_hours)
+        due = overdue(calendar, stored_dates(data_dir, game), now, draw_time, delay_hours,
+                      expects=partial(routine.expects_draw, game, calendar,
+                                      changes=changes[game]))
         out[game] = {
             "status": due.status, "calendar_version": calendar.version,
             "checked": [due.first_checked.isoformat(),
                         due.last_checked and due.last_checked.isoformat()],
             "overdue": [d.isoformat() for d in due.overdue],
+            # expected by the Owner's setting or a hand entry, not by the official calendar
+            "overdue_by_owner_setting": [
+                d.isoformat() for d in due.overdue if not calendar.is_draw_day(d)],
             "unverified_days": len(due.unverified), "retry_useful": due.fresh,
+            "late": due.late,
         }
     return out

@@ -4,8 +4,10 @@
                              one run: index, yearly ZIPs (latest and gappy years
                              again), then import (official layout unless a plan
                              is given)
-  due --draw-time HH:MM [--delay-hours 4]
-                             overdue draw dates; exit 3 if a retry is useful
+  due [--draw-time 20:30] [--delay-hours 4]
+                             overdue draw dates; exit 3 if a retry is useful,
+                             5 if only older draws are missing, 0 if none
+  status                     last update and overdue draws; exit 1 if it needs a look
   accept --zips DIR --decision ISSUE_COMMENT_URL [--backtest-periods N] [--report FILE]
                              register, import and analyse yearly ZIPs; writes an
                              aggregates-only report (D-044)
@@ -49,6 +51,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.append(str(ROOT / "scripts"))  # -I does not add it
 
+from lotto_studio.data.routine import DELAY_HOURS, DRAW_TIME  # noqa: E402
 from lotto_studio.data.fetch import (  # noqa: E402
     INDEX_URL, METADATA_URL, PLATFORM_INDEX_URL, AccessDenied, FetchError, Fetcher)
 from lotto_studio.data.store import save_raw  # noqa: E402
@@ -194,7 +197,26 @@ def due_cmd(args: argparse.Namespace) -> int:
 
     result = report(args.data_dir, datetime.now(TAIPEI), args.draw_time, args.delay_hours)
     print(json.dumps(result, ensure_ascii=False))
-    return 3 if any(game["retry_useful"] for game in result.values()) else 0
+    if any(game["retry_useful"] for game in result.values()):
+        return 3
+    return 5 if any(game["overdue"] for game in result.values()) else 0
+
+
+def status_cmd(args: argparse.Namespace) -> int:
+    """For a task scheduler: a non-zero exit is the notification. Sends nothing."""
+    from lotto_studio.data.due import TAIPEI, report
+    from lotto_studio.data.update import last_run
+
+    last = last_run(args.data_dir)
+    games = report(args.data_dir, datetime.now(TAIPEI), args.draw_time, args.delay_hours)
+    problems = ["never_ran"] if last is None else []
+    if last is not None and last["status"] != "ok":
+        problems.append(f"last_run_{last['status']}")
+    # A draw that became due within the last day may simply not be published yet.
+    problems += [f"stale_{game}" for game, result in games.items() if result["late"]]
+    print(json.dumps({"problems": problems, "last_run": last, "games": games},
+                     ensure_ascii=False))
+    return 1 if problems else 0
 
 
 def accept(args: argparse.Namespace) -> int:
@@ -283,9 +305,10 @@ def main(argv: list[str] | None = None) -> int:
     upd.add_argument("--import-plan", type=Path)
     upd.add_argument("--retry-minutes", type=float,
                      help="the caller's retry delay; a longer server wait exits 2")
-    due = sub.add_parser("due")
-    due.add_argument("--draw-time", required=True)
-    due.add_argument("--delay-hours", type=float, default=4.0)
+    for name in ("due", "status"):
+        command = sub.add_parser(name)
+        command.add_argument("--draw-time", default=DRAW_TIME)
+        command.add_argument("--delay-hours", type=float, default=DELAY_HOURS)
     acc = sub.add_parser("accept")
     acc.add_argument("--zips", type=Path, required=True)
     acc.add_argument("--decision", required=True,
@@ -320,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
         commands = {"index": index, "years": years, "register": register,
                     "import": import_draws, "update": update, "snapshot": snapshot_cmd,
                     "verify": verify_cmd, "restore": restore_cmd, "accept": accept,
-                    "due": due_cmd}
+                    "due": due_cmd, "status": status_cmd}
         if args.command not in WRITERS:
             return commands[args.command](args)
         return _locked(args, commands[args.command])
