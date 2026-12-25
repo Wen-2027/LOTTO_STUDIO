@@ -16,7 +16,7 @@ import json
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 LINE_LIMITS: dict[str, int] = {
@@ -99,7 +99,8 @@ TYPED_COUNT = re.compile(
     r"|完成率\D{0,6}\d|(?:已完成|待審|待辦|阻塞|有效|任務)\s*[:：]?\s*(?:共\s*)?\d+\s*[項個件號]|共\s*\d+\s*號")
 NOTHING: frozenset[str] = frozenset({"", "—", "-", "－", "無", "待定", "未定", "暫無", "TBD", "N/A"})
 MAX_LEASES = 3
-LEASE_EVENT = re.compile(r"\[(CLAIM|RELEASE)\][^\n]*?(T-\d{2,}) (?:gen=|g)(\d+)")
+MAX_LEASE = timedelta(hours=2)
+LEASE_CLAIM = re.compile(r"\[L-A[0-9]{2}\]\[CLAIM\] [^\n]*?(?<![0-9A-Za-z])(T-[0-9]{2,}) gen=([0-9]+)\b")
 LEASE_UNTIL = re.compile(r"until=(\d{4}-\d\d-\d\dT\d\d:\d\dZ)")
 TASK_BRANCH = re.compile(r"claude/t(\d{2,})-")
 HOOK = "#!/bin/sh\nexec python3 tools/check_repo.py --lease\n"
@@ -311,25 +312,47 @@ def write_stats(path: Path) -> None:
 
 
 def lease_problem(task: str, comments: list[dict[str, object]], locks: set[str],
-                  now: datetime) -> str:
-    """Why `task` may not be worked on now; empty if its newest event is a valid CLAIM.
+                  now: datetime) -> tuple[str, str]:
+    """(why `task` may not be worked on now, the CLAIM line that holds it): one is empty.
 
+    A CLAIM must be exact; any first line that names the task and says RELEASE ends it.
     Only the owner's account counts: anyone can comment on a public repository."""
-    events = sorted((str(c["created_at"]), found[1], int(found[3]), str(c["body"]).split("\n")[0])
-                    for c in comments if c.get("author_association") == "OWNER"
-                    for found in [LEASE_EVENT.search(str(c["body"]).split("\n")[0])]
-                    if found and found[2] == task)
-    if not events:
-        return "no CLAIM found"
-    _, kind, generation, line = events[-1]
-    if kind != "CLAIM":
-        return f"g{generation} was released: take the next lock and CLAIM first"
+    named = re.compile(rf"(?<![0-9A-Za-z]){task}(?![0-9])(?: ?(?:gen=|g)([0-9]+))?")
+    released: set[int] = set()
+    newest: tuple[datetime, str, int] | None = None  # the CLAIM, until something releases it
+    seen = False
+    for comment in sorted(comments, key=lambda c: str(c["created_at"])):
+        line = str(comment["body"]).split("\n")[0].strip()
+        if comment.get("author_association") != "OWNER":
+            continue
+        claim = LEASE_CLAIM.match(line)
+        if "RELEASE" in line.upper():
+            generations = [found[1] for found in named.finditer(line)]
+            released |= {int(g) for g in generations if g}
+            newest = None if generations else newest
+        elif claim and claim[1] == task:
+            seen = True
+            made = datetime.strptime(str(comment["created_at"]), "%Y-%m-%dT%H:%M:%SZ")
+            newest = made, line, int(claim[2])
+    if not newest:
+        return ("released: take the next lock and CLAIM first" if seen or released
+                else "no CLAIM found"), ""
+    made, line, generation = newest
+    if generation in released:
+        return f"g{generation} was released before: take the next lock and CLAIM first", ""
     until = LEASE_UNTIL.search(line)
-    if not until or datetime.strptime(until[1], "%Y-%m-%dT%H:%MZ") <= now:
-        return f"the CLAIM of g{generation} has expired or names no end"
-    if f"claude/lock-{task}-g{generation}" not in locks:
-        return f"g{generation} was claimed without its lock"
-    return ""
+    end = datetime.strptime(until[1], "%Y-%m-%dT%H:%MZ") if until else made
+    if end <= now:
+        return f"the CLAIM of g{generation} has expired or names no end", ""
+    if end - made > MAX_LEASE:
+        return f"the CLAIM of g{generation} is longer than {MAX_LEASE}", ""
+    taken = {int(lock.rsplit("-g", 1)[1]) for lock in locks
+             if re.fullmatch(rf"claude/lock-{task}-g[0-9]+", lock)}
+    if generation not in taken:
+        return f"g{generation} was claimed without its lock", ""
+    if generation != max(taken):
+        return f"g{generation} is an old generation: g{max(taken)} is locked", ""
+    return "", line
 
 
 def check_lease(root: Path, task: str = "") -> int:
@@ -337,6 +360,7 @@ def check_lease(root: Path, task: str = "") -> int:
     def run(*command: str) -> str:
         return subprocess.run(command, cwd=root, check=True, capture_output=True, timeout=60,
                               encoding="utf-8").stdout
+    held = ""
     try:
         branch = run("git", "rev-parse", "--abbrev-ref", "HEAD").strip()
         found = TASK_BRANCH.match(branch)
@@ -351,10 +375,11 @@ def check_lease(root: Path, task: str = "") -> int:
                          f"&per_page=100&page={page}"))]
         locks = {line.split("refs/heads/")[-1] for line in run(
             "git", "ls-remote", "origin", f"refs/heads/claude/lock-{task}-g*").splitlines()}
-        problem = lease_problem(task, comments, locks, datetime.now(timezone.utc).replace(tzinfo=None))
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        problem, held = lease_problem(task, comments, locks, now)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         problem = f"cannot be confirmed ({type(error).__name__})"  # unknown is not a lease
-    print(f"lease: {task} {problem or 'held'}")
+    print(f"lease: {task} {problem or 'held; is this you? ' + held[:200]}")  # one account for all roles
     return 1 if problem else 0
 
 
