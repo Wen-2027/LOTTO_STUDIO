@@ -35,9 +35,17 @@ def load_exceptions(data_dir: Path) -> dict[str, Exceptions]:
     """``{"L": {"added": ["YYYY-MM-DD"], "cancelled": []}, "P": {...}}``; all optional."""
     path = data_dir / EXCEPTIONS_FILE
     if not path.exists():
-        return {game: Exceptions() for game in WEEKDAYS}
+        return parse_exceptions({})
     try:
         data = json.loads(path.read_text("utf-8-sig"))
+    except ValueError as exc:
+        raise ValueError(f"{EXCEPTIONS_FILE} is not valid: {exc}") from exc
+    return parse_exceptions(data)
+
+
+def parse_exceptions(data: object) -> dict[str, Exceptions]:
+    """The content of the file; ValueError unless all of it is understood."""
+    try:
         if set(data) - set(WEEKDAYS):
             raise ValueError("unknown game")
         out = {}

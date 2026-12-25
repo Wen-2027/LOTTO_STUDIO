@@ -30,7 +30,7 @@ sys.path.append(str(ROOT / "scripts"))
 
 import data_cli  # noqa: E402
 from lotto_studio.data import (blobstore, bundle, draws, provenance, publish,  # noqa: E402
-                               quality, reader)
+                               quality, reader, runs)
 
 KEY = bytes(range(32))  # test key only
 KEY_TEXT = base64.b64encode(KEY).decode()
@@ -73,7 +73,8 @@ def seal(plain: bytes) -> bytes:
 def forged(change=lambda manifest: None, body: bytes = FAKE[L_NAME] + FAKE[P_NAME]) -> bytes:
     manifest = {"created_at": WHEN, "code_sha": SHA, "members": [
         {"name": n, "size": len(FAKE[n]), "sha256": hashlib.sha256(FAKE[n]).hexdigest()}
-        for n in bundle.MEMBERS], "sources": [], "sources_skipped": False}
+        for n in bundle.MEMBERS], "sources": [], "sources_skipped": False,
+        "run": runs.to_json(runs.RunState())}
     change(manifest)
     text = json.dumps(manifest).encode()
     return seal(len(text).to_bytes(4, "big") + text + body)
@@ -206,6 +207,7 @@ class BundleTest(unittest.TestCase):
         cases = {
             "manifest fields": lambda m: m.update(extra=1),
             "member list": lambda m: m["members"][0].update(path="x"),
+            "run record": lambda m: m["run"].update(attempt="great"),
             "created_at": lambda m: m.update(created_at="yesterday"),
             "code_sha": lambda m: m.update(code_sha="main"),
             "bad member size": lambda m: m["members"][0].update(size=True),

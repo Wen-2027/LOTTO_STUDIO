@@ -54,6 +54,7 @@ Exit codes: 0 ok, 1 failed, 2 refused or asked to wait (do not retry),
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -244,7 +245,13 @@ def status_cmd(args: argparse.Namespace) -> int:
         problems.append("publish_failed")
     # A draw that became due within the last day may simply not be published yet.
     problems += [f"stale_{game}" for game, result in games.items() if result["late"]]
-    print(json.dumps({"problems": problems, "last_run": last, "games": games},
+    files = {}  # to compare with the health page: equal hashes mean equal draws
+    for game in games:
+        path = args.data_dir / "observations" / f"draws_{game}.csv"
+        if path.is_file():
+            files[game] = hashlib.sha256(path.read_bytes()).hexdigest()
+    print(json.dumps({"problems": problems, "last_run": last, "games": games,
+                      "observations_sha256": files},
                      ensure_ascii=False))
     return 1 if problems else 0
 

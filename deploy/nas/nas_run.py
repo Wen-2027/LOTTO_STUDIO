@@ -13,7 +13,8 @@ Not retried: a refusal (403, robots.txt, rate limit) and a server asking to wait
 longer than the retry delay. A snapshot is taken even if some files failed to
 import; the exit code then stays non-zero. A publish refused because cloud
 transfer is not authorised is reported and does not fail the run; any other publish
-failure does.
+failure does. Publishing also runs after a failed update, to report that failure with
+the last good data, and on a day with nothing due, to repeat a transfer that failed.
 
   nas_run.py                 wait for each scheduled time (container default)
   nas_run.py --once          run now and exit, without retries
@@ -126,18 +127,27 @@ def run_once(
         update += ["--retry-minutes", f"{retry_minutes:g}"]
     timeout = _run_timeout(env)
     code = run(update, timeout=timeout).returncode
-    if code in (0, PARTIAL):
+    stored = code in (0, PARTIAL)
+    if stored:
         snapshot = run([*base, "snapshot", "--code-ref", sha], timeout=timeout).returncode
-        code = snapshot or code
-        if not snapshot and _publishes(env):
-            sent = run([*base, "publish", "--github", "--code-ref", sha],
-                       timeout=timeout).returncode
-            if sent == REFUSED:
-                print("publish refused: cloud transfer is not authorised; nothing was sent. "
-                      "The update itself is not affected.", file=sys.stderr, flush=True)
-            else:
-                code = sent or code
-    return code
+        if snapshot:
+            return snapshot
+    # After a failed update too: the app shows that failure with the last good data.
+    sent = publish(env, root, run, sha)
+    return sent or code if stored else code
+
+
+def publish(env: Mapping[str, str], root: Path, run: Callable, sha: str) -> int:
+    """Does nothing when publishing is off; the command itself skips what was sent already."""
+    if not _publishes(env):
+        return 0
+    sent = run([*_cli(env, root), "publish", "--github", "--code-ref", sha],
+               timeout=_run_timeout(env)).returncode
+    if sent == REFUSED:
+        print("publish refused: cloud transfer is not authorised; nothing was sent. "
+              "The update itself is not affected.", file=sys.stderr, flush=True)
+        return 0
+    return sent
 
 
 def _publishes(env: Mapping[str, str]) -> bool:
@@ -159,7 +169,7 @@ def run_scheduled(
     clock: Callable[[], datetime] = lambda: datetime.now(TAIPEI),
 ) -> int:
     """One scheduled run plus its bounded retries. Returns the last exit code."""
-    check_code(env, root)  # first: a skipped day must not hide a wrong checkout
+    sha = check_code(env, root)  # first: a skipped day must not hide a wrong checkout
     retries, minutes = retry_settings(env)
     draw_time = env.get("LOTTO_DRAW_TIME", DRAW_TIME)
     delay = float(env.get("LOTTO_DELAY_HOURS", "4"))
@@ -168,7 +178,7 @@ def run_scheduled(
     # Skip only on a clear "nothing due": if the check itself fails, update anyway.
     if run(due, timeout=_run_timeout(env)).returncode == NOTHING_DUE:
         print("no draw is due or missing; nothing to fetch", flush=True)
-        return 0
+        return publish(env, root, run, sha)  # only if an earlier transfer failed
     for attempt in range(retries + 1):
         try:
             code = run_once(env, root, run, retry_minutes=minutes)

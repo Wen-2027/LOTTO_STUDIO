@@ -88,10 +88,10 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 更新排程（D-035、D-049，SPEC 8.5；NAS 版已實作、未實機驗收）：資料取得、加密與發布由 NAS 負責（D-063）。下列 GitHub Actions 事實保留備查：`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/4810584f/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-25 重讀）。
 - 雲端啟用前置：①私人資料庫、權杖、金鑰，以及 L-A07 對權限、資料範圍、來源使用條件與安全的核證（Owner 授權見 D-068） ②來源自動存取依據與更新及時性實測。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
 - 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端為只存密文的獨立私人 GitHub 庫（D-063，[#90](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90)）；放行清單只含官方年度檔的兩個來源 ID（D-068），L-A07 核證完成前不傳輸。
-- 雲端讀取（T-81）：設定資料包來源後只走資料包模式，任一步失敗即不顯示資料；擁有者閘門通過前不讀取、不連線。兩種來源不可同時設定：
+- 雲端讀取（T-81）：設定資料包來源後只走資料包模式，任一步失敗即不顯示資料（唯一例外：連不上私人庫時沿用行程內最後的密文至多 24 小時並警示，SPEC 8.5）；擁有者閘門通過前不讀取、不連線。兩種來源不可同時設定：
   - 私人庫（D-063，正式版）：`LOTTO_STUDIO_BUNDLE_REPO`、`LOTTO_STUDIO_BUNDLE_REPO_TOKEN`、`LOTTO_BUNDLE_KEY`、`LOTTO_STUDIO_BUNDLE_MIN_TIME`。主機固定 `api.github.com`、不跟隨轉址；密文只在行程內暫存，10 分鐘後以 ETag 重驗。Community Cloud 本機磁碟預期不持久（推論），故下限為固定最低時間加行程內只進不退；重啟後的殘餘回放風險見 SPEC 8.5。
   - 目錄（本機驗證）：`LOTTO_STUDIO_BUNDLE_DIR`、`LOTTO_BUNDLE_KEY`、`LOTTO_STUDIO_BUNDLE_FLOOR`（時間下限檔，須先由 Owner 建立）。
-- 雲端寫入（T-81）：NAS 以 `data_cli.py publish --github` 寫入，僅接受 `publish()` 的產物，且只寫入回報 `private=true` 的庫、拒絕公開程式庫；明文成員未變即不重送（[NAS 說明](deploy/nas/README.md)）。
+- 雲端寫入（T-81）：NAS 以 `data_cli.py publish --github` 寫入，僅接受 `publish()` 的產物，且只寫入回報 `private=true` 的庫、拒絕公開程式庫；明文成員與更新紀錄未變即不重送；資料包另含最近一次更新的時間與結果代碼（[D-074](DECISION_LOG.md)），不含錯誤內文（[NAS 說明](deploy/nas/README.md)）。
 - 公開 APP 顯示開獎號碼屬散布，維持禁止（D-031、D-058），即使資料已自動更新。以下出自 GitHub 官方文件原始碼 commit 4810584（L-A04 於 2026-12-25 依 `add_repo` 允許途徑重讀確認；初讀經過見 [G-1](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8056447529)）：
 - 公開庫標準 runner 免費（[billing](https://github.com/github/docs/blob/4810584f/content/billing/concepts/product-billing/github-actions.md)）。
 - 排程只跑預設分支（目前 `main`）；公開庫 60 天無活動自動停用（[events](https://github.com/github/docs/blob/4810584f/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md)）。

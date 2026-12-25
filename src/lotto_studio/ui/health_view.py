@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import re
-from typing import Sequence
+from datetime import datetime, timedelta
+from typing import Mapping, Sequence
 
 import streamlit as st
 
@@ -25,6 +26,18 @@ STATUS_TEXT = {
 }
 
 
+# data.runs.WORDS: how the last automatic update ended
+ATTEMPT_TEXT = {
+    "ok": "成功",
+    "partial": "驗證失敗：檔案已下載，部分內容未通過檢查，沒有入庫",
+    "denied": "下載失敗：來源拒絕，或仍在等待期內",
+    "rate_limited": "下載失敗：來源要求暫緩",
+    "wait_requested": "下載失敗：來源要求暫緩",
+    "failed": "下載失敗：下載或讀取來源檔未完成",
+    "unreadable": "更新紀錄無法讀取",
+}
+
+
 def _plain(value: object) -> str:
     """A value read from an imported file, made inert for Markdown."""
     return re.sub(r"([\\`*_\[\]<>|~$:])", r"\\\1", " ".join(str(value).split()))
@@ -39,6 +52,87 @@ def _listing(title: str, column: str, values: Sequence[str]) -> None:
 
 def _missing_text(entry: str) -> str:
     return f"民國 {entry.split(':')[0]} 年整年" if entry.endswith(": whole year") else entry
+
+
+def _taipei(utc: str) -> str:
+    """Taiwan time of a UTC stamp; it has no daylight saving time."""
+    if not utc:
+        return "無紀錄"
+    moment = datetime.strptime(utc, "%Y-%m-%dT%H:%M:%SZ") + timedelta(hours=8)
+    return f"{moment:%Y-%m-%d %H:%M}"
+
+
+def _verdicts(reports: Mapping[str, local_data.Health]) -> list[tuple[str, str]]:
+    """(st function, text), the most basic trouble first; "normal" only if there is none."""
+    good = {game: h for game, h in reports.items() if not h.problem}
+    any_one, out = next(iter(good.values())), []
+    out += [("error", f"{GAME_NAMES[game]}未載入：{h.problem}")
+            for game, h in reports.items() if h.problem]
+    if any_one.unconfirmed:
+        out.append(("error", local_data.unconfirmed_text(any_one.unconfirmed)))
+    if any(h.run_missing for h in good.values()):
+        out.append(("error", (
+            "同步過期：未收到 NAS 應有的更新結果。NAS 沒有執行更新，或加密資料包沒有同步成功。"
+            "雲端無法分辨是哪一種，請在 NAS 執行監看指令確認。") if local_data.remote()
+            else "未執行更新：這份資料目錄沒有應有的每日更新紀錄。"))
+    if any_one.attempt not in ("", "ok"):
+        out.append(("error", f"{ATTEMPT_TEXT[any_one.attempt]}（{_taipei(any_one.attempt_at)}）。"))
+    for game, h in good.items():
+        if h.quarantined_periods or h.integrity_errors or "BLOCKED" in h.status:
+            out.append(("error", f"驗證失敗：{GAME_NAMES[game]}有期別被隔離或未通過檢查，"
+                                 "列於下方明細。"))
+        if h.overdue:
+            days = "、".join(h.overdue[-3:]) + ("等" if len(h.overdue) > 3 else "")
+            why = ("最近一次下載成功，但其中沒有這些期別。"
+                   if h.attempt == "ok" and not h.run_missing else "")
+            out.append(("error" if h.late else "warning",
+                        f"資料過期：{GAME_NAMES[game]}有 {len(h.overdue):,} 期應入庫而未入庫"
+                        f"（開獎日 {days}）。{why}"))
+    return out or [("success", "資料正常：應入庫的期別都已入庫，最近一次更新沒有錯誤。"
+                    if any_one.attempt else "資料正常：應入庫的期別都已入庫（尚無自動更新紀錄）。")]
+
+
+def _overview(reports: Mapping[str, local_data.Health]) -> None:
+    """Whether the latest draws arrived, for both games at once."""
+    good = {game: h for game, h in reports.items() if not h.problem}
+    if not good:
+        return
+    st.subheader("更新結果")
+    verdicts = _verdicts(reports)
+    for level, text in verdicts:
+        getattr(st, level)(text)
+    if verdicts[0][0] != "success":
+        st.caption("下列為最後有效資料；沒有取得的期別不補、不推測。")
+
+    def number(value: int | None) -> str:
+        return "缺" if value is None else f"{value:02d}"
+
+    rows = {
+        "最新期別": lambda h: _plain(h.latest_draw.get("period", "無")),
+        "開獎日期": lambda h: _plain(h.latest_draw.get("date", "無")),
+        "開獎號碼": lambda h: " ".join(map(number, h.latest_draw.get("main", ()))) or "無",
+        "特別號／第二區": lambda h: number(h.latest_draw.get("extra")),
+        "資料是否過期": lambda h: f"過期 {len(h.overdue):,} 期" if h.overdue else "未過期",
+        "累計入庫期數": lambda h: f"{h.rows:,}",
+        "成功入庫時間（最新一期）": lambda h: _taipei(h.stored_at),
+        "下次預定更新": lambda h: _taipei(h.next_update),
+    }
+    st.table([{"項目": name} | {GAME_NAMES[game]: value(h) for game, h in good.items()}
+              for name, value in rows.items()], hide_index=True)
+    one = next(iter(good.values()))
+    missing = any(h.run_missing for h in good.values())
+    facts = [("NAS：最近下載嘗試", _taipei(one.attempt_at)),
+             ("NAS：嘗試結果", ATTEMPT_TEXT.get(one.attempt, "尚無自動更新紀錄")),
+             ("NAS：最近成功下載", _taipei(one.download_at)),
+             ("NAS：最近全部通過驗證", _taipei(one.success_at))]
+    if local_data.remote():
+        facts += [("雲端：最近同步時間（資料包建立）", _taipei(one.packed_at)),
+                  ("雲端：同步是否過期", "過期" if missing else "未過期"),
+                  ("雲端：讀取狀態", "失敗，沿用最後有效資料" if one.unconfirmed else "成功")]
+    st.table([{"更新狀態": name, "內容": value} for name, value in facts], hide_index=True)
+    st.caption("時間為台灣時間。號碼取自未隔離的最新一期；缺期與來源標示見下方明細。"
+               "下載成功不代表有新期別：是否入庫以「成功入庫時間」為準。"
+               "下次更新依固定開獎日程推算，是最早嘗試時間，不保證當時已有新資料。")
 
 
 def _summary(health: local_data.Health) -> None:
@@ -57,6 +151,7 @@ def _summary(health: local_data.Health) -> None:
         ("使用者手動提供之期別數（owner_supplied）", f"{health.owner_supplied_rows:,}"),
         ("缺特別號／第二區的期別數", f"{health.missing_extra:,}"),
         ("開獎日程版本", health.calendar_version),
+        ("資料檔 SHA-256（與 NAS 監看輸出核對）", health.digest),
     )], hide_index=True)
 
 
@@ -142,11 +237,14 @@ def render() -> None:
     """Call only when local_data.configured()."""
     st.caption("只讀取加密資料包並即時檢查，解密內容只在記憶體中，不落地。" if local_data.remote()
                else "只讀取本機私人資料檔並即時檢查，不寫入、不下載、不上傳。")
+    reports = {game: local_data.current_health(game) for game in GAMES}
+    if any(h is None for h in reports.values()):
+        return
+    _overview(reports)
+    st.subheader("明細")
     game = st.radio("彩種", list(GAMES), format_func=GAME_NAMES.__getitem__,
                     horizontal=True, key=init("w_health_game", "L"))
-    health = local_data.current_health(game)
-    if health is None:
-        return
+    health = reports[game]
     if health.problem:
         data_problem(health)
         return

@@ -7,7 +7,7 @@ where the calendar cannot judge. Such days stay marked as not officially verifie
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from functools import partial
@@ -19,6 +19,7 @@ from .schedule import CALENDARS, DrawCalendar
 TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
 LOOKBACK_DAYS = 35  # recent misses between stored draws; older ones are GAP's job
 FRESH = timedelta(hours=24)  # only these are worth a retry before the next daily run
+REPORT_GRACE = timedelta(hours=2)  # for a run and its transfer to finish
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,37 @@ def overdue(
         first_checked=first, last_checked=days[-1] if days else None, overdue=missing,
         unverified=tuple(d for d, scheduled in judged if scheduled is None and d not in have),
         fresh=any(recent), no_data=not have, late=not all(recent))
+
+
+def next_due(
+    now: datetime, changes: Mapping[str, routine.Exceptions], games: Iterable[str] = CALENDARS,
+    draw_time: str = routine.DRAW_TIME, delay_hours: float = routine.DELAY_HOURS,
+) -> datetime | None:
+    """When the next draw of any of ``games`` falls due; None if none within 60 days."""
+    today, games = now.astimezone(TAIPEI).date(), tuple(games)
+    for day in (today + timedelta(n) for n in range(-2, 60)):
+        moment = due_at(day, draw_time, delay_hours)
+        if moment > now and any(
+                routine.expects_draw(game, CALENDARS[game], day,
+                                     changes.get(game, routine.Exceptions()))
+                for game in games):
+            return moment
+    return None
+
+
+def run_missing(overdue_days: Iterable[date], attempt: datetime | None, now: datetime,
+                draw_time: str = routine.DRAW_TIME,
+                delay_hours: float = routine.DELAY_HOURS) -> bool:
+    """An overdue draw is asked for daily at the update time; the last such run, if it
+    is more than REPORT_GRACE ago, left no record."""
+    days = sorted(overdue_days)
+    if not days:
+        return False
+    slot = due_at((now - REPORT_GRACE).astimezone(TAIPEI).date(), draw_time, delay_hours)
+    while slot > now - REPORT_GRACE:
+        slot -= timedelta(days=1)
+    return due_at(days[0], draw_time, delay_hours) <= slot and (
+        attempt is None or attempt < slot)
 
 
 def stored_dates(data_dir: Path, game: str) -> list[date]:
