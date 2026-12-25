@@ -549,6 +549,32 @@ class PublishTest(RepositoryBase):
         self.assertEqual(self.puts(), 2)
         self.assertNotIn("publish_failed", self.status())
 
+    def test_a_source_outside_a_non_empty_allow_list_is_a_failure(self) -> None:
+        with ALLOWED:
+            self.assertEqual(self.cli()[0], 0)
+            self.assertNotIn("publish_failed", self.status())
+            fixtures.write(self.root, rows("abstract:other", 61, "L"), "L")
+            code, output = self.cli()
+        self.assertEqual((code, self.puts()), (1, 1))
+        self.assertIn("DENIED", output)
+        self.assertIn("publish_failed", self.status())
+
+    def test_a_run_killed_while_sending_is_sent_again(self) -> None:
+        with ALLOWED:
+            with mock.patch.object(githubstore.GitHubWriter, "_write",
+                                   side_effect=KeyboardInterrupt), \
+                    self.assertRaises(KeyboardInterrupt):
+                self.cli()
+            self.assertEqual(self.cli()[0], 0)
+        self.assertEqual(self.puts(), 1)
+
+    def test_another_target_is_not_unchanged(self) -> None:
+        state = self.server / "state.json"
+        with ALLOWED:
+            sent = [publish.publish(self.root, self.store, KEY_TEXT, SHA, state, target)
+                    for target in ("a/one", "a/one", "a/two")]
+        self.assertEqual(["unchanged" in result for result in sent], [False, True, False])
+
 
 class NasPublishTest(unittest.TestCase):
     def run_once(self, configured: bool, codes: list[int]) -> tuple[int, list[str]]:

@@ -73,16 +73,25 @@
 
 ## 發布加密資料包到私人庫（D-063）
 
-**現況：傳輸未授權。** 程式內放行清單 `CLOUD_TRANSFER_ALLOWED` 為空，發布一律拒絕、不連線；排程只記一行訊息，資料更新照常算成功。下列項目可待授權後建立，未在真實 GitHub 驗證。
+**現況：傳輸未授權。** 程式內放行清單 `CLOUD_TRANSFER_ALLOWED` 為空，發布一律拒絕、不連線；排程只記一行訊息，資料更新照常算成功。**只做下列設定不會生效**：Owner 授權傳輸後，工程端須另開 PR 把來源 ID（Owner 匯入與 NAS 下載是兩個不同 ID）加入放行清單，經 L-A07 稽核，再更新 NAS 與 APP 的程式版本。清單非空後若有資料列不在清單內，該次發布算失敗，`status` 列 `publish_failed`。下列項目可待授權後建立，未在真實 GitHub 驗證。
 
-### Owner 需建立
-| 項目 | 要求 |
-|---|---|
-| 資料庫 | 獨立的**私人** GitHub Repository，建立時勾選加入 README（須有 `main` 分支）；只放資料包 `draws.lsbundle` |
-| 讀取權杖（給 APP） | fine-grained token，只選該資料庫，Contents：**Read-only**，期限最多 90 天 |
-| 寫入權杖（給 NAS） | 另一把 fine-grained token，只選該資料庫，Contents：**Read and write**，期限最多 90 天 |
-| 金鑰 | 在自己的電腦執行 `python3 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"`；另行保管，不放資料庫、公開庫、日誌或對話 |
-| 最低時間 | UTC，格式 `YYYY-MM-DDTHH:MM:SSZ`；早於此時間建立的資料包 APP 一律拒絕 |
+### Owner 需建立（約 10 分鐘；依 GitHub 官方文件 4810584，畫面不同時以實際為準）
+開啟預填連結後核對粗體項目即可。權杖與金鑰只顯示一次，存進自己的密碼管理工具；**不要貼到對話、Issue 或任何 Repository**。
+
+1. **私人庫**：開啟 <https://github.com/new?name=lotto-bundle&visibility=private>，確認 Visibility 是 **Private**，加入 **README**（否則沒有分支可寫），按 Create repository。建立後預設分支須為 `main`。此庫只放加密資料包 `draws.lsbundle`，不要邀請協作者。
+2. **讀取權杖（給 APP）**：開啟 <https://github.com/settings/personal-access-tokens/new?name=lotto-app-read&expires_in=90&contents=read>，Repository access 選 **Only select repositories** 並只勾該庫，確認 Contents 是 **Read-only**，按 Generate token。
+3. **寫入權杖（給 NAS）**：開啟 <https://github.com/settings/personal-access-tokens/new?name=lotto-nas-write&expires_in=90&contents=write>，同樣只勾該庫，確認 Contents 是 **Read and write**。兩把不可互換：寫入權杖不得放進 APP。
+4. **金鑰**：在 Windows PowerShell 執行下列指令，保存印出的一行（遺失就無法解開既有資料包，須換新金鑰重新發布）：
+
+```
+py -3.12 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
+```
+
+5. **最低時間**：APP 拒絕早於此時間建立的資料包。首次設定取當下的 UTC 時間：
+
+```
+(Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+```
 
 ### NAS 設定
 在 compose 環境設定加入（勿放入版本庫；NAS 管理員可由容器設定看到這些值）：`LOTTO_STUDIO_BUNDLE_REPO=<擁有者>/<庫名>`、`LOTTO_STUDIO_BUNDLE_WRITE_TOKEN=<寫入權杖>`、`LOTTO_BUNDLE_KEY=<金鑰>`，再 `docker compose up -d updater`。`LOTTO_STUDIO_BUNDLE_REPO` 留空即不發布。權杖只由環境變數讀取，不作指令參數。
@@ -107,7 +116,7 @@ APP 暫存密文最多 10 分鐘，NAS 新發布或修正最遲約 10 分鐘後�
 ### 輪替（至多每 90 天；懷疑外洩時立即）
 1. 建立兩把新權杖與新金鑰，更新 NAS 設定並 `docker compose up -d updater`。
 2. 記下目前 UTC 時間 T，執行 `publish --github --force`。
-3. APP 更新讀取權杖與金鑰，並把**最低時間提高到 T**（縮小 APP 重啟後可回放舊資料包的範圍），重啟 APP。
+3. APP 更新讀取權杖與金鑰，並把**最低時間提高到 T**（縮小 APP 重啟後可回放舊資料包的範圍），重啟 APP。Community Cloud 閒置 12 小時即休眠，重啟是常態，平時真正擋舊包的就是這個時間；可隨時只做第 2、3 步提高它，不必等輪替。
 4. 刪除舊權杖。
 
 資料庫的 git 歷史保留每一版舊密文：金鑰外洩時舊版同樣可被解開，換金鑰不能補救，須刪除該庫後重建。

@@ -72,8 +72,8 @@ def _bundle(health: local_data.Health) -> None:
         ("固定最低時間（UTC）", floor),
         ("資料截止日期", health.latest or "無可用期別"),
     )], hide_index=True)
-    st.markdown("防回放限制：APP 重新啟動後，只剩固定最低時間擋下舊資料包；能寫入資料庫的人可以放回"
-                "在該時間之後建立的較舊資料包。請核對建立時間與資料截止日期。")
+    st.markdown("防回放限制：APP 重新啟動後（閒置休眠也算），只剩固定最低時間擋下舊資料包；能寫入資料庫的人"
+                "可以放回在該時間之後建立的較舊資料包。請核對建立時間與資料截止日期。")
 
 
 def _gaps(health: local_data.Health) -> None:

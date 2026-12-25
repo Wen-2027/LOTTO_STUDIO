@@ -275,9 +275,9 @@ def snapshot_cmd(args: argparse.Namespace) -> int:
 
 
 def publish_cmd(args: argparse.Namespace) -> int:
+    from lotto_studio.data import publish as publishing
     from lotto_studio.data.blobstore import DirectoryStore
     from lotto_studio.data.bundle import BundleError
-    from lotto_studio.data.publish import TransferDenied, publish
 
     state, target = None, ""
     if args.github:
@@ -292,11 +292,15 @@ def publish_cmd(args: argparse.Namespace) -> int:
             store = GitHubWriter(target, os.environ.get("LOTTO_STUDIO_BUNDLE_WRITE_TOKEN", ""))
         else:
             store = DirectoryStore(check_data_dir(args.to))
-        result = publish(args.data_dir, store, os.environ.get("LOTTO_BUNDLE_KEY", ""),
-                         args.code_ref, state, target)
-    except TransferDenied as exc:
+        result = publishing.publish(args.data_dir, store, os.environ.get("LOTTO_BUNDLE_KEY", ""),
+                                    args.code_ref, state, target)
+    except publishing.TransferDenied as exc:
         print(f"DENIED: {exc}", file=sys.stderr)
-        return 2
+        if state is None or not publishing.CLOUD_TRANSFER_ALLOWED:
+            return 2  # nothing is authorised yet: no fault of this run
+        # some sources are authorised, these rows are not: the app would go stale unseen
+        write_atomic(state, b'{"ok": false}')
+        return 1
     except (BundleError, OSError, ValueError) as exc:
         if state is None:  # --to: fail as before
             raise
