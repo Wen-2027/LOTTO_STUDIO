@@ -36,23 +36,26 @@ def main() -> int:
         return 1
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=str(ROOT / "src"))
 
-    def run(module: str) -> tuple[str, int, int, str]:
+    def run(module: str) -> tuple[str, int, int, int, str]:
         done = subprocess.run(
             [sys.executable, "-m", "unittest", "discover", "-v", "-s", str(TESTS), "-p", f"{module}.py"],
             cwd=ROOT, env=env, capture_output=True, text=True)
         ran = re.search(r"^Ran (\d+) tests? ", done.stderr, re.MULTILINE)
-        return module, done.returncode, int(ran.group(1)) if ran else 0, done.stdout + done.stderr
+        skipped = re.search(r"^(?:OK|FAILED) \(.*?skipped=(\d+)", done.stderr, re.MULTILINE)
+        return (module, done.returncode, int(ran.group(1)) if ran else 0,
+                int(skipped.group(1)) if skipped else 0, done.stdout + done.stderr)
 
     # Longest files tend to be the largest: start them first.
     order = sorted(expected, key=lambda name: -(TESTS / f"{name}.py").stat().st_size)
-    total, failed = 0, []
+    total, skips, failed = 0, 0, []
     with ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
-        for module, code, ran, output in pool.map(run, order):
+        for module, code, ran, skipped, output in pool.map(run, order):
             print(output, flush=True)
             total += ran
+            skips += skipped
             if code != 0 or ran != expected[module]:
                 failed.append(f"{module}: exit {code}, ran {ran} of {expected[module]}")
-    print(f"ran {total} of {sum(expected.values())} tests in {len(order)} files")
+    print(f"ran {total} of {sum(expected.values())} tests in {len(order)} files, {skips} skipped")
     print("\n".join(failed) if failed else "OK")
     return 1 if failed else 0
 

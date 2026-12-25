@@ -93,6 +93,7 @@ L-A04 每個里程碑彙整一次記於 Issue #1。「工程問題」指屬 D1 �
 
 ## 3.1 Agent 自主管理（[D-012](DECISION_LOG.md)）
 - L-A04 自行建立、啟用、喚醒、派工、封存子對話，Owner 不需手動建立；僅權限或平台限制才請 Owner 操作。
+- **遇拒即停**（CONSTITUTION 第 13 條）：網路、API 或權限拒絕（403 等）時停止並回報，不改走其他途徑；儲存庫範圍外內容一律先呼叫 `add_repo`；派工指令載明本條。
 - 按需啟用，同時施工線上限見第 3 節。會話標題固定：`L-Axx｜LOTTO_STUDIO <職稱>`。
 - 成員之間可直接通訊，不必經 L-A04（回寫規則見第 2 節）。開工必讀見 [AGENTS](AGENTS.md)。
 - 子對話結束前：push 成果、在工作 Issue 留交接。L-A04 核對後才可封存；缺交接的任務視為未完成並重派。
@@ -119,7 +120,7 @@ L-A04 每個里程碑彙整一次記於 Issue #1。「工程問題」指屬 D1 �
 | G-PR（進 `next`） | CI 全過＋L-A07 對**指定 head SHA** 判 PASS（僅快照 PR 依第 3 節） |
 | G-REL（進 `main`） | G-PR 全部＋發布清單（資料權利、秘密掃描、回復方式）＋L-A07 發布稽核＋L-A00 核准（D-054）；里程碑另需 L-A00 驗收 |
 
-判定：`PASS`／`FAIL`／`BLOCKED`／`NOT VERIFIED`。head 變動後原 PASS 失效；base 前進且觸及相同檔案須複核。有略過項不得判 PASS。
+判定：`PASS`／`FAIL`／`BLOCKED`／`NOT VERIFIED`。head 變動後原 PASS 失效；base 前進且觸及相同檔案須複核。有略過項不得判 PASS。純文件 PR 依 CI 規則未執行單元測試者不算略過項，惟稽核須註明單元測試未於該 head 執行。
 
 併入 `next`：含既有連結提交（3e30a74、c6a8c57）的分支，以單一壓縮提交併入，其檔案樹須與受審 head 完全相同（`git rev-parse <sha>^{tree}`），PR 註記後關閉。之後的短期分支一律由 `next` 開出。
 

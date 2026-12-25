@@ -300,6 +300,15 @@ class RequestHoldTest(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertGreater(requests, 0)
 
+    def test_every_refusal_status_holds_like_a_403(self) -> None:
+        for status in (401, 451):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
+                data, server = Path(tmp), Server(status, fail_on="robots.txt")
+                server.wake(data, at("2000-01-12", "00:30"))
+                server.status = 200
+                self.assertEqual(server.wake(data, at("2000-01-13", "00:30")), (2, 0))
+                self.assertEqual(server.wake(data, at("2000-01-14", "00:30"))[0], 0)
+
     def test_a_long_retry_after_is_waited_out_in_full(self) -> None:
         start, days = at("2000-01-12", "00:30"), 3 * 86400
         for status in (429, 503, 403):
