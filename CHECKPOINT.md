@@ -30,8 +30,8 @@
 | T-35 | M7 | P0 | 正式發布雲端實測：兩彩種選號、360px、手機、記憶體、冷啟動；通過才算正式交付 | L-A04、L-A08 | WAIT | T-29 | Issue | 實測紀錄與截圖 |
 | T-68 | M2 | P0 | Owner 手動事項（清單 [#56](https://github.com/Wen-2027/LOTTO_STUDIO/issues/56)） | Owner | BLOCKED | Owner 本機驗收已完成並回傳；解除：獎級規則原文（T-52） | 私人資料目錄 | 交付紀錄含 SHA-256 |
 | T-72 | M2 | P0 | 國庫署官方 Open API 研究（L-A00 優先；[#63](https://github.com/Wen-2027/LOTTO_STUDIO/issues/63)） | L-A02 | BLOCKED | 解除：Owner 以瀏覽器取得規格 JSON（gaze 連線被重置）；72921 只給年度 ZIP 連結 | Issue | 實際連線證據；L-A07 |
-| T-43 | M2 | P0 | 官方資料使用、第三方雲端處理及再散布書面依據（T-69 A） | Owner、L-A00 | BLOCKED | 解除：Owner 寄出詢問稿 v2（[#56](https://github.com/Wen-2027/LOTTO_STUDIO/issues/56)；含第三方雲端處理與自動取得）與書面回覆；D-051 列為首要 | Issue | 書面回覆 |
-| T-37 | M2 | P2 | 威力彩 113～116 年歷史日程官方核實（不擋例行排程，D-049） | L-A02 | BLOCKED | 解除：取得官方公告，或 L-A00 裁示是否接受資料一致性佐證（[佐證說明](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054358791)）；另須由工具與 App 傳入首期 `first_period`，否則仍標 `GAP_UNVERIFIED`；重查見 [#9](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8052533911) | `data/schedule.py` | 出處與測試；固定設定不得登錄為已核實 |
+| T-43 | M2 | P0 | 官方資料使用、第三方雲端處理及再散布書面依據（T-69 A） | Owner、L-A00 | BLOCKED | 解除：Owner 寄出[詢問稿 v3 定稿](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8054717611)（含第三方雲端處理者、上傳內容條款與自動取得）與書面回覆；D-051 列為首要 | Issue | 書面回覆 |
+| T-37 | M2 | P2 | 威力彩 113～116 年歷史日程官方核實（不擋例行排程，D-049） | L-A02 | BLOCKED | 解除：取得官方公告，或 L-A00 裁示是否接受資料一致性佐證（[佐證說明](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054358791)）；另須由工具與 App 傳入首期 `first_period`（應為資料涵蓋起點，非發行首期，否則大樂透會改標 `GAP`），否則仍標 `GAP_UNVERIFIED`；重查見 [#9](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8052533911) | `data/`、`scripts/`、`ui/` | 出處與測試；固定設定不得登錄為已核實 |
 | T-41 | M2 | P2 | 私人永久儲存部署（建議 NAS） | L-A02、Owner | BLOCKED | 解除：L-A00 允許上機、Owner 提供 NAS 型號、DSM、Container Manager、空間、STOCK_FUND 時段、USB；上機前處理 403 後續打與超過一天的 Retry-After（[#70 P3](https://github.com/Wen-2027/LOTTO_STUDIO/pull/70#issuecomment-8053352255)） | 部署腳本 | 不開入站埠、隔離 STOCK_FUND |
 | T-42 | M2 | P3 | 備份 3-2-1 與還原演練 | L-A02 | WAIT | T-41 | 部署腳本 | 一次成功還原紀錄 |
 | T-44 | M2 | P4 | 第二合法來源交叉核對（Q11） | L-A02 | WAIT | 出現第二個已確認權利的來源 | `data/` | 衝突隔離測試 |
@@ -39,13 +39,13 @@
 | T-50 | M7 | P3 | 雲端引擎耗時與併發容量（正式發布驗收）；含 D-046 兩項限制複查 | L-A05 | WAIT | T-29 | `engine/` | 雲端量測；實測前不得標記正式驗收通過（D-047） |
 | T-52 | M5 | P2 | 113 年起獎級規則原文與版本化 | L-A08 | BLOCKED | 解除：Owner 手動下載規則原文（來源禁自動取得）；2026-12-25 重查：現行頁獎級同已核實版，適用起期未證實 | `domain/prizes.py` | 官方出處；L-A07 |
 | T-56 | M6 | P1 | 開獎時間官方出處核實（不擋例行排程，D-049） | L-A08 | BLOCKED | 解除：讀到官方原文；排程採 Owner 固定設定，不再詢問 Owner | Issue | 出處與核實日 |
-| T-31 | M6 | P2 | 開獎後 4 小時自動更新（D-035、D-049，SPEC 8.5） | L-A02 | WAIT | NAS 排程已併入（#71）；解除：NAS 實機（T-41）、能及時取得最新期的合法來源；雲端另待第三方處理權利（T-43） | `data/`、`deploy/nas/` | L-A07 |
+| T-31 | M6 | P2 | 開獎後 4 小時自動更新（D-035、D-049，SPEC 8.5） | L-A02 | WAIT | NAS 排程已併入（#71）；解除：T-38、NAS 實機（T-41）、能及時取得最新期的合法來源；雲端另待第三方處理權利（T-43） | `data/`、`deploy/nas/` | L-A07 |
 | T-57 | M6 | P3 | 更新失敗通知與 STALE 監看 | L-A02 | WAIT | 監看指令已併入（#71）；解除：NAS 實機（T-41）驗收通知 | `data/` | 虛構失敗情境測試；L-A07；實機通知未驗 |
 | T-58 | M7 | P3 | 雲端部署回復與休眠喚醒驗證（正式發布驗收） | L-A08 | WAIT | T-29 | Issue | 實測紀錄 |
 | T-60 | M7 | P0 | 併入 `main`（正式版本） | L-A04 | WAIT | T-59、L-A00 驗收 | `main` | 正式網址與回復點 |
 | T-03 | M7 | P1 | `main`／`next` 分支保護 | Owner | BLOCKED | 解除：Owner 設定（步驟 [#37](https://github.com/Wen-2027/LOTTO_STUDIO/issues/37)） | GitHub 設定 | API 顯示 protected |
-| T-59 | M7 | P1 | G-REL 發布清單與發布稽核 | L-A04、L-A07 | WAIT | T-03、T-08、M1～M6（T-44 除外） | Issue | PASS |
-| T-75 | M7 | P1 | 雲端安全連線：登入閘門（預設拒絕）與加密資料包模組，抽象輸入測試、零傳輸（D-051；[設計](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8054523123)） | L-A02 | READY | 可立即施工；儲存端選型與任何傳輸待 L-A00 裁示及 T-43 | `src/`、`tests/` | L-A07 |
+| T-59 | M7 | P1 | G-REL 發布清單與發布稽核 | L-A04、L-A07 | WAIT | T-03、T-08、M1～M6（T-44 除外）、T-75 | Issue | PASS |
+| T-75 | M7 | P1 | 雲端安全連線：登入閘門（預設拒絕）與加密資料包模組，抽象輸入測試、零傳輸（[工作 Issue](https://github.com/Wen-2027/LOTTO_STUDIO/issues/75)；D-051；[設計](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8054523123)） | L-A02 | READY | 可立即施工；儲存端選型與任何傳輸待 L-A00 裁示及 T-43 | `src/`、`tests/` | L-A07 |
 | T-63 | M8 | P2 | 117 年起開獎日程 | L-A02 | WAIT | 官方公告發布 | `data/schedule.py` | 出處與測試 |
 
 ## 施工中紀錄

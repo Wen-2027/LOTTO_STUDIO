@@ -14,10 +14,10 @@ import json
 import os
 import platform
 import re
-import re
 import sys
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -211,6 +211,24 @@ def _progress(text: str) -> None:
     print(f"... {text}", file=sys.stderr, flush=True)
 
 
+def _history(clean: pd.DataFrame, segment: dict[str, Any]) -> tuple[Draw, ...]:
+    """The draws of one gap-free run, oldest first."""
+    rows = clean[clean["period"].between(segment["first_period"], segment["last_period"])]
+    return tuple(Draw(str(r.period), str(r.draw_date),
+                      tuple(int(getattr(r, m)) for m in draws.MAIN),
+                      None if pd.isna(r.extra) else int(r.extra))
+                 for r in rows.itertuples(index=False))
+
+
+def _steps(history: tuple[Draw, ...], game: str, periods: int,
+           suffix: str) -> list[tuple[str, Callable[[], dict[str, Any]]]]:
+    """Statistics, back-test and feasibility of one run, keyed with ``suffix``."""
+    walked: list[dict[str, Any]] = []  # the back-test's engine runs, reused by feasibility
+    return [("statistics" + suffix, lambda: _statistics(history, game)),
+            ("backtest" + suffix, lambda: _backtest(history, game, periods, walked)),
+            ("feasibility" + suffix, lambda: _feasibility(history, game, walked))]
+
+
 def _game(data_dir: Path, game: str, periods: int,
           failures: list[dict[str, str]]) -> dict[str, Any]:
     path = data_dir / "observations" / f"draws_{game}.csv"
@@ -227,19 +245,17 @@ def _game(data_dir: Path, game: str, periods: int,
         out["statistics"] = out["backtest"] = out["feasibility"] = {
             "skipped": "no verified segment"}
         return out
-    # One gap-free run only: the longest verified segment.
+    # Statistics and the back-test use one gap-free run only: the longest verified segment.
     segment = max(health["segments"], key=lambda s: s["rows"])
-    rows = resolved.clean[resolved.clean["period"].between(
-        segment["first_period"], segment["last_period"])]
-    history = tuple(Draw(str(r.period), str(r.draw_date),
-                         tuple(int(getattr(r, m)) for m in draws.MAIN),
-                         None if pd.isna(r.extra) else int(r.extra))
-                    for r in rows.itertuples(index=False))
+    history = _history(resolved.clean, segment)
     out["segment_used"] = segment
-    walked: list[dict[str, Any]] = []
-    for name, step in (("statistics", lambda: _statistics(history, game)),
-                       ("backtest", lambda: _backtest(history, game, periods, walked)),
-                       ("feasibility", lambda: _feasibility(history, game, walked))):
+    steps = _steps(history, game, periods, "")
+    # The app works on the newest run (ui/local_data.py), which may not be the longest.
+    newest = health["segments"][-1]
+    if newest != segment:
+        out["latest_segment_used"] = newest
+        steps += _steps(_history(resolved.clean, newest), game, periods, "_latest_segment")
+    for name, step in steps:
         _progress(f"{game} {name}")
         try:
             out[name] = step()
