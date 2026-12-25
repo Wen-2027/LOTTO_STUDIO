@@ -11,6 +11,10 @@
   accept --zips DIR --decision ISSUE_COMMENT_URL [--backtest-periods N] [--report FILE]
                              register, import and analyse yearly ZIPs; writes an
                              aggregates-only report (D-044)
+  recheck [--game P] [--backtest-periods N] [--report FILE]
+                             analyse the data already imported by accept again
+                             (default: game P only, D-052); no ZIPs, no import,
+                             writes nothing but the report
   snapshot [--code-ref SHA]  versioned copy of data/ with SHA256SUMS
   verify --snapshot DIR [--expect SUMS_SHA256]
   restore --snapshot DIR [--to NEW_DIR]
@@ -226,7 +230,22 @@ def accept(args: argparse.Namespace) -> int:
     target = check_data_dir(args.report) if args.report else None
     report = owner_acceptance.run(args.data_dir, args.zips, args.decision,
                                   args.backtest_periods)
-    path = owner_acceptance.write_report(args.data_dir, report, target)
+    return _finish(args.data_dir, report, target)
+
+
+def recheck(args: argparse.Namespace) -> int:
+    import owner_acceptance
+
+    target = check_data_dir(args.report) if args.report else None
+    games = tuple(dict.fromkeys(args.game or ["P"]))
+    report = owner_acceptance.recheck(args.data_dir, games, args.backtest_periods)
+    return _finish(args.data_dir, report, target)
+
+
+def _finish(data_dir: Path, report: dict, target: Path | None) -> int:
+    import owner_acceptance
+
+    path = owner_acceptance.write_report(data_dir, report, target)
     print(f"report (aggregates only): {path}")
     for failure in report["failures"]:
         print(" ".join(filter(None, failure.values())), file=sys.stderr)
@@ -315,6 +334,10 @@ def main(argv: list[str] | None = None) -> int:
                      help="Issue comment URL recording this hand-over (D-030)")
     acc.add_argument("--backtest-periods", type=int, default=100)
     acc.add_argument("--report", type=Path)
+    rck = sub.add_parser("recheck")
+    rck.add_argument("--game", choices=("L", "P"), action="append", help="default: P")
+    rck.add_argument("--backtest-periods", type=int, default=100)
+    rck.add_argument("--report", type=Path)
     snp = sub.add_parser("snapshot")
     snp.add_argument("--code-ref", default=os.environ.get("LOTTO_CODE_SHA", "unknown"))
     for name in ("verify", "restore"):
@@ -343,6 +366,7 @@ def main(argv: list[str] | None = None) -> int:
         commands = {"index": index, "years": years, "register": register,
                     "import": import_draws, "update": update, "snapshot": snapshot_cmd,
                     "verify": verify_cmd, "restore": restore_cmd, "accept": accept,
+                    "recheck": recheck,
                     "due": due_cmd, "status": status_cmd}
         if args.command not in WRITERS:
             return commands[args.command](args)

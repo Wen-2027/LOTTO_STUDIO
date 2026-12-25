@@ -1,6 +1,7 @@
 """One-shot acceptance of real yearly files on the Owner's own machine (D-044, T-70).
 
 register (SHA-256) -> import -> health -> statistics -> back-test -> one report.
+``recheck`` repeats the analysis on the stored observations, without any import (D-052).
 
 The report is meant to be sent back, so it holds aggregates only: no drawn
 numbers, no per-number counts or gaps, no per-draw rows, no local paths, and no
@@ -30,7 +31,7 @@ from lotto_studio.backtest import (compare, report as backtest_report, simulate,
 from lotto_studio.data import draws, quality
 from lotto_studio.data.archive import ArchiveError, read_members
 from lotto_studio.data.download import (
-    OWNER_SOURCE_ID, is_decision_url, read_recorded, register_owner_supplied)
+    OWNER_SOURCE_ID, SOURCE_ID, is_decision_url, read_recorded, register_owner_supplied)
 from lotto_studio.data.fetch import CDN_HOST, MAX_BYTES
 from lotto_studio.data.layout import DATE_FORMAT, LAYOUT
 from lotto_studio.data.schedule import CALENDARS
@@ -54,6 +55,8 @@ ID_LIMIT = 500  # longest list of period identifiers put in a report
 # anything, numbers included, so whatever else there is gets counted, never copied.
 PERIOD_ID = re.compile(r"[0-9]{9}")
 GAP_ID = re.compile(r"[0-9]{9}|[0-9]{2,3}: whole year")
+ZIP_NAME = re.compile(r"20[0-9]{2}\.zip")
+SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def _safe_reason(exc: BaseException) -> str:
@@ -75,7 +78,7 @@ def _one_file(
 ) -> dict[str, Any]:
     entry: dict[str, Any] = {"file": path.name, "sha256": None, "imported": {}}
     try:
-        if not re.fullmatch(r"20[0-9]{2}\.zip", path.name):
+        if not ZIP_NAME.fullmatch(path.name):
             raise draws.DataError("file name must be the official <year>.zip, e.g. 2025.zip")
         if path.stat().st_size > MAX_BYTES:
             raise draws.DataError(f"file larger than {MAX_BYTES} bytes")
@@ -128,6 +131,7 @@ def _health(health: dict[str, Any], periods: pd.Series) -> dict[str, Any]:
             "rights_fully_verified", "notes", "earliest", "latest", "unverified_boundaries",
             "calendar_version", "segments", "missing_extra")
     out = {key: health[key] for key in keep}
+    out["corroborated_boundaries"] = health.get("corroborated_boundaries")  # D-052; else null
     for key, source in (("missing_periods", "missing"), ("quarantined", "quarantined_periods"),
                         ("integrity_errors", "integrity_errors")):
         out[key] = None if health[source] is None else len(health[source])
@@ -283,14 +287,56 @@ def run(data_dir: Path, zips: Path, decision: str, backtest_periods: int = 100) 
     _progress(f"importing {len(files)} file(s)")
     failures: list[dict[str, str]] = []
     entries = [_one_file(data_dir, path, decision, failures) for path in files]
-    years = sorted(int(e["file"][:4]) for e in entries if e["sha256"])
+    games = _games(data_dir, tuple(LAYOUT), backtest_periods, failures)
+    return _report(entries, games, failures, started)
+
+
+def recorded_zips(data_dir: Path) -> list[dict[str, str]]:
+    """The yearly ZIPs the manifest records: what ties a recheck to the first report."""
+    found = set()
+    for line in (data_dir / "manifest.jsonl").read_text("utf-8").splitlines():
+        entry = json.loads(line) if line else {}
+        name = str(entry.get("origin", "")).rsplit("/", 1)[-1]
+        digest = str(entry.get("sha256", ""))
+        if (entry.get("source_id") in (SOURCE_ID, OWNER_SOURCE_ID)
+                and ZIP_NAME.fullmatch(name) and SHA256.fullmatch(digest)):
+            found.add((name, digest))
+    return [{"file": name, "sha256": digest} for name, digest in sorted(found)]
+
+
+def recheck(data_dir: Path, games: tuple[str, ...] = ("P",),
+            backtest_periods: int = 100) -> dict[str, Any]:
+    """Measure the stored observations again. Reads only: no ZIP, no import (D-052)."""
+    if not (data_dir / "manifest.jsonl").is_file() or not any(
+            (data_dir / "observations" / f"draws_{game}.csv").is_file() for game in games):
+        raise ValueError("no imported data for these games: --data-dir must be the folder "
+                         "used for accept")
+    started = time.monotonic()
+    entries = recorded_zips(data_dir)
+    failures: list[dict[str, str]] = []
+    measured = _games(data_dir, games, backtest_periods, failures)
+    return _report(entries, measured, failures, started) | {
+        "mode": "recheck",
+        "parameters": {"games": list(games), "backtest_periods": backtest_periods,
+                       "tickets": TICKETS, "seed": SEED},
+    }
+
+
+def _games(data_dir: Path, names: tuple[str, ...], periods: int,
+           failures: list[dict[str, str]]) -> dict[str, Any]:
     games: dict[str, Any] = {}
-    for game in LAYOUT:
+    for game in names:
         try:
-            games[game] = _game(data_dir, game, backtest_periods, failures)
+            games[game] = _game(data_dir, game, periods, failures)
         except Exception as exc:
             games[game] = {"error": type(exc).__name__}
             failures.append(_failure(f"draws_{game}", "analyse", exc, game))
+    return games
+
+
+def _report(entries: list[dict[str, Any]], games: dict[str, Any],
+            failures: list[dict[str, str]], started: float) -> dict[str, Any]:
+    years = sorted({int(e["file"][:4]) for e in entries if e["sha256"]})
     return {
         "report_version": 2, "generated_at": now_utc(), "contains_draw_numbers": False,
         "tool": {"code_digest": code_digest(ROOT), "rng_version": RNG_VERSION,
@@ -305,7 +351,8 @@ def run(data_dir: Path, zips: Path, decision: str, backtest_periods: int = 100) 
 
 
 def write_report(data_dir: Path, report: dict[str, Any], target: Path | None = None) -> Path:
-    path = target or data_dir / "reports" / (
-        "acceptance-" + report["generated_at"].replace(":", "").replace("-", "") + ".json")
+    stamp = report["generated_at"].replace(":", "").replace("-", "")
+    kind = report.get("mode", "acceptance")
+    path = target or data_dir / "reports" / f"{kind}-{stamp}.json"
     write_atomic(path, (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return path

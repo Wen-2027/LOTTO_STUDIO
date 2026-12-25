@@ -19,6 +19,24 @@ py -3.12 -m venv .venv
 
 前兩行只需第一次。第三行就是驗收指令，路徑換成自己的。
 
+## Windows 補跑（首輪已跑完 `accept` 者；D-052）
+不需要 ZIP、不重新匯入。`recheck` 只讀首輪資料目錄內已匯入的資料，除報告檔外不寫入任何東西。
+
+1. 把新版原始碼解壓到**另一個短路徑**（例如 `D:\ls2`）。首輪的資料夾（例如 `D:\ls`）保留，不要搬動或改名。
+2. `requirements.txt` 與首輪版本相同時（本版與 `df3ffcc` 相同），直接沿用首輪的 `.venv`，不用重裝；不同時，依上節在新資料夾重建。
+3. 在**新版**資料夾執行這一個指令（`.venv` 與資料目錄換成自己的；資料目錄就是首輪的 `--data-dir`）：
+
+```
+D:\ls\.venv\Scripts\python -I -B scripts\data_cli.py --data-dir D:\lotto\data recheck
+```
+
+4. **只回傳印出的那一個 `recheck-….json`**。
+
+- 耗時：4 核 x86 上以虛構資料（威力彩單一區段 1,900 期）量測約 2 分鐘；最新區段與最長區段不同時另跑一次，真實資料常觸發放寬時會更久。
+- 預設只重跑威力彩（D-052 只改變威力彩的跨年接合）。大樂透首輪結果照收；被要求時才加 `--game L`（可與 `--game P` 並列）。
+- 內容與 `accept` 報告相同的彙總項目，另有 `mode`、本次參數、manifest 記錄的各 ZIP SHA-256（供與首輪報告對照）及 `health.corroborated_boundaries`。該欄位為 `null` 表示使用的版本不含 D-052，請先確認版本。
+- 隱私規則同下節。**同一批資料只回傳一份**：不要改 `--backtest-periods` 或 `--game` 多跑幾份分別回傳，報告之間相減可能透露單期線索。
+
 ## Linux
 ```
 python3.12 -m venv .venv && .venv/bin/python -m pip install --require-hashes -r requirements.txt

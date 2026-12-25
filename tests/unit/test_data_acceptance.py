@@ -120,6 +120,90 @@ class AcceptanceTest(unittest.TestCase):
                 self.assertNotIn(tuple(node), drawn)
         self.assertNotIn(self.tmp.name, json.dumps(first))
 
+    def recheck(self, *extra: str) -> tuple[int, str, dict]:
+        out, err = io.StringIO(), io.StringIO()
+        report = Path(self.tmp.name) / "again.json"
+        report.unlink(missing_ok=True)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = data_cli.main([
+                "--data-dir", str(self.data), "recheck", "--backtest-periods", "3",
+                "--report", str(report), *extra])
+        body = json.loads(report.read_text("utf-8")) if report.is_file() else {}
+        return code, out.getvalue() + err.getvalue(), body
+
+    def stored(self) -> dict[str, bytes]:
+        return {p.relative_to(self.data).as_posix(): p.read_bytes() if p.is_file() else b""
+                for p in self.data.rglob("*")}
+
+    def test_recheck_measures_the_stored_data_without_zips_or_writes(self) -> None:
+        make_zip(self.zips / "2099.zip", 大樂透=csv_text("L", 60), 威力彩=csv_text("P", 60))
+        for target, name, value in ((owner_acceptance, "MIN_REPORT_PERIODS", 3),
+                                    (acceptance_checks, "RECENT_PERIODS", 1)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        code, _, first = self.cli()
+        self.assertEqual(code, 0, first)
+        (self.zips / "2099.zip").unlink()
+        before = self.stored()
+        with mock.patch.object(owner_acceptance, "import_csv") as imported:
+            code, _, again = self.recheck()
+        imported.assert_not_called()
+        self.assertEqual((code, again["failures"], self.stored()), (0, [], before))
+        self.assertEqual((again["mode"], again["parameters"]["games"], list(again["games"])),
+                         ("recheck", ["P"], ["P"]))
+        self.assertEqual(again["files"],
+                         [{"file": "2099.zip", "sha256": first["files"][0]["sha256"]}])
+        self.assertEqual(again["tool"]["code_digest"], first["tool"]["code_digest"])
+        self.assertIn("corroborated_boundaries", again["games"]["P"]["health"])
+        self.assertEqual(again["games"]["P"]["health"], first["games"]["P"]["health"])
+        for key in ("segment_used", "statistics", "calendar_evidence"):
+            self.assertEqual(again["games"]["P"][key], first["games"]["P"][key])
+        self.assertEqual(again["games"]["P"]["backtest"]["judged_periods"], 3)
+        self.assertIn("m=6", again["games"]["P"]["feasibility"])
+        drawn = {tuple(numbers("P", i)[0]) for i in range(60)}
+        for node in walk(again):
+            if isinstance(node, dict):
+                self.assertEqual(FORBIDDEN_KEYS & set(node), set())
+            elif isinstance(node, list) and len(node) == 6 and all(type(x) is int for x in node):
+                self.assertNotIn(tuple(node), drawn)
+        self.assertNotIn(self.tmp.name, json.dumps(again))
+
+    def test_recheck_keeps_the_floor_and_takes_chosen_games(self) -> None:
+        make_zip(self.zips / "2099.zip", 大樂透=csv_text("L", 10))
+        self.assertEqual(self.cli()[0], 0)
+        code, _, body = self.recheck("--game", "L")
+        self.assertEqual((code, list(body["games"])), (0, ["L"]))
+        for key in ("statistics", "backtest", "feasibility"):
+            self.assertIn("fewer than 50", body["games"]["L"][key]["skipped"])
+        # Without --report the file goes to reports/, under its own name.
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(data_cli.main(
+                ["--data-dir", str(self.data), "recheck", "--game", "L"]), 0)
+        self.assertEqual(len(list((self.data / "reports").glob("recheck-*.json"))), 1)
+
+    def test_recheck_refuses_without_imported_data_or_inside_the_repository(self) -> None:
+        code, printed, body = self.recheck()
+        self.assertEqual((code, body, self.data.exists()), (1, {}, False), printed)
+        self.assertIn("used for accept", printed)
+        self.assertNotIn(self.tmp.name, printed)
+        self.data = ROOT / "tests"
+        code, printed, body = self.recheck()
+        self.assertEqual((code, body), (1, {}), printed)
+        self.assertIn("inside the repository", printed)
+
+    def test_corroborated_boundaries_are_reported(self) -> None:
+        keys = ("status", "rows", "verified_rows", "single_source_rows", "owner_supplied_rows",
+                "rights_fully_verified", "notes", "earliest", "latest", "unverified_boundaries",
+                "calendar_version", "segments", "missing_extra", "missing",
+                "quarantined_periods", "integrity_errors")
+        health = dict.fromkeys(keys)
+        periods = pd.Series(["999000001"])
+        self.assertIsNone(owner_acceptance._health(health, periods)["corroborated_boundaries"])
+        health["corroborated_boundaries"] = [998]
+        self.assertEqual(
+            owner_acceptance._health(health, periods)["corroborated_boundaries"], [998])
+
     def assert_new_measurements(self, block: dict, ticket_ceiling: int) -> None:
         """D-048: what T-38, T-47, T-48 and T-53 are accepted on."""
         health = block["health"]
