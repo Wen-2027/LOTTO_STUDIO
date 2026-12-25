@@ -315,21 +315,24 @@ def lease_problem(task: str, comments: list[dict[str, object]], locks: set[str],
                   now: datetime) -> tuple[str, str]:
     """(why `task` may not be worked on now, the CLAIM line that holds it): one is empty.
 
-    A CLAIM must be exact; any first line that names the task and says RELEASE ends it.
+    A CLAIM must be exact; any first line that names the task and says it is released ends
+    it, and the generation held until then cannot be claimed again.
     Only the owner's account counts: anyone can comment on a public repository."""
-    named = re.compile(rf"(?<![0-9A-Za-z]){task}(?![0-9])(?: ?(?:gen=|g)([0-9]+))?")
+    named = re.compile(rf"(?<![0-9A-Za-z]){task}(?![0-9])(?: ?(?:gen=|g)([0-9]+))?", re.IGNORECASE)
     released: set[int] = set()
     newest: tuple[datetime, str, int] | None = None  # the CLAIM, until something releases it
     seen = False
-    for comment in sorted(comments, key=lambda c: str(c["created_at"])):
-        line = str(comment["body"]).split("\n")[0].strip()
+    for comment in sorted(comments, key=lambda c: (str(c["created_at"]), int(str(c.get("id", 0))))):
+        line = str(comment["body"]).strip().split("\n")[0].strip()
         if comment.get("author_association") != "OWNER":
             continue
         claim = LEASE_CLAIM.match(line)
-        if "RELEASE" in line.upper():
+        if "RELEASE" in line.upper() or "釋放" in line:
             generations = [found[1] for found in named.finditer(line)]
             released |= {int(g) for g in generations if g}
-            newest = None if generations else newest
+            if generations and newest:
+                released.add(newest[2])
+                newest = None
         elif claim and claim[1] == task:
             seen = True
             made = datetime.strptime(str(comment["created_at"]), "%Y-%m-%dT%H:%M:%SZ")

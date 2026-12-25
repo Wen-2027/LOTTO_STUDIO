@@ -293,13 +293,19 @@ class LeaseTest(unittest.TestCase):
 
     def test_every_way_a_release_was_written_ends_the_lease(self) -> None:
         # The first lines are the forms found in this repository's issues.
-        for line in ("[L-A06][RELEASE] T-04 gen=2 head=abc", "[L-A04][RELEASE] T-04 g2：送審",
+        for line in ("RELEASE gen=2 task=T-04 lock=x", "[L-A04] RELEASE T-04：已交付",
+                     "[L-A04][RELEASE] T-05、T-04 g1", "\n[L-A04][RELEASE] t-04", "[L-A04] T-04 已釋放",
+                     "[L-A06][RELEASE] T-04 gen=2 head=abc", "[L-A04][RELEASE] T-04 g2：送審",
                      "[L-A04] RELEASE T-04 g2：已交付", "[L-A08 研究][T-04｜方案][RELEASE T-04 g2]",
                      "[L-A04][CLAIM／RELEASE] T-04 g2（L-A02）", "[L-A04][release] T-04"):
             with self.subTest(line=line):
                 self.assertIn("released", self.problem(self.CLAIM, line))
+                self.assertIn("released", self.problem(self.CLAIM, line, self.CLAIM))  # not brought back
+                same_second = [{"created_at": "2030-01-01T10:01:00Z", "author_association": "OWNER",
+                                "id": n, "body": body} for n, body in ((2, line), (1, self.CLAIM))]
+                self.assertIn("released", check_repo.lease_problem(
+                    "T-04", same_second, self.LOCKS, self.NOW)[0])
         line = "[L-A04][RELEASE] T-04 gen=2"
-        self.assertIn("released", self.problem(self.CLAIM, line, self.CLAIM))  # not brought back
         old = self.CLAIM.replace("gen=2", "gen=1")
         self.assertIn("old generation", self.problem(self.CLAIM, line, old))
 
