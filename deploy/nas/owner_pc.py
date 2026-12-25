@@ -33,7 +33,7 @@ import tarfile
 import tempfile
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from email.message import Message
 from pathlib import Path
 
@@ -63,7 +63,6 @@ CODE_REPO = "wen-2027/lotto_studio"  # public: a data token must not reach it
 REPO = re.compile(r"[A-Za-z0-9-]{1,39}/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}")
 BUNDLE = "draws.lsbundle"
 MAX_BUNDLE = 12 * 1024 * 1024
-MAX_DAYS = 90  # life of a token
 PASS, FAIL, LOOK = "通過", "未通過", "需人工確認"
 
 
@@ -309,15 +308,19 @@ def only_contents(token: str, repo: str) -> str:
     return verdict(True, all(status in (403, 404) for status in asked))
 
 
-def expires_in_time(token: str, repo: str) -> str:
+def lifetime(token: str, repo: str) -> str:
+    """For the reader, not a check: tokens without an end are allowed (D-076)."""
     status, headers, _ = github(token, f"/repos/{repo}")
-    text = headers.get("github-authentication-token-expiration", "").replace("UTC", "+0000")
+    text = headers.get("github-authentication-token-expiration", "")
+    if status != 200:
+        return "讀不到，請看 GitHub 權杖頁面"
+    if not text:
+        return "GitHub 沒有回報到期日，視為永久（D-076）"
     try:
-        end = datetime.strptime(text, "%Y-%m-%d %H:%M:%S %z")
-    except ValueError:  # no such header: the token never ends, or GitHub changed the form
-        return LOOK
-    return verdict(status == 200
-                   and end <= datetime.now(timezone.utc) + timedelta(days=MAX_DAYS + 1))
+        end = datetime.strptime(text.replace("UTC", "+0000"), "%Y-%m-%d %H:%M:%S %z")
+    except ValueError:
+        return "有到期日但無法辨識，不是永久"
+    return f"{end:%Y-%m-%d} 到期，不是永久；到期後會停止運作"
 
 
 def check_store(repo: str, save: Path | None) -> int:
@@ -358,11 +361,11 @@ def check_store(repo: str, save: Path | None) -> int:
         ("寫入權杖只看得到這一個私人庫", only_sees(write, repo)),
         ("讀取權杖沒有查到管理類權限", only_contents(read, repo)),
         ("寫入權杖沒有查到管理類權限", only_contents(write, repo)),
-        (f"讀取權杖 {MAX_DAYS} 天內到期", expires_in_time(read, repo)),
-        (f"寫入權杖 {MAX_DAYS} 天內到期", expires_in_time(write, repo)),
     ]
     for name, result in results:
         print(f"{result}｜{name}")
+    for name, token in (("讀取權杖", read), ("寫入權杖", write)):
+        print(f"期限（不計入通過項數）｜{name}：{lifetime(token, repo)}")
     good = sum(result == PASS for _, result in results)
     print(f"{good}/{len(results)} 項通過；沒有傳送任何開獎資料。")
     if good < len(results):
