@@ -94,7 +94,8 @@ ssh -t -p $port $me "$pre rollback"
 另開 PowerShell 時，先重貼步驟 1 的兩行設定與步驟 4 的前三行，再執行 `verify` 或 `rollback`。
 
 - **升級**：以新的 `<SHA>`、`<摘要>` 重做步驟 2（省略 `--data $data`）至 5；既有資料不動。
-- **失敗時**：程式停在失敗的步驟，不刪除資料；排除後重跑同一指令。需要協助時只回傳畫面上從 `停止：` 起的文字；不要回傳 `nas.env`、資料檔或密碼。
+- **失敗時**：程式停在失敗的步驟，不刪除資料；排除後重跑同一指令（已傳送的資料與已下載的映像會沿用；上次中斷留下、屬於本專案且已停止的一次性容器會自動移除）。需要協助時只回傳畫面上從 `停止：` 起的文字；不要回傳 `nas.env`、資料檔或密碼。
+- **`a0283d9` 的已知缺失**：停在 [6/10] 且顯示 ``Couldn't find `docker` binary`` 時，把步驟 4 的 `sudo python3` 換成 `sudo env PATH=/var/packages/Docker/target/usr/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin python3` 再重跑步驟 5；後續版本已修正。
 - 首次安裝後的 `status` 會列 `never_ran` 與 `stale_…`，直到第一次更新成功。
 
 ## 排程（D-049，Owner 固定設定）
@@ -251,5 +252,6 @@ Start-ScheduledTask -TaskName LOTTO_STUDIO_backup
 ## 相容性與未驗
 - **已實測**（虛構資料，x86_64 主機）：Docker 20.10.3＋Compose 1.28.5 完成安裝、套件下載失敗後重跑、升級、升級失敗與回復，其他容器與資料夾外的檔案未變；該版 Docker 的預設 seccomp 使 `python:3.12-slim`（Debian 12、13）無法開執行緒，故改用 musl 版映像；套件在模擬的無 AVX Atom（Denverton）CPU 與只有 Linux 4.4 系統呼叫的環境可用；更新、快照、還原、加密的記憶體峰值約 100 MB（年度檔接近 20 MB 上限時約 190 MB）。
 - **已實測**（虛構資料）：安裝步驟 1～6 的指令以 PowerShell 7.4 經 SSH／SCP（非 root 帳號＋`sudo`）照原文執行，含雜湊不符、重送、NAS 端安裝程式被改、資料夾不可寫、舊版 `scp`；僅改路徑與連線參數。備份與專用金鑰經真實 OpenSSH 伺服器實跑；另驗由備份還原後重新交付（模擬 NAS 全毀）。**以上都不取代實機驗收。**
-- **未驗**：NAS 實機；Windows PowerShell 5.1 與 Windows 內建 `ssh`／`scp`；DSM 的 `synoacltool` 輸出、SCP、`tar`、家目錄與金鑰登入；DSM 對共用資料夾 ACL 與 `chmod` 的處理（程式逐檔設定權限；不成立時會在「安裝並測試套件」或「還原驗收資料」停下）；以自己的帳號能否讀到 `data/releases`；硬連結；NAS 能否連到官方主機、Docker Hub 與 PyPI；年度檔實際更新頻率；DSM 任務排程表的通知。
+- **NAS 實機已通過**（Owner 2026-12-25 回報）：Windows PowerShell 5.1 與內建 `ssh`／`scp`、DSM 的 SCP 與 GNU tar 1.32、寫入權限、核心 4.4.180+、Python 3.8.12、Docker 20.10.3、Compose 1.28.5、下載映像（安裝第 1～5 項）。
+- **未驗**：安裝第 6～10 項在 NAS 實機完成；家目錄與金鑰登入；DSM 對共用資料夾 ACL 與 `chmod` 的處理（程式逐檔設定權限；不成立時會在「安裝並測試套件」或「還原驗收資料」停下）；以自己的帳號能否讀到 `data/releases`；硬連結；NAS 能否連到官方主機、Docker Hub 與 PyPI；年度檔實際更新頻率；DSM 任務排程表的通知。
 - 映像以 digest 固定，不會自動取得安全更新；升級時由 L-A04 更換 digest。
