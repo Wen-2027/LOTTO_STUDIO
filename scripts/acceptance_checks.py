@@ -175,16 +175,21 @@ def feasibility(history: tuple[Draw, ...], game: str, default_m: int, seed: int,
 
 def leakage_and_repeat(history: tuple[Draw, ...], game: str, result: Backtest,
                        settings: dict[str, Any]) -> dict[str, Any]:
-    """SPEC 6.3: with every later draw deleted, a period's tickets stay the same."""
+    """SPEC 6.3: a period's tickets come out again from the earlier draws alone.
+
+    The strategy is called directly with H(<t), not through walk_forward, so a walk
+    that showed it the judged draw (or any later one) produces a difference.
+    """
     usable = [i for i, p in enumerate(result.periods) if not p.time_limited]
     picks = sorted({usable[0], usable[len(usable) // 2], usable[-1]}) if usable else []
     identical = different = not_comparable = 0
     for i in picks:
         t = result.warmup + i
-        again = walk_forward(game, history[:t + 1], EngineStrategy(settings), warmup=t).periods[0]
-        if again.tickets == result.periods[i].tickets:
+        strategy = EngineStrategy(settings)
+        again = tuple(strategy(history[:t], history[t].period))
+        if again == result.periods[i].tickets:
             identical += 1
-        elif again.time_limited or again.refine_limited or result.periods[i].refine_limited:
+        elif strategy.time_limited or strategy.refine_limited or result.periods[i].refine_limited:
             not_comparable += 1            # wall-clock bounded runs are not reproducible
         else:
             different += 1
