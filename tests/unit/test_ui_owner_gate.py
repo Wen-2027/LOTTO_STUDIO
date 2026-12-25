@@ -113,7 +113,16 @@ class PageTest(unittest.TestCase):
     def test_owner_sees_remote_data(self) -> None:
         app = run(USER)
         self.assertEqual(self.shown(app), ["REMOTE", "PUBLIC"])
-        self.assertEqual(len(app.button), 0)
+        self.assertEqual([b.label for b in app.button], ["登出"])
+        self.assertIn("其他分頁", app.caption[0].value)  # these stay logged in
+        self.assertEqual(len(app.info), 0)
+
+    def test_logout_takes_effect_in_the_same_run(self) -> None:
+        app = run(USER)
+        with mock.patch("streamlit.logout") as logout:
+            app.button(key="owner_logout").click().run()
+        logout.assert_called_once_with()
+        self.assertEqual(self.shown(app), ["PUBLIC"])
 
     def test_everyone_else_keeps_the_rest_of_the_app(self) -> None:
         cases = (

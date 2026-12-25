@@ -38,6 +38,7 @@ class CheckStoreTest(unittest.TestCase):
         self.writes = {(WRITE, REPO)}
         self.days: dict[str, int | None] = {READ: None, WRITE: None}  # None: no end
         self.extra: dict[str, list[str]] = {READ: [], WRITE: []}  # lists it may also read
+        self.files: object = [{"name": "README.md"}, {"name": "draws.lsbundle"}]
         self.answers: dict[str, int] = {}  # path -> status that replaces the answer
         self.requests: list[tuple[str, str, dict[str, str], bytes]] = []
         case = self
@@ -99,6 +100,8 @@ class CheckStoreTest(unittest.TestCase):
             return self.branch, b"{}"
         if path == f"/repos/{REPO}/contents/draws.lsbundle":
             return 200, self.bundle
+        if path == f"/repos/{REPO}/contents/":
+            return 200, json.dumps(self.files).encode()
         return 404, b"{}"
 
     def check(self, *extra: str, write: str = WRITE, read: str = READ, key: str = KEY,
@@ -223,6 +226,10 @@ class CheckStoreTest(unittest.TestCase):
             self.assertEqual(self.check("--save", str(target))[0], 0)
             self.assertEqual(target.read_bytes(), b"ciphertext")
             self.assertEqual(self.requests[-1][2]["authorization"], f"Bearer {READ}")
+            for number, files in enumerate((  # anything else there is for the Owner to see
+                    [*self.files, {"name": "x.zip"}], [{"name": "README.md"}], [], {})):
+                with self.subTest(files=files), mock.patch.object(self, "files", files):
+                    self.assertEqual(self.check("--save", f"{target}-{number}")[0], 1)
             self.bundle = b"other"
             self.assertEqual(self.check("--save", str(target))[0], 1)
             self.assertEqual(target.read_bytes(), b"ciphertext")

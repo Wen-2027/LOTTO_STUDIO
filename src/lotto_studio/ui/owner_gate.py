@@ -62,6 +62,9 @@ def denial(user: Mapping[str, Any], secrets: Mapping[str, Any], trusted_headers:
         return NOT_CONFIGURED
 
 
+OTHER_TABS = "登出只結束目前分頁；先前開啟的其他分頁請關閉或重新整理。"
+
+
 def reason() -> str:
     try:
         return denial(st.user, st.secrets, st.get_option("server.trustedUserHeaders"))
@@ -70,14 +73,20 @@ def reason() -> str:
 
 
 def panel() -> bool:
-    """True for the owner. Otherwise show why, with a login or logout button.
+    """True for the owner, with a logout button. Otherwise show why, with a login or
+    logout button.
 
     Callers must load remote data only when this returns True. It never stops
     the script, so everything outside that branch keeps working for everyone.
     """
     why = reason()
     if not why:
-        return True
+        if not st.button("登出", key="owner_logout"):
+            # the login belongs to each open tab: logging out here ends only this one
+            st.caption(OTHER_TABS)
+            return True
+        st.logout()  # empties st.user, so the rest of this run is denied as well
+        return False
     st.info(why)
     if why == NOT_LOGGED_IN:
         if st.button("登入", key="owner_login"):

@@ -371,9 +371,13 @@ class EndToEndTest(RepositoryBase):
         values = dict(zip(facts["項目"], (v.replace("\\", "") for v in facts["值"])))
         health = local_data.load_health(str(self.root), "L")
         self.assertEqual(values, {
-            "建立時間（UTC）": packed.created_at, "打包程式版本": SHA,
+            "建立時間（UTC）": packed.created_at,
             "固定最低時間（UTC）": FLOOR, "資料截止日期": health.latest})
         self.assertIn("a" * 64, "\n".join(c.value for c in app.code))  # source hashes
+        self.assertIn("**打包程式版本**", [m.value for m in app.markdown])
+        for value in (SHA, health.digest):  # whole, on a block that wraps
+            block = next(c for c in app.code if c.value == value)
+            self.assertTrue(block.proto.wrap_lines)
         self.assertIn("STALE", shown)
         stats = self.remote("統計")
         self.assert_clean(stats)

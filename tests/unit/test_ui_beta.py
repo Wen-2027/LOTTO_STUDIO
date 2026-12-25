@@ -1,4 +1,4 @@
-"""Beta labelling, the busy notice, and no draw-data access from the app."""
+"""The status notice, the busy notice, and no draw-data access from the app."""
 from __future__ import annotations
 
 import subprocess
@@ -15,7 +15,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from lotto_studio.domain import Response, Status  # noqa: E402
 from lotto_studio.engine import api, count_passes, generate  # noqa: E402
 from lotto_studio.ui.messages import counting_time_limited, time_limited  # noqa: E402
-from lotto_studio.ui.texts import BETA_NOTICE, BUSY_NOTE, FOOTER, NOT_ENABLED  # noqa: E402
+from lotto_studio.ui.texts import (BUSY_NOTE, FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE,  # noqa: E402
+                                   NOT_ENABLED, REMOTE_DATA_NOTICE)
 
 # runs in a fresh interpreter: any connection attempt or data module fails the check
 OFFLINE_SCRIPT = """
@@ -54,14 +55,23 @@ def shown(app: AppTest) -> list[str]:
     return [i.value for i in app.info]
 
 
-class BetaLabelTest(unittest.TestCase):
+class StatusNoticeTest(unittest.TestCase):
     def test_notice_and_statement_come_before_the_controls(self) -> None:
         app = start()
         self.assertEqual([c.value for c in app.caption][0], FOOTER)
-        self.assertEqual(shown(app)[0], BETA_NOTICE)
+        self.assertEqual(shown(app)[0], NO_DATA_NOTICE)
         for page in ("統計", "回測", "對獎", "資料健康"):
             app.radio(key="w_page").set_value(page).run()
-            self.assertEqual(shown(app)[0], BETA_NOTICE, page)
+            self.assertEqual(shown(app)[0], NO_DATA_NOTICE, page)
+
+    def test_each_notice_states_its_setting_and_claims_no_release(self) -> None:
+        for notice, state in ((NO_DATA_NOTICE, "未設定開獎資料來源"),
+                              (LOCAL_DATA_NOTICE, "已指定本機資料目錄"),
+                              (REMOTE_DATA_NOTICE, "已設定遠端資料，僅限擁有者")):
+            with self.subTest(state=state):
+                self.assertTrue(notice.startswith(f"**{state}**"))
+                for word in ("Beta", "測試版", "正式", "驗收"):
+                    self.assertNotIn(word, notice)
 
     def test_history_conditions_are_marked_even_when_disabled(self) -> None:
         app = start()
