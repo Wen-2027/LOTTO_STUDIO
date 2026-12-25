@@ -35,7 +35,7 @@ $probe = "cd $share && { id; ls -ld .; /usr/syno/bin/synoacltool -get $share; " 
 ssh -p $port $me $probe
 ```
 
-最後一行須是 `WRITE-OK`（建立、改名、刪除一個暫存資料夾皆成功），且 ACL 清單中除自己與管理者群組外沒有其他可寫入者；否則先回報，不要繼續。
+最後一行須是 `WRITE-OK`（建立、改名、刪除一個暫存資料夾皆成功），且 ACL 清單中除自己與管理者群組外沒有其他可寫入者；否則先回報，不要繼續。出現 `Linux mode` 而 `ls -ld` 顯示其他人可寫時也一樣。
 
 **2. 電腦端準備**：下載稽核版本、對驗收過的資料做快照、複製到電腦上的 `C:\ls-nas\send` 並逐檔核對。不重新下載開獎檔、不重新分析；原資料不變，只在資料目錄的 `releases` 內新增一份快照。
 
@@ -62,7 +62,7 @@ $put = "cd $share && echo '$hash  send.tar' | sha256sum -c && " + 'n=$(mktemp -d
 ssh -p $port $me $put
 ```
 
-印出 `TRANSFER-OK` 才繼續。
+印出 `TRANSFER-OK` 才繼續。傳送失敗時 NAS 上可能留下 `incoming-new.*` 與 `send.tar`，電腦上則一直保留 `C:\ls-nas\send` 與 `send.tar`；都含資料快照副本，部署驗證完成後可自行移除。
 
 **4. 前置檢查**（只讀取，不變更任何東西）。前三行準備 NAS 端指令：先用電腦上已核對過的檔案比對 NAS 上的安裝程式，不符就不執行。
 
@@ -204,27 +204,34 @@ python -I -B scripts/data_cli.py unpack --bundle <下載的檔案> --to <新資�
 寫入資料的指令互斥（`data/.lock`）。鎖由核心持有，程序結束、被終止或重開機即自動釋放，殘留的鎖檔不需刪除。等待超過 `--lock-timeout`（預設 600 秒）即失敗並顯示持有者。只適用本機磁碟區，不要把 `data` 放在 SMB／NFS。
 
 ## 備份
-快照用硬連結節省空間，**不是備份**。備份是把最新快照複製到 Windows 電腦，逐檔驗證並演練還原（`$to` 換成電腦上的資料夾，`$nas` 是共用資料夾的 `\\<NAS>\LOTTO_STUDIO`，`$sha` 見安裝步驟 1；**下列指令需要 SMB，SMB 不通時改用 SSH 取回的做法尚未提供，屬 T-42**；結果記在其中的 `backup_log.jsonl`，失敗時結束碼 1）：
+快照用硬連結節省空間，**不是備份**。備份是把最新快照以 SSH／SCP 取回 Windows 電腦，核對傳輸雜湊後逐檔驗證並演練還原（結果記在 `$to` 內的 `backup_log.jsonl`）。`$to` 換成電腦上的資料夾；另開 PowerShell 時先重貼安裝步驟 1 的兩行設定。
 
 ```powershell
-$to = 'D:\LOTTO_BACKUP'; $tool = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\owner_pc.py"
-py -3.12 -I -B $tool backup --nas $nas --to $to
+$to = 'D:\LOTTO_BACKUP'; $pull = "C:\ls-nas\pull-$(Get-Date -Format yyyyMMddHHmmss)"
+$tool = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\owner_pc.py"
+$old = @(if ("$(scp 2>&1)" -cmatch '\[-\w*O') { '-O' })
+$pack = "cd $share && " + 'r=$(cd data/releases && ls -d 2???????T??????Z* | LC_ALL=C sort | tail -n 1) && tar -C data/releases -cf backup.tar $r && sha256sum backup.tar'
+$want = "$(ssh -p $port $me $pack)".Split(' ')[0]
+New-Item -ItemType Directory -Force "$pull\data\releases" | Out-Null
+scp @old -P $port "${me}:$share/backup.tar" "$pull\backup.tar"
 ```
-
-成功後登記為每週三、六 12:00 自動執行（電腦須開機且已登入；錯過則開機後補跑）：
 
 ```powershell
-$action = New-ScheduledTaskAction -Execute py -Argument "-3.12 -I -B $tool backup --nas $nas --to $to"
-$when = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Wednesday,Saturday -At 12:00
-Register-ScheduledTask -TaskName LOTTO_STUDIO_backup -Action $action -Trigger $when -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable)
+if ((Get-FileHash "$pull\backup.tar").Hash.ToLower() -eq $want) {
+  py -3.12 -I -m tarfile --filter data -e "$pull\backup.tar" "$pull\data\releases"
+  py -3.12 -I -B $tool backup --nas $pull --to $to
+} else { '停止：傳輸內容與 NAS 不符，請重跑上一段。' }
 ```
 
+印出「逐檔雜湊與還原演練通過」才算完成；之後可刪除 `$pull`（`Remove-Item -Recurse -Force $pull`）。NAS 上的 `backup.tar` 每次覆寫。
+
+- **頻率**：每週一次，手動執行（要輸入兩次密碼）。不做自動排程：那需要把能登入 NAS 管理者帳號的金鑰放在電腦上，且可能要改 DSM 設定。自動的異地副本由發布加密資料包提供（T-81，需 Owner 授權傳輸）。
 - **這不是完整的 3-2-1**：NAS 與 Windows 是兩台設備各一份，通常在同一地點，沒有異地副本；火災、竊盜或同時中勒索軟體時可能一起失去。原始年度檔可由官方來源重新取得（不保證持續提供）。
 - NAS 全毀時：`py -3.12 -I -B <程式目錄>\scripts\data_cli.py --data-dir <暫存目錄> restore --snapshot <備份> --to <新目錄>`（需要驗收時的 `.venv`），再以該新目錄作為 `$data` 重做安裝。
 - 舊快照與舊備份都不自動刪除，容量需自行監看。
 
 ## 相容性與未驗
 - **已實測**（虛構資料，x86_64 主機）：Docker 20.10.3＋Compose 1.28.5 完成安裝、套件下載失敗後重跑、升級、升級失敗與回復，其他容器與資料夾外的檔案未變；該版 Docker 的預設 seccomp 使 `python:3.12-slim`（Debian 12、13）無法開執行緒，故改用 musl 版映像；套件在模擬的無 AVX Atom（Denverton）CPU 與只有 Linux 4.4 系統呼叫的環境可用；更新、快照、還原、加密的記憶體峰值約 100 MB（年度檔接近 20 MB 上限時約 190 MB）。
-- **已實測**（虛構資料）：安裝步驟 1～6 的指令以 PowerShell 7.4 經 SSH／SCP（非 root 帳號＋`sudo`）照原文執行，含雜湊不符、重送、NAS 端安裝程式被改、資料夾不可寫、舊版 `scp`；僅改路徑與連線參數。
-- **未驗**：NAS 實機；Windows PowerShell 5.1 與 Windows 內建 `ssh`／`scp`；DSM 的 `synoacltool` 輸出與 SCP；DSM 對共用資料夾 ACL 與 `chmod` 的處理（程式逐檔設定權限；不成立時會在「安裝並測試套件」或「還原驗收資料」停下）；SMB 能否讀到 `data/releases`；硬連結；NAS 能否連到官方主機、Docker Hub 與 PyPI；年度檔實際更新頻率；DSM 任務排程表與 Windows 工作排程器的通知。
+- **已實測**（虛構資料）：安裝步驟 1～6 的指令以 PowerShell 7.4 經 SSH／SCP（非 root 帳號＋`sudo`）照原文執行，含雜湊不符、重送、NAS 端安裝程式被改、資料夾不可寫、舊版 `scp`；僅改路徑與連線參數。備份指令同樣實跑，含傳輸內容不符、沒有快照，以及由備份還原後重新交付（模擬 NAS 全毀）。
+- **未驗**：NAS 實機；Windows PowerShell 5.1 與 Windows 內建 `ssh`／`scp`；DSM 的 `synoacltool` 輸出與 SCP；DSM 對共用資料夾 ACL 與 `chmod` 的處理（程式逐檔設定權限；不成立時會在「安裝並測試套件」或「還原驗收資料」停下）；以自己的帳號能否讀到 `data/releases`；硬連結；NAS 能否連到官方主機、Docker Hub 與 PyPI；年度檔實際更新頻率；DSM 任務排程表的通知。
 - 映像以 digest 固定，不會自動取得安全更新；升級時由 L-A04 更換 digest。
