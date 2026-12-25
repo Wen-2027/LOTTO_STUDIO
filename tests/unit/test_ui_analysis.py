@@ -9,6 +9,7 @@ import unittest
 from itertools import combinations
 from pathlib import Path
 from typing import Any, Mapping
+from unittest import mock
 
 import numpy as np
 
@@ -21,7 +22,7 @@ from lotto_studio.domain.models import Ticket, parse_request  # noqa: E402
 from lotto_studio.engine import generate  # noqa: E402
 from lotto_studio.engine.context import build_context  # noqa: E402
 from lotto_studio.engine.filters import build_predicate, mask_of  # noqa: E402
-from lotto_studio.ui import analysis  # noqa: E402
+from lotto_studio.ui import analysis, charts  # noqa: E402
 
 
 def draws(rng: np.random.Generator, n: int, periods: int) -> list[dict[str, Any]]:
@@ -96,6 +97,16 @@ class MeasureTest(unittest.TestCase):
                                  "conditions": {"S01": {"params": {"r": 1}}}})
         ctx = build_context(request)
         self.assertEqual(analysis.measure("S01", {}, (9, 10, 11, 20, 25, 42), ctx), (3, 2))
+
+
+class BoardTest(unittest.TestCase):
+    def test_every_row_keeps_its_height_after_the_padding_streamlit_adds(self) -> None:
+        # The second zone has one row: without the allowance its numbers were cut in half.
+        for numbers, rows in ((8, 1), (38, 4), (49, 5)):
+            with self.subTest(numbers=numbers), mock.patch.object(charts.st, "vega_lite_chart") as draw:
+                charts.board({x: {"fill": "#000000", "ink": "#ffffff", "note": "1"}
+                              for x in range(1, numbers + 1)}, (), "")
+                self.assertGreaterEqual((draw.call_args[0][0]["height"] - 20) / rows, 40)
 
 
 class AnalyseTest(unittest.TestCase):

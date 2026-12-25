@@ -18,6 +18,7 @@ RAMP = ("#0e3d7e", "#0f4a96", "#1757ac", "#1b64be", "#2370cd", "#257de0", "#338c
         "#6aabf1", "#84b9f3", "#9dc8f7", "#b6d5f8", "#cce3fd")  # low -> high on dark
 _WHITE_INK_STEPS = 5     # ramp steps from here on need dark ink
 BOARD_COLUMNS = 10
+_BOTTOM = 20               # Streamlit always takes this much of the height as bottom padding
 _CONFIG = {"background": "transparent", "view": {"stroke": None},
            "axis": {"labelColor": INK_SOFT, "titleColor": INK_SOFT, "gridColor": GRID,
                     "domainColor": GRID, "tickColor": GRID, "labelFontSize": 12,
@@ -35,7 +36,7 @@ def board(cells: Mapping[int, Mapping[str, Any]], tooltip: Sequence[str], alt: s
     """Numbers 1..n in rows of ten; a cell has `fill`, `ink`, `note` and tooltip fields."""
     rows = [{**cell, "number": f"{x:02d}", "column": (x - 1) % BOARD_COLUMNS,
              "row": (x - 1) // BOARD_COLUMNS} for x, cell in cells.items()]
-    height = 44 * (1 + max(r["row"] for r in rows))
+    height = 40 * (1 + max(r["row"] for r in rows)) + _BOTTOM
 
     def text(field: str, offset: int, size: int, weight: str) -> dict[str, Any]:
         return {"mark": {"type": "text", "dy": offset, "fontSize": size, "fontWeight": weight},

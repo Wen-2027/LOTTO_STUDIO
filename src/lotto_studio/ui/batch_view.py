@@ -23,8 +23,8 @@ DEFAULT_MINIMUM = 3
 PAGE_SIZE = 50
 
 
-def _summary(result: Batch, bonus_name: str) -> None:
-    verified, unverified, missing = result.period_counts()
+def _hits(result: Batch, bonus_name: str) -> None:
+    missing = result.period_counts()[2]
     tickets = result.hits.shape[0]
     st.markdown("**命中情形（注期數：每一注與每一期各算一次）**")
     counts = result.hit_counts()
@@ -38,6 +38,9 @@ def _summary(result: Batch, bonus_name: str) -> None:
     st.table(table, hide_index=True)
     st.caption(f"共 {tickets:,} 注 × {len(result.draws):,} 期＝{result.hits.size:,} 注期。")
 
+
+def _tiers(result: Batch, bonus_name: str) -> None:
+    verified, unverified, missing = result.period_counts()
     st.markdown("**獎級（僅規則已核實的期別）**")
     if unverified:
         st.warning(f"{unverified:,} 期{TIER_UNVERIFIED}，只列命中情形，不判獎級。")
@@ -141,7 +144,8 @@ def _body(game: str, data: local_data.LocalData) -> None:
     bonus_name = EXTRA_NAMES[game]
     left, right = st.columns(2, gap="medium")
     with left:
-        _summary(result, bonus_name)
+        _hits(result, bonus_name)
     with right:
-        _detail(result, mine, bonus_name)
+        _tiers(result, bonus_name)
+    _detail(result, mine, bonus_name)
     st.caption("兌獎請以發行機構公告為準。")
