@@ -1,0 +1,124 @@
+"""User-facing wording (Traditional Chinese, Taiwan). No Streamlit, no engine calls."""
+from __future__ import annotations
+
+from typing import Any, Mapping, Sequence
+
+FOOTER = "本工具供統計與娛樂，不保證中獎、不提高單注中獎率，請理性投注。"
+NO_DATA = "尚無通過品質檢查的資料"
+NOT_ENABLED = "尚未啟用：缺開獎資料"
+BETA_NOTICE = ("**Beta 測試版**\n\n"
+               "- 可用：選號（條件與參數可調）、手動輸入上期號碼、通過比例、對獎（自行輸入號碼）。\n"
+               "- 尚未啟用（缺開獎資料）：統計、回測、批次對獎、資料健康，以及 S06、S07、S13。")
+# shown instead when the user has named a private data directory
+LOCAL_DATA_NOTICE = ("**Beta 測試版（已指定本機資料目錄）**\n\n"
+                     "- 可用：選號、手動輸入上期號碼、通過比例、對獎（自行輸入號碼）。\n"
+                     "- S06、S07、S13 依各彩種實際載入情形使用，狀態見選號頁。\n"
+                     "- 統計、回測、批次對獎、資料健康依各彩種實際載入情形使用。")
+BUSY_NOTE = ("多人同時使用時，時間上限內可能只取得部分結果，或完全取不到號碼；"
+             "回傳的號碼仍遵守全部硬性與鎖定條件，可稍後再試。")
+USER_INPUT = "使用者輸入"
+
+# D-052: year boundaries joined on the data's own consistency, never an official check
+CORROBORATED = "資料一致性佐證（非官方核實）"
+
+
+def boundary_name(year: int) -> str:
+    return f"民國 {year} 年底與次年之間"
+
+
+def corroborated_notice(subject: str, years: Sequence[int]) -> str:
+    return (f"{subject}含以「{CORROBORATED}」接合的跨年邊界："
+            f"{'、'.join(boundary_name(y) for y in years)}。"
+            "這些邊界未經官方開獎日程核實，GAP_UNVERIFIED 標記保留。")
+
+
+def segment_name(years: Sequence[int]) -> str:
+    """A segment with such a boundary is not called verified."""
+    return "連續區段（含非官方核實的跨年接合）" if years else "已驗證連續區段"
+
+GAME_NAMES = {"L": "大樂透", "P": "威力彩"}
+MODE_NAMES = {"auto_relax": "自動放寬", "strict": "嚴格"}
+
+# id -> (name, one-line plain explanation)
+CONDITIONS: dict[str, tuple[str, str]] = {
+    "S01": ("上期鄰號／原號加權", "依權重調整上一期號碼與其鄰號被抽到的偏好；只改抽樣偏好，不影響中獎機率。"),
+    "S02": ("奇偶", "限制一注裡奇數號碼的個數。"),
+    "S03": ("和值", "限制一注 6 個號碼加起來的總和。"),
+    "S04": ("連號", "限制最長可以連續幾個號碼（例如 7、8、9 是 3 連號）。"),
+    "S05": ("大小比例", "大於分界值算大號，限制一注大號與小號的比例。"),
+    "S06": ("冷熱號", "依出現次數排出熱號（前幾名）與冷號（後幾名），再限制每注各選幾個。需要歷史資料。"),
+    "S07": ("遺漏期數", "限制一注裡「很久沒開出」的號碼個數。需要歷史資料。"),
+    "S08": ("AC 值", "限制號碼兩兩差值的多樣程度，數值越大代表間隔越不規則。"),
+    "S09": ("同尾數", "限制個位數相同的號碼最多幾個（例如 3、13、23）。"),
+    "S10": ("區段分布", "依 1–10、11–20……分段，限制單段最多幾個、至少要分散到幾段。"),
+    "S11": ("跨度", "限制最大號碼減最小號碼的差距。"),
+    "S12": ("間距", "限制由小到大相鄰兩號之間的最小與最大差距。"),
+    "S13": ("歷史共現", "排除在最近幾期裡太常一起開出的號碼配對。需要歷史資料。"),
+    "S14": ("上期重號數", "限制與上一期重複的號碼個數。需要上期號碼。"),
+}
+
+NEEDS_HISTORY = ("S06", "S07", "S13")
+NEEDS_PREVIOUS = ("S01", "S14")
+
+PARAM_NAMES: dict[tuple[str, str], str] = {
+    ("S01", "r"): "鄰號距離",
+    ("S01", "beta"): "鄰號權重（0 等於不加權）",
+    ("S01", "beta_prev"): "原號權重（0 等於不加權）",
+    ("S02", "range"): "奇數個數",
+    ("S03", "range"): "總和範圍",
+    ("S04", "c"): "最長連號數",
+    ("S05", "tau"): "大小分界值（大於此值算大號）",
+    ("S05", "big"): "允許的大：小比例",
+    ("S06", "W"): "統計週期",
+    ("S06", "hot_n"): "熱號取前幾名",
+    ("S06", "cold_n"): "冷號取後幾名",
+    ("S06", "hot_range"): "每注熱號個數",
+    ("S06", "cold_range"): "每注冷號個數",
+    ("S07", "theta"): "幾期以上未開出算遺漏",
+    ("S07", "range"): "遺漏號個數",
+    ("S08", "range"): "AC 值範圍",
+    ("S09", "M"): "同尾數最多幾個",
+    ("S10", "u"): "單一區段最多幾個",
+    ("S10", "v"): "至少分散幾個區段",
+    ("S11", "range"): "跨度範圍",
+    ("S12", "p"): "相鄰最小間距",
+    ("S12", "q"): "相鄰最大間距",
+    ("S13", "W"): "統計期數",
+    ("S13", "cmax"): "配對共現次數上限",
+    ("S14", "range"): "重號個數",
+}
+
+# S06 / extra statistics window: preset periods; 0 = full history, CUSTOM = typed by the user
+CUSTOM_WINDOW = -1
+WINDOW_CHOICES = (20, 50, 100, 500, 0, CUSTOM_WINDOW)
+
+
+def window_name(value: int) -> str:
+    return {0: "完整歷史", CUSTOM_WINDOW: "自訂"}.get(value, f"{value} 期")
+
+
+def condition_label(cid: str) -> str:
+    return f"{cid} {CONDITIONS[cid][0]}" if cid in CONDITIONS else cid
+
+
+def ratio_name(big: int) -> str:
+    """大：小 for a ticket with `big` big numbers out of six."""
+    return f"{big}:{6 - big}"
+
+
+def format_param(cid: str, key: str, value: Any) -> str:
+    if key == "big":
+        return "、".join(ratio_name(x) for x in value)
+    if cid == "S06" and key == "W":
+        return window_name(value)
+    if isinstance(value, (list, tuple)):
+        return f"{value[0]}～{value[1]}"
+    return f"{value:g}" if isinstance(value, float) else str(value)
+
+
+def format_condition(cid: str, condition: Mapping[str, Any]) -> str:
+    """Readable form of a Condition.to_dict() mapping."""
+    if not condition["enabled"]:
+        return "停用"
+    return "；".join(f"{PARAM_NAMES.get((cid, key), key)} {format_param(cid, key, value)}"
+                    for key, value in condition["params"].items())
