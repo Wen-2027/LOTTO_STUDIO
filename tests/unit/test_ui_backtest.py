@@ -49,12 +49,11 @@ class BacktestPageTest(PageBase):
         self.assertTrue(any("隨機期望" in t.columns and "p 值" in t.columns for t in tables))
         hits = next(t for t in tables if "命中數" in t.columns)
         self.assertEqual(sum(int(x.replace(",", "")) for x in hits["實際"]), 500)
-        self.assertTrue(any(report["history_hash"] in t.get("值", []).to_list()
-                            for t in tables if "值" in t.columns))
+        self.assertEqual([c.value for c in app.code], [report["history_hash"]])
         # an earlier window can be chosen, and the old result is marked as such
         app.selectbox(key="w_bt_L_end").set_value("999000030").run()
         self.assert_clean(app)
-        self.assertTrue(any("設定已變更" in i.value for i in app.info))
+        self.assertTrue(any("依先前設定" in w.value for w in app.warning))
         self.assertEqual(app.number_input(key="w_bt_periods_random").value, 30)
         self.press(app)
         second = self.outcome(app)
@@ -106,7 +105,7 @@ class BacktestPageTest(PageBase):
         checks = next(t.value for t in app.table if "p 值" in t.value.columns)
         tiers = checks[checks["項目"].str.contains("規則表起始期別 103000081")]
         self.assertEqual(len(tiers), 8)
-        self.assertEqual(set(tiers["方法"]), {"二項精確檢定"})
+        self.assertTrue(all(x.endswith("（二項精確）") for x in tiers["p 值"]))
         self.assertTrue(any("規則版本日期 2014-07-22" in c.value and "最後核對日 2026-12-24" in c.value
                             for c in app.caption))
 

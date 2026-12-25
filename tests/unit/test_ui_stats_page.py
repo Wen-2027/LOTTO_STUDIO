@@ -36,13 +36,55 @@ class PageBase(fixtures.Base):
 
 
 class StatisticsPageTest(PageBase):
+    def full(self, app: AppTest):
+        return next(t.value for t in app.table if "占期數" in t.value.columns)
+
+    def test_window_choices_and_rankings(self) -> None:
+        fixtures.write(self.root, fixtures.abstract_frame(list(range(1, 121))))
+        draws = local_data.load(str(self.root), "L").draws
+        app = self.open("歷史統計")
+        box = app.selectbox(key="w_stats_window")
+        self.assertEqual((box.value, box.options),
+                         (0, ["20 期", "50 期", "100 期", "500 期", "完整歷史", "自訂統計區間"]))
+
+        def check(expected_draws: tuple) -> None:
+            self.assert_clean(app)
+            expected = main_statistics(expected_draws, "L")
+            self.assertTrue(any(f"樣本 {len(expected_draws):,} 期" in i.value
+                                and f"{expected.first_period}～{expected.last_period}" in i.value
+                                for i in app.info))
+            table = self.full(app)
+            self.assertEqual(list(table["次數"]), list(expected.frequency.values()))
+            ranks = [t.value for t in app.table if "次數（占期數）" in t.value.columns]
+            counts = [[int(x.split("（")[0]) for x in t["次數（占期數）"]] for t in ranks]
+            ordered = sorted(expected.frequency.values())
+            self.assertEqual(counts, [ordered[:-11:-1], ordered[:10]])
+
+        check(draws)
+        for window in (20, 50, 100):
+            box = app.selectbox(key="w_stats_window")
+            box.set_value(window).run()
+            check(draws[-window:])
+        app.selectbox(key="w_stats_window").set_value(500).run()
+        check(draws)  # fewer than asked for, and it says so
+        self.assertTrue(any("只有 120 期，不足 500 期" in w.value for w in app.warning))
+        app.selectbox(key="w_stats_window").set_value(-1).run()
+        check(draws[-50:])
+        app.selectbox(key="w_stats_L_from").set_value(draws[9].period).run()
+        app.selectbox(key="w_stats_L_to").set_value(draws[39].period).run()
+        check(draws[9:40])
+        app.selectbox(key="w_stats_L_to").set_value(draws[3].period).run()
+        self.assert_clean(app)
+        self.assertTrue(any("起始期別晚於" in e.value for e in app.error))
+        self.assertFalse(any("占期數" in t.value.columns for t in app.table))
+
     def test_segment_figures_with_sample_and_cutoff(self) -> None:
         # 4 and 5 are missing: only 6..605 may be counted
         fixtures.write(self.root, fixtures.abstract_frame([1, 2, 3, *range(6, 606)]))
         app = self.open("歷史統計")
         self.assertTrue(any("樣本 600 期" in i.value and "資料截止 2002-08-29" in i.value
                             and "999000006～999000605" in i.value for i in app.info))
-        frequency = app.table[0].value
+        frequency = self.full(app)
         self.assertEqual(len(frequency), 49)
         expected = main_statistics(local_data.load(str(self.root), "L").draws, "L")
         self.assertEqual(list(frequency["次數"]), list(expected.frequency.values()))
@@ -64,7 +106,7 @@ class StatisticsPageTest(PageBase):
         app = self.open("歷史統計")
         app.radio(key="w_stats_game").set_value("P").run()
         self.assert_clean(app)
-        self.assertEqual(len(app.table[0].value), 38)
+        self.assertEqual(len(self.full(app)), 38)
         zones = next(t.value for t in app.table if "號碼數" in t.value.columns)
         self.assertEqual(list(zones["區段"]), ["01～10", "11～20", "21～30", "31～38"])
         self.assertEqual(zones["號碼數"].sum(), 600)

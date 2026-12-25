@@ -33,3 +33,18 @@ def window_input(label: str, prefix: str, default: int, disabled: bool = False) 
         return choice
     return int(st.number_input("自訂期數", S06_MIN_W, S06_MAX_W, step=1,
                                key=init(prefix + "Wcustom", default or 50), disabled=disabled))
+
+
+def period_span(keys: tuple[str, str], periods: Sequence[str], preset: int) -> tuple[int, int] | None:
+    """[start, stop) between two chosen periods of one segment, or None: not a range."""
+    for key, value in zip(keys, (periods[-min(preset, len(periods))], periods[-1])):
+        if st.session_state.get(key, value) not in periods:  # the data changed
+            del st.session_state[key]
+        init(key, value)
+    first = st.selectbox("起始期別", periods[::-1], key=keys[0])
+    last = st.selectbox("結束期別", periods[::-1], key=keys[1])
+    start, stop = periods.index(first), periods.index(last) + 1
+    if start >= stop:
+        st.error("起始期別晚於結束期別，請重新選擇。")
+        return None
+    return start, stop

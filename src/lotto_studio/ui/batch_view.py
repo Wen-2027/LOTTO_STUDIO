@@ -16,29 +16,11 @@ from .main_stats_view import data_problem
 from .prize import EXTRA_NAMES, TIER_UNVERIFIED, rule_notes
 from .records import Record
 from .texts import GAME_NAMES, NO_DATA, NOT_ENABLED, segment_name
-from .widgets import corroborated_warning, init
+from .widgets import corroborated_warning, init, period_span
 
 DEFAULT_SPAN = 100  # periods preselected, newest
 DEFAULT_MINIMUM = 3
 PAGE_SIZE = 50
-
-
-def _span(game: str, data: local_data.LocalData) -> tuple[int, int] | None:
-    """[start, stop) of the chosen periods inside the segment, or None: not a range."""
-    periods = [d.period for d in data.draws]
-    keys = f"w_batch_{game}_from", f"w_batch_{game}_to"
-    presets = periods[-min(DEFAULT_SPAN, len(periods))], periods[-1]
-    for key, preset in zip(keys, presets):
-        if st.session_state.get(key, preset) not in periods:  # the data changed
-            del st.session_state[key]
-        init(key, preset)
-    first = st.selectbox("起始期別", periods[::-1], key=keys[0])
-    last = st.selectbox("結束期別", periods[::-1], key=keys[1])
-    start, stop = periods.index(first), periods.index(last) + 1
-    if start >= stop:
-        st.error("起始期別晚於結束期別，請重新選擇。")
-        return None
-    return start, stop
 
 
 def _summary(result: Batch, bonus_name: str) -> None:
@@ -101,9 +83,10 @@ def _detail(result: Batch, records: list[Record], bonus_name: str) -> None:
         drawn = " ".join(f"{x:02d}" for x in draw.main)
         if draw.extra is not None:
             drawn += f"｜{EXTRA_NAMES[result.game]} {draw.extra:02d}"
-        table.append({"期別": draw.period, "開獎日期": draw.date, "開獎號碼": drawn,
-                      "注": ticket + 1, "號碼": numbers, "第一區命中": hits,
-                      bonus_name: extra, "獎級": tier})
+        # four columns with everything in them: eight ran off a phone without a sign
+        table.append({"期別／日期": f"{draw.period} {draw.date}", "開獎號碼": drawn,
+                      "紀錄號碼": f"第 {ticket + 1} 注　{numbers}",
+                      "命中與獎級": f"第一區 {hits}｜{bonus_name}：{extra}｜{tier}"})
     st.table(table, hide_index=True)
 
 
@@ -145,7 +128,10 @@ def _body(game: str, data: local_data.LocalData) -> None:
     if not mine:
         st.info(f"目前沒有可對的{GAME_NAMES[game]}紀錄。請在策略選號頁「存入我的紀錄」，或在下方匯入。")
         return
-    if (span := _span(game, data)) is None:
+    with st.grid(2, min_column_width=200, gap="xsmall"):
+        span = period_span((f"w_batch_{game}_from", f"w_batch_{game}_to"),
+                           [d.period for d in data.draws], DEFAULT_SPAN)
+    if span is None:
         return
     result = compare(game, mine, data.draws[span[0]:span[1]])
     others = len(rows) - len(mine)
@@ -153,6 +139,9 @@ def _body(game: str, data: local_data.LocalData) -> None:
             f"{len(result.draws):,} 期、{len(mine):,} 注"
             + (f"；另有 {others:,} 筆其他彩種紀錄未比對。" if others else "。"))
     bonus_name = EXTRA_NAMES[game]
-    _summary(result, bonus_name)
-    _detail(result, mine, bonus_name)
+    left, right = st.columns(2, gap="medium")
+    with left:
+        _summary(result, bonus_name)
+    with right:
+        _detail(result, mine, bonus_name)
     st.caption("兌獎請以發行機構公告為準。")
