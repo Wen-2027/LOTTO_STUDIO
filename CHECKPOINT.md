@@ -1,6 +1,6 @@
 # CHECKPOINT｜唯一交接入口
 
-更新：2026-12-25 UTC。階段：**M1 內部 Beta＋M2 資料**（[BLUEPRINT](BLUEPRINT.md)；[D-041](DECISION_LOG.md)：不公開部署）。部署 0。下一交付：新版一次性驗收工具（T-73）稽核併入後提供固定 SHA；收到 Owner 驗收報告即啟動 T-47、T-48、T-53；T-74。
+更新：2026-12-25 UTC。階段：**M1 內部 Beta＋M2 資料**（[BLUEPRINT](BLUEPRINT.md)；[D-041](DECISION_LOG.md)：不公開部署）。部署 0。下一交付：收到 Owner 驗收報告（固定版本 df3ffcc，指令見 [#9](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8053084072)）即啟動 T-38、T-47、T-48、T-53；T-74 併入。
 
 ## 基準
 [SPEC](SPEC.md) v1.3 施工基準。`main`＝7667446。最新 SHA 以 git 為準。
@@ -18,7 +18,7 @@
 當時年內缺期 0、衝突 0，狀態 STALE：年度檔推定無法滿足 D-035 的 4 小時更新（單一快照，未核實）。下載主機 `robots.txt` 仍 503（12:51）。
 
 ## 任務池（唯一）
-任務 T-01～T-74 共 74 號（T-05 併入、T-49 依 D-043 取消，有效 72；T-73、T-74 為 D-048 新增）：DONE 44、LEASED 1、REVIEW 1、READY 0、WAIT 13、BLOCKED 13。
+任務 T-01～T-74 共 74 號（T-05 併入、T-49 依 D-043 取消，有效 72；T-73、T-74 為 D-048 新增）：DONE 45、LEASED 0、REVIEW 1、READY 0、WAIT 13、BLOCKED 13。
 
 | ID | M | P | 任務 | 角色 | 狀態 | 依賴／解除條件 | 可寫範圍 | 驗收／證據 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -27,8 +27,7 @@
 | T-29 | M7 | P1 | 建立 Streamlit 正式 APP（步驟 [#37](https://github.com/Wen-2027/LOTTO_STUDIO/issues/37)） | Owner | WAIT | T-60（發布版本進 `main` 後才通知 Owner） | Streamlit 帳號 | 公開網址 |
 | T-35 | M7 | P0 | 正式發布雲端實測：兩彩種選號、360px、手機、記憶體、冷啟動；通過才算正式交付 | L-A04、L-A08 | WAIT | T-29 | Issue | 實測紀錄與截圖 |
 | T-10 | M2 | P0 | 歷史資料取得（[#9](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9)，D-027、D-031） | L-A02 | BLOCKED | 解除：Owner 端以 96～115 共 20 檔本機匯入並回傳報告；自動取得仍受阻（`robots.txt` 503，重試排程已停用，#9） | `data/`、`scripts/` | 年度、筆數、授權依據、缺期；L-A07 |
-| T-73 | M2 | P0 | 一次性驗收工具補齊 T-38／47／48／53 指標（D-048） | L-A05 | REVIEW | 本批稽核 | `scripts/`、`backtest/` | 虛構資料端到端測試；L-A07 |
-| T-74 | M6 | P2 | NAS 匯入版面單一來源、應有期別逾期判定、有限重試（自 T-31／T-57 拆出，D-048） | L-A02 | LEASED | 不啟用自動下載 | `data/`、`deploy/nas/` | 虛構資料測試；L-A07 |
+| T-74 | M6 | P2 | NAS 匯入版面單一來源、應有期別逾期判定、有限重試（自 T-31／T-57 拆出，D-048） | L-A02 | REVIEW | 本批稽核 | `data/`、`deploy/nas/` | 虛構資料測試；L-A07 |
 | T-38 | M2 | P0 | 首批真實資料解析、欄位對應、健康報告 | L-A02 | BLOCKED | 解除：Owner 電腦或 NAS 依 `deploy/acceptance.md` 回報彙總 | `data/` | G-DATA（SPEC 8.3）；L-A07；報告欄位見 `deploy/acceptance.md` |
 | T-68 | M2 | P0 | Owner 手動事項（清單 [#56](https://github.com/Wen-2027/LOTTO_STUDIO/issues/56)） | Owner | BLOCKED | 解除：Owner 本機執行 `deploy/acceptance.md` 並回傳報告；獎級規則與開獎時間原文 | 私人資料目錄 | 交付紀錄含 SHA-256 |
 | T-72 | M2 | P0 | 國庫署官方 Open API 研究（L-A00 優先；[#63](https://github.com/Wen-2027/LOTTO_STUDIO/issues/63)） | L-A02 | BLOCKED | 解除：Owner 以瀏覽器取得規格 JSON（gaze 連線被重置）；72921 只給年度 ZIP 連結 | Issue | 實際連線證據；L-A07 |
@@ -56,7 +55,6 @@
 
 | ID | 鎖／代次 | 租約到期（UTC） | 心跳 | 修復 |
 |---|---|---|---|---|
-| T-74 | `claude/lock-T-74-g1` | 2026-12-25T04:30 | 派工 Wen-2027/LOTTO_STUDIO#9 | 0 |
 
 ## 已完成（保留證據，不重做）
 逐項驗收連結見[前版本表](https://github.com/Wen-2027/LOTTO_STUDIO/blob/4719b6ae78ca0b4448ef1d0bf3c240b132a9a0bc/CHECKPOINT.md)；T-27 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/35#issuecomment-8028226254)；T-26、T-28 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/38#issuecomment-8032461852)；T-23、T-30、T-34、T-36 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/48#issuecomment-8032795988)；T-39 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/51#issuecomment-8033145895)；T-33、T-61、T-65 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/52#issuecomment-8033379785)；T-18 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/55#issuecomment-8033636685)；T-45、T-62 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/57#issuecomment-8034119262)；T-32、T-66 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/58#issuecomment-8034536948)；T-40、T-67、T-69 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/61#issuecomment-8035097962)（NAS 未上機）；T-46、T-51、T-55、T-64 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/62#issuecomment-8035862810)（真實資料未驗）；T-54、T-70 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/64#issuecomment-8036128743)（Windows／NAS 實機未驗）；T-71 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/66#issuecomment-8038196524)（低速僅模擬，D-046）。T-05 併入 T-10。
@@ -68,7 +66,7 @@
 | M1 | T-71、T-66、T-07、T-11、T-12、T-13、T-16、T-17、T-20、T-21、T-24、T-25、T-26、T-27、T-28、T-61 |
 | M3、M5 | T-54、T-46、T-51、T-55、T-45、T-23、T-30、T-65 |
 | M8 | T-64 |
-| M2 | T-70、T-40、T-67、T-69、T-32、T-06、T-18、T-22、T-36、T-39 |
+| M2 | T-73、T-70、T-40、T-67、T-69、T-32、T-06、T-18、T-22、T-36、T-39 |
 
 ## 發布前置（只擋進 `main`，D-021）
 T-08、T-03，另見 T-59。

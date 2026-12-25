@@ -1,8 +1,11 @@
 """Data pipeline entry point.
 
-  update [--years 96-115] [--import-plan JSON]
+  update [--years 96-115] [--import-plan JSON] [--retry-minutes N]
                              one run: index, yearly ZIPs (latest and gappy years
-                             again), then import if a plan is given
+                             again), then import (official layout unless a plan
+                             is given)
+  due --draw-time HH:MM [--delay-hours 4]
+                             overdue draw dates; exit 3 if a retry is useful
   accept --zips DIR --decision ISSUE_COMMENT_URL [--backtest-periods N] [--report FILE]
                              register, import and analyse yearly ZIPs; writes an
                              aggregates-only report (D-044)
@@ -29,7 +32,8 @@ The same ``import`` command does the first load and every incremental update.
 Year boundaries stay GAP_UNVERIFIED until an official draw calendar is
 registered. Conflicting periods are quarantined, never overwritten.
 Commands that write data take an exclusive lock (--lock-timeout seconds).
-Exit codes: 0 ok, 1 failed, 2 access denied (do not retry).
+Exit codes: 0 ok, 1 failed, 2 refused or asked to wait (do not retry),
+4 updated, but some files could not be imported (the rest is stored).
 """
 from __future__ import annotations
 
@@ -38,6 +42,7 @@ import json
 import os
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -150,20 +155,46 @@ def import_draws(args: argparse.Namespace) -> int:
 
 def update(args: argparse.Namespace) -> int:
     from lotto_studio.data.download import MIN_INTERVAL
-    from lotto_studio.data.update import load_plan, log_run, parse_years, run_update
+    from lotto_studio.data.update import (
+        load_plan, log_run, official_plan, parse_years, run_update)
 
     try:  # a bad plan or year range is logged too, before anything goes online
-        plan = load_plan(args.import_plan.read_bytes()) if args.import_plan else None
+        plan = load_plan(args.import_plan.read_bytes()) if args.import_plan else official_plan()
         wanted = parse_years(args.years) if args.years else None
         # One attempt per request: on a server error the run is logged and ends.
         fetcher = Fetcher(attempts=1, min_interval=MIN_INTERVAL)
         summary = run_update(fetcher, args.data_dir, wanted, plan)
     except (AccessDenied, FetchError, OSError, ValueError) as exc:
-        log_run(args.data_dir, "denied" if isinstance(exc, AccessDenied) else "failed", str(exc))
+        # A server asking us to slow down is not retried before the next schedule either.
+        limited = isinstance(exc, FetchError) and exc.status == 429
+        status = "denied" if isinstance(exc, AccessDenied) else (
+            "rate_limited" if limited else "failed")
+        # The caller's retry would come sooner than the server asked for.
+        wait = getattr(exc, "retry_after", None)
+        too_soon = (wait is not None and args.retry_minutes is not None
+                    and wait > args.retry_minutes * 60)
+        if too_soon and not limited:
+            status = "wait_requested"
+        log_run(args.data_dir, status, str(exc))
+        if limited or too_soon:
+            raise AccessDenied(f"asked to wait, not retrying: {exc}") from exc
         raise
-    log_run(args.data_dir, "ok", summary)
+    result = summary["import"]
+    failures = result["failures"] if isinstance(result, dict) else []
+    log_run(args.data_dir, "partial" if failures else "ok", summary)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    return 0
+    for item in failures:
+        print("import failed: " + " ".join(filter(None, (
+            item["year"], item["game"], item["error"], item["reason"]))), file=sys.stderr)
+    return 4 if failures else 0
+
+
+def due_cmd(args: argparse.Namespace) -> int:
+    from lotto_studio.data.due import TAIPEI, report
+
+    result = report(args.data_dir, datetime.now(TAIPEI), args.draw_time, args.delay_hours)
+    print(json.dumps(result, ensure_ascii=False))
+    return 3 if any(game["retry_useful"] for game in result.values()) else 0
 
 
 def accept(args: argparse.Namespace) -> int:
@@ -250,6 +281,11 @@ def main(argv: list[str] | None = None) -> int:
     upd = sub.add_parser("update")
     upd.add_argument("--years", help="ROC year or range; default: every year in the index")
     upd.add_argument("--import-plan", type=Path)
+    upd.add_argument("--retry-minutes", type=float,
+                     help="the caller's retry delay; a longer server wait exits 2")
+    due = sub.add_parser("due")
+    due.add_argument("--draw-time", required=True)
+    due.add_argument("--delay-hours", type=float, default=4.0)
     acc = sub.add_parser("accept")
     acc.add_argument("--zips", type=Path, required=True)
     acc.add_argument("--decision", required=True,
@@ -283,7 +319,8 @@ def main(argv: list[str] | None = None) -> int:
         args.data_dir = check_data_dir(args.data_dir)  # before any network or write
         commands = {"index": index, "years": years, "register": register,
                     "import": import_draws, "update": update, "snapshot": snapshot_cmd,
-                    "verify": verify_cmd, "restore": restore_cmd, "accept": accept}
+                    "verify": verify_cmd, "restore": restore_cmd, "accept": accept,
+                    "due": due_cmd}
         if args.command not in WRITERS:
             return commands[args.command](args)
         return _locked(args, commands[args.command])

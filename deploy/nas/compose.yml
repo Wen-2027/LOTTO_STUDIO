@@ -45,7 +45,10 @@ services:
       LOTTO_DELAY_HOURS: "${LOTTO_DELAY_HOURS:-4}"
       LOTTO_CODE_SHA: "${LOTTO_CODE_SHA:?}"
       LOTTO_CODE_DIGEST: "${LOTTO_CODE_DIGEST:?}"
-      # T-38 定出欄位對應後才啟用：
+      # 剛到期的期別仍缺時才重試；上限 6 次、間隔至少 30 分鐘。遭拒絕不重試。
+      LOTTO_RETRY_MAX: "${LOTTO_RETRY_MAX:-3}"
+      LOTTO_RETRY_MINUTES: "${LOTTO_RETRY_MINUTES:-60}"
+      # 匯入版面已內建（src/lotto_studio/data/layout.py）；要覆寫才設：
       # LOTTO_IMPORT_PLAN: /data/import-plan.json
     volumes:
       - "${LOTTO_ROOT:?}/code:/app:ro"
