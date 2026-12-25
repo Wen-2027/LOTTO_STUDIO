@@ -26,7 +26,7 @@ import owner_pc  # noqa: E402
 REPO = "made-up-owner/made-up-data"
 READ, WRITE = "github_pat_" + "r" * 30, "github_pat_" + "w" * 30  # test values only
 KEY = base64.b64encode(bytes(range(32))).decode()
-ALL = 15
+ALL = 17
 
 
 class CheckStoreTest(unittest.TestCase):
@@ -37,6 +37,7 @@ class CheckStoreTest(unittest.TestCase):
         self.sees = {READ: [REPO], WRITE: [REPO]}
         self.writes = {(WRITE, REPO)}
         self.days = {READ: 89, WRITE: 89}
+        self.extra: dict[str, list[str]] = {READ: [], WRITE: []}  # lists it may also read
         self.answers: dict[str, int] = {}  # path -> status that replaces the answer
         self.requests: list[tuple[str, str, dict[str, str], bytes]] = []
         case = self
@@ -89,6 +90,9 @@ class CheckStoreTest(unittest.TestCase):
         answers = {f"/repos/{REPO}": self.repo,
                    f"/repos/{REPO}/collaborators": [{}] * self.people,
                    "/user/repos": [{"full_name": name} for name in self.sees[token]]}
+        if path.removeprefix(f"/repos/{REPO}/") in ("keys", "hooks", "actions/secrets"):
+            return (200 if path.removeprefix(f"/repos/{REPO}/") in self.extra[token]
+                    else 403), b"[]"
         if path in answers:
             return 200, json.dumps(answers[path]).encode()
         if path == f"/repos/{REPO}/branches/main":
@@ -150,6 +154,10 @@ class CheckStoreTest(unittest.TestCase):
                  ["未通過｜讀取權杖只看得到這一個私人庫"]),
                 ({"sees": {READ: [REPO], WRITE: [REPO, "x/other"]}},
                  ["未通過｜寫入權杖只看得到這一個私人庫"]),
+                ({"extra": {READ: [], WRITE: ["keys"]}}, ["未通過｜寫入權杖沒有查到管理類權限"]),
+                ({"extra": {READ: [], WRITE: ["hooks"]}}, ["未通過｜寫入權杖沒有查到管理類權限"]),
+                ({"extra": {READ: ["actions/secrets"], WRITE: []}},
+                 ["未通過｜讀取權杖沒有查到管理類權限"]),
                 ({"days": {READ: 200, WRITE: 89}}, ["未通過｜讀取權杖 90 天內到期"]),
                 ({"days": {READ: 89, WRITE: None}}, ["需人工確認｜寫入權杖 90 天內到期"])):
             with self.subTest(changes=changes):
@@ -160,6 +168,8 @@ class CheckStoreTest(unittest.TestCase):
                 (f"/repos/{REPO}/collaborators", ["需人工確認｜協作者只有本人"]),
                 ("/user/repos", ["需人工確認｜讀取權杖只看得到這一個私人庫",
                                  "需人工確認｜寫入權杖只看得到這一個私人庫"]),
+                (f"/repos/{REPO}/keys", ["需人工確認｜讀取權杖沒有查到管理類權限",
+                                         "需人工確認｜寫入權杖沒有查到管理類權限"]),
                 (f"/repos/{REPO}/git/blobs", ["需人工確認｜讀取權杖不能寫入",
                                               "需人工確認｜寫入權杖可以寫入"]),
                 (f"/repos/{owner_pc.CODE_REPO}/git/blobs", ["需人工確認｜寫入權杖不能寫公開程式庫"])):

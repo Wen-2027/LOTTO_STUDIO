@@ -379,6 +379,7 @@ class NewYearTest(unittest.TestCase):
         self.assertEqual(waits, [("robots.txt", update.AGENCY_TIMEOUT)]
                          + [("D423F?syea", update.AGENCY_TIMEOUT)] * 2)
         self.assertEqual(fetcher.timeout, 30.0)
+        self.assertGreater(update.AGENCY_TIMEOUT, fetcher.timeout)
 
     def test_robots_rules_of_the_agency_are_obeyed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

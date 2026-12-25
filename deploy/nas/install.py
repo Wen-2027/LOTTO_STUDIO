@@ -194,6 +194,9 @@ class Nas:
         if not self.has_data():
             self.snapshot_source(note)
             print("驗收資料快照：清單相符")
+        used = self.settings(self.config) if self.config.exists() else {}
+        print("發布設定：" + ("有（更新服務會傳送加密資料包；未經通知啟用時請執行 publish-off）"
+                          if any(used.get(name) for name in PUBLISHING) else "無（不傳送資料）"))
         self.run([self.compose_bin, "-p", PROJECT, "-f", str(self.source / COMPOSE_FILE),
                   "config", "-q"], extra=self.managed(note))
 
@@ -465,7 +468,11 @@ class Nas:
         print("發布設定已存入（只有 root 可讀），更新服務已用新設定重新啟動。")
 
     def publish_off(self) -> None:
-        self.publish_with({})
+        try:
+            self.publish_with({})
+        except (Stop, OSError) as exc:
+            raise Stop("更新服務可能仍持有舊設定：請立即到 GitHub 刪除寫入權杖，再重跑 publish-off。"
+                       f"\n原因：{exc}") from None
         print("發布設定已清除，此後不再傳送。GitHub 上的寫入權杖請一併刪除。")
 
 
