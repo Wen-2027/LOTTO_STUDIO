@@ -1,6 +1,6 @@
 # CHECKPOINT｜唯一交接入口
 
-更新：2026-12-25 UTC。**入庫期數 4,159／回測期數 200（兩款各最近 100 期）／部署狀態：未部署**（回報格式 D-065）。階段：**M6 雲端接線與 NAS 實機**。現行優先（D-065）：完成真實資料驗收閉環，暫停新增功能。閉環現況：accept 驗收、G-DATA、回測皆已 [L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501)（Owner 的 Windows 電腦）；餘 ①已驗收資料匯入 NAS 並核對（T-41）②備份還原實測（T-42）③獎級規則原文（T-52，影響 L 115 年、P 114～115 年的獎級檢定）。下一步：Owner 執行 NAS 一次性部署指令（T-41）；T-81 程式完成，啟用待 Owner 建庫、權杖與傳輸授權。不公開部署（[D-041](DECISION_LOG.md)）。目標日 2027-01-08（非期限，D-051）。
+更新：2026-12-25 UTC。**入庫期數 4,159／回測期數 200（兩款各最近 100 期）／部署狀態：未部署**（回報格式 D-065）。階段：**M6 雲端接線與 NAS 實機**。現行優先（D-065）：完成真實資料驗收閉環，暫停新增功能。閉環現況：accept 驗收、G-DATA、回測皆已 [L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501)（Owner 的 Windows 電腦）；餘 ①已驗收資料匯入 NAS 並核對（T-41）②備份還原實測（T-42）③獎級規則原文（T-52，影響 L 115 年、P 114～115 年的獎級檢定）。下一步：Owner 執行 NAS 一次性部署指令（T-41；Owner 事項集中於 [#77](https://github.com/Wen-2027/LOTTO_STUDIO/issues/77) 開頭）；T-81 程式完成，啟用待 Owner 建庫、權杖與傳輸授權。不公開部署（[D-041](DECISION_LOG.md)）。目標日 2027-01-08（非期限，D-051）。
 
 ## 基準
 [SPEC](SPEC.md) v1.3 施工基準。`main`＝7667446。最新 SHA 以 git 為準。
