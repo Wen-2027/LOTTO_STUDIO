@@ -81,16 +81,17 @@
 1. **私人庫**：開啟 <https://github.com/new?name=lotto-bundle&visibility=private>，確認 Visibility 是 **Private**，加入 **README**（否則沒有分支可寫），按 Create repository。建立後預設分支須為 `main`。此庫只放加密資料包 `draws.lsbundle`，不要邀請協作者。
 2. **讀取權杖（給 APP）**：開啟 <https://github.com/settings/personal-access-tokens/new?name=lotto-app-read&expires_in=90&contents=read>，Repository access 選 **Only select repositories** 並只勾該庫，確認 Contents 是 **Read-only**，按 Generate token。
 3. **寫入權杖（給 NAS）**：開啟 <https://github.com/settings/personal-access-tokens/new?name=lotto-nas-write&expires_in=90&contents=write>，同樣只勾該庫，確認 Contents 是 **Read and write**。兩把不可互換：寫入權杖不得放進 APP。
+   **不要選 All repositories**：那會讓寫入權杖能改你帳號下所有庫，包含公開程式庫。建立後在權杖頁面確認只列出 1 個庫。
 4. **金鑰**：在 Windows PowerShell 執行下列指令，保存印出的一行（遺失就無法解開既有資料包，須換新金鑰重新發布）：
 
 ```
 py -3.12 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
 ```
 
-5. **最低時間**：APP 拒絕早於此時間建立的資料包。首次設定取當下的 UTC 時間：
+5. **最低時間**：APP 拒絕早於此時間建立的資料包。首次設定取當下的 UTC 時間。年份必須是西元（例如 2026）；APP 會拒絕早於 2026-12 的值。輪替時的時間 T 也用同一指令：
 
 ```
-(Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+[DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", [cultureinfo]::InvariantCulture)
 ```
 
 ### NAS 設定
@@ -112,6 +113,13 @@ LOTTO_STUDIO_BUNDLE_MIN_TIME = "<最低時間>"
 ```
 
 APP 暫存密文最多 10 分鐘，NAS 新發布或修正最遲約 10 分鐘後生效（重啟 APP 立即生效）。
+
+### 從資料包還原（災難復原與演練）
+從私人庫下載 `draws.lsbundle`，在任一台裝好本專案的電腦設定環境變數 `LOTTO_BUNDLE_KEY` 後執行；目的資料夾必須尚不存在。只還原兩個觀測檔，不含原始年度檔。
+
+```
+python -I -B scripts/data_cli.py unpack --bundle <下載的檔案> --to <新資料夾>
+```
 
 ### 輪替（至多每 90 天；懷疑外洩時立即）
 1. 建立兩把新權杖與新金鑰，更新 NAS 設定並 `docker compose up -d updater`。
