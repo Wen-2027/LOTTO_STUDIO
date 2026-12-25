@@ -14,6 +14,7 @@ import json
 import os
 import platform
 import re
+import re
 import sys
 import time
 from collections import Counter
@@ -55,6 +56,10 @@ URL_BASE = f"https://{CDN_HOST}/app/FilesForDownload/Download/LottoResult/"
 MIN_REPORT_PERIODS = 50
 TICKETS, SEED = 5, 1
 ID_LIMIT = 500  # longest list of period identifiers put in a report
+# The only strings from the data that may be listed. A damaged period cell can hold
+# anything, numbers included, so whatever else there is gets counted, never copied.
+PERIOD_ID = re.compile(r"[0-9]{9}")
+GAP_ID = re.compile(r"[0-9]{9}|[0-9]{2,3}: whole year")
 
 
 def _safe_reason(exc: BaseException) -> str:
@@ -133,11 +138,14 @@ def _health(health: dict[str, Any], periods: pd.Series) -> dict[str, Any]:
                         ("integrity_errors", "integrity_errors")):
         out[key] = None if health[source] is None else len(health[source])
     # SPEC 8.3 asks for gaps one by one. These are period identifiers, never numbers.
-    for key, source in (("missing_period_ids", "missing"),
-                        ("quarantined_period_ids", "quarantined_periods"),
-                        ("integrity_error_ids", "integrity_errors")):
-        out[key] = None if health[source] is None else list(health[source])[:ID_LIMIT]
-    out["rows_by_year"] = dict(sorted(Counter(p[:3] for p in periods.astype(str)).items()))
+    for key, source, shape in (("missing_period_ids", "missing", GAP_ID),
+                               ("quarantined_period_ids", "quarantined_periods", PERIOD_ID),
+                               ("integrity_error_ids", "integrity_errors", PERIOD_ID)):
+        out[key] = None if health[source] is None else [
+            x for x in map(str, health[source]) if shape.fullmatch(x)][:ID_LIMIT]
+    known = [p for p in periods.astype(str) if PERIOD_ID.fullmatch(p)]
+    out["rows_by_year"] = dict(sorted(Counter(p[:3] for p in known).items()))
+    out["unrecognised_period_rows"] = len(periods) - len(known)
     return out
 
 
@@ -194,12 +202,14 @@ def _feasibility(history: tuple[Draw, ...], game: str,
 
 
 def _failed_checks(block: dict[str, Any]) -> list[str]:
-    """Names of checks that compare two computations and disagree."""
+    """Names of the checks that did not pass."""
     bad = [f"statistics.{k}" for k, ok in block.get("cross_check", {}).items() if not ok]
     bad += [f"special.{label}.{k}" for label, part in block.get("special", {}).items()
             for k, ok in part.get("cross_check", {}).items() if not ok]
-    if block.get("leakage_and_repeat", {}).get("different"):
-        bad.append("backtest.leakage_and_repeat")
+    if not block.get("leakage_and_repeat", {}).get("passed", True):
+        bad.append("backtest.leakage_and_repeat")   # differs, or nothing was comparable
+    if not block.get("random_control", {}).get("within", True):
+        bad.append("backtest.random_control")
     return bad
 
 
@@ -216,6 +226,9 @@ def _game(data_dir: Path, game: str, periods: int,
     resolved, health = quality.assess(observations)
     out: dict[str, Any] = {"health": _health(health, resolved.clean["period"]),
                            "calendar_evidence": _calendar_evidence(resolved.clean, game)}
+    if out["health"]["unrecognised_period_rows"]:   # counted only: the cell is never copied
+        failures.append({"file": f"draws_{game}", "game": game, "stage": "check",
+                         "error": "Mismatch", "reason": "health.unrecognised_period_rows"})
     if not health["segments"]:
         out["statistics"] = out["backtest"] = out["feasibility"] = {
             "skipped": "no verified segment"}

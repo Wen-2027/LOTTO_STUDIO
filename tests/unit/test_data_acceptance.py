@@ -18,6 +18,7 @@ for extra in ("src", "scripts"):
     sys.path.insert(0, str(ROOT / extra))
 
 import acceptance_checks  # noqa: E402
+import pandas as pd  # noqa: E402
 import data_cli  # noqa: E402
 import owner_acceptance  # noqa: E402
 from lotto_studio.backtest import EngineStrategy  # noqa: E402
@@ -193,6 +194,51 @@ class AcceptanceTest(unittest.TestCase):
             result = owner_acceptance.walk_forward("L", history, EngineStrategy(settings), warmup=8)
             found = acceptance_checks.leakage_and_repeat(history, "L", result, settings)
         self.assertEqual((found["passed"], found["different"] > 0), (False, True))
+
+    def test_leakage_check_notices_a_walk_that_shows_the_judged_draw(self) -> None:
+        history = tuple(Draw(f"999{i + 1:06d}", f"2000-01-{i + 1:02d}", tuple(numbers("L", i)[0]),
+                             None) for i in range(20))
+        settings = {"game": "L", "m": 5, "seed": 1}
+        engine = EngineStrategy(settings)
+
+        def leaky(past: tuple, period: str) -> list:   # an off-by-one: H(<=t)
+            return engine(history[:len(past) + 1], period)
+
+        honest = owner_acceptance.walk_forward("L", history, EngineStrategy(settings), warmup=12)
+        leaked = owner_acceptance.walk_forward("L", history, leaky, warmup=12)
+        self.assertTrue(acceptance_checks.leakage_and_repeat(history, "L", honest, settings)["passed"])
+        found = acceptance_checks.leakage_and_repeat(history, "L", leaked, settings)
+        self.assertEqual((found["passed"], found["different"] > 0), (False, True))
+
+    def test_a_damaged_period_cell_never_reaches_the_report(self) -> None:
+        marker = "SECRET-01-02-03-04-05-06"
+        make_zip(self.zips / "2099.zip", 大樂透=csv_text("L", 10).replace("999000004", marker))
+        code, printed, body = self.cli()
+        self.assertEqual(code, 1)
+        self.assertIn(("check", "health.unrecognised_period_rows"),
+                      {(f["stage"], f["reason"]) for f in body["failures"]})
+        health = body["games"]["L"]["health"]
+        self.assertEqual((health["unrecognised_period_rows"], health["rows_by_year"]),
+                         (1, {"999": 9}))
+        self.assertNotIn("SEC", printed + json.dumps(body))
+
+    def test_only_period_identifiers_are_listed_from_stored_data(self) -> None:
+        """Data stored before the import rule, or edited since, is counted, not copied."""
+        health = dict.fromkeys(
+            ("status", "rows", "verified_rows", "single_source_rows", "owner_supplied_rows",
+             "rights_fully_verified", "notes", "earliest", "latest", "unverified_boundaries",
+             "calendar_version", "segments", "missing_extra"))
+        health |= {"missing": ["999000002", "998: whole year", "SECRET"],
+                   "quarantined_periods": ["SECRET", "999000003"],
+                   "integrity_errors": ["SECRET-07"]}
+        got = owner_acceptance._health(health, pd.Series(["999000001", "SECRET-07"]))
+        self.assertNotIn("SECRET", json.dumps(got))
+        self.assertEqual((got["missing_period_ids"], got["missing_periods"],
+                          got["quarantined_period_ids"], got["integrity_error_ids"],
+                          got["integrity_errors"], got["rows_by_year"],
+                          got["unrecognised_period_rows"]),
+                         (["999000002", "998: whole year"], 3, ["999000003"], [], 1,
+                          {"999": 1}, 1))
 
     def test_ticket_ceilings_follow_spec_2(self) -> None:
         self.assertEqual([acceptance_checks.ticket_ceiling(g) for g in ("L", "P")], [8, 6])
