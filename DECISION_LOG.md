@@ -71,7 +71,7 @@
 | D-064 | Owner＋L-A00（2026-12-25） | Owner 授權 NAS 上機：可建立獨立共用資料夾、專用容器，匯入私人歷史資料、驗證、備份、排程更新。限制：不改其他專案與 NAS 全域設定、不開埠、避開每日 19:50～20:10、不新增付費；沿用 Windows 已驗收資料，不重新下載或重複分析；備份優先用 Windows 電腦，同一 NAS 多份不算 3-2-1。**不含傳輸真實資料至 GitHub 或 Streamlit**，`CLOUD_TRANSFER_ALLOWED` 維持空白。不要求 Owner 把密碼、token、金鑰貼到對話或公開庫。既有授權內不再逐項請示。[節錄（設備識別資訊已遮蔽）與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8058554852) | ACTIVE |
 | D-065 | L-A00（Owner 轉達，2026-12-25） | 日常進度只報三項：入庫期數／回測期數／部署狀態，必要決策、重大異常或阻塞才另外說明。優先完成 accept 驗收、首次真實資料入庫及回測的完整驗收閉環；暫停新增功能，不重做已完成工作。資料權利未確認前不公開原始歷史檔，不宣稱提高中獎率。CHECKPOINT 由 L-A04 自主管理、直接修正既有內容。維持獨立稽核、安全限制及正式版交付標準 | ACTIVE |
 | D-066 | L-A00（Owner 轉達，2026-12-25） | 專案缺失整頓（依 D-065，不另建制度、任務或範圍）：PR #98 最新 head 經 L-A07 PASS 前不交 Owner；NAS 實機驗收前不宣告部署成功。CHECKPOINT 原位整頓重複、過時阻塞、D0～D3、循環依賴、程式完成與實機驗收混淆，不降低安全與驗收標準。L-A04 負責整合前自查，各專業角色對自身品質負責，不把基本缺失留給 L-A07。集中 NAS 部署、獎級規則、合法最新資料來源、自動更新、私人雲端接線與正式發布。[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8060257611) | ACTIVE |
-| D-067 | L-A00（Owner 轉達，2026-12-25） | 自主施工及 AI 品質改善（既有流程，不新增制度、角色、功能或任務）：CHECKPOINT 分清等待 Owner 與實際施工，持有租約、程式完成或測試通過不等於實機部署完成；等待 Owner 只阻塞受影響任務；各專業 AI 提交前自查，L-A04 整合前檢查，L-A07 不代替基本除錯；恢復能力據實揭露，以 #40 補自然證據；不為維持活躍製造工作。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8060854238) | ACTIVE |
+| D-067 | L-A00（Owner 轉達，2026-12-25） | 自主施工及 AI 品質改善（既有流程，不新增制度、角色、功能或任務）：CHECKPOINT 分清等待 Owner 與實際施工，持有租約、程式完成或測試通過不等於實機部署完成；等待 Owner 只阻塞受影響任務；各專業 AI 提交前自查，L-A04 整合前檢查，L-A07 不代替基本除錯；恢復能力據實揭露，以 #40 補自然證據；不為維持活躍製造工作；備份須自動化並保留手動備援、不改 DSM 設定（[複查與執行閉環原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8061384365)）。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8060854238) | ACTIVE |
 
 D-007 取代初始化指令中「支援 Windows、NAS」作為必要部署目標的要求。
 
