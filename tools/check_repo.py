@@ -3,6 +3,9 @@
 Standard library only. Checks git-tracked files; exit code 1 on any violation.
 It is a safety net, not a secret scanner: only commit messages are read from
 history, and draw data pasted into an allowed text file is not detected.
+
+CHECKPOINT.md is the one task record (D-078): its counts are computed here, never typed.
+After changing a task: python3 tools/check_repo.py --write
 """
 from __future__ import annotations
 
@@ -78,6 +81,20 @@ KNOWN_LINK_COMMITS: frozenset[str] = frozenset(
         "c6a8c57851eb4c95bd1b0d1a85b5e3a3ca2547f0",
     }
 )
+# CHECKPOINT task record. The words before the colons are fixed: they are what is checked.
+STATES: tuple[str, ...] = ("DONE", "LEASED", "REWORK", "REVIEW", "READY", "WAIT", "BLOCKED")
+TASK = re.compile(r"T-\d{2,}")
+DEPENDS = re.compile(r"依賴：((?:T-\d{2,}、?)+|無)。")
+BLOCKED_FIELDS: tuple[str, ...] = ("原因", "解除", "方案", "下一步")
+RETIRED = "併入或取消"
+STATS = "統計（自動產生）："
+LAST_TASK = re.compile(r"(?m)^任務編號：T-01～T-(\d{2,})")  # typed, so that no task can vanish
+# The usual ways to write a count by hand, anywhere in the file; not every wording.
+TYPED_COUNT = re.compile(
+    rf"(?:{'|'.join(STATES)})`?\s*[:：]?\s*\d+|(?<![\w-])\d+\s*[項個件]?\s*`?(?:{'|'.join(STATES)})"
+    r"|完成率\D{0,6}\d|(?:已完成|待審|待辦|阻塞|有效|任務)\s*[:：]?\s*(?:共\s*)?\d+\s*[項個件號]|共\s*\d+\s*號")
+NOTHING: frozenset[str] = frozenset({"", "—", "-", "－", "無", "待定", "未定", "TBD"})
+MAX_LEASES = 3
 MAX_BYTES = 200_000
 MAX_TOTAL_BYTES = 5_000_000
 
@@ -176,19 +193,133 @@ def check_settings(root: Path) -> list[str]:
     return errors
 
 
+def cells(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def check_tasks(text: str) -> tuple[list[str], str]:
+    """(errors, the counts line) of the task record: open tasks, finished ones, leases."""
+    errors: list[str] = []
+    state: dict[str, str] = {}
+    depends: dict[str, list[str]] = {}
+    leases: list[str] = []
+    conditional: set[str] = set()  # these wait for something that is not a task
+
+    def add(task: str, value: str) -> None:
+        if task in state:
+            errors.append(f"{task}: listed more than once")
+        state[task] = value
+
+    section = ""
+    for line in FENCE.sub("", text).splitlines():
+        typed = None if line.startswith(STATS) else TYPED_COUNT.search(line)
+        if typed:
+            errors.append(f"typed task count: {typed[0]}")
+        if line.startswith("#"):
+            section = line
+        elif not line.startswith("|"):
+            continue
+        elif "已完成" in section:
+            row = cells(line)
+            if len(row) == 2 and (row[0] == RETIRED or re.match(r"M\d", row[0])):
+                for task in TASK.findall(row[1]):
+                    add(task, RETIRED if row[0] == RETIRED else "DONE")
+        elif TASK.match(cells(line)[0]):
+            row = cells(line)
+            task = TASK.match(row[0])[0]
+            if "施工中" in section:
+                leases.append(task)
+                continue
+            if len(row) != 11:
+                errors.append(f"{task}: {len(row)} columns instead of 11")
+                continue
+            add(task, row[6])
+            if row[6] not in STATES or row[6] == "DONE":  # finished ones have their own table
+                errors.append(f"{task}: state {row[6]!r} not allowed here")
+            if not re.search(r"L-A\d\d|Owner", row[5]):
+                errors.append(f"{task}: nobody is responsible")
+            found = DEPENDS.match(row[7])
+            if not found:
+                errors.append(f"{task}: does not start with 依賴：T-…。 or 依賴：無。")
+            depends[task] = TASK.findall(found[1]) if found else []
+            if row[6] == "BLOCKED":
+                said = {name: re.search(rf"{name}：([^。；]*)", row[7]) for name in BLOCKED_FIELDS}
+                errors += [f"{task}: BLOCKED without {name}" for name, words in said.items()
+                           if not words or words[1].strip() in NOTHING]
+            if row[6] == "WAIT" and "條件：" in row[7]:
+                conditional.add(task)
+
+    for task, needed in depends.items():
+        for other in needed:
+            if state.get(other, RETIRED) == RETIRED:
+                errors.append(f"{task}: depends on {other}, which is not an active task")
+        unmet = [other for other in needed if state.get(other) != "DONE"]
+        if state[task] in ("LEASED", "REWORK", "REVIEW", "READY") and unmet:
+            errors.append(f"{task}: {state[task]} but {unmet[0]} is not DONE")
+        if state[task] == "WAIT" and not unmet and task not in conditional:
+            errors.append(f"{task}: WAIT for nothing: READY, or name the 條件：")
+    for task in depends:  # a circle never opens
+        reached, queue = set(), list(depends[task])
+        while queue:
+            other = queue.pop()
+            if other not in reached:
+                reached.add(other)
+                queue += depends.get(other, [])
+        if task in reached:
+            errors.append(f"{task}: depends on itself")
+
+    if len(leases) > MAX_LEASES or len(set(leases)) != len(leases):
+        errors.append(f"leases: more than {MAX_LEASES}, or one task twice")
+    errors += [f"{task}: leased but not open" for task in leases if task not in depends]
+    errors += [f"{task}: LEASED without a lease" for task, value in state.items()
+               if value == "LEASED" and task not in leases]
+    errors += [f"{task}: REVIEW holds no lease" for task in leases
+               if state.get(task) == "REVIEW"]
+    numbers = {int(task[2:]) for task in state}
+    last = [int(n) for n in LAST_TASK.findall(text)]
+    if len(last) != 1:
+        errors.append("needs one line 任務編號：T-01～T-…")
+    wanted = set(range(1, last[0] + 1)) if last else set()
+    errors += [f"T-{n:02d}: missing" for n in sorted(wanted - numbers)]
+    errors += [f"T-{n:02d}: beyond the 任務編號 line" for n in sorted(numbers - wanted)]
+
+    count = {name: list(state.values()).count(name) for name in (*STATES, RETIRED)}
+    valid = sum(count[name] for name in STATES)
+    rate = f"{count['DONE'] / valid:.1%}" if valid else "—"
+    stats = (STATS + "、".join(f"{name} {count[name]}" for name in STATES)
+             + f"；有效 {valid}（另{RETIRED} {count[RETIRED]}）；完成率 {rate}，不代表產品可用程度。")
+    if count["REVIEW"] > count["READY"]:
+        stats += "待審多於可施工：先清審查。"
+    written = [line for line in text.splitlines() if line.startswith(STATS)]
+    if written != [stats]:
+        errors.append("counts do not match the tasks: run python3 tools/check_repo.py --write")
+    return [f"CHECKPOINT.md: {error}" for error in errors], stats
+
+
+def write_stats(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    stats = check_tasks(text)[1]
+    path.write_text(re.sub(rf"(?m)^{STATS}.*$", lambda _: stats, text), encoding="utf-8")
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
+    if sys.argv[1:] == ["--write"]:
+        write_stats(root / "CHECKPOINT.md")
     files = tracked_files(root)
     errors = [e for f in files for e in check_file(root, f)]
     present = {f.relative_to(root).as_posix() for f in files}
     errors += [f"{name}: required file missing" for name in REQUIRED if name not in present]
     errors += check_settings(root)
+    task_errors, stats = check_tasks((root / "CHECKPOINT.md").read_text(encoding="utf-8"))
+    errors += task_errors
     errors += scan_messages(commit_log(root))
     total = sum(f.stat().st_size for f in files if f.is_file() and not f.is_symlink())
     if total > MAX_TOTAL_BYTES:
         errors.append(f"tracked files total {total} bytes exceeds {MAX_TOTAL_BYTES}")
     for error in errors:
         print(error.encode("utf-8", "backslashreplace").decode("utf-8"))
+    print(stats)
     print(f"checked {len(files)} files, {len(errors)} error(s)")
     return 1 if errors else 0
 
