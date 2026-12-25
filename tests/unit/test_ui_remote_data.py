@@ -19,7 +19,8 @@ from test_ui_attribution import CDN, DIRECT, manifest, record, rows
 from test_ui_owner_gate import SECRETS, USER
 from test_ui_stats_page import PageBase
 from lotto_studio.data import blobstore, bundle, publish
-from lotto_studio.ui import local_data, owner_gate
+from lotto_studio.domain.models import PassCounts, Status
+from lotto_studio.ui import local_data, owner_gate, pass_ratio
 from lotto_studio.ui.texts import REMOTE_DATA_NOTICE
 
 KEY_TEXT = base64.b64encode(bytes(range(32))).decode()  # test key only
@@ -177,6 +178,19 @@ class RemoteTest(RemoteBase):
             self.assertNotIn(key, app.session_state)
         self.assertEqual(list(app.session_state["pass_cache"]), ["{}"])
         self.assertIn("找不到資料包", self.warnings(app))
+
+    def test_a_real_pass_ratio_entry_is_dropped_when_access_ends(self) -> None:
+        """Ties the key pass_ratio writes to the rule by which _forget finds it."""
+        counted = PassCounts(error=Status.UNKNOWN)
+        with mock.patch.object(pass_ratio, "count_passes", return_value=counted) as count:
+            app = self.remote("選號")
+            next(b for b in app.button if b.label == "計算通過比例").click()
+            app.run()
+        self.assertEqual(len(count.call_args.args[0]["history"]), 60)
+        self.assertEqual(len(app.session_state["pass_cache"]), 1)
+        self.store.path.unlink()
+        app.run()
+        self.assertEqual(len(app.session_state["pass_cache"]), 0)
 
 
 class BundleOffTest(unittest.TestCase):
