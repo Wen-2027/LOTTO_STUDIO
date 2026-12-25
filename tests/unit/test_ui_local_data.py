@@ -28,7 +28,7 @@ from lotto_studio.engine import count_passes, generate  # noqa: E402
 from lotto_studio.ui import local_data  # noqa: E402
 from lotto_studio.ui.messages import translate  # noqa: E402
 from lotto_studio.ui.records import from_result, to_csv, to_json  # noqa: E402
-from lotto_studio.ui.texts import BETA_NOTICE, LOCAL_DATA_NOTICE, NOT_ENABLED  # noqa: E402
+from lotto_studio.ui.texts import LOCAL_DATA_NOTICE, NO_DATA_NOTICE, NOT_ENABLED  # noqa: E402
 
 os.environ.pop(local_data.ENV_VAR, None)  # the other UI tests assume an unconfigured app
 
@@ -287,7 +287,7 @@ class AppTestWithLocalData(Base):
 
     def test_unset_variable_keeps_the_public_app_unchanged(self) -> None:
         app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180).run()
-        self.assertEqual(app.info[0].value, BETA_NOTICE)
+        self.assertEqual(app.info[0].value, NO_DATA_NOTICE)
         self.assertFalse(any("本機資料" in x.value for x in [*app.info, *app.warning]))
         self.press(app, "產生號碼")
         self.assertNotIn("history", app.session_state["last_result"][0])

@@ -5,3 +5,7 @@ gatherUsageStats = false
 # 伺服器端上傳上限（MB）。file_uploader 的上限只在瀏覽器端生效。
 [server]
 maxUploadSize = 1
+
+# 說明小字是文字色的 60%：預設色在白底只有 3.9:1，改黑色為 5.7:1。只設淺色，深色不變。
+[theme.light]
+textColor = "#000000"

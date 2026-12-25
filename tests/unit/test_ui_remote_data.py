@@ -114,6 +114,29 @@ class RemoteTest(RemoteBase):
                     self.assertFalse(any("連續區段" in i.value for i in app.info))
         self.assertEqual(self.floor.read_text("ascii").strip(), FLOOR)
 
+    def test_logout_hides_the_draws_at_once(self) -> None:
+        """Streamlit's own st.logout(); the browser's redirect is not part of AppTest."""
+        for page in ("選號", "統計", "回測", "資料健康"):
+            with self.subTest(page=page):
+                app = self.remote(page)
+                self.assertTrue(any("999000060" in str(e.value) for kind in (
+                    app.info, app.caption, app.table) for e in kind))
+                if page == "選號":
+                    next(b for b in app.button if b.label == "產生號碼").click()
+                    app.run()
+                app.button(key="owner_logout").click().run()
+                self.assert_no_data(app, owner_gate.NOT_LOGGED_IN)
+                shown = "\n".join(str(e.value) for kind in (
+                    app.info, app.caption, app.markdown, app.warning, app.success)
+                    for e in kind)
+                self.assertNotIn("999000060", shown)
+                self.assertNotIn("第 1 注", shown)
+                self.assertNotIn("last_result", app.session_state)
+
+    def test_no_logout_button_without_remote_data(self) -> None:
+        app = self.open("資料健康")  # local directory: no login is involved
+        self.assertFalse(any(b.label in ("登入", "登出") for b in app.button))
+
     def test_no_secrets_at_all_denies(self) -> None:
         with mock.patch.dict(os.environ, self.env):
             self.assertEqual(local_data.current("L").problem, owner_gate.NOT_CONFIGURED)

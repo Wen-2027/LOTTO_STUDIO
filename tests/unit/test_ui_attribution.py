@@ -152,7 +152,8 @@ class ViewsTest(PageBase):
         self.assertEqual(set(map(tuple, self.views().values())), {()})
         app = self.open("資料健康")
         self.assertFalse(any(PROVIDER in m.value for m in app.markdown))
-        self.assertEqual(len(app.code), 0)
+        digest = local_data.load_health(str(self.root), "L").digest
+        self.assertEqual([c.value for c in app.code], [digest])  # no source file is listed
 
     def test_mixed_sources_and_hostile_source_name(self) -> None:
         other = fixtures.abstract_frame([4], source="[x](https://example.invalid)")
