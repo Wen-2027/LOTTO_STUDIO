@@ -485,9 +485,15 @@ class PublishingTest(Base):
         self.assertEqual(self.nas.settings(self.nas.previous), {**plain, **asked})
         self.assertEqual(self.nas.config.stat().st_mode & 0o777, 0o600)
         self.assertEqual([c[-4:] for c in self.nas.calls], [["up", "-d", "--no-deps", "updater"]])
-        self.quiet(self.nas.install)  # an upgrade keeps them
+        shown = self.quiet(self.nas.install)  # an upgrade keeps them, and says so
+        self.assertIn("發布設定：有", shown)
+        self.assertNotIn(self.STORE, shown)
         self.assertEqual(self.nas.settings(self.nas.config), {**newer, **asked})
+        self.nas.fail = "up -d"  # the running container still holds them: stop it at GitHub
+        self.stops("刪除寫入權杖", self.nas.publish_off)
+        self.nas.fail = ""
         self.quiet(self.nas.publish_off)
+        self.assertIn("發布設定：無", self.quiet(self.nas.install))
         self.assertEqual(self.nas.settings(self.nas.config), newer)
         self.assertEqual(self.nas.settings(self.nas.previous), plain)  # a rollback stays off
 

@@ -1,6 +1,6 @@
 # NAS 永久儲存與更新工作（T-41、T-42）
 
-**狀態：已在 Docker 20.10.3＋Compose 1.28.5 以虛構資料實跑檢查、安裝（含套件下載失敗後重跑）、升級、升級失敗與回復，未在 NAS 實機驗收。** 本庫不含開獎資料；資料留在 NAS（D-031：僅私人保存與分析，不得散布）；唯一可傳出的是加密的開獎事實，條件見「發布加密資料包到私人庫」（D-068）。
+**狀態：已在 Docker 20.10.3＋Compose 1.28.5 以虛構資料實跑檢查、安裝（含套件下載失敗後重跑）、升級、升級失敗與回復；`a0283d9` 已在 NAS 實機安裝（2026-12-25，T-41），升級、`rollback` 與發布設定的實機未驗。** 本庫不含開獎資料；資料留在 NAS（D-031：僅私人保存與分析，不得散布）；唯一可傳出的是加密的開獎事實，條件見「發布加密資料包到私人庫」（D-068）。
 
 ## 隔離與安全
 - 只使用一個專用共用資料夾（以下稱 `LOTTO_ROOT`，建議名稱 `LOTTO_STUDIO`），容器只掛它底下的 `code`、`data`、`deps`。
@@ -163,7 +163,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 1. **私人庫**：開啟 <https://github.com/new?name=lotto-bundle&visibility=private>，確認 Visibility 是 **Private**，加入 **README**（否則沒有分支可寫），按 Create repository。建立後預設分支須為 `main`。此庫只放加密資料包 `draws.lsbundle`，不要邀請協作者。
 2. **讀取權杖（給 APP）**：開啟 <https://github.com/settings/personal-access-tokens/new?name=lotto-app-read&expires_in=90&contents=read>，Repository access 選 **Only select repositories** 並只勾該庫，確認 Contents 是 **Read-only**，按 Generate token。
 3. **寫入權杖（給 NAS）**：開啟 <https://github.com/settings/personal-access-tokens/new?name=lotto-nas-write&expires_in=90&contents=write>，同樣只勾該庫，確認 Contents 是 **Read and write**。兩把不可互換：寫入權杖不得放進 APP。
-   **不要選 All repositories**：那會讓寫入權杖能改你帳號下所有庫，包含公開程式庫。建立後在權杖頁面確認只列出 1 個庫。
+   **不要選 All repositories**：那會讓寫入權杖能改你帳號下所有庫，包含公開程式庫。建立後在權杖頁面確認只列出 1 個庫，且**權限只有 Contents 與必附的 Metadata**；`check-store` 只抽查三種管理類權限，不能取代這一眼。
 4. **金鑰**：在 Windows PowerShell 執行下列指令，保存印出的一行（遺失就無法解開既有資料包，須換新金鑰重新發布）：
 
 ```
@@ -183,7 +183,7 @@ py -3.12 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
 py -3.12 -I -B $tool check-store --repo '<擁有者>/<庫名>'
 ```
 
-共 15 項：該庫為私人、不是公開程式庫、沒有發布成網站、協作者只有本人；讀取權杖不能寫、寫入權杖不能寫公開程式庫；兩把都只看得到這一個私人庫且 90 天內到期等。輸出只有「通過／未通過／需人工確認」，可以直接貼回。它只以固定文字 `permission test` 試寫（不屬於任何分支或檔案），不傳開獎資料。「需人工確認」不算通過，請對照 GitHub 畫面並回報。GitHub 的實際回應未在真實服務驗證。
+共 17 項：該庫為私人、不是公開程式庫、沒有發布成網站、協作者只有本人；讀取權杖不能寫、寫入權杖不能寫公開程式庫；兩把都只看得到這一個私人庫且 90 天內到期等。輸出只有「通過／未通過／需人工確認」，可以直接貼回。它只以固定文字 `permission test` 試寫（不屬於任何分支或檔案），不傳開獎資料。「需人工確認」不算通過，請對照 GitHub 畫面並回報。GitHub 的實際回應未在真實服務驗證。
 
 ### NAS 設定（收到 L-A04 通知後）
 先用新版重做安裝步驟 2（省略 `--data $data`）至 5，再執行；`$pre` 見安裝步驟 4：

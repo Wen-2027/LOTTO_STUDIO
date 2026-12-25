@@ -300,6 +300,15 @@ def only_sees(token: str, repo: str) -> str:
     return verdict([str(r.get("full_name", "")).lower() for r in seen] == [repo.lower()])
 
 
+def only_contents(token: str, repo: str) -> str:
+    """Three lists that each need a permission of their own: an answer means too much was given."""
+    asked = [github(token, f"/repos/{repo}/{part}?per_page=1")[0]
+             for part in ("keys", "hooks", "actions/secrets")]
+    if 200 in asked:
+        return FAIL
+    return verdict(True, all(status in (403, 404) for status in asked))
+
+
 def expires_in_time(token: str, repo: str) -> str:
     status, headers, _ = github(token, f"/repos/{repo}")
     text = headers.get("github-authentication-token-expiration", "").replace("UTC", "+0000")
@@ -347,6 +356,8 @@ def check_store(repo: str, save: Path | None) -> int:
         ("寫入權杖不能寫公開程式庫", verdict(public is False, public is not None)),
         ("讀取權杖只看得到這一個私人庫", only_sees(read, repo)),
         ("寫入權杖只看得到這一個私人庫", only_sees(write, repo)),
+        ("讀取權杖沒有查到管理類權限", only_contents(read, repo)),
+        ("寫入權杖沒有查到管理類權限", only_contents(write, repo)),
         (f"讀取權杖 {MAX_DAYS} 天內到期", expires_in_time(read, repo)),
         (f"寫入權杖 {MAX_DAYS} 天內到期", expires_in_time(write, repo)),
     ]
