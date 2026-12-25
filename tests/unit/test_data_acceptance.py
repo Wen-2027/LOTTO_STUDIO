@@ -261,6 +261,21 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(newest["m=8"]["past_periods"]["runs"], 1)
         self.assertEqual(newest["m=5"]["latest"]["tickets"], 5)
 
+    def test_a_mismatch_on_the_newest_run_only_says_which_run(self) -> None:
+        lines = csv_text("L", 12).splitlines(keepends=True)
+        make_zip(self.zips / "2099.zip", 大樂透="".join(lines[:9] + lines[10:]))  # no 000009
+
+        def only_newest(history: list[Draw], *_: object) -> dict[str, bool]:
+            return {"sums_match": history[0].period != "999000010"}
+
+        with mock.patch.object(owner_acceptance, "MIN_REPORT_PERIODS", 3), \
+                mock.patch.object(acceptance_checks, "RECENT_PERIODS", 1), \
+                mock.patch.object(acceptance_checks, "cross_check_main", side_effect=only_newest):
+            code, _, body = self.cli()
+        self.assertEqual(code, 1)
+        self.assertEqual([(f["stage"], f["reason"]) for f in body["failures"]],
+                         [("check_latest_segment", "statistics.sums_match")])
+
     def test_a_disagreeing_check_or_a_failing_step_is_a_failure(self) -> None:
         make_zip(self.zips / "2099.zip", 大樂透=csv_text("L", 10))
         with mock.patch.object(owner_acceptance, "MIN_REPORT_PERIODS", 3), \

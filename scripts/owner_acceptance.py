@@ -268,7 +268,9 @@ def _game(data_dir: Path, game: str, periods: int,
             failures.append(_failure(f"draws_{game}", name, exc, game))
             continue
         for check in _failed_checks(out[name]):
-            failures.append({"file": f"draws_{game}", "game": game, "stage": "check",
+            # A mismatch on the newest run says so: the longest run may still agree.
+            stage = "check" + ("_latest_segment" if name.endswith("_latest_segment") else "")
+            failures.append({"file": f"draws_{game}", "game": game, "stage": stage,
                              "error": "Mismatch", "reason": check})
     return out
 
