@@ -1,6 +1,6 @@
 # CHECKPOINT｜唯一交接入口
 
-更新：2026-12-25 UTC。階段：**M1 內部 Beta＋M2 資料**（[BLUEPRINT](BLUEPRINT.md)；[D-041](DECISION_LOG.md)：不公開部署）。部署 0。下一交付：收到 Owner 驗收報告（固定版本 df3ffcc，[指令](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8053084072)）即啟動 T-38、T-47、T-48、T-53；T-31、T-57 稽核併入（D-049）。
+更新：2026-12-25 UTC。階段：**M1 內部 Beta＋M2 資料**（[BLUEPRINT](BLUEPRINT.md)；[D-041](DECISION_LOG.md)：不公開部署）。部署 0。下一交付：收到 Owner 驗收報告（固定版本 df3ffcc，[指令](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8053084072)）即啟動 T-38、T-47、T-48、T-53；D-049 排程工程已併入（[#71](https://github.com/Wen-2027/LOTTO_STUDIO/pull/71)）。
 
 ## 基準
 [SPEC](SPEC.md) v1.3 施工基準。`main`＝7667446。最新 SHA 以 git 為準。
@@ -18,7 +18,7 @@
 當時年內缺期 0、衝突 0，狀態 STALE：年度檔推定無法滿足 D-035 的 4 小時更新（單一快照，未核實）。下載主機 `robots.txt` 仍 503（12:51）。
 
 ## 任務池（唯一）
-任務 T-01～T-74 共 74 號（T-05 併入、T-49 依 D-043 取消，有效 72；T-73、T-74 為 D-048 新增）：DONE 46、LEASED 0、REVIEW 2、READY 0、WAIT 12、BLOCKED 12。
+任務 T-01～T-74 共 74 號（T-05 併入、T-49 依 D-043 取消，有效 72；T-73、T-74 為 D-048 新增）：DONE 46、LEASED 0、REVIEW 0、READY 0、WAIT 14、BLOCKED 12。
 
 | ID | M | P | 任務 | 角色 | 狀態 | 依賴／解除條件 | 可寫範圍 | 驗收／證據 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -41,8 +41,8 @@
 | T-52 | M5 | P2 | 113 年起獎級規則原文與版本化 | L-A08 | BLOCKED | 解除：Owner 手動下載規則原文（來源禁自動取得）；2026-12-25 重查：現行頁獎級同已核實版，適用起期未證實 | `domain/prizes.py` | 官方出處；L-A07 |
 | T-53 | M5 | P2 | 真實走步回測與報告 | L-A03 | WAIT | T-38、T-51、T-70；Owner 端執行 | 報告 | 報告之洩漏、重現、隨機對照（T-73） |
 | T-56 | M6 | P1 | 開獎時間官方出處核實（不擋例行排程，D-049） | L-A08 | BLOCKED | 解除：讀到官方原文；排程採 Owner 固定設定，不再詢問 Owner | Issue | 出處與核實日 |
-| T-31 | M6 | P2 | 開獎後 4 小時自動更新（D-035、D-049，SPEC 8.5） | L-A02 | REVIEW | 本批稽核（NAS 排程）；併入後待 T-38、NAS 實機；雲端另待第三方處理權利（T-43） | `data/`、`deploy/nas/` | L-A07 |
-| T-57 | M6 | P3 | 更新失敗通知與 STALE 監看 | L-A02 | REVIEW | 本批稽核；併入後待 NAS 實機 | `data/` | 虛構失敗情境測試；L-A07；實機通知未驗 |
+| T-31 | M6 | P2 | 開獎後 4 小時自動更新（D-035、D-049，SPEC 8.5） | L-A02 | WAIT | NAS 排程已併入（#71）；解除：T-38、NAS 實機（T-41）；雲端另待第三方處理權利（T-43） | `data/`、`deploy/nas/` | L-A07 |
+| T-57 | M6 | P3 | 更新失敗通知與 STALE 監看 | L-A02 | WAIT | 監看指令已併入（#71）；解除：NAS 實機（T-41）驗收通知 | `data/` | 虛構失敗情境測試；L-A07；實機通知未驗 |
 | T-58 | M7 | P3 | 雲端部署回復與休眠喚醒驗證（正式發布驗收） | L-A08 | WAIT | T-29 | Issue | 實測紀錄 |
 | T-60 | M7 | P0 | 併入 `main`（正式版本） | L-A04 | WAIT | T-59、L-A00 驗收 | `main` | 正式網址與回復點 |
 | T-03 | M7 | P1 | `main`／`next` 分支保護 | Owner | BLOCKED | 解除：Owner 設定（步驟 [#37](https://github.com/Wen-2027/LOTTO_STUDIO/issues/37)） | GitHub 設定 | API 顯示 protected |
