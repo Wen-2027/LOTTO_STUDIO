@@ -479,8 +479,9 @@ python -I -B scripts/data_cli.py unpack --bundle <下載的檔案> --to <新資�
         if ("$(py -3.12 -V)" -notlike 'Python 3.12*') { throw '找不到 Python 3.12' }
         foreach ($p in $to, $key, $tool) { if (-not (Test-Path $p)) { throw "找不到 $p" } }
         if ((Get-FileHash $tool).Hash -ne $toolHash) { throw '備份工具雜湊不符' }
-        Invoke-WebRequest $from -OutFile $job -UseBasicParsing
-        if ((Get-FileHash $job).Hash -ne $jobHash) { throw '排程腳本雜湊不符' }
+        Invoke-WebRequest $from -OutFile "$job.new" -UseBasicParsing
+        if ((Get-FileHash "$job.new").Hash -ne $jobHash) { throw '排程腳本雜湊不符' }
+        Move-Item "$job.new" $job -Force
         $arg = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File ""$job"" -Tool ""$tool"" -Nas $nas -Port $port -To ""$to"" -Key ""$key"""
         $act = New-ScheduledTaskAction -Execute powershell.exe -Argument $arg
         $when = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Wednesday,Saturday -At 12:00
@@ -529,6 +530,6 @@ python -I -B scripts/data_cli.py unpack --bundle <下載的檔案> --to <新資�
 ## 相容性與未驗
 - **已實測**（虛構資料，x86_64 主機）：Docker 20.10.3＋Compose 1.28.5 完成安裝、套件下載失敗後重跑、升級、升級失敗與回復，其他容器與資料夾外的檔案未變；該版 Docker 的預設 seccomp 使 `python:3.12-slim`（Debian 12、13）無法開執行緒，故改用 musl 版映像；套件在模擬的無 AVX Atom（Denverton）CPU 與只有 Linux 4.4 系統呼叫的環境可用；更新、快照、還原、加密的記憶體峰值約 100 MB（年度檔接近 20 MB 上限時約 190 MB）。
 - **已實測**（虛構資料）：安裝步驟 1～6 改寫為可單獨貼上之前的指令以 PowerShell 7.4 經 SSH／SCP（非 root 帳號＋`sudo`）照原文執行，含雜湊不符、重送、NAS 端安裝程式被改、資料夾不可寫、舊版 `scp`；僅改路徑與連線參數。備份與專用金鑰經真實 OpenSSH 伺服器實跑；另驗由備份還原後重新交付（模擬 NAS 全毀）。**以上都不取代實機驗收。**
-- **NAS 實機已通過**（Owner 2026-12-25 回報，`a0283d9`）：Windows PowerShell 5.1 與內建 `ssh`／`scp`、DSM 的 SCP 與 GNU tar 1.32、寫入權限、核心 4.4.180+、Python 3.8.12、Docker 20.10.3、Compose 1.28.5；安裝 10／10，含 Docker Hub 與 PyPI 連線、套件可用、快照與還原演練、無連接埠、其他容器未變；`data.gov.tw` 可連。國庫署年度索引當時逾時（30 秒），後續版本放寬為 90 秒，**實機未驗**。
-- **未驗**：改寫為可單獨貼上的 PowerShell 區塊只以 PowerShell 7 與替身指令測過，Windows PowerShell 5.1 與實機未驗；家目錄與金鑰登入；DSM 對共用資料夾 ACL 與 `chmod` 的處理（程式逐檔設定權限；不成立時會在「安裝並測試套件」或「還原驗收資料」停下）；以自己的帳號能否讀到 `data/releases`；硬連結；國庫署主機與年度檔主機的實機連線；年度檔實際更新頻率；DSM 任務排程表的通知。
+- **NAS 實機已通過**（Owner 2026-12-25 回報，`a0283d9`）：Windows PowerShell 5.1 與內建 `ssh`／`scp`、DSM 的 SCP 與 GNU tar 1.32、寫入權限、核心 4.4.180+、Python 3.8.12、Docker 20.10.3、Compose 1.28.5；安裝 10／10，含 Docker Hub 與 PyPI 連線、套件可用、快照與還原演練、無連接埠、其他容器未變；`data.gov.tw` 可連；手動備份與還原演練、專用金鑰登入（備份工具 `f4dc9dc`）。國庫署年度索引當時逾時（30 秒），後續版本放寬為 90 秒，**實機未驗**。
+- **未驗**：改寫為可單獨貼上的 PowerShell 區塊只以 PowerShell 7 與替身指令測過，Windows PowerShell 5.1 與實機未驗；DSM 對共用資料夾 ACL 與 `chmod` 的處理（程式逐檔設定權限；不成立時會在「安裝並測試套件」或「還原驗收資料」停下）；以自己的帳號能否讀到 `data/releases`；硬連結；國庫署主機與年度檔主機的實機連線；年度檔實際更新頻率；DSM 任務排程表的通知。
 - 映像以 digest 固定，不會自動取得安全更新；升級時由 L-A04 更換 digest。
