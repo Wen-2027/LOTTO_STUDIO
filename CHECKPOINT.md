@@ -50,6 +50,9 @@
 | T-77 | M6 | P2 | D0 | NAS 更新器：遭 403 後停止當期重試；超過一天的 Retry-After 須遵守（[#70 P3](https://github.com/Wen-2027/LOTTO_STUDIO/pull/70#issuecomment-8053352255)，自 T-41 拆出） | L-A02 | READY | 可立即施工（虛構回應測試）；待目前三條施工線釋出 | `deploy/nas/`、`data/`、`tests/` | 虛構 403／429 情境；L-A07 | 否 |
 | T-63 | M8 | P2 | D0 | 117 年起開獎日程 | L-A02 | WAIT | 官方公告發布 | `data/schedule.py` | 出處與測試 | 否 |
 
+## 候選清單（不阻礙正式版，不佔任務號；[D-056](DECISION_LOG.md)）
+目前無。
+
 ## 施工中紀錄
 未列者無有效租約、修復 0；`claude/lock-*` 分支不刪，是否持有以本表為準。心跳以可觀察進展為準（GOVERNANCE 6.1）。
 

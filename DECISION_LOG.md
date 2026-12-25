@@ -59,6 +59,7 @@
 | D-053 | L-A00（Owner 轉達，2026-12-25） | 分層授權 v3.0（分級編號已由 D-054 取代）：D1 專業角色、D2 L-A04 工程自主（含過閘後併 `next`）、D3 L-A00、D4 Owner；升級須附問題、影響、已試、推薦、風險、最晚時間；已裁示不重問；獨立稽核與既有硬限制不得放寬；`CONSTITUTION` 僅 Owner 可改。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054917200) |
 | D-054 | L-A00（Owner 轉達，2026-12-25） | 治理 v3.0 最終整合版：D0 專業 AI、D1 L-A04、D2 L-A00、D3 Owner；標準處理閉環與上呈必要條件；逾時不代表批准；L-A07 可直接通報重大違規；任務管理欄位與績效指標；威力彩接合演算法、補測、UI 標示屬 D1；安全底線與 D-051、D-041 不變。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054977157) |
 | D-055 | L-A04（D1，L-A00／Owner 可改） | 雲端資料儲存端採私有 GitHub 庫只存密文（帳號、金鑰、真實傳輸仍屬 D3）；不自動讀取未表示許可之來源；驗收工具與 App 暫不傳 `first_period`，`GAP_UNVERIFIED` 維持；NAS 403／Retry-After 拆為 T-77。[理由](https://github.com/Wen-2027/LOTTO_STUDIO/issues/77) |
+| D-056 | L-A00（Owner 轉達，2026-12-25） | CHECKPOINT 管理權（L-A04）與監督權（L-A00）分離；新任務須可追溯至規格、缺陷、安全或發布條件；非必要項列候選清單；正式交付後凍結任務池轉維運。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8055135872) |
 
 D-007 取代初始化指令中「支援 Windows、NAS」作為必要部署目標的要求。
 
