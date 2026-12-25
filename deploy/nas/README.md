@@ -13,7 +13,7 @@
 ## 目錄（皆由程式建立）
 | 路徑 | 內容 | 權限 |
 |---|---|---|
-| `incoming` | 電腦端交付的程式碼與驗收資料快照 | 由電腦寫入 |
+| `incoming` | 電腦端交付的程式碼與驗收資料快照（重送時舊的改名 `incoming-old.<時間>`，不自動刪除） | 由電腦寫入 |
 | `code/<SHA>`、`current` | 各版原始碼；`current` 指向使用中的版本 | root，容器唯讀 |
 | `config/nas.env`（`.previous`） | 使用中（前一版）的設定 | 只有 root 可讀 |
 | `deps/<代碼>` | 各組 Python 套件 | 只有安裝時可寫 |
@@ -21,45 +21,75 @@
 | `seed-…` | 首次匯入的驗收資料原樣副本 | root，唯讀 |
 
 ## 安裝（Owner 操作）
-`<SHA>`、`<摘要>` 由 L-A04 隨稽核通過的版本提供。密碼只在畫面提示時輸入，不要貼到對話或 GitHub。
+`<SHA>`、`<摘要>` 由 L-A04 隨稽核通過的版本提供。全程在同一個 PowerShell 視窗以 SSH／SCP 進行，不使用 SMB。密碼只在畫面提示時輸入，不要貼到對話或 GitHub。
 
-**1. 建立共用資料夾**：DSM「控制台 → 共用資料夾 → 新增」，名稱 `LOTTO_STUDIO`，只給自己的帳號「可讀寫」，不勾選加密。用檔案總管開一次 `\\<NAS>\LOTTO_STUDIO` 完成登入；「控制台 → 終端機」確認 SSH 已啟用。
-
-**2. 電腦端交付**（PowerShell）：下載稽核版本、對驗收過的資料做快照、複製並逐檔核對。不重新下載開獎檔、不重新分析；原資料不變，只在資料目錄的 `releases` 內新增一份快照。`$data` 是驗收時 `--data-dir` 後面的路徑。
+**1. 設定與寫入權限檢查**：先在 DSM「控制台 → 共用資料夾」建立 `LOTTO_STUDIO`（只給自己的帳號「可讀寫」，不勾選加密），「控制台 → 終端機」啟用 SSH。`$data` 是驗收時 `--data-dir` 後面的路徑。
 
 ```powershell
-$sha = '<SHA>'; $digest = '<摘要>'; $nas = '\\<NAS>\LOTTO_STUDIO'; $data = 'D:\lotto\data'
+$sha = '<SHA>'; $digest = '<摘要>'; $data = 'D:\lotto\data'
+$me = '<帳號>@<NAS>'; $port = 22; $share = '/volume1/LOTTO_STUDIO'
+```
+
+```powershell
+$probe = "cd $share && { id; ls -ld .; /usr/syno/bin/synoacltool -get $share; " + 'd=$(mktemp -d probe.XXXXXX) && echo x > $d/f && mv $d $d.ok && rm $d.ok/f && rmdir $d.ok && echo WRITE-OK; }'
+ssh -p $port $me $probe
+```
+
+最後一行須是 `WRITE-OK`（建立、改名、刪除一個暫存資料夾皆成功），且 ACL 清單中除自己與管理者群組外沒有其他可寫入者；否則先回報，不要繼續。
+
+**2. 電腦端準備**：下載稽核版本、對驗收過的資料做快照、複製到電腦上的 `C:\ls-nas\send` 並逐檔核對。不重新下載開獎檔、不重新分析；原資料不變，只在資料目錄的 `releases` 內新增一份快照。
+
+```powershell
 Invoke-WebRequest "https://github.com/Wen-2027/LOTTO_STUDIO/archive/$sha.zip" -OutFile "$env:TEMP\ls.zip"
 Expand-Archive "$env:TEMP\ls.zip" C:\ls-nas -Force
-py -3.12 -I -B "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\owner_pc.py" prepare --nas $nas --sha $sha --digest $digest --data $data
+New-Item -ItemType Directory -Force C:\ls-nas\send | Out-Null
+py -3.12 -I -B "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\owner_pc.py" prepare --nas C:\ls-nas\send --sha $sha --digest $digest --data $data
 ```
 
-**3. 前置檢查**（同一個 PowerShell；只讀取，不變更任何東西）。前三行準備 NAS 端指令：先用電腦上已核對過的檔案比對 NAS 上的安裝程式，不符就不執行。
+印出「[3/3]」才繼續。
+
+**3. 傳送**：打包成一個檔、以 SCP 傳送；NAS 端先比對 SHA-256，相符才解開並換上，舊的 `incoming` 改名保留。`-O` 是新版 `scp` 才需要的舊協定參數（DSM 的 SFTP 看不到 `/volume1` 路徑），會自動判斷。
 
 ```powershell
-$me = '<帳號>@<NAS>'; $from = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas"
+Push-Location C:\ls-nas\send; py -3.12 -I -m tarfile -c ..\send.tar incoming; Pop-Location
+$hash = (Get-FileHash C:\ls-nas\send.tar).Hash.ToLower()
+$old = @(if ("$(scp 2>&1)" -cmatch '\[-\w*O') { '-O' })
+scp @old -P $port C:\ls-nas\send.tar "${me}:$share/send.tar"
+```
+
+```powershell
+$put = "cd $share && echo '$hash  send.tar' | sha256sum -c && " + 'n=$(mktemp -d incoming-new.XXXXXX) && tar -xmf send.tar -C $n && { [ ! -e incoming ] || mv incoming incoming-old.$(date +%Y%m%d%H%M%S); } && mv $n/incoming incoming && rmdir $n && rm send.tar && echo TRANSFER-OK'
+ssh -p $port $me $put
+```
+
+印出 `TRANSFER-OK` 才繼續。
+
+**4. 前置檢查**（只讀取，不變更任何東西）。前三行準備 NAS 端指令：先用電腦上已核對過的檔案比對 NAS 上的安裝程式，不符就不執行。
+
+```powershell
+$from = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas"
 $h1, $h2 = 'install.py', 'nas_run.py' | ForEach-Object { (Get-FileHash "$from\$_").Hash.ToLower() }
-$pre = "cd /volume*/LOTTO_STUDIO/incoming/code/deploy/nas && printf '%s  %s\n' $h1 install.py $h2 nas_run.py | sha256sum -c && sudo python3 -I -B install.py"
-ssh -t $me "$pre check $digest"
+$pre = "cd $share/incoming/code/deploy/nas && printf '%s  %s\n' $h1 install.py $h2 nas_run.py | sha256sum -c && sudo python3 -I -B install.py"
+ssh -t -p $port $me "$pre check $digest"
 ```
 
-**4. 部署並驗證**（避開 19:15～20:15；會自動完成 10 個步驟，最後印出「完成。」）：
+**5. 部署並驗證**（避開 19:15～20:15；會自動完成 10 個步驟，最後印出「完成。」）：
 
 ```powershell
-ssh -t $me "$pre install $digest"
+ssh -t -p $port $me "$pre install $digest"
 ```
 
-最後的期數應為**大樂透 2,191 期、威力彩 1,968 期**；不同就先停用並回報。驗證內容：程式碼摘要、容器內執行緒與套件、快照逐檔雜湊、還原演練、期數、`due`／`status`、容器設定（無連接埠、非 root、只掛本資料夾）、其他容器狀態未變。事後可隨時用 `ssh -t $me "$pre verify"` 重做。
+最後的期數應為**大樂透 2,191 期、威力彩 1,968 期**；不同就先停用並回報。驗證內容：程式碼摘要、容器內執行緒與套件、快照逐檔雜湊、還原演練、期數、`due`／`status`、容器設定（無連接埠、非 root、只掛本資料夾）、其他容器狀態未變。事後可隨時用 `ssh -t -p $port $me "$pre verify"` 重做。
 
-**5. 回復**：回到前一版；沒有前一版時停止更新服務。上次安裝若在切換前失敗，則只確認原版本仍在執行，不會退版。是否需要執行，以失敗訊息的說明為準。資料一律保留。
+**6. 回復**：回到前一版；沒有前一版時停止更新服務。上次安裝若在切換前失敗，則只確認原版本仍在執行，不會退版。是否需要執行，以失敗訊息的說明為準。資料一律保留。
 
 ```powershell
-ssh -t $me "$pre rollback"
+ssh -t -p $port $me "$pre rollback"
 ```
 
-另開 PowerShell 時，先重貼步驟 2 的第一行與步驟 3 的前三行，再執行 `verify` 或 `rollback`。
+另開 PowerShell 時，先重貼步驟 1 的兩行設定與步驟 4 的前三行，再執行 `verify` 或 `rollback`。
 
-- **升級**：以新的 `<SHA>`、`<摘要>` 重做步驟 2（省略 `--data $data`）與步驟 4；既有資料不動。
+- **升級**：以新的 `<SHA>`、`<摘要>` 重做步驟 2（省略 `--data $data`）至 5；既有資料不動。
 - **失敗時**：程式停在失敗的步驟，不刪除資料；排除後重跑同一指令。需要協助時只回傳畫面上從 `停止：` 起的文字；不要回傳 `nas.env`、資料檔或密碼。
 - 首次安裝後的 `status` 會列 `never_ran` 與 `stale_…`，直到第一次更新成功。
 
@@ -104,7 +134,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 | 查逾期開獎日 | `cli due` |
 | 來源連線測試（不下載號碼、不存檔；國庫署先讀 robots） | `cli probe` |
 | 監看（有問題時結束碼 1） | `cli status` |
-| 完整驗證（含還原演練） | 安裝步驟 5 說明的 `verify` |
+| 完整驗證（含還原演練） | 安裝步驟 5 所列的 `verify` |
 | 還原到新的空目錄 | `cli restore --snapshot /data/releases/<時間戳> --to /data/restore-<日期>` |
 
 `cli snapshot` 會印出 `sums_sha256`；另外記下它，驗證時加 `--expect <值>` 才能發現清單連同檔案一起被改。首次更新時，Owner 已交付的年度不會重新下載，只抓索引、`robots.txt` 與當年度檔。跨年後平台索引尚未列出新年度時，另向國庫署查一次該年度連結；查不到只在紀錄的 `new_year` 註明，既有年度照常更新。
@@ -136,7 +166,7 @@ py -3.12 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
 ```
 
 ### NAS 設定
-`config/nas.env` 只有 root 可寫：在 SSH 內執行 `sudo vi /volume1/LOTTO_STUDIO/config/nas.env` 加入下列三行，不要用 `echo`（會留在指令紀錄）。NAS 管理員可由容器設定看到這些值；安裝程式升級時保留它們：`LOTTO_STUDIO_BUNDLE_REPO=<擁有者>/<庫名>`、`LOTTO_STUDIO_BUNDLE_WRITE_TOKEN=<寫入權杖>`、`LOTTO_BUNDLE_KEY=<金鑰>`，再重跑安裝步驟 4。`LOTTO_STUDIO_BUNDLE_REPO` 留空即不發布。權杖只由環境變數讀取，不作指令參數。
+`config/nas.env` 只有 root 可寫：在 SSH 內執行 `sudo vi /volume1/LOTTO_STUDIO/config/nas.env` 加入下列三行，不要用 `echo`（會留在指令紀錄）。NAS 管理員可由容器設定看到這些值；安裝程式升級時保留它們：`LOTTO_STUDIO_BUNDLE_REPO=<擁有者>/<庫名>`、`LOTTO_STUDIO_BUNDLE_WRITE_TOKEN=<寫入權杖>`、`LOTTO_BUNDLE_KEY=<金鑰>`，再重跑安裝步驟 5。`LOTTO_STUDIO_BUNDLE_REPO` 留空即不發布。權杖只由環境變數讀取，不作指令參數。
 
 - 更新與快照成功後自動發布；兩個觀測檔、金鑰與程式版本都沒變就不重送（紀錄在 `data/publish_state.json`）。
 - 只寫入回報 `private=true` 的庫，且拒絕公開程式庫。
@@ -163,7 +193,7 @@ python -I -B scripts/data_cli.py unpack --bundle <下載的檔案> --to <新資�
 ```
 
 ### 輪替（至多每 90 天；懷疑外洩時立即）
-1. 建立兩把新權杖與新金鑰，更新 `config/nas.env` 並重跑安裝步驟 4。
+1. 建立兩把新權杖與新金鑰，更新 `config/nas.env` 並重跑安裝步驟 5。
 2. 記下目前 UTC 時間 T，執行 `cli publish --github --force`。
 3. APP 更新讀取權杖與金鑰，並把**最低時間提高到 T**（縮小 APP 重啟後可回放舊資料包的範圍），重啟 APP。Community Cloud 閒置 12 小時即休眠，重啟是常態，平時真正擋舊包的就是這個時間；可隨時只做第 2、3 步提高它，不必等輪替。
 4. 刪除舊權杖。
@@ -174,7 +204,7 @@ python -I -B scripts/data_cli.py unpack --bundle <下載的檔案> --to <新資�
 寫入資料的指令互斥（`data/.lock`）。鎖由核心持有，程序結束、被終止或重開機即自動釋放，殘留的鎖檔不需刪除。等待超過 `--lock-timeout`（預設 600 秒）即失敗並顯示持有者。只適用本機磁碟區，不要把 `data` 放在 SMB／NFS。
 
 ## 備份
-快照用硬連結節省空間，**不是備份**。備份是把最新快照複製到 Windows 電腦，逐檔驗證並演練還原（`$to` 換成電腦上的資料夾；另開 PowerShell 時先重貼安裝步驟 2 的第一行；結果記在其中的 `backup_log.jsonl`，失敗時結束碼 1）：
+快照用硬連結節省空間，**不是備份**。備份是把最新快照複製到 Windows 電腦，逐檔驗證並演練還原（`$to` 換成電腦上的資料夾，`$nas` 是共用資料夾的 `\\<NAS>\LOTTO_STUDIO`，`$sha` 見安裝步驟 1；**下列指令需要 SMB，SMB 不通時改用 SSH 取回的做法尚未提供，屬 T-42**；結果記在其中的 `backup_log.jsonl`，失敗時結束碼 1）：
 
 ```powershell
 $to = 'D:\LOTTO_BACKUP'; $tool = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\owner_pc.py"
@@ -195,5 +225,6 @@ Register-ScheduledTask -TaskName LOTTO_STUDIO_backup -Action $action -Trigger $w
 
 ## 相容性與未驗
 - **已實測**（虛構資料，x86_64 主機）：Docker 20.10.3＋Compose 1.28.5 完成安裝、套件下載失敗後重跑、升級、升級失敗與回復，其他容器與資料夾外的檔案未變；該版 Docker 的預設 seccomp 使 `python:3.12-slim`（Debian 12、13）無法開執行緒，故改用 musl 版映像；套件在模擬的無 AVX Atom（Denverton）CPU 與只有 Linux 4.4 系統呼叫的環境可用；更新、快照、還原、加密的記憶體峰值約 100 MB（年度檔接近 20 MB 上限時約 190 MB）。
-- **未驗**：NAS 實機；DSM 對共用資料夾 ACL 與 `chmod` 的處理（程式逐檔設定權限；不成立時會在「安裝並測試套件」或「還原驗收資料」停下）；SMB 能否讀到 `data/releases`；硬連結；NAS 能否連到官方主機、Docker Hub 與 PyPI；年度檔實際更新頻率；DSM 任務排程表與 Windows 工作排程器的通知。
+- **已實測**（虛構資料）：安裝步驟 1～6 的指令以 PowerShell 7.4 經 SSH／SCP（非 root 帳號＋`sudo`）照原文執行，含雜湊不符、重送、NAS 端安裝程式被改、資料夾不可寫、舊版 `scp`；僅改路徑與連線參數。
+- **未驗**：NAS 實機；Windows PowerShell 5.1 與 Windows 內建 `ssh`／`scp`；DSM 的 `synoacltool` 輸出與 SCP；DSM 對共用資料夾 ACL 與 `chmod` 的處理（程式逐檔設定權限；不成立時會在「安裝並測試套件」或「還原驗收資料」停下）；SMB 能否讀到 `data/releases`；硬連結；NAS 能否連到官方主機、Docker Hub 與 PyPI；年度檔實際更新頻率；DSM 任務排程表與 Windows 工作排程器的通知。
 - 映像以 digest 固定，不會自動取得安全更新；升級時由 L-A04 更換 digest。
