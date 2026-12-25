@@ -1,0 +1,7 @@
+# 關閉使用統計回傳：UI 不對外連線。
+[browser]
+gatherUsageStats = false
+
+# 伺服器端上傳上限（MB）。file_uploader 的上限只在瀏覽器端生效。
+[server]
+maxUploadSize = 1
