@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -18,7 +19,9 @@ from lotto_studio.ui import owner_gate  # noqa: E402
 OWNER = "owner@example.test"
 SECRETS = {"auth": {"redirect_uri": "http://localhost:8501/oauth2callback"},
            "owner": {"emails": [OWNER]}}
-USER = {"is_logged_in": True, "email_verified": True, "email": OWNER}
+USER = {"is_logged_in": True, "email_verified": True, "email": OWNER,
+        "iat": int(time.time())}
+NOW = 1_000_000_000  # a fixed clock for the age tests
 
 
 def script() -> None:
@@ -66,6 +69,25 @@ class DecisionTest(unittest.TestCase):
                 self.assertEqual(owner_gate.denial(USER | {"email": email}, SECRETS, {}),
                                  owner_gate.NOT_OWNER)
 
+    def test_login_at_most_twelve_hours_old(self) -> None:
+        def decide(iat: object, now: float = NOW) -> str:
+            return owner_gate.denial(USER | {"iat": iat}, SECRETS, {}, now=now)
+
+        self.assertEqual(owner_gate.MAX_LOGIN_AGE, 12 * 60 * 60)
+        oldest, newest = NOW - owner_gate.MAX_LOGIN_AGE, NOW + owner_gate.CLOCK_SKEW
+        for iat in (NOW, float(NOW), oldest, newest):
+            with self.subTest(iat=iat):
+                self.assertEqual(decide(iat), "")
+        for iat in (oldest - 1, newest + 1, None, str(NOW), [NOW], 0, -NOW, 10**400,
+                    float("nan"), float("inf"), float("-inf")):
+            with self.subTest(iat=iat):
+                self.assertEqual(decide(iat), owner_gate.STALE_LOGIN)
+        for iat in (True, False):  # numbers in range here, so only the type refuses them
+            with self.subTest(iat=iat):
+                self.assertEqual(decide(iat, now=1), owner_gate.STALE_LOGIN)
+        without = {k: v for k, v in USER.items() if k != "iat"}
+        self.assertEqual(owner_gate.denial(without, SECRETS, {}), owner_gate.STALE_LOGIN)
+
     def test_missing_or_malformed_settings(self) -> None:
         auth, owner = SECRETS["auth"], SECRETS["owner"]
         for secrets in ({}, {"auth": auth}, {"owner": owner}, {"auth": {}, "owner": owner},
@@ -98,6 +120,7 @@ class PageTest(unittest.TestCase):
             ({"is_logged_in": False}, SECRETS, owner_gate.NOT_LOGGED_IN, "登入"),
             (USER | {"email": "other@example.test"}, SECRETS, owner_gate.NOT_OWNER, "登出"),
             (USER | {"email_verified": False}, SECRETS, owner_gate.UNVERIFIED, "登出"),
+            (USER | {"iat": 0}, SECRETS, owner_gate.STALE_LOGIN, "登出"),
             (USER, {"unrelated": 1}, owner_gate.NOT_CONFIGURED, None),
         )
         for user, secrets, reason, label in cases:

@@ -51,6 +51,11 @@ def made_up_csv(game: str, sources: tuple[str, ...] = ("abstract-test",)) -> byt
     return frame.to_csv(index=False).encode()
 
 
+def cleared(blob: bytes) -> publish.ClearedBundle:
+    """Reaches for the private seal: only to test how a store writes."""
+    return publish.ClearedBundle(blob, publish._SEAL)
+
+
 def seal(plain: bytes) -> bytes:
     """A genuinely encrypted bundle around any plaintext."""
     nonce = bytes(12)
@@ -114,6 +119,27 @@ class BundleTest(unittest.TestCase):
         self.refused(seal((bundle.MAX_MANIFEST + 1).to_bytes(4, "big") + bytes(8000)),
                      "bad manifest length")
 
+    def test_created_at_must_be_a_real_time(self) -> None:
+        for bad in ("9999-99-99T99:99:99Z", "2001-02-29T00:00:00Z", "2001-01-01T24:00:00Z",
+                    "2001-01-01T00:00:60Z", "0000-01-01T00:00:00Z", "2001-1-1T0:0:0Z",
+                    "2001-01-01T00:00:00Z\n"):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(bundle.BundleError, "created_at"):
+                    bundle.pack(FAKE, SHA, KEY, bad)
+                self.refused(forged(lambda m: m.update(created_at=bad)), "created_at")
+
+    def test_reader_refuses_a_bundle_older_than_its_floor(self) -> None:
+        blob = bundle.pack(FAKE, SHA, KEY, WHEN)
+        for floor in (None, "2000-12-31T23:59:59Z", WHEN):
+            with self.subTest(floor=floor):
+                self.assertEqual(bundle.unpack(blob, KEY, not_before=floor).created_at, WHEN)
+        with self.assertRaisesRegex(bundle.BundleError, "older than"):
+            bundle.unpack(blob, KEY, not_before="2001-01-01T00:00:01Z")
+        for floor in ("", "2001-01-01", "9999-99-99T99:99:99Z", 0):
+            with self.subTest(floor=floor), \
+                    self.assertRaisesRegex(bundle.BundleError, "not_before must be"):
+                bundle.unpack(blob, KEY, not_before=floor)
+
     def test_only_the_two_known_members(self) -> None:
         for members in ({L_NAME: b""}, FAKE | {"observations/draws_X.csv": b""},
                         {"../escape": b"", P_NAME: b""}):
@@ -167,22 +193,22 @@ class Temp(unittest.TestCase):
 class StoreTest(Temp):
     def test_get_put_and_replace(self) -> None:
         self.assertIsNone(self.store.get())
-        self.store.put(b"one")
-        self.store.put(b"two")
+        self.store.put(cleared(b"one"))
+        self.store.put(cleared(b"two"))
         self.assertEqual(self.store.get(), b"two")
         self.assertEqual([p.name for p in self.remote.iterdir()], [blobstore.BUNDLE_NAME])
 
     def test_failed_write_keeps_the_old_bundle(self) -> None:
-        self.store.put(b"old")
+        self.store.put(cleared(b"old"))
         with mock.patch("os.replace", side_effect=OSError("disk")), self.assertRaises(OSError):
-            self.store.put(b"new")
+            self.store.put(cleared(b"new"))
         self.assertEqual(self.store.get(), b"old")
         self.assertEqual(len(list(self.remote.iterdir())), 1)  # no temporary file left
 
     def test_size_limit_both_ways(self) -> None:
         with mock.patch.object(blobstore, "MAX_BUNDLE", 4):
             with self.assertRaises(bundle.BundleError):
-                self.store.put(b"12345")
+                self.store.put(cleared(b"12345"))
             self.assertFalse(self.remote.exists())
             self.remote.mkdir()
             self.store.path.write_bytes(b"12345")
@@ -199,6 +225,21 @@ class PublishTest(Temp):
 
     def test_allow_list_is_empty(self) -> None:
         self.assertEqual(publish.CLOUD_TRANSFER_ALLOWED, frozenset())
+
+    def test_pack_then_put_cannot_skip_the_check(self) -> None:
+        blob = bundle.pack(FAKE, SHA, KEY, WHEN)
+
+        class Forged(publish.ClearedBundle):
+            def __init__(self) -> None:
+                self._blob = blob
+
+        for item in (blob, bytearray(blob), Forged(), mock.Mock(), None):
+            with self.subTest(item=type(item).__name__), \
+                    self.assertRaisesRegex(publish.TransferDenied, "only what publish"):
+                self.store.put(item)
+        with self.assertRaisesRegex(publish.TransferDenied, "only publish"):
+            publish.ClearedBundle(blob, object())
+        self.assertFalse(self.remote.exists())
 
     def test_every_source_is_refused(self) -> None:
         ids = (*quality.SOURCES, "data.gov.tw:72921:index", "abstract-test", "")
