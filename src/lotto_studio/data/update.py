@@ -1,0 +1,338 @@
+"""One update run (T-39): index -> yearly archives -> import.
+
+Members and columns come from ``layout.py`` (``official_plan``). A caller may
+override them with an import plan::
+
+    {"date_format": "...",
+     "games": {"L": {"member": "<glob>", "mapping": {...}, "first_period": "..."}}}
+
+``first_period`` is optional. Re-running is safe: stored years are not fetched
+again (except the latest one and years with detectable gaps). Every stored ZIP is
+imported on every run: the merge is idempotent, and the data itself is then the
+only record of what was imported, so deleted observations come back.
+
+A file that cannot be imported is recorded per year and game and the others go
+on. Such a year is listed in ``import_failures.json`` and is not fetched again
+just because its rows are missing (``years --refresh`` does that by hand).
+
+After an HTTP 401, 403 or 451 (or an unreadable Retry-After) nothing is requested until the
+next draw falls due; a readable Retry-After is waited out in full. Both are kept
+in ``request_hold.json``, so later runs and restarts wait too.
+"""
+from __future__ import annotations
+
+import fnmatch
+import json
+import math
+import os
+import urllib.error
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from . import draws, quality, routine
+from .archive import ArchiveError, read_members
+from .download import SOURCE_ID, download_years, read_recorded
+from .due import TAIPEI, due_at
+from .fetch import (
+    PLATFORM_INDEX_URL, AccessDenied, FetchError, Fetcher, parse_retry_after)
+from .index import parse_index
+from .layout import DATE_FORMAT, LAYOUT
+from .schedule import CALENDARS
+from .store import now_utc, recorded, save_raw, write_atomic
+
+HOLD_FILE = "request_hold.json"
+REFUSALS = (401, 403, 451)  # the source says no: wait for the next period
+
+
+@dataclass(frozen=True)
+class GamePlan:
+    member: str
+    mapping: dict[str, str]
+    date_format: str
+    first_period: str | None
+
+
+def official_plan() -> dict[str, GamePlan]:
+    return {game: GamePlan(member, dict(mapping), DATE_FORMAT, None)
+            for game, (member, mapping) in LAYOUT.items()}
+
+
+def load_plan(raw: bytes) -> dict[str, GamePlan]:
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+        plan = {
+            game: GamePlan(entry["member"], entry["mapping"], data["date_format"],
+                           entry.get("first_period"))
+            for game, entry in data["games"].items()
+        }
+    except (UnicodeDecodeError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise ValueError(f"unreadable import plan: {exc!r}") from exc
+    valid = bool(plan) and all(
+        game in draws.GAMES and isinstance(p.member, str) and isinstance(p.date_format, str)
+        and isinstance(p.mapping, dict)
+        and all(isinstance(column, str) for column in p.mapping.values())
+        and (p.first_period is None or isinstance(p.first_period, str))
+        for game, p in plan.items())
+    if not valid:
+        raise ValueError("import plan needs string date_format and games L/P with string "
+                         "member, mapping values and optional first_period")
+    return plan
+
+
+def parse_years(text: str) -> list[int]:
+    """``"115"`` or ``"96-115"`` (ROC years)."""
+    first, _, last = text.partition("-")
+    wanted = list(range(int(first), int(last or first) + 1))
+    if not wanted:
+        raise ValueError(f"empty year range {text!r}")
+    return wanted
+
+
+def import_csv(
+    data_dir: Path, game: str, raw: bytes, source_id: str, origin: str,
+    mapping: dict[str, str], date_format: str, first_period: str | None,
+) -> tuple[dict[str, object], int]:
+    """Validate one file, add it to the observations, rebuild the derived files.
+
+    Returns the health report and the number of observations this file added.
+    """
+    incoming = draws.normalise(draws.read_csv(raw), game, mapping, date_format,
+                               source_id, now_utc())
+    name = f"draws_{game}.csv"
+    log = data_dir / "observations" / name
+    existing = draws.load_canonical(log.read_bytes()) if log.exists() else None
+    observations = quality.union(existing, incoming)
+    # May reject the arguments, so it runs before any write.
+    resolved, report = quality.assess(observations, first_period=first_period)
+    if not recorded(data_dir, raw, source_id, origin):
+        save_raw(data_dir, raw, source_id, origin)
+    for folder, frame in (("observations", observations), ("quarantine", resolved.quarantine),
+                          ("canonical", resolved.clean[list(draws.CANONICAL)])):
+        write_atomic(data_dir / folder / name, frame.to_csv(index=False).encode("utf-8"))
+    return report, len(observations) - (0 if existing is None else len(existing))
+
+
+def _observations(data_dir: Path, game: str):  # type: ignore[no-untyped-def]
+    path = data_dir / "observations" / f"draws_{game}.csv"
+    return draws.load_canonical(path.read_bytes()) if path.exists() else None
+
+
+def years_with_gaps(data_dir: Path, latest: int) -> set[int]:
+    """ROC years worth fetching again: inner gaps, or short of the calendar's count."""
+    found: set[int] = set()
+    for game in draws.GAMES:
+        frame = _observations(data_dir, game)
+        if frame is None or frame.empty:
+            continue
+        gaps = draws.missing_periods(frame["period"])
+        if gaps is None:
+            continue
+        found.update(int(g.split(":")[0]) if ":" in g else int(g) // 1_000_000 for g in gaps)
+        numbers = frame["period"].astype("int64")
+        for year, last in (numbers % 1_000_000).groupby(numbers // 1_000_000).max().items():
+            end = CALENDARS[game].year_end(int(year) + 1911) if year < latest else None
+            if end and end[0] > last:
+                found.add(int(year))
+    return found
+
+
+def _expected(game: str, roc_year: int) -> bool:
+    """Should a yearly file of this year hold the game at all?"""
+    launch = CALENDARS[game].launch
+    return launch is None or roc_year + 1911 >= launch.year
+
+
+def _failure(item: dict[str, str], game: str, exc: Exception) -> dict[str, str]:
+    # Only our own messages are kept: they name rows and columns, never cells.
+    known = isinstance(exc, (draws.DataError, ArchiveError))
+    return {"year": item["year"], "game": game, "sha256": item["sha256"],
+            "error": type(exc).__name__,
+            "reason": str(exc)[:300] if known else "details withheld"}
+
+
+def _import_archives(
+    data_dir: Path, items: list[dict[str, str]], plan: dict[str, GamePlan]
+) -> dict[str, object]:
+    """One bad file never stops the others; disk errors still abort the run."""
+    imported: list[str] = []
+    missing: list[str] = []
+    failures: list[dict[str, str]] = []
+    for item in items:
+        try:
+            raw, source_id = read_recorded(data_dir, item["sha256"])
+            members = read_members(raw)
+        except OSError:
+            raise
+        except Exception as exc:
+            failures.append(_failure(item, "", exc))
+            continue
+        for game, entry in plan.items():
+            try:
+                names = [n for n in members if fnmatch.fnmatchcase(n, entry.member)]
+                if len(names) > 1:
+                    raise draws.DataError(f"plan matches several members {names}")
+                if not names:
+                    if _expected(game, int(item["year"])):
+                        raise draws.DataError("no member matches the plan")
+                    missing.append(f"{item['year']}:{game}")
+                    continue
+                _, added = import_csv(
+                    data_dir, game, members[names[0]], source_id,
+                    f"{item['sha256']}!{names[0]}", entry.mapping, entry.date_format,
+                    entry.first_period)
+            except OSError:
+                raise
+            except Exception as exc:
+                failures.append(_failure(item, game, exc))
+                continue
+            if added:
+                imported.append(f"{item['year']}:{game}")
+    return {"imported": imported, "no_member": missing, "failures": failures}
+
+
+def _failed_years(path: Path) -> dict[str, str]:
+    """``year -> sha256`` of files that did not import last time."""
+    try:
+        data = json.loads(path.read_text("utf-8"))
+        return {str(int(year)): str(sha) for year, sha in data.items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _health(data_dir: Path, plan: dict[str, GamePlan]) -> dict[str, object]:
+    keys = ("rows", "verified_rows", "earliest", "latest", "missing", "status", "notes")
+    out: dict[str, object] = {}
+    for game, entry in plan.items():
+        frame = _observations(data_dir, game)
+        if frame is not None:
+            report = quality.assess(frame, first_period=entry.first_period)[1]
+            out[game] = {key: report[key] for key in keys}
+    return out
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _next_period(data_dir: Path, now: datetime) -> datetime:
+    """When the next draw of either game falls due (the NAS settings, if set)."""
+    draw_time = os.environ.get("LOTTO_DRAW_TIME", routine.DRAW_TIME)
+    delay = float(os.environ.get("LOTTO_DELAY_HOURS", routine.DELAY_HOURS))
+    try:
+        changes = routine.load_exceptions(data_dir)
+    except ValueError:  # a bad hand entry must not lose the hold
+        changes = {}
+    today = now.astimezone(TAIPEI).date()
+    for day in (today + timedelta(n) for n in range(-2, 60)):
+        moment = due_at(day, draw_time, delay)
+        if moment > now and any(
+                routine.expects_draw(game, calendar, day,
+                                     changes.get(game, routine.Exceptions()))
+                for game, calendar in CALENDARS.items()):
+            return moment
+    return now + timedelta(days=7)
+
+
+def _record_hold(data_dir: Path, exc: FetchError) -> None:
+    cause = exc.__cause__
+    refused = isinstance(cause, urllib.error.HTTPError) and cause.code in REFUSALS
+    wait = (parse_retry_after((cause.headers or {}).get("Retry-After")) if refused
+            else exc.retry_after)
+    now = _now()
+    ends = []
+    if refused or wait == math.inf:
+        ends.append(_next_period(data_dir, now).timestamp())
+    if wait is not None and wait < math.inf:
+        ends.append(now.timestamp() + wait)
+    if ends:
+        write_atomic(data_dir / HOLD_FILE,
+                     json.dumps({"until": max(ends), "after": str(exc)}).encode("utf-8"))
+
+
+@contextmanager
+def _request_hold(data_dir: Path) -> Iterator[None]:
+    """Around every request: refuse while on hold, and start one when told to."""
+    path = data_dir / HOLD_FILE
+    if path.exists():
+        try:
+            until = float(json.loads(path.read_text("utf-8"))["until"])
+            end = datetime.fromtimestamp(until, timezone.utc)
+        except (ValueError, TypeError, KeyError, OverflowError) as exc:
+            raise AccessDenied(
+                f"{HOLD_FILE} is unreadable; nothing requested until it is removed") from exc
+        if _now() < end:
+            raise AccessDenied(f"on hold until {end.isoformat()} ({HOLD_FILE}); "
+                               "nothing requested")
+    try:
+        yield
+    except FetchError as exc:
+        _record_hold(data_dir, exc)
+        raise
+
+
+def run_update(
+    fetcher: Fetcher, data_dir: Path, wanted: list[int] | None,
+    plan: dict[str, GamePlan] | None,
+) -> dict[str, object]:
+    """Raises on the first refusal or failure; what was already stored is kept."""
+    if not quality.SOURCES[SOURCE_ID].download_confirmed:
+        raise AccessDenied("yearly files: download not confirmed in quality.SOURCES")
+    with _request_hold(data_dir):
+        raw_index = fetcher.get(PLATFORM_INDEX_URL)
+    frame = parse_index(raw_index)
+    save_raw(data_dir, raw_index, "data.gov.tw:72921:index", PLATFORM_INDEX_URL)
+    rows = frame[frame["downloadable"]]
+    available = {int(y): url for y, url in zip(rows["資料所屬年度"], rows["下載連結"])}
+    if not available:
+        raise ValueError("index offers no authorised link")
+    wanted = sorted(wanted or available, reverse=True)  # newest first
+    absent = [y for y in wanted if y not in available]
+    if absent:
+        raise ValueError(f"index offers no authorised link for years {absent}")
+    latest = max(available)
+    failed_file = data_dir / "import_failures.json"
+    failed = _failed_years(failed_file)
+    refresh = {latest} | (years_with_gaps(data_dir, latest) - {int(y) for y in failed})
+    with _request_hold(data_dir):
+        items = download_years(fetcher, {str(y): available[y] for y in wanted}, data_dir,
+                               frozenset(str(y) for y in refresh))
+    summary: dict[str, object] = {
+        "years": {i["year"]: i["state"] for i in items},
+        "sha256": {i["year"]: i["sha256"] for i in items},
+    }
+    if plan is None:
+        summary["import"] = "pending: no import plan given"
+        return summary
+    result = _import_archives(data_dir, items, plan)
+    summary["import"] = result
+    done = {item["year"] for item in items}
+    kept = {year: sha for year, sha in failed.items() if year not in done}
+    kept |= {f["year"]: f["sha256"] for f in result["failures"]}
+    write_atomic(failed_file, json.dumps(kept).encode("utf-8"))
+    summary["health"] = _health(data_dir, plan)
+    return summary
+
+
+def last_run(data_dir: Path) -> dict[str, str] | None:
+    """``{"at", "status"}`` of the latest logged update; None if there is none."""
+    path = data_dir / "update_log.jsonl"
+    if not path.is_file():
+        return None
+    lines = path.read_text("utf-8", errors="replace").splitlines()
+    if not lines:
+        return None
+    try:
+        entry = json.loads(lines[-1])
+        return {"at": str(entry["at"]), "status": str(entry["status"])}
+    except (ValueError, TypeError, KeyError):
+        return {"at": "", "status": "unreadable"}
+
+
+def log_run(data_dir: Path, status: str, detail: object) -> None:
+    data_dir.mkdir(parents=True, exist_ok=True)
+    line = json.dumps({"at": now_utc(), "status": status, "detail": detail}, ensure_ascii=False)
+    with (data_dir / "update_log.jsonl").open("a", encoding="utf-8") as out:
+        out.write(line + "\n")
