@@ -12,7 +12,7 @@
         before anything real is sent: do the private repository, the two tokens and the
         key give just the access D-068 allows? Asks for them without showing them, prints
         verdicts only and sends no draw data. --save then fetches the published bundle
-        with the read token
+        with the read token and checks that the repository holds nothing else but a README
 
 Standard library and the ssh that comes with Windows. It prints no draw numbers and
 never deletes or overwrites a backup that was kept.
@@ -377,7 +377,11 @@ def check_store(repo: str, save: Path | None) -> int:
             raise Stop("庫中還沒有資料包，或取回失敗。")
         with save.open("xb") as out:  # an existing file is never replaced
             out.write(blob)
-        print("已用讀取權杖取回加密資料包")
+        listed = fetched(read, f"/repos/{repo}/contents/?ref=main")
+        names = {str(f.get("name")) for f in listed} if isinstance(listed, list) else {""}
+        if BUNDLE not in names or names - {BUNDLE, "README.md"}:
+            raise Stop("無法確認私人庫只有 README.md 與資料包，請到 GitHub 查看並回報。")
+        print("已用讀取權杖取回加密資料包；私人庫只有它與 README.md")
     return 0
 
 

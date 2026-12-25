@@ -46,6 +46,11 @@ class FakeNas(install.Nas):
         self.name_rows = ""
         self.port = None
         self.leftovers: dict = {}  # state: container ids
+        self.leaks: list = []  # answers of root_only, in order; the real one needs root
+
+    def root_only(self):
+        if self.leaks and self.leaks.pop(0):
+            raise install.Stop("可被 root 以外的帳號讀取")
 
     def run(self, command, ok=(0,), show=False, extra=None):
         self.calls.append(command)
@@ -487,6 +492,7 @@ class PublishingTest(Base):
         self.assertEqual([c[-4:] for c in self.nas.calls], [["up", "-d", "--no-deps", "updater"]])
         shown = self.quiet(self.nas.install)  # an upgrade keeps them, and says so
         self.assertIn("發布設定：有", shown)
+        self.assertIn("只有 root 可讀", shown)
         self.assertNotIn(self.STORE, shown)
         self.assertEqual(self.nas.settings(self.nas.config), {**newer, **asked})
         self.nas.fail = "up -d"  # the running container still holds them: stop it at GitHub
@@ -512,6 +518,61 @@ class PublishingTest(Base):
                 self.answer(self.STORE, self.TOKEN, key):
             self.stops("busy", self.nas.publish_on)
         self.assertEqual((self.nas.config.read_bytes(), self.nas.calls), (before, []))
+
+    def test_secrets_are_not_kept_where_others_can_read_them(self) -> None:
+        self.quiet(self.nas.install)
+        plain, key = self.nas.settings(self.nas.config), "A" * 43 + "="
+        self.nas.leaks = [True]
+        with self.answer(self.STORE, self.TOKEN, key), \
+                mock.patch("builtins.input", side_effect=AssertionError("asked")):
+            self.stops("root 以外", self.nas.publish_on)
+        self.nas.calls.clear()
+        self.nas.leaks = [False, True]  # found only once they were stored
+        with self.answer(self.STORE, self.TOKEN, key):
+            self.stops("root 以外", self.nas.publish_on)
+        self.assertEqual(self.nas.settings(self.nas.config), plain)
+        self.assertEqual([c[-1] for c in self.nas.calls], ["updater"] * 2)  # with, without
+        with self.answer(self.STORE, self.TOKEN, key):
+            self.quiet(self.nas.publish_on)
+        self.nas.leaks = [True]
+        self.stops("root 以外", self.nas.verify)
+
+    def test_every_account_but_root_is_known(self) -> None:
+        text = "root:x:0:0::/:/bin/sh\nsomeone:x:1026:100::/:/bin/sh\n\n"
+        with mock.patch.object(install.Path, "read_text", lambda *a: text), \
+                mock.patch.object(install.os, "getgrouplist", lambda name, group: [group, 101]):
+            self.assertEqual(install.Nas.accounts(), [(1026, 100, [100, 101])])
+
+    def test_reading_is_really_tried(self) -> None:
+        self.quiet(self.nas.install)
+        config, root = self.nas.config.parent, install.os.getuid() == 0
+        check = lambda: install.Nas.root_only(self.nas)  # noqa: E731
+        self.root.parent.chmod(0o755)
+        self.root.chmod(0o755)
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(
+                self.nas, "accounts", lambda: [(12345, 12345, [12345])]))
+            if not root:  # then nothing can be tried as another account: still a refusal
+                for name in ("seteuid", "setegid", "setgroups"):
+                    stack.enter_context(mock.patch.object(install.os, name, lambda *a: None))
+                self.stops("root 以外", check)
+                return
+            before = (install.os.getresuid(), install.os.getresgid(), install.os.getgroups())
+            check()
+            for mode in (0o750, 0o705):  # what the mode alone shows
+                config.chmod(mode)
+                self.stops("root 以外", check)
+            config.chmod(0o700)
+            true_stat = type(config).stat
+            config.chmod(0o755)  # as with an ACL: the mode looks right, reading works
+            self.nas.config.chmod(0o644)
+            with mock.patch.object(install.Path, "stat", lambda path, **k: mock.Mock(
+                    st_uid=0, st_mode=true_stat(path).st_mode & 0o700)):
+                self.stops("root 以外", check)
+            self.nas.config.chmod(0o600)
+            config.chmod(0o700)
+            check()
+            self.assertEqual((install.os.getresuid(), install.os.getresgid(), install.os.getgroups()), before)
 
 
 if __name__ == "__main__":

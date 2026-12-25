@@ -5,7 +5,8 @@
   install.py verify          prove that the installed version works (safe at any time)
   install.py rollback        back to the previous version; without one, stop the updater.
                              After an unfinished installation: keep the version in use
-  install.py publish-on      ask for repository, write token and key; restart the updater
+  install.py publish-on      ask for repository, write token and key; restart the updater.
+                             Refused if any account but root could read them
   install.py publish-off     forget them; nothing is sent from then on
 
 DIGEST is the audited code digest. It comes from the Owner's command, not from the shared
@@ -378,9 +379,45 @@ class Nas:
             raise Stop("尚未安裝。")
         return self.config
 
+    @staticmethod
+    def accounts() -> list[tuple[int, int, list[int]]]:
+        """(user, group, all groups) of every account of the NAS but root."""
+        rows = [line.split(":") for line in
+                Path("/etc/passwd").read_text("utf-8", "replace").splitlines()]
+        return [(int(row[2]), int(row[3]), os.getgrouplist(row[0], int(row[3])))
+                for row in rows if len(row) > 3 and int(row[2])]
+
+    def root_only(self) -> None:
+        """The settings hold secrets. Really tried as every account of the NAS: DSM may
+        grant by an ACL what the mode does not show."""
+        files = [self.config.parent, *(f for f in (self.config, self.previous, self.pending)
+                                       if f.exists())]
+        bad = any(f.stat().st_uid or f.stat().st_mode & 0o077 for f in files)
+        own = os.getgroups()
+        for uid, gid, groups in [(ID, ID, []), *self.accounts()]:
+            try:
+                os.setgroups(groups)
+                os.setegid(gid)
+                os.seteuid(uid)
+                for file in files:
+                    try:
+                        os.close(os.open(str(file), os.O_RDONLY))
+                        bad = True
+                    except PermissionError:
+                        pass
+            finally:
+                os.seteuid(0)
+                os.setegid(0)
+                os.setgroups(own)
+        if bad:
+            raise Stop("config 資料夾或設定檔可被 root 以外的帳號讀取，不可存放權杖與金鑰，請回報。")
+
     def verify(self) -> None:
         env = self.active()
         want = self.settings(env)
+        if any(want.get(name) for name in PUBLISHING):
+            self.root_only()
+            print("  發布設定：已逐一以 NAS 各帳號實測，只有 root 可讀")
         if code_digest(self.code(env)) != want["LOTTO_CODE_DIGEST"]:
             raise Stop("程式碼與稽核摘要不符。")
         if self.python(env, "-c", PROBE).strip() != "ok":
@@ -457,6 +494,7 @@ class Nas:
         self.active()
         if not sys.stdin.isatty():
             raise Stop("需要可輸入的連線：請用 ssh -t。")
+        self.root_only()  # before anything secret is asked for
         values = {}
         for name, (label, form) in PUBLISHING.items():
             ask = input if name.endswith("REPO") else getpass.getpass
@@ -465,7 +503,12 @@ class Nas:
             if not re.fullmatch(form, values[name]):
                 raise Stop("格式不符，沒有變更任何設定：請重跑並重新貼上。")
         self.publish_with(values)
-        print("發布設定已存入（只有 root 可讀），更新服務已用新設定重新啟動。")
+        try:
+            self.root_only()
+        except (Stop, OSError):
+            self.publish_off()
+            raise
+        print("發布設定已存入（已實測只有 root 可讀），更新服務已用新設定重新啟動。")
 
     def publish_off(self) -> None:
         try:
