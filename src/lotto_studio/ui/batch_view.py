@@ -13,7 +13,7 @@ from .attribution import attribution_line
 from . import local_data, records_view
 from .batch_prize import Batch, compare
 from .main_stats_view import data_problem
-from .prize import EXTRA_NAMES, TIER_UNVERIFIED
+from .prize import EXTRA_NAMES, TIER_UNVERIFIED, rule_notes
 from .records import Record
 from .texts import GAME_NAMES, NO_DATA, NOT_ENABLED, segment_name
 from .widgets import corroborated_warning, init
@@ -64,8 +64,10 @@ def _summary(result: Batch, bonus_name: str) -> None:
     if not verified:
         st.info("所選期間沒有可判獎級的期別。")
         return
+    tiers = result.tier_counts()
     st.table([{"規則表起始期別": first, "獎級": name, "注期數": f"{count:,}"}
-              for first, name, count in result.tier_counts()], hide_index=True)
+              for first, name, count in tiers], hide_index=True)
+    st.caption(f"規則表：{rule_notes(result.game, (first for first, _, _ in tiers))}。")
     st.caption(f"可判獎級 {verified:,} 期；各期依其適用的規則表。只看命中條件，不含獎金。")
 
 

@@ -8,7 +8,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from lotto_studio.ui.prize import (NOT_WON, TIER_UNVERIFIED, draw_problem, match,  # noqa: E402
-                                   read_period, tier_labels, unverified_reason)
+                                   read_period, rule_notes, tier_labels,
+                                   unverified_reason)
 
 DRAW = [1, 2, 3, 4, 5, 6]
 
@@ -63,13 +64,27 @@ class TierTest(unittest.TestCase):
         self.assertEqual(tier_labels("L", "100000001", [2], [True]), [NOT_WON])
         self.assertEqual(tier_labels("P", "112000001", [6, 3, 1, 1], [True, False, True, False]),
                          ["頭獎", "玖獎", "普獎", NOT_WON])
+        for period in ("113000001", "115000050"):
+            self.assertEqual(tier_labels("L", period, hits, bonus),
+                             ["頭獎", "貳獎", "普獎", "柒獎", NOT_WON, NOT_WON])
+            self.assertEqual(tier_labels("P", period, [6, 3, 1, 1], [True, False, True, False]),
+                             ["頭獎", "玖獎", "普獎", NOT_WON])
+
+    def test_rule_notes_show_the_edition_and_the_last_check(self) -> None:
+        self.assertEqual(rule_notes("L", ["113000001", "103000081", "113000001"]),
+                         "103000081～112000116；規則版本日期 2014-07-22，最後核對日 2026-12-24｜"
+                         "113000001 起，變更以中信銀行公告為準；規則版本日期 2024-01-01，"
+                         "最後核對日 2026-12-25")
+        self.assertEqual(rule_notes("L", []), "")
 
     def test_boundaries_and_unverified_reasons(self) -> None:
         for game, period in (("L", "096000001"), ("L", "112000116"), ("P", "097000001"),
-                             ("P", "112000104")):
+                             ("P", "112000104"), ("L", "113000001"), ("P", "113000001"),
+                             ("L", "115000001"), ("P", "115000001")):
             self.assertIsNone(unverified_reason(game, period), period)
-        for game, period, word in (("L", "112000117", "晚於"), ("P", "112000105", "晚於"),
-                                   ("L", "113000001", "113 年起"), ("P", "115000001", "113 年起"),
+        for game, period, word in (("L", "112000117", "不在"), ("P", "112000105", "不在"),
+                                   ("L", "112999999", "113000001 起"),
+                                   ("P", "112999999", "113000001 起"),
                                    ("L", "095000001", "早於"), ("P", "096000001", "早於"),
                                    ("L", "", "未輸入"), ("L", "112", "格式不正確")):
             with self.subTest(game=game, period=period):

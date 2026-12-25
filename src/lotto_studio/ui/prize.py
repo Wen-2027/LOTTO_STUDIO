@@ -6,12 +6,12 @@ otherwise the hit counts stand alone. The period is never guessed.
 from __future__ import annotations
 
 import re
-from typing import Sequence
+from typing import Iterable, Sequence
 
 import numpy as np
 
 from ..domain.games import GAMES, PICK
-from ..domain.prizes import NO_PRIZE, TABLES, grade, prize_table, tier_name
+from ..domain.prizes import NO_PRIZE, TABLES, PrizeTable, grade, prize_table, tier_name
 from .records import Record
 
 # name of the drawn number that is not part of the first zone
@@ -32,6 +32,24 @@ def read_period(text: str) -> tuple[str | None, str | None]:
     return text, None
 
 
+def _span(table: PrizeTable) -> str:
+    return (f"{table.first_period} 起" if table.last_period is None
+            else f"{table.first_period}～{table.last_period}")
+
+
+def rule_note(table: PrizeTable) -> str:
+    """Which rules these are: periods, date of the document and when it was last checked."""
+    changes = "，變更以中信銀行公告為準" if table.last_period is None else ""
+    return (f"{_span(table)}{changes}；規則版本日期 {table.issued_on}，"
+            f"最後核對日 {table.verified_on}")
+
+
+def rule_notes(game: str, first_periods: Iterable[str]) -> str:
+    """`rule_note` of each table named by its first period, oldest first."""
+    chosen = set(first_periods)
+    return "｜".join(rule_note(t) for t in TABLES if t.game == game and t.first_period in chosen)
+
+
 def unverified_reason(game: str, text: str) -> str | None:
     """Why no tier can be named for this input; None when a verified table covers it."""
     period, problem = read_period(text)
@@ -40,11 +58,9 @@ def unverified_reason(game: str, text: str) -> str | None:
     if prize_table(game, period) is not None:
         return None
     covered = [t for t in TABLES if t.game == game]
-    first, last = covered[0].first_period, covered[-1].last_period
-    if int(period) < int(first):
-        return f"期別 {period} 早於已核實範圍（{first}～{last}），該期間的獎級表未核實。"
-    reason = f"期別 {period} 晚於已核實範圍（{first}～{last}）"
-    return reason + ("；113 年起的獎級表尚未核實。" if int(period[:3]) >= 113 else "，該期間的獎級表未核實。")
+    where = "早於" if int(period) < int(covered[0].first_period) else "不在"
+    return (f"期別 {period} {where}已核實範圍（{'、'.join(map(_span, covered))}），"
+            "該期間的獎級表未核實。")
 
 
 def tier_labels(game: str, text: str, hits: Sequence[int], bonus: Sequence[bool]) -> list[str]:
