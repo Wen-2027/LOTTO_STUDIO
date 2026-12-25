@@ -1,4 +1,5 @@
-"""NAS scheduler: run ``data_cli.py update`` then ``snapshot`` once a day.
+"""NAS scheduler: run ``data_cli.py update`` then ``snapshot`` once a day, then
+``publish --github`` if LOTTO_STUDIO_BUNDLE_REPO is set.
 
 Standard library only. It wakes daily at ``LOTTO_DRAW_TIME`` + ``LOTTO_DELAY_HOURS``
 (Asia/Taipei; default 20:30 + 4 h, the Owner's fixed schedule, D-049 -- not an
@@ -7,10 +8,12 @@ normally Tue, Wed, Fri and Sat, plus added draws and catch-up.
 
 If a draw that just became due is still missing, the run is repeated at most
 ``LOTTO_RETRY_MAX`` times, ``LOTTO_RETRY_MINUTES`` apart. A retry starts only if
-the delay plus three command timeouts still ends before the next scheduled run.
+the delay plus every command's timeout still ends before the next scheduled run.
 Not retried: a refusal (403, robots.txt, rate limit) and a server asking to wait
 longer than the retry delay. A snapshot is taken even if some files failed to
-import; the exit code then stays non-zero.
+import; the exit code then stays non-zero. A publish refused because cloud
+transfer is not authorised is reported and does not fail the run; any other publish
+failure does.
 
   nas_run.py                 wait for each scheduled time (container default)
   nas_run.py --once          run now and exit, without retries
@@ -34,7 +37,9 @@ ROOT = Path(__file__).resolve().parents[2]
 TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
 CODE_DIRS = ("src", "scripts", "deploy")
 # The data layer only; the app (Streamlit and friends) is not installed on the NAS.
-DATA_PACKAGES = ("numpy", "pandas", "python-dateutil", "tzdata")
+# cryptography (and what it needs) is for publishing the encrypted bundle.
+DATA_PACKAGES = ("numpy", "pandas", "python-dateutil", "tzdata",
+                 "cryptography", "cffi", "pycparser")
 NOTHING_DUE, REFUSED, RETRY_USEFUL, PARTIAL = 0, 2, 3, 4  # exit codes of data_cli.py
 DRAW_TIME = "20:30"  # same as data/routine.py; a test keeps them equal
 MAX_RETRIES, MIN_RETRY_MINUTES = 6, 30.0  # hard limits on what settings may ask for
@@ -121,7 +126,19 @@ def run_once(
     if code in (0, PARTIAL):
         snapshot = run([*base, "snapshot", "--code-ref", sha], timeout=timeout).returncode
         code = snapshot or code
+        if not snapshot and _publishes(env):
+            sent = run([*base, "publish", "--github", "--code-ref", sha],
+                       timeout=timeout).returncode
+            if sent == REFUSED:
+                print("publish refused: cloud transfer is not authorised; nothing was sent. "
+                      "The update itself is not affected.", file=sys.stderr, flush=True)
+            else:
+                code = sent or code
     return code
+
+
+def _publishes(env: Mapping[str, str]) -> bool:
+    return bool(env.get("LOTTO_STUDIO_BUNDLE_REPO", "").strip())
 
 
 def retry_settings(env: Mapping[str, str]) -> tuple[int, float]:
@@ -159,8 +176,9 @@ def run_scheduled(
             break
         if run(due, timeout=_run_timeout(env)).returncode != RETRY_USEFUL:
             break
-        # Update, snapshot and the due check each have their own timeout.
-        if clock() + timedelta(minutes=minutes, seconds=3 * _run_timeout(env)) >= deadline:
+        # Update, snapshot, publish and the due check each have their own timeout.
+        commands = 4 if _publishes(env) else 3
+        if clock() + timedelta(minutes=minutes, seconds=commands * _run_timeout(env)) >= deadline:
             break
         print(f"a due draw is missing; retry {attempt + 1}/{retries} in {minutes:g} min",
               flush=True)

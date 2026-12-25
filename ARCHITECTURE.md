@@ -12,7 +12,7 @@
 | ui | 選號頁等 v1.2 範圍已實作；v1.3 項目見 [UI_UX](UI_UX.md) |
 | data（含 `scripts/data_cli.py`） | 含 `single_source`、衝突隔離、版本化開獎日程（登記表空白）與區段切分（SPEC 第 8 節）；索引已解析，未以真實開獎檔驗證 |
 | stats | 主號統計與特別號／第二區統計（SPEC 4.1）純函式已實作；主號統計未接 UI |
-| backtest | 走步與隨機對照純函式已實作；未以真實資料回測、未接 UI |
+| backtest | 走步與隨機對照純函式已實作，真實資料驗收 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501)；頁面見 UI_UX |
 
 目前鎖定相依見 [requirements.txt](requirements.txt)。
 
@@ -82,10 +82,13 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 匯入流程：索引解析與主機分類 → 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
 
-更新排程（D-035、D-049，SPEC 8.5；NAS 版已實作、未實機驗收，雲端版未實作）：優先 GitHub Actions，`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/4810584f/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-25 重讀），另加 `workflow_dispatch` 供手動更新與補抓。
-- 雲端啟用前置：①保存端選型、帳號、金鑰、傳輸授權與第三方雲端處理權利 ②來源自動存取依據與更新及時性實測 ③workflow 併入 `main`。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
-- 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端**待 L-A00 裁示**（PENDING；L-A04 推薦只存密文的私有 GitHub 庫，[D-055](DECISION_LOG.md)，[#39](https://github.com/Wen-2027/LOTTO_STUDIO/issues/39)）；真實資料傳輸須 Owner 授權（[GOVERNANCE](GOVERNANCE.md) 第 1 節）。
-- 雲端讀取（T-81 儲存端無關部分）：`LOTTO_STUDIO_BUNDLE_DIR`、`LOTTO_BUNDLE_KEY`、`LOTTO_STUDIO_BUNDLE_FLOOR`（時間下限檔，須先由 Owner 建立）；設定後只走資料包模式，任一步失敗即不顯示資料。下限須持久且不可與資料包一同回滾；Community Cloud 本機磁碟預期不持久（推論），位置併 E-2 裁示。
+更新排程（D-035、D-049，SPEC 8.5；NAS 版已實作、未實機驗收）：資料取得、加密與發布由 NAS 負責（D-063）。下列 GitHub Actions 事實保留備查：`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/4810584f/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-25 重讀）。
+- 雲端啟用前置：①私人資料庫、權杖、金鑰、傳輸授權與第三方雲端處理權利 ②來源自動存取依據與更新及時性實測。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
+- 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端為只存密文的獨立私人 GitHub 庫（D-063，[#90](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90)）；真實資料傳輸須 Owner 授權（[GOVERNANCE](GOVERNANCE.md) 第 1 節），放行清單現為空白。
+- 雲端讀取（T-81）：設定資料包來源後只走資料包模式，任一步失敗即不顯示資料；擁有者閘門通過前不讀取、不連線。兩種來源不可同時設定：
+  - 私人庫（D-063，正式版）：`LOTTO_STUDIO_BUNDLE_REPO`、`LOTTO_STUDIO_BUNDLE_REPO_TOKEN`、`LOTTO_BUNDLE_KEY`、`LOTTO_STUDIO_BUNDLE_MIN_TIME`。主機固定 `api.github.com`、不跟隨轉址；密文只在行程內暫存，10 分鐘後以 ETag 重驗。Community Cloud 本機磁碟預期不持久（推論），故下限為固定最低時間加行程內只進不退；重啟後的殘餘回放風險見 SPEC 8.5。
+  - 目錄（本機驗證）：`LOTTO_STUDIO_BUNDLE_DIR`、`LOTTO_BUNDLE_KEY`、`LOTTO_STUDIO_BUNDLE_FLOOR`（時間下限檔，須先由 Owner 建立）。
+- 雲端寫入（T-81）：NAS 以 `data_cli.py publish --github` 寫入，僅接受 `publish()` 的產物，且只寫入回報 `private=true` 的庫、拒絕公開程式庫；明文成員未變即不重送（[NAS 說明](deploy/nas/README.md)）。
 - 公開 APP 顯示開獎號碼屬散布，維持禁止（D-031、D-058），即使資料已自動更新。以下出自 GitHub 官方文件原始碼 commit 4810584（L-A04 於 2026-12-25 依 `add_repo` 允許途徑重讀確認；初讀經過見 [G-1](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8056447529)）：
 - 公開庫標準 runner 免費（[billing](https://github.com/github/docs/blob/4810584f/content/billing/concepts/product-billing/github-actions.md)）。
 - 排程只跑預設分支（目前 `main`）；公開庫 60 天無活動自動停用（[events](https://github.com/github/docs/blob/4810584f/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md)）。
@@ -93,6 +96,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - `GITHUB_TOKEN` 產生的事件原則上不觸發其他 workflow，有例外（[do-not-trigger](https://github.com/github/docs/blob/4810584f/data/reusables/actions/actions-do-not-trigger-workflows.md)）。
 
 ## 5. 未驗證
+- 雲端接線（只以虛構資料與本機假伺服器測試）：真實 GitHub API 的 ETag、409／422 與大檔上傳，Community Cloud 根層 secrets 轉環境變數，真實 OIDC 登入。
 - 部署：Snowflake 隱私聲明、喚醒耗時、手機實機表現、stlite 相容性。
-- 引擎：雲端實機時間與記憶體（含整次請求 30 秒預算是否足夠）、以真實歷史執行 S06／S07／S13、真實高緊度條件下回溯最壞時間。
-- 資料：第 4 節未確認項、真實開獎檔解析、真實下載成功路徑、`gaze.nta.gov.tw` 連線失敗原因、停開／延期之官方明示紀錄、113 年起獎級規則原文。
+- 引擎：雲端實機時間與記憶體（含整次請求 30 秒預算是否足夠）、真實高緊度條件下回溯最壞時間。
+- 資料：第 4 節未確認項、真實下載成功路徑、`gaze.nta.gov.tw` 連線失敗原因、停開／延期之官方明示紀錄、113 年起獎級規則原文。

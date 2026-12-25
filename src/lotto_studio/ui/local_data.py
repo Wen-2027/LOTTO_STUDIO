@@ -4,20 +4,24 @@ Local: ENV_VAR names a data directory (the --data-dir of scripts/data_cli.py);
 no default path is ever looked at. Even then nothing is read unless the server is
 bound to a loopback address (server.address), so other machines cannot see it.
 
-Bundle: BUNDLE_ENV_VAR names the directory of an encrypted bundle; it takes the
-place of the local directory, which is then never read. Nothing is opened unless
-owner_gate passes. KEY_ENV_VAR holds the key and FLOOR_ENV_VAR names the not_before
-file, the only thing ever written; decrypted data stays in memory.
+Bundle: an encrypted bundle takes the place of the local directory, which is then
+never read. It is in the directory BUNDLE_ENV_VAR names, or in the private GitHub
+repository REPO_ENV_VAR names (D-063; never both). Nothing is opened, and no request
+is made, unless owner_gate passes. KEY_ENV_VAR holds the key; decrypted data stays
+in memory. Directory: FLOOR_ENV_VAR names the not_before file, the only thing ever
+written. Repository: TOKEN_ENV_VAR holds a read-only token and MIN_TIME_ENV_VAR the
+fixed minimum time of a bundle; nothing is written.
 
-All checks are the data and domain modules' own. Nothing is cached, and every
-failure becomes "no data" plus a reason. The reason never contains a path, the key
-or file contents.
+All checks are the data and domain modules' own. Nothing read is cached here (the
+repository store keeps ciphertext for a while), and every failure becomes "no data"
+plus a reason. The reason never contains a path, the key, the token, the repository
+name or file contents.
 """
 from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -30,6 +34,9 @@ ENV_VAR = "LOTTO_STUDIO_DATA_DIR"
 BUNDLE_ENV_VAR = "LOTTO_STUDIO_BUNDLE_DIR"
 KEY_ENV_VAR = "LOTTO_BUNDLE_KEY"  # the name scripts/data_cli.py publish uses
 FLOOR_ENV_VAR = "LOTTO_STUDIO_BUNDLE_FLOOR"
+REPO_ENV_VAR = "LOTTO_STUDIO_BUNDLE_REPO"  # "owner/name"
+TOKEN_ENV_VAR = "LOTTO_STUDIO_BUNDLE_REPO_TOKEN"
+MIN_TIME_ENV_VAR = "LOTTO_STUDIO_BUNDLE_MIN_TIME"  # YYYY-MM-DDTHH:MM:SSZ
 # by exception class name of data.bundle and data.reader
 REFUSALS = {
     "BadKey": "未設定資料包金鑰，或金鑰格式不符。",
@@ -39,6 +46,20 @@ REFUSALS = {
     "StaleBundle": "資料包早於已接受的版本，拒絕載入。",
     "FutureBundle": "資料包建立時間超前目前時間，拒絕載入。",
 }
+# the private repository says more about some of these, and has refusals of its own
+REPO_REFUSALS = {
+    "BadRepoName": "資料庫名稱設定格式不符（應為「擁有者/名稱」），不載入。",
+    "BadCredential": "未設定資料庫讀取權杖，或格式不符。",
+    "BadMinTime": (f"未設定資料包最低時間（{MIN_TIME_ENV_VAR}），"
+                   "或格式不是 YYYY-MM-DDTHH:MM:SSZ，不載入。"),
+    "NoBundle": "找不到資料包（尚未發布，或權杖無權讀取該資料庫）。",
+    "StaleBundle": "資料包早於固定最低時間或本次執行已接受的版本，拒絕載入。",
+    "StoreRefused": "資料庫拒絕讀取權杖（錯誤、過期、已撤銷或權限不足），不載入。",
+    "StoreBusy": "資料庫要求暫緩請求，請稍後再試。",
+    "StoreRedirected": "資料庫回應要求轉址，基於安全不跟隨，不載入。",
+    "StoreUnavailable": "無法連線資料庫或其服務異常，請稍後再試。",
+}
+BOTH_SOURCES = f"{BUNDLE_ENV_VAR} 與 {REPO_ENV_VAR} 不可同時設定，不載入。"
 FLOOR_IN_STORE = "時間下限檔不可放在資料包目錄內，拒絕載入。"
 LOOPBACK = ("localhost", "127.0.0.1", "::1")
 NOT_LOOPBACK = ("只在伺服器限定本機位址時載入（server.address 須為 localhost、127.0.0.1 或 ::1）。"
@@ -86,6 +107,8 @@ class Health:
     manifest_skipped: bool = False  # manifest.jsonl or some records of it could not be used
     calendar_version: str = ""
     notes: tuple[str, ...] = ()
+    packed_at: str = ""           # bundle only: when it was made (UTC) ...
+    packed_by: str = ""           # ... and by which commit
     problem: str = ""
 
 
@@ -109,15 +132,23 @@ class _Unusable(Exception):
     """Message is shown to the user."""
 
 
+def _setting(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
 def remote() -> bool:
     """True when the data comes from an encrypted bundle, behind the owner gate."""
-    return bool(os.environ.get(BUNDLE_ENV_VAR, "").strip())
+    return bool(_setting(BUNDLE_ENV_VAR) or _setting(REPO_ENV_VAR))
 
 
 def configured() -> str:
-    """The bundle or data directory named by the user, or "" when both features are off."""
-    return (os.environ.get(BUNDLE_ENV_VAR, "").strip()
-            or os.environ.get(ENV_VAR, "").strip())
+    """The bundle or data source named by the user, or "" when both features are off."""
+    return _setting(BUNDLE_ENV_VAR) or _setting(REPO_ENV_VAR) or _setting(ENV_VAR)
+
+
+def minimum_time() -> str:
+    """The fixed minimum time when the bundle comes from the private repository, else ""."""
+    return _setting(MIN_TIME_ENV_VAR) if _setting(REPO_ENV_VAR) else ""
 
 
 def label() -> str:
@@ -145,9 +176,10 @@ def current_health(game: str) -> Health | None:
     if not root:
         return None
     if remote():
-        result, problem = _from_bundle(lambda opened: _read_health(
+        result, problem = _from_bundle(lambda opened: replace(_read_health(
             opened.members[_member(game)],
-            lambda: (opened.sources, opened.sources_skipped), game))
+            lambda: (opened.sources, opened.sources_skipped), game),
+            packed_at=opened.created_at, packed_by=opened.code_sha))
         return Health(problem=problem) if result is None else result
     if st.get_option("server.address") not in LOOPBACK:
         return Health(problem=NOT_LOOPBACK)
@@ -184,18 +216,26 @@ def _from_bundle(read: Callable[[Any], Any]) -> tuple[Any, str]:
 
 
 def _open_bundle() -> Any:
-    from ..data import blobstore, bundle, reader
+    from ..data import blobstore, bundle, githubstore, reader
 
-    root = Path(os.environ[BUNDLE_ENV_VAR].strip()).expanduser()
-    floor_path = Path(os.environ.get(FLOOR_ENV_VAR, "").strip()).expanduser()
-    if floor_path.resolve().is_relative_to(root.resolve()):
-        raise _Unusable(FLOOR_IN_STORE)  # restoring the store would roll back both
-    store = blobstore.DirectoryStore(root)
-    floor = reader.FloorFile(floor_path)
+    directory, repo = _setting(BUNDLE_ENV_VAR), _setting(REPO_ENV_VAR)
+    if directory and repo:
+        raise _Unusable(BOTH_SOURCES)
     try:
+        if repo:  # both settings are checked before anything goes online
+            floor = reader.MemoryFloor(_setting(MIN_TIME_ENV_VAR))
+            store = githubstore.GitHubReader(repo, os.environ.get(TOKEN_ENV_VAR, ""))
+        else:
+            root = Path(directory).expanduser()
+            floor_path = Path(_setting(FLOOR_ENV_VAR)).expanduser()
+            if floor_path.resolve().is_relative_to(root.resolve()):
+                raise _Unusable(FLOOR_IN_STORE)  # restoring the store would roll back both
+            store = blobstore.DirectoryStore(root)
+            floor = reader.FloorFile(floor_path)
         return reader.open_bundle(store, os.environ.get(KEY_ENV_VAR, ""), floor)
     except bundle.BundleError as exc:
-        raise _Unusable(REFUSALS.get(type(exc).__name__, "資料包格式不符，拒絕載入。")) from None
+        texts = REFUSALS | REPO_REFUSALS if repo else REFUSALS
+        raise _Unusable(texts.get(type(exc).__name__, "資料包格式不符，拒絕載入。")) from None
 
 
 def _forget() -> None:

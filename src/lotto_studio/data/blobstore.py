@@ -1,5 +1,5 @@
-"""Where one encrypted bundle is kept (T-75). No storage provider has been chosen,
-so only a local directory is implemented; nothing here opens a connection."""
+"""Where one encrypted bundle is kept (T-75): the base class and a local directory.
+Nothing here opens a connection; githubstore.py holds the remote stores (D-063)."""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

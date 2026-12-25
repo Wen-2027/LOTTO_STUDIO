@@ -11,12 +11,16 @@ reaches into this module's private names on purpose.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .bundle import MAX_MEMBER, MEMBERS, BundleError, pack, parse_key
 from .draws import load_canonical
 from .provenance import INDEX_SOURCE, read_facts
+from .store import write_atomic
 
 if TYPE_CHECKING:  # blobstore imports this module
     from .blobstore import BlobStore
@@ -65,18 +69,37 @@ def _checked(data_dir: Path, name: str) -> tuple[bytes, set[str]]:
     return content, used
 
 
-def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str) -> dict[str, int]:
+def _last_sent(state: Path) -> object:
+    """The mark of the last successful call; None if the file holds nothing usable."""
+    try:
+        return json.loads(state.read_text("utf-8")).get("sent")
+    except (OSError, ValueError, RecursionError, AttributeError):
+        return None
+
+
+def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str,
+            state: Path | None = None, target: str = "") -> dict[str, int]:
     """Check every row of both files, then encrypt exactly the checked bytes and store.
 
     For attribution, the facts of manifest.jsonl (URL, SHA-256, time) go along for
     the sources of the rows sent and for the link list; other records stay here.
+
+    With a ``state`` file, nothing is sent if the rows, key, code and ``target`` are
+    those of the last successful call. Encryption is random, so the plaintext files
+    are compared, by a keyed hash.
     """
     checked = {name: _checked(data_dir, name) for name in MEMBERS}
     members = {name: content for name, (content, _) in checked.items()}
+    key = parse_key(key_text)
+    mark = hmac.new(key, json.dumps([code_sha, target, *(
+        hashlib.sha256(members[n]).hexdigest() for n in MEMBERS)]).encode(), "sha256").hexdigest()
+    if state is not None and _last_sent(state) == mark:
+        return {"unchanged": 1}
     wanted = {INDEX_SOURCE}.union(*(used for _, used in checked.values()))
     facts, skipped = read_facts(data_dir)
     sources = tuple(fact for fact in facts if fact.source_id in wanted)
-    blob = pack(members, code_sha, parse_key(key_text), sources=sources,
-                sources_skipped=skipped)
+    blob = pack(members, code_sha, key, sources=sources, sources_skipped=skipped)
     store.put(ClearedBundle(blob, _SEAL))
+    if state is not None:
+        write_atomic(state, json.dumps({"ok": True, "sent": mark}).encode())
     return {"bytes": len(blob), "members": len(members)}

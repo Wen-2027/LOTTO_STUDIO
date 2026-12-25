@@ -50,6 +50,10 @@ services:
       LOTTO_RETRY_MINUTES: "${LOTTO_RETRY_MINUTES:-60}"
       # 匯入版面已內建（src/lotto_studio/data/layout.py）；要覆寫才設：
       # LOTTO_IMPORT_PLAN: /data/import-plan.json
+      # 加密資料包發布（D-063；README「發布」）。REPO 留空＝不發布。值放在版本庫外的 .env。
+      LOTTO_STUDIO_BUNDLE_REPO: ${LOTTO_STUDIO_BUNDLE_REPO:-}
+      LOTTO_STUDIO_BUNDLE_WRITE_TOKEN: ${LOTTO_STUDIO_BUNDLE_WRITE_TOKEN:-}
+      LOTTO_BUNDLE_KEY: ${LOTTO_BUNDLE_KEY:-}
     volumes:
       - "${LOTTO_ROOT:?}/code:/app:ro"
       - "${LOTTO_ROOT:?}/data:/data"

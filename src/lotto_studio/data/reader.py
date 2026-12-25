@@ -1,8 +1,10 @@
-"""Open the stored bundle against a persisted ``not_before`` floor (T-81).
+"""Open the stored bundle against a ``not_before`` floor (T-81).
 
-The floor is the newest ``created_at`` accepted so far. It must exist already (its
-owner writes a first UTC time into it): a missing or unreadable floor refuses, so
-deleting it cannot silently allow an old bundle. Nothing else is written here;
+The floor is the newest ``created_at`` accepted so far. FloorFile keeps it in a file,
+which must exist already (its owner writes a first UTC time into it): a missing or
+unreadable floor refuses, so deleting it cannot silently allow an old bundle.
+MemoryFloor is for a deployment whose disk does not last (D-063): a fixed minimum
+time from its settings, raised in the process only. Nothing else is written here;
 the decrypted members stay in memory.
 """
 from __future__ import annotations
@@ -23,6 +25,10 @@ class NoFloor(BundleError):
 
 class NoBundle(BundleError):
     """The store holds no bundle."""
+
+
+class BadMinTime(NoFloor):
+    """The fixed minimum time is missing or badly formed."""
 
 
 class FloorFile:
@@ -49,7 +55,29 @@ class FloorFile:
                     raise NoFloor("the not_before floor cannot be saved") from None
 
 
-def open_bundle(store: BlobStore, key_text: str, floor: FloorFile,
+class MemoryFloor:
+    """The later of a fixed minimum time and the newest bundle this process accepted.
+    A restart forgets the latter: only the minimum then keeps an old bundle out."""
+
+    newest = ""  # one for all sessions of the process; only moves forward
+
+    def __init__(self, minimum: str) -> None:
+        try:
+            parse_time(minimum, "not_before")
+        except ValueError:
+            raise BadMinTime("no usable minimum time") from None
+        self.minimum = minimum
+
+    def read(self) -> str:
+        with _FLOOR_LOCK:
+            return max(self.minimum, MemoryFloor.newest)
+
+    def advance(self, created_at: str) -> None:
+        with _FLOOR_LOCK:
+            MemoryFloor.newest = max(MemoryFloor.newest, created_at)
+
+
+def open_bundle(store: BlobStore, key_text: str, floor: FloorFile | MemoryFloor,
                 now: str | None = None) -> Bundle:
     """An accepted bundle, its time already saved as the floor, or BundleError."""
     key = parse_key(key_text)
