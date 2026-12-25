@@ -277,7 +277,7 @@ class ComposeTest(unittest.TestCase):
     def test_isolation_and_pins(self) -> None:
         text = (ROOT / "deploy" / "nas" / "compose.yml").read_text("utf-8")
         for forbidden in ("ports:", "expose:", "network_mode", "privileged", "docker.sock",
-                          "STOCK"):
+                          "STOCK", "cpus", "\nname:"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, text)
         mounts = [line.strip()[2:].strip('"') for line in text.splitlines()
@@ -287,6 +287,7 @@ class ComposeTest(unittest.TestCase):
         # Dependencies come from requirements.txt, hash-checked; no second pin list here.
         self.assertIn("--require-hashes -r /tmp/req.txt", text)
         self.assertNotIn("==", text)
+        self.assertRegex(text, r"image: python:3\.12-alpine@sha256:[0-9a-f]{64}\n")
 
     def test_data_packages_are_closed_under_dependencies(self) -> None:
         for name in nas_run.DATA_PACKAGES:

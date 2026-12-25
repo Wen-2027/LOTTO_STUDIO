@@ -17,6 +17,9 @@ from .bundle import Bundle, BundleError, parse_key, parse_time, unpack
 from .store import write_atomic
 
 _FLOOR_LOCK = threading.Lock()  # Streamlit sessions are threads of one process
+# No real bundle is older. An earlier minimum is a mistake, such as the year 0115 of
+# Windows' ROC calendar, that would let every old bundle in.
+EARLIEST_MINIMUM = "2026-12-01T00:00:00Z"
 
 
 class NoFloor(BundleError):
@@ -66,6 +69,8 @@ class MemoryFloor:
             parse_time(minimum, "not_before")
         except ValueError:
             raise BadMinTime("no usable minimum time") from None
+        if minimum < EARLIEST_MINIMUM:
+            raise BadMinTime("the minimum time is before any bundle could exist")
         self.minimum = minimum
 
     def read(self) -> str:

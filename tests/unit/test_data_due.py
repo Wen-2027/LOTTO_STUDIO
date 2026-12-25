@@ -248,6 +248,159 @@ class RetryAfterTest(unittest.TestCase):
         self.assertEqual((code, sleeps, len(site.calls)), (2, [], 2))  # index, robots
 
 
+class YearIndexTest(unittest.TestCase):
+    """The shape is the agency's real answer (T-72); links and years are abstract."""
+
+    def answer(self, year: object = 1000, url: str = f"{BASE}3000.zip") -> dict:
+        return {"sYear": year, "fName": "x", "dUrl": url, "pOrgNo": "x", "gameType": "a bank  "}
+
+    def test_link_of_the_asked_year(self) -> None:
+        def parse(*records: object) -> str | None:
+            return index.parse_year_link(json.dumps(records).encode(), 1000)
+
+        self.assertEqual(parse(self.answer()), f"{BASE}3000.zip")
+        self.assertEqual(parse(self.answer("1000"), self.answer(999, "x")), f"{BASE}3000.zip")
+        self.assertIsNone(parse())
+        self.assertIsNone(parse(self.answer(999)))
+        for bad in (self.answer(url="https://example.org/3000.zip"), self.answer(url="")):
+            with self.assertRaises(fetch.AccessDenied):
+                parse(bad)
+        for raw in (b"<html>", b"{}", b"[1]", b"\xff"):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                index.parse_year_link(raw, 1000)
+        with self.assertRaisesRegex(ValueError, "2 different"):
+            parse(self.answer(), self.answer(url=f"{BASE}2999.zip"))
+
+
+class NewYearTest(unittest.TestCase):
+    """The platform lists 998 and 999 only; the clock is in January of year 1000."""
+
+    URL = fetch.YEAR_INDEX_URL.format(year=1000)
+
+    def run_at(self, data: Path, site: Site, day: str = "2911-01-05", *extra: str) -> dict:
+        with mock.patch.object(update, "_now", lambda: at(day)):
+            code, out, err = run_update(data, site, *extra)
+        self.assertEqual(code, 0, err)
+        return json.loads(out)
+
+    def site(self, answer: bytes | Exception, robots: Exception | None = None) -> Site:
+        site = Site({"998": official_zip("998", "2000-01-03"),
+                     "999": official_zip("999", "2000-01-10"),
+                     "000": official_zip("1000", "2000-01-17")})
+        plain = site.get
+
+        def get(url: str) -> bytes:
+            asked = {self.URL: answer, "https://gaze.nta.gov.tw/robots.txt": robots or b""}
+            if url not in asked:
+                return plain(url)
+            site.calls.append(url)
+            if isinstance(asked[url], Exception):
+                raise asked[url]
+            return asked[url]
+
+        site.get = get
+        return site
+
+    def test_the_agency_supplies_the_new_year(self) -> None:
+        answer = json.dumps([YearIndexTest().answer()]).encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            site = self.site(answer)
+            result = self.run_at(Path(tmp), site)
+            self.assertEqual(result["new_year"], "1000: listed")
+            self.assertEqual(site.zips(), ["3000.zip", "2999.zip", "2998.zip"])
+            self.assertEqual(result["import"]["failures"], [])
+            again = self.site(answer)
+            self.run_at(Path(tmp), again, "2911-06-01")
+            self.assertEqual(again.zips(), ["3000.zip"])
+
+    def test_without_an_answer_the_known_years_still_come_in(self) -> None:
+        refused = fetch.AccessDenied("HTTP 403")
+        refused.__cause__ = urllib.error.HTTPError(self.URL, 403, "x", {}, None)
+        reset = fetch.FetchError("reset")
+        for site, held in ((self.site(reset), False), (self.site(b"", robots=reset), False),
+                           (self.site(b"<html>"), False), (self.site(b"[]"), False),
+                           (self.site(refused), True), (self.site(b"", robots=refused), True)):
+            with self.subTest(calls=site.calls), tempfile.TemporaryDirectory() as tmp:
+                result = self.run_at(Path(tmp), site)
+                self.assertTrue(result["new_year"].startswith("1000: "))
+                self.assertEqual(site.zips(), ["2999.zip", "2998.zip"])
+                self.assertEqual((Path(tmp) / update.HOLD_FILE).exists(), held)
+
+    def test_a_refusal_is_kept_when_the_other_site_fails_too(self) -> None:
+        refused = fetch.AccessDenied("HTTP 403")
+        refused.__cause__ = urllib.error.HTTPError(self.URL, 403, "x", {}, None)
+        week = 7 * 86400.0
+        for wait, least in ((None, 3600.0), (60.0, 3600.0), (week, week)):
+            with self.subTest(wait=wait), tempfile.TemporaryDirectory() as tmp:
+                site = self.site(refused)
+                site.error, site.fail_on = fetch.FetchError("HTTP 503", 503, wait), "robots.txt"
+                with mock.patch.object(update, "_now", lambda: at("2911-01-05")):
+                    self.assertNotEqual(run_update(Path(tmp), site)[0], 0)
+                    again = self.site(refused)
+                    self.assertEqual(run_update(Path(tmp), again)[0], 2)
+                self.assertEqual(again.calls, [])  # neither site is asked again
+                until = json.loads((Path(tmp) / update.HOLD_FILE).read_text("utf-8"))["until"]
+                self.assertGreaterEqual(until - at("2911-01-05").timestamp(), least)
+
+    def test_probe_reports_the_agency_without_saving(self) -> None:
+        year = datetime.now(due.TAIPEI).year - 1911
+        good = json.dumps([YearIndexTest().answer(year)]).encode()
+        for answer, code, words in ((good, 0, f"OK, {year} listed"), (b"[]", 0, "not listed"),
+                                    (b"<html>", 1, "FAILED"), (fetch.AccessDenied("no"), 2, "DENIED")):
+            asked: list[str] = []
+
+            def get(url: str, answer: object = answer) -> bytes:
+                asked.append(url)
+                if "D423F" in url and isinstance(answer, Exception):
+                    raise answer
+                return answer if "D423F" in url else b""
+
+            with self.subTest(words=words), mock.patch.object(
+                    data_cli, "Fetcher", return_value=SimpleNamespace(get=get, min_interval=0.0)):
+                got = quiet("probe")
+                self.assertEqual(got[0], code)
+                self.assertIn(words, got[1])
+                self.assertEqual([u.rsplit("/", 1)[1][:10] for u in asked],
+                                 ["72921", "robots.txt", "D423F?syea"])
+
+    def test_robots_rules_of_the_agency_are_obeyed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            site = self.site(b"[]")
+            with mock.patch.object(update, "robots_rules", return_value=SimpleNamespace(
+                    crawl_delay=0.0, can_fetch=lambda url: False)):
+                result = self.run_at(Path(tmp), site)
+            self.assertIn("disallows", result["new_year"])
+            self.assertNotIn(self.URL, site.calls)
+
+    def test_asked_only_when_needed(self) -> None:
+        for day, extra in (("2910-12-31", ()), ("2911-01-05", ("--years", "999"))):
+            with self.subTest(day=day), tempfile.TemporaryDirectory() as tmp:
+                site = self.site(b"[]")
+                self.assertNotIn("new_year", self.run_at(Path(tmp), site, day, *extra))
+                self.assertFalse([u for u in site.calls if "gaze" in u])
+
+    def test_old_year_is_fetched_until_its_last_draw_is_in(self) -> None:
+        """Super Lotto has no official year end; its last weekday of 2026 is Thursday 31."""
+        def refetched(day: str, *stored: str) -> set[int]:
+            dates = [date.fromisoformat(d) for d in stored]
+            with mock.patch.object(update, "_now", lambda: at(day)), \
+                    mock.patch.object(update, "stored_dates", lambda data, game: dates), \
+                    tempfile.TemporaryDirectory() as tmp:
+                return update._unfinished_year(Path(tmp), 116)
+
+        ends = ("2026-12-29", "2026-12-31")
+        self.assertEqual(refetched("2027-01-02", "2026-12-28", "2026-12-29"), {115})
+        self.assertEqual(refetched("2027-01-02", *ends), set())
+        self.assertEqual(refetched("2027-03-01", "2026-12-28"), set())  # not for ever
+        with tempfile.TemporaryDirectory() as tmp:
+            self.run_at(Path(tmp), self.site(b"[]"), "2910-06-01")
+            for years, expected in (({998}, ["2999.zip", "2998.zip"]), (set(), ["2999.zip"])):
+                site = self.site(b"[]")
+                with mock.patch.object(update, "_unfinished_year", return_value=years):
+                    self.run_at(Path(tmp), site, "2910-06-01")
+                self.assertEqual(site.zips(), expected)
+
+
 class Reply(io.BytesIO):
     def __init__(self, body: bytes) -> None:
         super().__init__(body)

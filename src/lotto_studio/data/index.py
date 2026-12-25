@@ -51,6 +51,20 @@ def _from_json(raw: bytes) -> pd.DataFrame:
     return pd.DataFrame(records, dtype="string")
 
 
+def parse_year_link(raw: bytes, year: int) -> str | None:
+    """The authorised link of one ROC year in the agency's API answer; None if not listed."""
+    try:
+        records = json.loads(raw.decode("utf-8-sig"))
+    except ValueError as exc:  # JSON and Unicode errors
+        raise ValueError(f"year index is not readable JSON: {exc}") from exc
+    if not isinstance(records, list) or not all(isinstance(r, dict) for r in records):
+        raise ValueError("year index must be an array of objects")
+    links = {str(r.get("dUrl", "")).strip() for r in records if str(r.get("sYear")) == str(year)}
+    if len(links) > 1:
+        raise ValueError(f"year index lists {len(links)} different links for {year}")
+    return check_url(links.pop()) if links else None
+
+
 def _downloadable(url: str) -> bool:
     try:
         check_url(url)

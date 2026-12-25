@@ -129,6 +129,7 @@ def isolate(case: unittest.TestCase) -> tuple[FakeGitHub, list[float], list[floa
                   mock.patch.dict(githubstore._CACHE, clear=True),
                   mock.patch.dict(githubstore._HOLD, clear=True),
                   mock.patch.object(reader.MemoryFloor, "newest", ""),
+                  mock.patch.object(reader, "EARLIEST_MINIMUM", FLOOR),  # made-up old dates
                   mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1",
                                                "NO_PROXY": "127.0.0.1"})):
         patch.start()
@@ -496,6 +497,15 @@ class EndToEndTest(RepositoryBase):
         self.assertEqual(reader.MemoryFloor(FLOOR).read(), times[-1])
 
 
+class MinimumTimeTest(unittest.TestCase):
+    def test_a_minimum_before_any_bundle_is_refused(self) -> None:
+        for text in ("0115-12-25T00:00:00Z", "2026-11-30T23:59:59Z", "115-12-25T00:00:00Z"):
+            with self.subTest(text=text), self.assertRaises(reader.BadMinTime):
+                reader.MemoryFloor(text)
+        self.assertEqual(reader.MemoryFloor("2026-12-25T00:00:00Z").minimum,
+                         "2026-12-25T00:00:00Z")
+
+
 class PublishTest(RepositoryBase):
     def status(self) -> list[str]:
         output = io.StringIO()
@@ -567,6 +577,28 @@ class PublishTest(RepositoryBase):
                 self.cli()
             self.assertEqual(self.cli()[0], 0)
         self.assertEqual(self.puts(), 1)
+
+    def test_a_published_bundle_can_be_restored(self) -> None:
+        with ALLOWED:
+            self.assertEqual(self.cli()[0], 0)
+        path, target = self.server / "draws.lsbundle", self.server / "restored"
+        path.write_bytes(self.fake.file)
+        for key, code in ((base64.b64encode(bytes(32)).decode(), 1), (KEY_TEXT, 0)):
+            output = io.StringIO()
+            with mock.patch.dict(os.environ, {"LOTTO_BUNDLE_KEY": key}), \
+                    contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                self.assertEqual(data_cli.main(["unpack", "--bundle", str(path),
+                                                "--to", str(target)]), code)
+            self.assertNotIn(key, output.getvalue())
+            self.assertEqual(target.exists(), code == 0)
+        for name in bundle.MEMBERS:
+            self.assertEqual((target / name).read_bytes(), (self.root / name).read_bytes())
+        self.assertEqual(json.loads(output.getvalue())["rows"],
+                         {name: 60 for name in bundle.MEMBERS})
+        with mock.patch.dict(os.environ, {"LOTTO_BUNDLE_KEY": KEY_TEXT}), \
+                contextlib.redirect_stderr(io.StringIO()):  # never over an existing folder
+            self.assertNotEqual(data_cli.main(["unpack", "--bundle", str(path),
+                                               "--to", str(target)]), 0)
 
     def test_another_target_is_not_unchanged(self) -> None:
         state = self.server / "state.json"

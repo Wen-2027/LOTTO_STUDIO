@@ -23,6 +23,9 @@
                              to the private repository LOTTO_STUDIO_BUNDLE_REPO
                              (token in LOTTO_STUDIO_BUNDLE_WRITE_TOKEN) and skips
                              unchanged data unless --force
+  unpack --bundle FILE --to NEW_DIR
+                             decrypt a bundle (key in LOTTO_BUNDLE_KEY) and restore its
+                             observations: recovery and drills
   verify --snapshot DIR [--expect SUMS_SHA256]
   restore --snapshot DIR [--to NEW_DIR]
                              without --to: drill in a temporary directory
@@ -80,15 +83,22 @@ def check_data_dir(path: Path, root: Path = ROOT) -> Path:
 
 
 def probe() -> int:
-    """One request per endpoint, no retries."""
+    """One request per endpoint (robots.txt first at the agency), no retries."""
+    from lotto_studio.data.due import TAIPEI
+    from lotto_studio.data.update import ask_agency
+
     fetcher, code = Fetcher(attempts=1), 0
-    for name, url in (("metadata", METADATA_URL), ("index", INDEX_URL)):
+    year = datetime.now(TAIPEI).year - 1911
+    for name, ask in (
+            ("metadata", lambda: f"{len(fetcher.get(METADATA_URL))} bytes"),
+            ("agency year index", lambda: f"{year} " + (
+                "listed" if ask_agency(fetcher, year)[0] else "not listed"))):
         try:
-            print(f"{name}: OK, {len(fetcher.get(url))} bytes")
+            print(f"{name}: OK, {ask()}")
         except AccessDenied as exc:
             print(f"{name}: DENIED, {exc}")
             code = 2
-        except FetchError as exc:
+        except (FetchError, ValueError) as exc:
             print(f"{name}: FAILED, {exc}")
             code = code or 1
     return code
@@ -313,6 +323,31 @@ def publish_cmd(args: argparse.Namespace) -> int:
     return 0
 
 
+def unpack_cmd(args: argparse.Namespace) -> int:
+    from lotto_studio.data.bundle import MAX_BUNDLE, BundleError, parse_key, unpack
+    from lotto_studio.data.draws import load_canonical
+
+    target = check_data_dir(args.to)
+    if target.exists():
+        raise ValueError("--to must not exist yet; nothing is overwritten")
+    try:
+        with args.bundle.open("rb") as handle:
+            blob = handle.read(MAX_BUNDLE + 1)
+        # any age is wanted here; the date is printed for the reader to judge
+        opened = unpack(blob, parse_key(os.environ.get("LOTTO_BUNDLE_KEY", "")),
+                        "0001-01-01T00:00:00Z")
+        rows = {name: len(load_canonical(content)) for name, content in opened.members.items()}
+    except BundleError as exc:
+        print(f"FAILED: unpack: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    for name, content in opened.members.items():
+        (target / name).parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(target / name, content)
+    print(json.dumps({"created_at": opened.created_at, "code_sha": opened.code_sha,
+                      "rows": rows}))
+    return 0
+
+
 def _verdict(errors: list[str]) -> int:
     for error in errors:
         print(error, file=sys.stderr)
@@ -401,6 +436,9 @@ def main(argv: list[str] | None = None) -> int:
     where.add_argument("--github", action="store_true", help="the private repository")
     pub.add_argument("--force", action="store_true", help="send even if the data is unchanged")
     pub.add_argument("--code-ref", default=os.environ.get("LOTTO_CODE_SHA", ""))
+    unp = sub.add_parser("unpack")
+    unp.add_argument("--bundle", type=Path, required=True)
+    unp.add_argument("--to", type=Path, required=True)
     for name in ("verify", "restore"):
         check = sub.add_parser(name)
         check.add_argument("--snapshot", type=Path, required=True)
@@ -429,7 +467,7 @@ def main(argv: list[str] | None = None) -> int:
                     "verify": verify_cmd, "restore": restore_cmd, "accept": accept,
                     "recheck": recheck,
                     "due": due_cmd, "status": status_cmd,
-                    "publish": publish_cmd}
+                    "publish": publish_cmd, "unpack": unpack_cmd}
         if args.command not in WRITERS:
             return commands[args.command](args)
         return _locked(args, commands[args.command])

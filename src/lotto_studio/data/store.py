@@ -8,8 +8,6 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .quality import RIGHTS_NOTE, SOURCES
-
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -42,6 +40,8 @@ def recorded(root: Path, content: bytes, source_id: str, origin: str) -> bool:
 def save_raw(root: Path, content: bytes, source_id: str, origin: str,
              **details: object) -> Path:
     """Keep the untouched source bytes, named by hash, and append to the manifest."""
+    from .quality import RIGHTS_NOTE, SOURCES  # needs pandas; the lock and snapshots do not
+
     digest = hashlib.sha256(content).hexdigest()
     path = root / "raw" / f"{digest}.bin"
     if not path.exists():

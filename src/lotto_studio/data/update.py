@@ -15,9 +15,13 @@ A file that cannot be imported is recorded per year and game and the others go
 on. Such a year is listed in ``import_failures.json`` and is not fetched again
 just because its rows are missing (``years --refresh`` does that by hand).
 
+The platform's index is a snapshot. In a year it does not list yet, the agency's own API is
+asked for that year's link; whatever it answers, the known years are updated as usual.
+
 After an HTTP 401, 403 or 451 (or an unreadable Retry-After) nothing is requested until the
 next draw falls due; a readable Retry-After is waited out in full. Both are kept
-in ``request_hold.json``, so later runs and restarts wait too.
+in ``request_hold.json``, so later runs and restarts wait too. One exception: after a
+refusal by the agency the same run still reads the known years from their own site.
 """
 from __future__ import annotations
 
@@ -29,16 +33,18 @@ import urllib.error
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from . import draws, quality, routine
 from .archive import ArchiveError, read_members
-from .download import SOURCE_ID, download_years, read_recorded
-from .due import TAIPEI, due_at
+from .download import (
+    MAX_CRAWL_DELAY, SOURCE_ID, download_years, read_recorded, robots_rules)
+from .due import LOOKBACK_DAYS, TAIPEI, due_at, stored_dates
 from .fetch import (
-    PLATFORM_INDEX_URL, AccessDenied, FetchError, Fetcher, parse_retry_after)
-from .index import parse_index
+    PLATFORM_INDEX_URL, YEAR_INDEX_URL, AccessDenied, FetchError, Fetcher,
+    parse_retry_after)
+from .index import parse_index, parse_year_link
 from .layout import DATE_FORMAT, LAYOUT
 from .schedule import CALENDARS
 from .store import now_utc, recorded, save_raw, write_atomic
@@ -236,6 +242,10 @@ def _next_period(data_dir: Path, now: datetime) -> datetime:
     return now + timedelta(days=7)
 
 
+def _held_until(path: Path) -> float:
+    return float(json.loads(path.read_text("utf-8"))["until"])
+
+
 def _record_hold(data_dir: Path, exc: FetchError) -> None:
     cause = exc.__cause__
     refused = isinstance(cause, urllib.error.HTTPError) and cause.code in REFUSALS
@@ -247,8 +257,10 @@ def _record_hold(data_dir: Path, exc: FetchError) -> None:
         ends.append(_next_period(data_dir, now).timestamp())
     if wait is not None and wait < math.inf:
         ends.append(now.timestamp() + wait)
-    if ends:
-        write_atomic(data_dir / HOLD_FILE,
+    path = data_dir / HOLD_FILE
+    # Never shorten a wait another site asked for in the same run.
+    if ends and (not path.exists() or max(ends) > _held_until(path)):
+        write_atomic(path,
                      json.dumps({"until": max(ends), "after": str(exc)}).encode("utf-8"))
 
 
@@ -258,8 +270,7 @@ def _request_hold(data_dir: Path) -> Iterator[None]:
     path = data_dir / HOLD_FILE
     if path.exists():
         try:
-            until = float(json.loads(path.read_text("utf-8"))["until"])
-            end = datetime.fromtimestamp(until, timezone.utc)
+            end = datetime.fromtimestamp(_held_until(path), timezone.utc)
         except (ValueError, TypeError, KeyError, OverflowError) as exc:
             raise AccessDenied(
                 f"{HOLD_FILE} is unreadable; nothing requested until it is removed") from exc
@@ -271,6 +282,35 @@ def _request_hold(data_dir: Path) -> Iterator[None]:
     except FetchError as exc:
         _record_hold(data_dir, exc)
         raise
+
+
+def _unfinished_year(data_dir: Path, latest: int) -> set[int]:
+    """The year before ``latest`` while its last expected draw is recent but not stored.
+
+    ``years_with_gaps`` cannot see this where no official year end is known (P).
+    """
+    today = _now().astimezone(TAIPEI).date()
+    new_year = date(latest + 1911, 1, 1)
+    if not new_year <= today <= new_year + timedelta(days=LOOKBACK_DAYS):
+        return set()
+    changes = routine.load_exceptions(data_dir)
+    for game, calendar in CALENDARS.items():
+        last = next((day for day in (new_year - timedelta(n) for n in range(1, 32))
+                     if routine.expects_draw(game, calendar, day, changes[game])), None)
+        if last and last not in stored_dates(data_dir, game):
+            return {latest - 1}
+    return set()
+
+
+def ask_agency(fetcher: Fetcher, year: int) -> tuple[str | None, bytes]:
+    """The agency's link of a year (None if it lists none) and its raw answer."""
+    url = YEAR_INDEX_URL.format(year=year)
+    rules = robots_rules(fetcher, url)
+    if rules.crawl_delay > MAX_CRAWL_DELAY or not rules.can_fetch(url):
+        raise AccessDenied(f"robots.txt disallows {url} or asks for too long a delay")
+    fetcher.min_interval = max(fetcher.min_interval, rules.crawl_delay)
+    raw = fetcher.get(url)
+    return parse_year_link(raw, year), raw
 
 
 def run_update(
@@ -288,6 +328,16 @@ def run_update(
     available = {int(y): url for y, url in zip(rows["資料所屬年度"], rows["下載連結"])}
     if not available:
         raise ValueError("index offers no authorised link")
+    year, new_year, refusal = _now().astimezone(TAIPEI).year - 1911, "", None
+    if wanted is None and year > max(available):
+        try:
+            link, raw = ask_agency(fetcher, year)
+            save_raw(data_dir, raw, "data.gov.tw:72921:index", YEAR_INDEX_URL.format(year=year))
+            new_year = f"{year}: {'listed' if link else 'not listed yet'}"
+            available |= {year: link} if link else {}
+        except (FetchError, ValueError) as exc:
+            new_year = f"{year}: {type(exc).__name__}: {exc}"
+            refusal = exc if isinstance(exc, FetchError) else None
     wanted = sorted(wanted or available, reverse=True)  # newest first
     absent = [y for y in wanted if y not in available]
     if absent:
@@ -295,11 +345,17 @@ def run_update(
     latest = max(available)
     failed_file = data_dir / "import_failures.json"
     failed = _failed_years(failed_file)
-    refresh = {latest} | (years_with_gaps(data_dir, latest) - {int(y) for y in failed})
-    with _request_hold(data_dir):
-        items = download_years(fetcher, {str(y): available[y] for y in wanted}, data_dir,
-                               frozenset(str(y) for y in refresh))
-    summary: dict[str, object] = {
+    behind = years_with_gaps(data_dir, latest) | _unfinished_year(data_dir, latest)
+    refresh = {latest} | (behind - {int(y) for y in failed})
+    try:
+        with _request_hold(data_dir):
+            items = download_years(fetcher, {str(y): available[y] for y in wanted}, data_dir,
+                                   frozenset(str(y) for y in refresh))
+    finally:
+        if refusal:  # the other site was asked, with or without success: now wait
+            _record_hold(data_dir, refusal)
+    summary: dict[str, object] = {"new_year": new_year} if new_year else {}
+    summary |= {
         "years": {i["year"]: i["state"] for i in items},
         "sha256": {i["year"]: i["sha256"] for i in items},
     }

@@ -51,7 +51,7 @@ REPO_REFUSALS = {
     "BadRepoName": "資料庫名稱設定格式不符（應為「擁有者/名稱」），不載入。",
     "BadCredential": "未設定資料庫讀取權杖，或格式不符。",
     "BadMinTime": (f"未設定資料包最低時間（{MIN_TIME_ENV_VAR}），"
-                   "或格式不是 YYYY-MM-DDTHH:MM:SSZ，不載入。"),
+                   "格式不是 YYYY-MM-DDTHH:MM:SSZ，或早於 2026-12（年份須為西元），不載入。"),
     "NoBundle": "找不到資料包（尚未發布，或權杖無權讀取該資料庫）。",
     "StaleBundle": "資料包早於固定最低時間或本次執行已接受的版本，拒絕載入。",
     "StoreRefused": "資料庫拒絕讀取權杖（錯誤、過期、已撤銷或權限不足），不載入。",

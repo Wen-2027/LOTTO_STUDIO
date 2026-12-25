@@ -72,15 +72,15 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 依據：資料集頁、授權頁、台彩隱私權政策頁已實讀（2026-12-23）；72921 標示政府資料開放授權條款第1版、免費（[D-027](DECISION_LOG.md)）。[D-058](DECISION_LOG.md) 查證（2026-12-25，整體評等「部分」，[L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8055839858)，非法律意見）：
 - 適用條款第1版的資料無須另向機關取得書面授權；不以個別書面回函作為發布前置。
-- 資料集檔案只含年度下載連結清單，不含號碼。連結的 20 個年度 ZIP（民國 96～115）是否在條款內評等「部分」：支持者為國庫署 2026-05-25 回覆稱開獎資料「可供下載應用」、資料集作用即提供連結；反對者為檔案在發行機構網域、查無機關擁有權利或取得再授權的證據、條款未提外部連結、回覆未提授權。
+- 資料集檔案與國庫署 API（規格及 115 年實際回應由 Owner 於 2026-12-25 取得，[#63](https://github.com/Wen-2027/LOTTO_STUDIO/issues/63)）只含年度下載連結，不含號碼；API 的 `gameType` 實際為發行銀行名稱，不得用於遊戲分類。連結的 20 個年度 ZIP（民國 96～115）是否在條款內評等「部分」：支持者為國庫署 2026-05-25 回覆稱開獎資料「可供下載應用」、資料集作用即提供連結；反對者為檔案在發行機構網域、查無機關擁有權利或取得再授權的證據、條款未提外部連結、回覆未提授權。
 - 逐期事實（期別、日期、號碼）的私人利用，著作權面評等充分（推論）。公開顯示、公開庫保存、再散布無法確認，維持禁止；如要開放須另有書面依據並上呈（D2）。
 - 私人第三方雲端處理為有條件建議（條件見 SPEC 8.4）；L-A07 核證通過且 Owner 授權前不傳輸。
 - 國庫署另有回覆：[建議案 136623](https://data.gov.tw/suggests/136623)（指明可由 72921 下載）、[建議案 38702](https://data.gov.tw/suggests/38702)（開兌獎屬發行機構業務）。
-- 自動存取與授權分開認定：年度 ZIP 的程式私人下載依 D-031 有條件接受（先讀 `robots.txt`，拒絕或讀不到即停止，遵守 Crawl-delay）；台彩主站未表示許可，不自動讀取。開獎後 4 小時能否取得最新期**未驗**（CDN `robots.txt` 於工程環境持續 503，年度檔更新時效未知）。人工下載後 `import` 一律可用。2026-12-24 連 `gaze.nta.gov.tw` 失敗，原因未核實；台彩歷史頁曾回 403。一律不繞過。
+- 自動存取與授權分開認定：年度 ZIP 的程式私人下載依 D-031 有條件接受（先讀 `robots.txt`，拒絕或讀不到即停止，遵守 Crawl-delay）；台彩主站未表示許可，不自動讀取。開獎後 4 小時能否取得最新期**未驗**（CDN `robots.txt` 於工程環境持續 503，年度檔更新時效未知）。人工下載後 `import` 一律可用。工程環境連 `gaze.nta.gov.tw` 於 2026-12-24、25 皆被重置，原因未核實，Owner 的瀏覽器可取得；台彩歷史頁曾回 403。一律不繞過。
 - 取得途徑研究（D-027）：平台搜尋入口、API／M2M、資料集清單下載與其他合法端點；不新增付費服務。連結主機經 Owner 放行（[D-028](DECISION_LOG.md)），不等於網站許可自動讀取。
 - 資料筆數只見 [CHECKPOINT](CHECKPOINT.md)。
 
-匯入流程：索引解析與主機分類 → 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
+匯入流程：索引解析與主機分類（平台索引是快照；新年度尚未列入時，先讀 robots 再向國庫署 API `restful/D423F` 查該年度連結，查不到不影響既有年度）→ 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
 
 更新排程（D-035、D-049，SPEC 8.5；NAS 版已實作、未實機驗收）：資料取得、加密與發布由 NAS 負責（D-063）。下列 GitHub Actions 事實保留備查：`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/4810584f/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-25 重讀）。
 - 雲端啟用前置：①私人資料庫、權杖、金鑰、傳輸授權與第三方雲端處理權利 ②來源自動存取依據與更新及時性實測。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
@@ -99,4 +99,4 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - 雲端接線（只以虛構資料與本機假伺服器測試）：真實 GitHub API 的 ETag、409／422 與大檔上傳，Community Cloud 根層 secrets 轉環境變數，真實 OIDC 登入。
 - 部署：Snowflake 隱私聲明、喚醒耗時、手機實機表現、stlite 相容性。
 - 引擎：雲端實機時間與記憶體（含整次請求 30 秒預算是否足夠）、真實高緊度條件下回溯最壞時間。
-- 資料：第 4 節未確認項、真實下載成功路徑、`gaze.nta.gov.tw` 連線失敗原因、停開／延期之官方明示紀錄、113 年起獎級規則原文。
+- 資料：第 4 節未確認項、真實下載成功路徑、`gaze.nta.gov.tw` 於 NAS 能否連線（`data_cli.py probe`）、停開／延期之官方明示紀錄、113 年起獎級規則原文。
