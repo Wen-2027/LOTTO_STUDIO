@@ -49,6 +49,8 @@ from .layout import DATE_FORMAT, LAYOUT
 from .schedule import CALENDARS
 from .store import now_utc, recorded, save_raw, write_atomic
 
+# The agency answers slowly: its reply was not finished in 30 s from the NAS (2026-12-25).
+AGENCY_TIMEOUT = 90.0
 HOLD_FILE = "request_hold.json"
 REFUSALS = (401, 403, 451)  # the source says no: wait for the next period
 
@@ -304,12 +306,16 @@ def _unfinished_year(data_dir: Path, latest: int) -> set[int]:
 
 def ask_agency(fetcher: Fetcher, year: int) -> tuple[str | None, bytes]:
     """The agency's link of a year (None if it lists none) and its raw answer."""
-    url = YEAR_INDEX_URL.format(year=year)
-    rules = robots_rules(fetcher, url)
-    if rules.crawl_delay > MAX_CRAWL_DELAY or not rules.can_fetch(url):
-        raise AccessDenied(f"robots.txt disallows {url} or asks for too long a delay")
-    fetcher.min_interval = max(fetcher.min_interval, rules.crawl_delay)
-    raw = fetcher.get(url)
+    url, usual = YEAR_INDEX_URL.format(year=year), fetcher.timeout
+    fetcher.timeout = max(usual, AGENCY_TIMEOUT)
+    try:
+        rules = robots_rules(fetcher, url)
+        if rules.crawl_delay > MAX_CRAWL_DELAY or not rules.can_fetch(url):
+            raise AccessDenied(f"robots.txt disallows {url} or asks for too long a delay")
+        fetcher.min_interval = max(fetcher.min_interval, rules.crawl_delay)
+        raw = fetcher.get(url)
+    finally:
+        fetcher.timeout = usual
     return parse_year_link(raw, year), raw
 
 

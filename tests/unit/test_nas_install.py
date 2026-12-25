@@ -45,6 +45,7 @@ class FakeNas(install.Nas):
         self.others_rows = "id1\tUp 3 days\tother\nid2\tExited (0) 2 days ago\t\n"
         self.name_rows = ""
         self.port = None
+        self.leftovers: dict = {}  # state: container ids
 
     def run(self, command, ok=(0,), show=False, extra=None):
         self.calls.append(command)
@@ -66,6 +67,10 @@ class FakeNas(install.Nas):
         return "box1\n" if command[-3:] == ["ps", "-q", "updater"] else "1.28.5\n"
 
     def answer_docker(self, command, text):
+        if command[1] == "rm":
+            return ""
+        if "oneoff=True" in text:
+            return "\n".join(self.leftovers.get(command[-1].partition("=")[2], []))
         if command[1] == "info":
             return json.dumps({"ServerVersion": "20.10.3", "MemoryLimit": True})
         if command[1] == "inspect":
@@ -238,6 +243,21 @@ class InstallTest(Base):
         self.assertFalse([c for c in self.nas.calls if "setup" in c or "--to" in c])
         self.assertFalse(self.nas.previous.exists())
 
+    def test_leftovers_of_an_interrupted_run_are_removed(self) -> None:
+        self.nas.leftovers = {"created": ["left1"], "exited": ["left2", "left3"],
+                              "running": ["busy"]}
+        self.quiet(self.nas.install)
+        removed = [c for c in self.nas.calls if "rm" in c[:2]]
+        self.assertEqual(removed, [[DOCKER, "rm", box] for box in ("left1", "left2", "left3")])
+        asked = [c for c in self.nas.calls if "label=com.docker.compose.oneoff=True" in c]
+        self.assertEqual(len(asked), 3)
+        for call in asked:  # nobody else's, and never one of a service
+            self.assertEqual(call[1:5], ["ps", "-a", "-q", "--filter"])
+            self.assertIn(f"label=com.docker.compose.project={install.PROJECT}", call)
+        text = [" ".join(c) for c in self.nas.calls]
+        self.assertLess(text.index(f"{DOCKER} rm left3"),
+                        next(i for i, line in enumerate(text) if "-T setup" in line))
+
     def test_upgrade_and_rollback(self) -> None:
         self.quiet(self.nas.install)
         with self.nas.config.open("a", encoding="utf-8") as out:
@@ -400,6 +420,25 @@ class CommandTest(unittest.TestCase):
                 nas.run([sys.executable, "-c", code % 7])
         with self.assertRaises(install.Stop):
             nas.run(["/no/such/program"])
+
+    def test_compose_finds_docker_whatever_path_sudo_gives(self) -> None:
+        # Compose 1.28.5 `run` starts `docker` by name; sudo on DSM has no folder with it.
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("docker", "docker-compose"):
+                Path(tmp, name).write_text("#!/bin/sh\nexec docker-child\n", "utf-8")
+                Path(tmp, name).chmod(0o755)
+            Path(tmp, "docker-child").write_text("#!/bin/sh\necho found\n", "utf-8")
+            Path(tmp, "docker-child").chmod(0o755)
+            nas = install.Nas(Path("/abstract"), ROOT)
+            nas.docker, nas.compose_bin = str(Path(tmp, "docker")), str(Path(tmp, "docker-compose"))
+            for environ in ({"PATH": "/no/such/folder"}, {}):
+                with self.subTest(environ=environ), \
+                        mock.patch.dict(install.os.environ, environ, clear=True):
+                    self.assertEqual(nas.run([nas.compose_bin]).strip(), "found")
+            nas.docker = ""  # not found: the current folder must not be searched instead
+            with mock.patch.dict(install.os.environ, {"PATH": "/usr/bin"}, clear=True):
+                shown = nas.run([sys.executable, "-c", "import os; print(os.environ['PATH'])"])
+            self.assertEqual(shown.strip(), "/usr/bin")
 
     def test_unknown_command(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()):

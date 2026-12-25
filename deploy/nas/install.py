@@ -12,7 +12,7 @@ DIGEST is the audited code digest. It comes from the Owner's command, not from t
 folder, which the Owner's account (and whatever runs under it) can write to.
 Standard library only and Python 3.8 syntax: DSM runs it, not the container. It
 touches nothing outside the shared folder it lies in and no container but those of its
-own Compose project, deletes nothing, opens no port and changes no DSM setting.
+own Compose project, deletes no data, opens no port and changes no DSM setting.
 Every step can be repeated; the first failure stops the run.
 """
 from __future__ import annotations
@@ -100,6 +100,10 @@ class Nas:
             extra: dict[str, str] | None = None) -> str:
         # Compose prefers the caller's variables to the settings file: pass none of ours.
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("LOTTO_", "COMPOSE_"))}
+        # `docker-compose run` looks for `docker` itself, and sudo's PATH may lack its folder.
+        if self.docker:  # an empty entry would mean the current folder
+            clean["PATH"] = os.pathsep.join(
+                [os.path.dirname(self.docker), clean.get("PATH", os.defpath)])
         try:
             done = subprocess.run(command, stdin=subprocess.DEVNULL, timeout=TIMEOUT,
                                   env={**clean, **(extra or {})},
@@ -201,6 +205,14 @@ class Nas:
                           '{{.Label "com.docker.compose.project.working_dir"}}'])
         if any(not row.startswith(f"{self.root}/") for row in rows.splitlines()):
             raise Stop(f"已有不屬於本資料夾的容器使用名稱 {PROJECT}，不處理，請回報。")
+
+    def clear_leftovers(self) -> None:
+        """Remove throwaway containers an interrupted run of ours left; they hold no data."""
+        mine = [f"label=com.docker.compose.project={PROJECT}", "label=com.docker.compose.oneoff=True"]
+        for state in ("created", "exited", "dead"):
+            filters = [part for f in [*mine, f"status={state}"] for part in ("--filter", f)]
+            for box in self.run([self.docker, "ps", "-a", "-q", *filters]).split():
+                self.run([self.docker, "rm", box])  # no -f: a running one is refused
 
     # -- install -----------------------------------------------------------------
     def own(self, path: Path, owner: int, directory: int, file: int) -> None:
@@ -324,7 +336,7 @@ class Nas:
             ("前置檢查", self.check),
             ("記錄其他容器狀態", lambda: before.extend(self.others())),
             ("放置程式碼", lambda: self.place_code(note)),
-            ("寫入設定", lambda: self.write_settings(note)),
+            ("寫入設定", lambda: (self.write_settings(note), self.clear_leftovers())),
             ("下載映像", lambda: self.compose(env, "pull", "updater")),
             ("安裝並測試套件", lambda: self.install_packages(env)),
             ("還原驗收資料", lambda: self.restore_data(env, note)),

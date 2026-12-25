@@ -68,7 +68,7 @@ class Site:
         fail_on: str = "", years: tuple[str, ...] = ("998", "999"),
     ) -> None:
         self.files, self.error, self.fail_on, self.years = files, error, fail_on, years
-        self.min_interval = 0.0
+        self.min_interval, self.timeout = 0.0, 30.0
         self.calls: list[str] = []
 
     def get(self, url: str) -> bytes:
@@ -356,12 +356,29 @@ class NewYearTest(unittest.TestCase):
                 return answer if "D423F" in url else b""
 
             with self.subTest(words=words), mock.patch.object(
-                    data_cli, "Fetcher", return_value=SimpleNamespace(get=get, min_interval=0.0)):
+                    data_cli, "Fetcher", return_value=SimpleNamespace(
+                        get=get, min_interval=0.0, timeout=30.0)):
                 got = quiet("probe")
                 self.assertEqual(got[0], code)
                 self.assertIn(words, got[1])
                 self.assertEqual([u.rsplit("/", 1)[1][:10] for u in asked],
                                  ["72921", "robots.txt", "D423F?syea"])
+
+    def test_the_slow_agency_gets_more_time_and_only_the_agency(self) -> None:
+        waits = []
+
+        def opener(url: str, timeout: float):  # type: ignore[no-untyped-def]
+            waits.append((url.rsplit("/", 1)[1][:10], timeout))
+            if "D423F" in url:
+                raise TimeoutError("The read operation timed out")
+            raise urllib.error.HTTPError(url, 404, "none", {}, None)
+
+        fetcher = fetch.Fetcher(opener=opener, sleep=lambda s: None, attempts=2)
+        with self.assertRaisesRegex(fetch.FetchError, "at /ntaOpenApi/restful/D423F, last: Timeout"):
+            update.ask_agency(fetcher, 115)
+        self.assertEqual(waits, [("robots.txt", update.AGENCY_TIMEOUT)]
+                         + [("D423F?syea", update.AGENCY_TIMEOUT)] * 2)
+        self.assertEqual(fetcher.timeout, 30.0)
 
     def test_robots_rules_of_the_agency_are_obeyed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
