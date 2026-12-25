@@ -169,11 +169,13 @@ class RemoteTest(RemoteBase):
         app.run()
         self.assert_clean(app)
         self.assertEqual(len(app.session_state["last_result"][0]["history"]), 60)
-        app.session_state["backtest_result"] = app.session_state["pass_cache"] = {}
+        app.session_state["backtest_result"] = {}
+        app.session_state["pass_cache"] = {"{}": None, "{}0af": None}  # without, with data
         self.store.path.unlink()
         app.run()
-        for key in ("last_result", "backtest_result", "pass_cache"):
+        for key in ("last_result", "backtest_result"):
             self.assertNotIn(key, app.session_state)
+        self.assertEqual(list(app.session_state["pass_cache"]), ["{}"])
         self.assertIn("找不到資料包", self.warnings(app))
 
 

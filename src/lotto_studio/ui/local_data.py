@@ -204,7 +204,9 @@ def _forget() -> None:
     if last and "history" in last[0]:
         del st.session_state["last_result"]
     st.session_state.pop("backtest_result", None)
-    st.session_state.pop("pass_cache", None)
+    cache = st.session_state.get("pass_cache", {})
+    for key in [k for k in cache if not k.endswith("}")]:  # settings JSON + data hash
+        del cache[key]
 
 
 def _guarded(work: Callable[[], Any]) -> tuple[Any, str]:

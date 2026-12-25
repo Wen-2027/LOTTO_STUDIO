@@ -65,7 +65,9 @@ def render(game: str, conditions: Mapping[str, Any], previous: Mapping[str, Any]
            data: LocalData | None = None) -> None:
     payload = _payload(game, conditions, previous)
     key = json.dumps(payload, sort_keys=True)
-    if data is not None:  # the key holds the hash only, never the draws
+    # the key holds the hash only, never the draws; local_data._forget drops keys
+    # that do not end with the JSON's "}"
+    if data is not None:
         payload["history"] = list(data.history)
         key += data.history_hash
     cache: dict[str, PassCounts] = st.session_state.setdefault("pass_cache", {})
