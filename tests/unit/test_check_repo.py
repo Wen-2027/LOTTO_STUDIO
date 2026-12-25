@@ -218,7 +218,11 @@ class TaskRecordTest(unittest.TestCase):
                 ("REVIEW holds no lease", (("T-04", "REVIEW", "依賴：無。"),), {"leases": ("T-04",)}),
                 ("leased but not open", (ready,), {"leases": ("T-01",)}),
                 ("one task twice", (ready,), {"leases": ("T-04", "T-04")}),
-                ("typed task count", (ready,), {"extra": "目前 DONE 2、READY 1"}),
+                *(("typed task count", (ready,), {"extra": extra}) for extra in (
+                    "目前 DONE 2、READY 1", "完成率 99%", "完成率：約 99%", "已完成 79 項", "61 DONE",
+                    "7 項 `BLOCKED`", "### DONE 79", "| 甲 | DONE 79 |", "任務共 82 號")),
+                ("typed task count", (("T-04", "WAIT", "依賴：無。條件：甲，DONE 79。"),), {}),
+                ("BLOCKED without 方案", (("T-04", "BLOCKED", self.BLOCKED.replace("丙", "—")),), {}),
                 *((f"BLOCKED without {name}", (("T-04", "BLOCKED", self.BLOCKED.replace(cut, "")),), {})
                   for name, cut in (("原因", "原因：甲。"), ("解除", "解除：乙。"),
                                     ("方案", "丙"), ("下一步", "下一步：丁。")))):

@@ -89,7 +89,11 @@ BLOCKED_FIELDS: tuple[str, ...] = ("原因", "解除", "方案", "下一步")
 RETIRED = "併入或取消"
 STATS = "統計（自動產生）："
 LAST_TASK = re.compile(r"(?m)^任務編號：T-01～T-(\d{2,})")  # typed, so that no task can vanish
-TYPED_COUNT = re.compile(rf"(?:{'|'.join(STATES)})\s*[:：]?\s*\d+")
+# The usual ways to write a count by hand, anywhere in the file; not every wording.
+TYPED_COUNT = re.compile(
+    rf"(?:{'|'.join(STATES)})`?\s*[:：]?\s*\d+|(?<![\w-])\d+\s*[項個件]?\s*`?(?:{'|'.join(STATES)})"
+    r"|完成率\D{0,6}\d|(?:已完成|待審|待辦|阻塞|有效|任務)\s*[:：]?\s*(?:共\s*)?\d+\s*[項個件號]|共\s*\d+\s*號")
+NOTHING: frozenset[str] = frozenset({"", "—", "-", "－", "無", "待定", "未定", "TBD"})
 MAX_LEASES = 3
 MAX_BYTES = 200_000
 MAX_TOTAL_BYTES = 5_000_000
@@ -208,11 +212,13 @@ def check_tasks(text: str) -> tuple[list[str], str]:
 
     section = ""
     for line in FENCE.sub("", text).splitlines():
+        typed = None if line.startswith(STATS) else TYPED_COUNT.search(line)
+        if typed:
+            errors.append(f"typed task count: {typed[0]}")
         if line.startswith("#"):
             section = line
         elif not line.startswith("|"):
-            if not line.startswith(STATS) and TYPED_COUNT.search(line):
-                errors.append(f"typed task count: {TYPED_COUNT.search(line)[0]}")
+            continue
         elif "已完成" in section:
             row = cells(line)
             if len(row) == 2 and (row[0] == RETIRED or re.match(r"M\d", row[0])):
@@ -237,8 +243,9 @@ def check_tasks(text: str) -> tuple[list[str], str]:
                 errors.append(f"{task}: does not start with 依賴：T-…。 or 依賴：無。")
             depends[task] = TASK.findall(found[1]) if found else []
             if row[6] == "BLOCKED":
-                errors += [f"{task}: BLOCKED without {name}" for name in BLOCKED_FIELDS
-                           if not re.search(rf"{name}：[^\s。；|]", row[7])]
+                said = {name: re.search(rf"{name}：([^。；]*)", row[7]) for name in BLOCKED_FIELDS}
+                errors += [f"{task}: BLOCKED without {name}" for name, words in said.items()
+                           if not words or words[1].strip() in NOTHING]
             if row[6] == "WAIT" and "條件：" in row[7]:
                 conditional.add(task)
 
