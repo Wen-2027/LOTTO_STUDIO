@@ -4,7 +4,8 @@ Layout: MAGIC, version byte, 12-byte nonce, AES-256-GCM ciphertext with tag; the
 magic and version are authenticated too. Plaintext: 4-byte big-endian manifest
 length, JSON manifest, then the member bytes in manifest order (no compression).
 Parsing is strict: size limits, a fixed member list, per-member SHA-256. The
-manifest also carries the source facts of provenance.py (version 2).
+manifest also carries the source facts of provenance.py and the outcome of the last
+update from runs.py (version 3).
 
 Packing grants no right to send anything: publish.py decides that. unpack() needs
 ``not_before``, the newest ``created_at`` the reader has accepted (reader.py keeps
@@ -18,16 +19,17 @@ import json
 import os
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timedelta
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from . import runs
 from .provenance import SourceFact, is_valid
 from .store import now_utc
 
-HEADER = b"LSBUNDLE\x02"  # magic + format version 2
+HEADER = b"LSBUNDLE\x03"  # magic + format version 3
 MEMBERS = ("observations/draws_L.csv", "observations/draws_P.csv")
 MAX_MEMBER = 4 * 1024 * 1024
 MAX_MANIFEST = 1024 * 1024
@@ -65,6 +67,7 @@ class Bundle:
     members: dict[str, bytes]
     sources: tuple[SourceFact, ...] = ()
     sources_skipped: bool = False  # some manifest records could not be used
+    run: runs.RunState = field(default_factory=runs.RunState)
 
 
 def parse_key(text: str) -> bytes:
@@ -108,7 +111,7 @@ def _check_sources(sources: Sequence[SourceFact], skipped: object) -> None:
 
 def pack(members: Mapping[str, bytes], code_sha: str, key: bytes,
          created_at: str | None = None, sources: Sequence[SourceFact] = (),
-         sources_skipped: bool = False) -> bytes:
+         sources_skipped: bool = False, run: runs.RunState | None = None) -> bytes:
     _check_key(key)
     created_at = created_at or now_utc()
     _check_stamp(created_at, code_sha)
@@ -122,6 +125,7 @@ def pack(members: Mapping[str, bytes], code_sha: str, key: bytes,
         "members": [{"name": n, "size": len(members[n]),
                      "sha256": hashlib.sha256(members[n]).hexdigest()} for n in MEMBERS],
         "sources": [asdict(s) for s in sources], "sources_skipped": sources_skipped,
+        "run": runs.to_json(run or runs.RunState()),
     }, separators=(",", ":")).encode()
     if len(manifest) > MAX_MANIFEST:
         raise BundleError("manifest too large")
@@ -169,7 +173,7 @@ def unpack(blob: bytes, key: bytes, not_before: str, now: str | None = None) -> 
     except (ValueError, RecursionError):
         raise BundleError("manifest is not valid JSON") from None
     if not isinstance(manifest, dict) or set(manifest) != {
-            "created_at", "code_sha", "members", "sources", "sources_skipped"}:
+            "created_at", "code_sha", "members", "sources", "sources_skipped", "run"}:
         raise BundleError("unexpected manifest fields")
     created = _check_stamp(manifest["created_at"], manifest["code_sha"])
     if created > latest:
@@ -182,6 +186,10 @@ def unpack(blob: bytes, key: bytes, not_before: str, now: str | None = None) -> 
         raise BundleError("bad source records")
     sources = tuple(SourceFact(**r) for r in records)
     _check_sources(sources, manifest["sources_skipped"])
+    try:
+        run = runs.from_json(manifest["run"])
+    except ValueError:
+        raise BundleError("bad run record") from None
     entries = manifest["members"]
     if not (isinstance(entries, list) and len(entries) == len(MEMBERS) and all(
             isinstance(e, dict) and set(e) == {"name", "size", "sha256"} for e in entries)):
@@ -202,4 +210,4 @@ def unpack(blob: bytes, key: bytes, not_before: str, now: str | None = None) -> 
     if offset != len(plain):
         raise BundleError("unexpected data after the last member")
     return Bundle(manifest["created_at"], manifest["code_sha"], members, sources,
-                  manifest["sources_skipped"])
+                  manifest["sources_skipped"], run)

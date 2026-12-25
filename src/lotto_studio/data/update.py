@@ -40,7 +40,7 @@ from . import draws, quality, routine
 from .archive import ArchiveError, read_members
 from .download import (
     MAX_CRAWL_DELAY, SOURCE_ID, download_years, read_recorded, robots_rules)
-from .due import LOOKBACK_DAYS, TAIPEI, due_at, stored_dates
+from .due import LOOKBACK_DAYS, TAIPEI, next_due, stored_dates
 from .fetch import (
     PLATFORM_INDEX_URL, YEAR_INDEX_URL, AccessDenied, FetchError, Fetcher,
     parse_retry_after)
@@ -233,15 +233,8 @@ def _next_period(data_dir: Path, now: datetime) -> datetime:
         changes = routine.load_exceptions(data_dir)
     except ValueError:  # a bad hand entry must not lose the hold
         changes = {}
-    today = now.astimezone(TAIPEI).date()
-    for day in (today + timedelta(n) for n in range(-2, 60)):
-        moment = due_at(day, draw_time, delay)
-        if moment > now and any(
-                routine.expects_draw(game, calendar, day,
-                                     changes.get(game, routine.Exceptions()))
-                for game, calendar in CALENDARS.items()):
-            return moment
-    return now + timedelta(days=7)
+    return (next_due(now, changes, draw_time=draw_time, delay_hours=delay)
+            or now + timedelta(days=7))
 
 
 def _held_until(path: Path) -> float:

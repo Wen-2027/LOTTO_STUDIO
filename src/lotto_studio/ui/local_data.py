@@ -19,9 +19,12 @@ name or file contents.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
@@ -58,6 +61,7 @@ REPO_REFUSALS = {
     "StoreBusy": "資料庫要求暫緩請求，請稍後再試。",
     "StoreRedirected": "資料庫回應要求轉址，基於安全不跟隨，不載入。",
     "StoreUnavailable": "無法連線資料庫或其服務異常，請稍後再試。",
+    "StoreAnsweredNo": "資料庫回應異常，不載入。",
 }
 BOTH_SOURCES = f"{BUNDLE_ENV_VAR} 與 {REPO_ENV_VAR} 不可同時設定，不載入。"
 FLOOR_IN_STORE = "時間下限檔不可放在資料包目錄內，拒絕載入。"
@@ -107,6 +111,18 @@ class Health:
     manifest_skipped: bool = False  # manifest.jsonl or some records of it could not be used
     calendar_version: str = ""
     notes: tuple[str, ...] = ()
+    latest_draw: dict[str, Any] = field(default_factory=dict)  # newest one outside quarantine
+    stored_at: str = ""           # when the file with that draw was fetched (UTC)
+    digest: str = ""              # SHA-256 of the observation file; `status` prints the same
+    attempt_at: str = ""          # last automatic update (UTC), "" if none was logged ...
+    attempt: str = ""             # ... how it ended (data.runs.WORDS) ...
+    download_at: str = ""         # ... the last one whose files arrived ...
+    success_at: str = ""          # ... and the last one where they also all passed
+    overdue: tuple[str, ...] = ()  # draw dates that are due and not stored
+    late: bool = False            # one of them has been due for more than a day
+    run_missing: bool = False     # the last daily update left no record here
+    next_update: str = ""         # UTC
+    unconfirmed: int = 0          # minutes the kept bundle has gone without confirmation
     packed_at: str = ""           # bundle only: when it was made (UTC) ...
     packed_by: str = ""           # ... and by which commit
     problem: str = ""
@@ -163,8 +179,11 @@ def current(game: str) -> LocalData | None:
         return None
     if remote():
         result, problem = _from_bundle(
-            lambda opened: _read(opened.members[_member(game)], game))
-        return LocalData(problem=problem) if result is None else result
+            lambda opened, minutes: (_read(opened.members[_member(game)], game), minutes))
+        if result is None:
+            return LocalData(problem=problem)
+        data, minutes = result
+        return replace(data, notes=(unconfirmed_text(minutes), *data.notes)) if minutes else data
     if st.get_option("server.address") not in LOOPBACK:  # unset means all interfaces
         return LocalData(problem=NOT_LOOPBACK)
     return load(root, game)
@@ -176,10 +195,10 @@ def current_health(game: str) -> Health | None:
     if not root:
         return None
     if remote():
-        result, problem = _from_bundle(lambda opened: replace(_read_health(
+        result, problem = _from_bundle(lambda opened, minutes: replace(_read_health(
             opened.members[_member(game)],
-            lambda: (opened.sources, opened.sources_skipped), game),
-            packed_at=opened.created_at, packed_by=opened.code_sha))
+            lambda: (opened.sources, opened.sources_skipped), game, opened.run),
+            packed_at=opened.created_at, packed_by=opened.code_sha, unconfirmed=minutes))
         return Health(problem=problem) if result is None else result
     if st.get_option("server.address") not in LOOPBACK:
         return Health(problem=NOT_LOOPBACK)
@@ -195,27 +214,33 @@ def load(root: str, game: str) -> LocalData:
 def load_health(root: str, game: str) -> Health:
     """Never raises."""
     def work() -> Health:
-        from ..data import provenance
+        from ..data import provenance, runs
 
         path = Path(root).expanduser()
-        return _read_health(_file(path, game), lambda: provenance.read_facts(path), game)
+        return _read_health(_file(path, game), lambda: provenance.read_facts(path), game,
+                            runs.read_run(path))
 
     result, problem = _guarded(work)
     return Health(problem=problem) if result is None else result
 
 
-def _from_bundle(read: Callable[[Any], Any]) -> tuple[Any, str]:
-    """_guarded() on the opened bundle. The owner gate comes before anything is read."""
+def unconfirmed_text(minutes: int) -> str:
+    return (f"同步失敗：目前連不上私人資料庫，顯示的是 {minutes:,} 分鐘前讀到的最後有效資料。")
+
+
+def _from_bundle(read: Callable[[Any, int], Any]) -> tuple[Any, str]:
+    """_guarded() on the opened bundle and its unconfirmed minutes. The owner gate comes
+    before anything is read."""
     problem = owner_gate.reason()
     if not problem:
         opened, problem = _guarded(_open_bundle)
         if opened is not None:
-            return _guarded(lambda: read(opened))
+            return _guarded(lambda: read(*opened))
     _forget()
     return None, problem
 
 
-def _open_bundle() -> Any:
+def _open_bundle() -> tuple[Any, int]:
     from ..data import blobstore, bundle, githubstore, reader
 
     directory, repo = _setting(BUNDLE_ENV_VAR), _setting(REPO_ENV_VAR)
@@ -232,7 +257,9 @@ def _open_bundle() -> Any:
                 raise _Unusable(FLOOR_IN_STORE)  # restoring the store would roll back both
             store = blobstore.DirectoryStore(root)
             floor = reader.FloorFile(floor_path)
-        return reader.open_bundle(store, os.environ.get(KEY_ENV_VAR, ""), floor)
+        opened = reader.open_bundle(store, os.environ.get(KEY_ENV_VAR, ""), floor)
+        seconds = getattr(store, "unconfirmed", 0.0)
+        return opened, max(1, round(seconds / 60)) if seconds else 0
     except bundle.BundleError as exc:
         texts = REFUSALS | REPO_REFUSALS if repo else REFUSALS
         raise _Unusable(texts.get(type(exc).__name__, "資料包格式不符，拒絕載入。")) from None
@@ -309,10 +336,54 @@ def _source_files(facts: Any) -> tuple[tuple[SourceFile, ...], SourceFile | None
     return tuple(sorted(files, key=lambda f: (f.url, f.time))), index
 
 
-def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: str) -> Health:
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _utc(moment: datetime | None) -> str:
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if moment else ""
+
+
+def _update_facts(dates: Any, game: str, run: Any) -> dict[str, Any]:
+    """What is due and when the next update is, by the Owner's schedule (SPEC 8.5)."""
+    from ..data import due, routine
+    from ..data.schedule import CALENDARS
+
+    now, calendar = _now(), CALENDARS[game]
+    result = due.overdue(calendar, dates, now, routine.DRAW_TIME, routine.DELAY_HOURS,
+                         expects=partial(routine.expects_draw, game, calendar,
+                                         changes=run.changes[game]))
+    attempt = (datetime.strptime(run.attempt_at, "%Y-%m-%dT%H:%M:%SZ").replace(
+        tzinfo=timezone.utc) if run.attempt_at else None)
+    return {"attempt_at": run.attempt_at, "attempt": run.attempt,
+            "download_at": run.download_at, "success_at": run.success_at,
+            "overdue": tuple(d.isoformat() for d in result.overdue), "late": result.late,
+            "run_missing": due.run_missing(result.overdue, attempt, now),
+            "next_update": _utc(due.next_due(now, run.changes, (game,)))}
+
+
+def _latest(observations: Any, clean: Any) -> dict[str, Any]:
+    import pandas as pd
+
+    from ..data import draws
+
+    if clean.empty:
+        return {}
+    row = clean.loc[clean["period"].astype(str).idxmax()]
+    stored = observations.loc[observations["period"] == row["period"], "retrieved_at"]
+    times = sorted(t for t in stored.astype("string").fillna("") if _UTC_TIME.fullmatch(t))
+    return {"latest_draw": {
+        "period": str(row["period"]), "date": str(row["draw_date"]),
+        "main": [int(row[m]) for m in draws.MAIN],
+        "extra": None if pd.isna(row["extra"]) else int(row["extra"])},
+        "stored_at": times[0] if times else ""}
+
+
+def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: str,
+                 run: Any) -> Health:
     from ..data import quality
 
-    observations, _, report = _assess(content, game)
+    observations, resolved, report = _assess(content, game)
     sources = observations["source_id"].astype("string").fillna("").value_counts()
     years = {int(p[:-6]) for p in observations["period"].astype("string").fillna("")
              if len(p) == 9 and p.isascii() and p.isdigit()}
@@ -344,7 +415,9 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
         imported=tuple(imported),
         downloaded=any(not quality.SOURCES[str(k)].claimed_origin for k in linked),
         files=files, index_file=index_file, manifest_skipped=skipped,
-        calendar_version=str(report["calendar_version"]), notes=tuple(report["notes"]))
+        calendar_version=str(report["calendar_version"]), notes=tuple(report["notes"]),
+        digest=hashlib.sha256(content).hexdigest(), **_latest(observations, resolved.clean),
+        **_update_facts([date.fromisoformat(d) for d in resolved.clean["draw_date"]], game, run))
 
 
 def _read(content: bytes, game: str) -> LocalData:

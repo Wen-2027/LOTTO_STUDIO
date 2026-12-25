@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from .bundle import MAX_MEMBER, MEMBERS, BundleError, pack, parse_key
 from .draws import load_canonical
 from .provenance import INDEX_SOURCE, read_facts
+from .runs import read_run, to_json
 from .store import write_atomic
 
 if TYPE_CHECKING:  # blobstore imports this module
@@ -86,23 +87,26 @@ def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str,
     """Check every row of both files, then encrypt exactly the checked bytes and store.
 
     For attribution, the facts of manifest.jsonl (URL, SHA-256, time) go along for
-    the sources of the rows sent and for the link list; other records stay here.
+    the sources of the rows sent and for the link list; other records stay here. The
+    outcome of the last update (runs.py) goes along too, also when it failed: the app
+    then shows the last good rows together with that failure.
 
-    With a ``state`` file, nothing is sent if the rows, key, code and ``target`` are
-    those of the last successful call. Encryption is random, so the plaintext files
+    With a ``state`` file, nothing is sent if the rows, last update, key, code and
+    ``target`` are those of the last successful call. Encryption is random, so the plaintext files
     are compared, by a keyed hash.
     """
     checked = {name: _checked(data_dir, name) for name in MEMBERS}
     members = {name: content for name, (content, _) in checked.items()}
     key = parse_key(key_text)
-    mark = hmac.new(key, json.dumps([code_sha, target, *(
+    run = read_run(data_dir)
+    mark = hmac.new(key, json.dumps([code_sha, target, to_json(run), *(
         hashlib.sha256(members[n]).hexdigest() for n in MEMBERS)]).encode(), "sha256").hexdigest()
     if state is not None and _last_sent(state) == mark:
         return {"unchanged": 1}
     wanted = {INDEX_SOURCE}.union(*(used for _, used in checked.values()))
     facts, skipped = read_facts(data_dir)
     sources = tuple(fact for fact in facts if fact.source_id in wanted)
-    blob = pack(members, code_sha, key, sources=sources, sources_skipped=skipped)
+    blob = pack(members, code_sha, key, sources=sources, sources_skipped=skipped, run=run)
     store.put(ClearedBundle(blob, _SEAL))
     if state is not None:
         write_atomic(state, json.dumps({"ok": True, "sent": mark}).encode())

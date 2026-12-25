@@ -215,8 +215,34 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 
 `cli snapshot` 會印出 `sums_sha256`；另外記下它，驗證時加 `--expect <值>` 才能發現清單連同檔案一起被改。首次更新時，Owner 已交付的年度不會重新下載，只抓索引、`robots.txt` 與當年度檔。跨年後平台索引尚未列出新年度時，另向國庫署查一次該年度連結；查不到只在紀錄的 `new_year` 註明，既有年度照常更新。
 
-## 失敗通知
-`status` 在最近一次更新不是 `ok`、或有逾期超過一天的期別時回結束碼 1，不對外發送任何訊息。更新服務沒在執行時指令同樣失敗。可用 DSM「任務排程表」以 root 每天 08:00 執行上表的 `cli status`（完整前綴，不加 `sudo`；程式只在容器內執行），並勾選「僅在指令異常終止時寄送執行詳情」（DSM 功能，本專案未在實機驗證）。
+## 每日監看
+`status` 在最近一次更新不是 `ok`、或有逾期超過一天的期別時回結束碼 1，不對外發送任何訊息。更新服務沒在執行時指令同樣失敗。以 DSM「任務排程表」用 root 每天 08:00 執行上表的 `cli status`（完整前綴，不加 `sudo`；程式只在容器內執行）；2026-12-25 實機建立並執行過一次，結束碼如實為 1。不使用電子郵件通知（Owner 取消，D-073）：請由 DSM 的執行結果或自行執行 `cli status` 查看。`docker exec` 本身失敗也回 1，要看輸出才能分辨。輸出的 `observations_sha256` 與資料健康頁的「資料檔 SHA-256」相同，即表示頁面的期別與號碼和 NAS 一致。
+
+### 一次收集定時執行的證據
+唯讀：不更新、不備份、不改設定。在電腦的 PowerShell 執行，避開 19:15～20:15；備份排程跑完後再做。NAS 部分會詢問 SSH 與 `sudo` 密碼。
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $to = 'C:\LOTTO_BACKUP'; $name = 'LOTTO_STUDIO_backup'
+    $exec = 'sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1'
+    $cli = "$exec /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data"
+    $dsm = "sudo /usr/syno/bin/synoschedtask --get | sed -n '/LOTTO_STUDIO_monitor/,/Status/p' | head -n 15"
+    $nas = "$exec true || exit 3; echo == status; $cli status; echo exit=`$?; echo == update_log; $exec tail -n 4 /data/update_log.jsonl; echo == dsm; $dsm; echo == end"
+    try {
+        if ("$me $port" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        '== windows'
+        Get-ScheduledTask $name -ErrorAction Stop | Get-ScheduledTaskInfo -ErrorAction Stop | Format-List LastRunTime, LastTaskResult, NextRunTime | Out-Host
+        Get-Content "$to\backup_task.log" -Encoding UTF8 -Tail 20
+        Get-Content "$to\backup_log.jsonl" -Encoding UTF8 -Tail 20
+        ssh -t -p $port $me $nas
+        if ($LASTEXITCODE) { throw "NAS 部分沒有完成（結束碼 $LASTEXITCODE）" }
+        "COLLECT-OK 已收集，尚未判定 $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)) UTC"
+    } catch { "停止：$_" }
+}
+```
+
+`COLLECT-OK` 只表示收集完成，不是驗收通過；把全部輸出回傳到對話，不貼到 GitHub（備份日誌的失敗行可能含 NAS 位址）。`sudo` 或容器失敗時停在結束碼 3；`== status` 之下須有含 `problems` 的 JSON 才算監看輸出。各段依序為：電腦備份排程與兩份日誌（各最後 20 行）、NAS 監看輸出與結束碼（來源落後時為 1）、最近四次更新紀錄（含期數與最新日期，不含號碼）、DSM 監看任務的指令碼與上次執行時間、結果。`synoschedtask` 不是官方文件記載的指令；DSM 任務名稱不是 `LOTTO_STUDIO_monitor` 時 `== dsm` 之後也是空白；空白時，改在 DSM「任務排程表」查看該任務的上次執行結果。
 
 ## 發布加密資料包到私人庫（D-063）
 
@@ -333,9 +359,9 @@ py -3.12 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
 
 預期依序為 `PUBLISH-OK`、`FETCH-OK`；發布失敗就不要取回，檢查未全數通過則不會取回。
 
-- 更新與快照成功後自動發布；兩個觀測檔、金鑰與程式版本都沒變就不重送（紀錄在 `data/publish_state.json`）。
+- 更新與快照成功後自動發布；更新失敗時也發布該次結果與原有資料，供 APP 警示。兩個觀測檔、更新紀錄、金鑰與程式版本都沒變就不重送（紀錄在 `data/publish_state.json`）。
 - 每次寫入前都確認該庫回報 `private=true`，否則不送；一律拒絕公開程式庫。
-- 失敗（權杖、網路、庫非私人等）時，該次執行結束碼非 0，`status` 列 `publish_failed`。下次有到期期別時再送；要立即重送用上面的發布區塊，在 `--github` 後加 `--force` 則資料未變也重送。
+- 失敗（權杖、網路、庫非私人等）時，該次執行結束碼非 0，`status` 列 `publish_failed`。隔日 00:30 自動再送；要立即重送用上面的發布區塊，在 `--github` 後加 `--force` 則資料未變也重送。
 
 ### 停止傳輸
 發現來源授權衝突、平台條款限制、資料外流或安全異常時（D-068 第 8 點），立即依序做並回報：

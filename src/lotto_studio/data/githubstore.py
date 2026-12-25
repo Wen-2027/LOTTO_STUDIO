@@ -31,6 +31,7 @@ USER_AGENT = "bundle-client/1"  # names neither the project nor a person
 ATTEMPTS = 3  # for network errors, 429 and 5xx; a refusal is never retried
 BACKOFF = 1.0  # seconds, doubled each time
 CACHE_SECONDS = 600  # how long the app's ciphertext is used without asking again
+KEEP_SECONDS = 24 * 3600  # ... and for how long while the service cannot be reached
 HOLD_SECONDS = 60  # no request after a failure that gave no time of its own
 MAX_HOLD = 3600
 RAW = "application/vnd.github.raw+json"
@@ -73,6 +74,10 @@ class StoreRedirected(StoreError):
 
 class StoreUnavailable(StoreError):
     pass
+
+
+class StoreAnsweredNo(StoreUnavailable):
+    """A definite answer that no retry changes: nothing kept is shown instead."""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -141,7 +146,7 @@ class _GitHubStore(BlobStore):
             if 300 <= status < 400:
                 raise self._stop(StoreRedirected, HOLD_SECONDS, status)
             if status and status != 429 and status < 500:
-                raise self._stop(StoreUnavailable, HOLD_SECONDS, status)
+                raise self._stop(StoreAnsweredNo, HOLD_SECONDS, status)
             if status == 429 and wait is None:
                 wait = HOLD_SECONDS
             if attempt == ATTEMPTS - 1 or (wait or 0) > self.max_wait:
@@ -152,7 +157,14 @@ class _GitHubStore(BlobStore):
 
 
 class GitHubReader(_GitHubStore):
-    """For the app. The ciphertext is kept in this process, then checked by ETag."""
+    """For the app. The ciphertext is kept in this process, then checked by ETag.
+
+    While the service gives no usable answer (no connection, 5xx, asks to wait) the
+    kept ciphertext is used on, at most KEEP_SECONDS, and ``unconfirmed`` says for how
+    long it has not been confirmed. A refusal, a redirect or a missing file drops
+    it for good, so withdrawing the token or the bundle takes effect."""
+
+    unconfirmed = 0.0  # seconds
 
     def _read(self, limit: int) -> bytes | None:
         with _LOCK:
@@ -160,8 +172,17 @@ class GitHubReader(_GitHubStore):
             kept, etag, data = _CACHE.get(self._key, (0.0, "", b""))
             if etag and now - kept < CACHE_SECONDS:
                 return data[:limit]
-            status, headers, answer = self._call("GET", f"{self._path}?ref={BRANCH}", RAW,
-                                                 limit, etag=etag)
+            try:
+                status, headers, answer = self._call("GET", f"{self._path}?ref={BRANCH}", RAW,
+                                                     limit, etag=etag)
+            except (StoreRefused, StoreRedirected, StoreAnsweredNo):
+                _CACHE.pop(self._key, None)  # withdrawn: only a new 200 shows data again
+                raise
+            except (StoreUnavailable, StoreBusy):
+                if not etag or now - kept >= KEEP_SECONDS:
+                    raise
+                self.unconfirmed = now - kept
+                return data[:limit]
             if status == 200:
                 etag, data = headers.get("ETag", ""), answer
             elif status == 404:

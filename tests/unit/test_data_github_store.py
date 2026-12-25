@@ -367,7 +367,7 @@ class EndToEndTest(RepositoryBase):
         shown = "\n".join(m.value for m in app.markdown)
         for part in ("遠端資料包", "防回放限制", "重新啟動", "資料截止日期"):
             self.assertIn(part, shown)
-        facts = next(t.value for t in app.table if "建立時間（UTC）" in list(t.value["項目"]))
+        facts = next(t.value for t in app.table if "建立時間（UTC）" in list(t.value.iloc[:, 0]))
         values = dict(zip(facts["項目"], (v.replace("\\", "") for v in facts["值"])))
         health = local_data.load_health(str(self.root), "L")
         self.assertEqual(values, {
@@ -636,7 +636,27 @@ class NasPublishTest(unittest.TestCase):
                 self.assertEqual(self.run_once(True, [update, 0, published]), (result, steps))
                 self.assertEqual("not authorised" in self.errors, published == 2)
         self.assertEqual(self.run_once(True, [0, 1]), (1, ["update", "snapshot"]))
-        self.assertEqual(self.run_once(True, [2]), (2, ["update"]))
+        # a failed update is reported to the app; what it returns stays the update's code
+        for update, published in ((2, 0), (1, 0), (1, 1), (2, 2)):
+            with self.subTest(failed_update=update, publish=published):
+                self.assertEqual(self.run_once(True, [update, published]),
+                                 (update, ["update", "publish"]))
+        self.assertEqual(self.run_once(False, [2]), (2, ["update"]))
+
+    def test_a_day_with_nothing_due_repeats_only_the_publish(self) -> None:
+        for repo, expected in (("", ["due"]), (REPO, ["due", "publish"])):
+            calls: list[str] = []
+
+            def fake(command: list[str], timeout: float) -> SimpleNamespace:
+                calls.append(command[6])
+                return SimpleNamespace(returncode=0)
+
+            env = {"LOTTO_CODE_SHA": SHA, "LOTTO_DATA_DIR": "/abstract",
+                   "LOTTO_CODE_DIGEST": nas_run.code_digest(fixtures.ROOT),
+                   "LOTTO_STUDIO_BUNDLE_REPO": repo}
+            with self.subTest(repo=repo), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(nas_run.run_scheduled(env, fixtures.ROOT, fake), 0)
+                self.assertEqual(calls, expected)
 
     def test_publishing_needs_only_what_the_nas_installs(self) -> None:
         blocked = ("streamlit", "httpx", "authlib", "pyarrow", "altair", "requests")

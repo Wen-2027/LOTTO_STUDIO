@@ -83,7 +83,7 @@ class HealthPageTest(PageBase):
         app.radio(key="w_health_game").set_value("P").run()
         self.assert_clean(app)
         self.assertTrue(any("缺少 observations/draws_P.csv" in w.value for w in app.warning))
-        self.assertEqual(len(app.table), 0)
+        self.assertEqual(len(app.table), 2)  # the overview of the other game only
 
     def test_attribution_for_dataset_72921(self) -> None:
         source_id = "tlc:72921-linked-zip:owner_supplied"  # label only; the rows are abstract
