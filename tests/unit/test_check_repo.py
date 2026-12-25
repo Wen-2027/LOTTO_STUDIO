@@ -170,11 +170,12 @@ class TaskRecordTest(unittest.TestCase):
     BLOCKED = "依賴：無。原因：甲。解除：乙。方案：丙。下一步：丁。"
 
     def record(self, *tasks: tuple[str, str, str], done: str = "T-01、T-02",
-               leases: tuple[str, ...] = (), extra: str = "") -> str:
+               leases: tuple[str, ...] = (), extra: str = "", last: str = "") -> str:
         rows = "\n".join(f"| {t} | M1 | P1 | D0 | 名稱 | L-A02 | {state} | {needs} | 路徑 | 驗收 | 否 |"
                          for t, state, needs in tasks)
         held = "\n".join(f"| {t} | g1 | 時間 | 心跳 | 0 |" for t in leases)
-        text = (f"## 任務池\n{check_repo.STATS}\n{extra}\n\n| ID | M |\n|---|---|\n{rows}\n"
+        last = last or max(["T-03", *(t for t, _, _ in tasks)])
+        text = (f"## 任務池\n{check_repo.STATS}\n任務編號：T-01～{last}。\n{extra}\n\n| ID | M |\n|---|---|\n{rows}\n"
                 f"## 施工中紀錄\n| ID | 鎖 |\n|---|---|\n{held}\n"
                 f"## 已完成\n| M | 任務 |\n|---|---|\n| M0 | {done} |\n| 併入或取消 | T-03 |\n")
         return text.replace(check_repo.STATS, check_repo.check_tasks(text)[1])
@@ -209,6 +210,10 @@ class TaskRecordTest(unittest.TestCase):
                                        ("T-05", "WAIT", "依賴：T-04。")), {}),
                 ("WAIT for nothing", (("T-04", "WAIT", "依賴：T-01。"),), {}),
                 ("T-04: missing", (("T-05", "READY", "依賴：無。"),), {}),
+                ("T-05: missing", (ready,), {"last": "T-05"}),  # the last one was deleted
+                ("T-04: beyond", (ready,), {"last": "T-03"}),
+                ("needs one line", (ready,), {"last": "甲"}),
+                ("needs one line", (ready,), {"extra": "任務編號：T-01～T-04"}),
                 ("LEASED without a lease", (("T-04", "LEASED", "依賴：無。"),), {}),
                 ("REVIEW holds no lease", (("T-04", "REVIEW", "依賴：無。"),), {"leases": ("T-04",)}),
                 ("leased but not open", (ready,), {"leases": ("T-01",)}),
@@ -237,9 +242,14 @@ class TaskRecordTest(unittest.TestCase):
             check_repo.write_stats(path)
             self.assertEqual(check_repo.check_tasks(path.read_text(encoding="utf-8"))[0], [])
 
-    def test_the_real_record_is_consistent(self) -> None:
+    def test_the_real_record_is_consistent_and_no_task_can_vanish(self) -> None:
         text = (ROOT / "CHECKPOINT.md").read_text(encoding="utf-8")
         self.assertEqual(check_repo.check_tasks(text)[0], [])
+        last = check_repo.LAST_TASK.search(text)[1]
+        head, tail = text.split("## 已完成", 1)
+        cut = head + "## 已完成" + tail.replace(f"T-{last}、", "", 1)
+        self.assertNotEqual(cut, text)
+        self.assertIn(f"T-{last}: missing", "\n".join(check_repo.check_tasks(cut)[0]))
 
 
 class CiWorkflowTest(unittest.TestCase):

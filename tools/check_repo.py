@@ -88,6 +88,7 @@ DEPENDS = re.compile(r"依賴：((?:T-\d{2,}、?)+|無)。")
 BLOCKED_FIELDS: tuple[str, ...] = ("原因", "解除", "方案", "下一步")
 RETIRED = "併入或取消"
 STATS = "統計（自動產生）："
+LAST_TASK = re.compile(r"(?m)^任務編號：T-01～T-(\d{2,})")  # typed, so that no task can vanish
 TYPED_COUNT = re.compile(rf"(?:{'|'.join(STATES)})\s*[:：]?\s*\d+")
 MAX_LEASES = 3
 MAX_BYTES = 200_000
@@ -268,7 +269,12 @@ def check_tasks(text: str) -> tuple[list[str], str]:
     errors += [f"{task}: REVIEW holds no lease" for task in leases
                if state.get(task) == "REVIEW"]
     numbers = {int(task[2:]) for task in state}
-    errors += [f"T-{n:02d}: missing" for n in range(1, max(numbers, default=0)) if n not in numbers]
+    last = [int(n) for n in LAST_TASK.findall(text)]
+    if len(last) != 1:
+        errors.append("needs one line 任務編號：T-01～T-…")
+    wanted = set(range(1, last[0] + 1)) if last else set()
+    errors += [f"T-{n:02d}: missing" for n in sorted(wanted - numbers)]
+    errors += [f"T-{n:02d}: beyond the 任務編號 line" for n in sorted(numbers - wanted)]
 
     count = {name: list(state.values()).count(name) for name in (*STATES, RETIRED)}
     valid = sum(count[name] for name in STATES)
