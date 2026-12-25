@@ -228,7 +228,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
     $exec = 'sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1'
     $cli = "$exec /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data"
     $dsm = "sudo /usr/syno/bin/synoschedtask --get | sed -n '/LOTTO_STUDIO_monitor/,/Status/p' | head -n 15"
-    $nas = "echo == status; $cli status; echo exit=`$?; echo == update_log; $exec tail -n 4 /data/update_log.jsonl; echo == dsm; $dsm; echo == end"
+    $nas = "$exec true || exit 3; echo == status; $cli status; echo exit=`$?; echo == update_log; $exec tail -n 4 /data/update_log.jsonl; echo == dsm; $dsm; echo == end"
     try {
         if ("$me $port" -match '<') { throw '尚有 <…> 沒有換成實際值' }
         '== windows'
@@ -242,7 +242,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 }
 ```
 
-`COLLECT-OK` 只表示收集完成，不是驗收通過；把全部輸出回傳。各段依序為：電腦備份排程與兩份日誌（各最後 20 行）、NAS 監看輸出與結束碼（來源落後時為 1）、最近四次更新紀錄（含期數與最新日期，不含號碼）、DSM 監看任務的指令碼與上次執行時間、結果。`synoschedtask` 不是官方文件記載的指令；`== dsm` 之後空白時，改在 DSM「任務排程表」查看該任務的上次執行結果。
+`COLLECT-OK` 只表示收集完成，不是驗收通過；把全部輸出回傳到對話，不貼到 GitHub（備份日誌的失敗行可能含 NAS 位址）。`sudo` 或容器失敗時停在結束碼 3；`== status` 之下須有含 `problems` 的 JSON 才算監看輸出。各段依序為：電腦備份排程與兩份日誌（各最後 20 行）、NAS 監看輸出與結束碼（來源落後時為 1）、最近四次更新紀錄（含期數與最新日期，不含號碼）、DSM 監看任務的指令碼與上次執行時間、結果。`synoschedtask` 不是官方文件記載的指令；DSM 任務名稱不是 `LOTTO_STUDIO_monitor` 時 `== dsm` 之後也是空白；空白時，改在 DSM「任務排程表」查看該任務的上次執行結果。
 
 ## 發布加密資料包到私人庫（D-063）
 

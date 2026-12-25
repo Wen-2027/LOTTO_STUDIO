@@ -81,6 +81,9 @@ def _verdicts(reports: Mapping[str, local_data.Health]) -> list[tuple[str, str]]
         if h.quarantined_periods or h.integrity_errors or "BLOCKED" in h.status:
             out.append(("error", f"驗證失敗：{GAME_NAMES[game]}有期別被隔離或未通過檢查，"
                                  "列於下方明細。"))
+        if h.missing is None or h.missing:
+            out.append(("error", f"驗證失敗：{GAME_NAMES[game]}有缺期，或無法判定有無缺期，"
+                                 "列於下方明細。"))
         if h.overdue:
             days = "、".join(h.overdue[-3:]) + ("等" if len(h.overdue) > 3 else "")
             why = ("最近一次下載成功，但其中沒有這些期別。"
@@ -88,8 +91,13 @@ def _verdicts(reports: Mapping[str, local_data.Health]) -> list[tuple[str, str]]
             out.append(("error" if h.late else "warning",
                         f"資料過期：{GAME_NAMES[game]}有 {len(h.overdue):,} 期應入庫而未入庫"
                         f"（開獎日 {days}）。{why}"))
-    return out or [("success", "資料正常：應入庫的期別都已入庫，最近一次更新沒有錯誤。"
-                    if any_one.attempt else "資料正常：應入庫的期別都已入庫（尚無自動更新紀錄）。")]
+    if out:
+        return out
+    text = "資料正常：應入庫的期別都已入庫，" + (
+        "最近一次更新沒有錯誤。" if any_one.attempt else "尚無自動更新紀錄。")
+    if any("GAP_UNVERIFIED" in h.status for h in good.values()):
+        text += "部分期間是否完整未經官方核實，見下方明細。"
+    return [("success", text)]
 
 
 def _overview(reports: Mapping[str, local_data.Health]) -> None:
@@ -114,7 +122,7 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
         "特別號／第二區": lambda h: number(h.latest_draw.get("extra")),
         "資料是否過期": lambda h: f"過期 {len(h.overdue):,} 期" if h.overdue else "未過期",
         "累計入庫期數": lambda h: f"{h.rows:,}",
-        "成功入庫時間（最新一期）": lambda h: _taipei(h.stored_at),
+        "成功入庫時間（以來源檔取得時間計）": lambda h: _taipei(h.stored_at),
         "下次預定更新": lambda h: _taipei(h.next_update),
     }
     st.table([{"項目": name} | {GAME_NAMES[game]: value(h) for game, h in good.items()}
@@ -131,7 +139,7 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
                   ("雲端：讀取狀態", "失敗，沿用最後有效資料" if one.unconfirmed else "成功")]
     st.table([{"更新狀態": name, "內容": value} for name, value in facts], hide_index=True)
     st.caption("時間為台灣時間。號碼取自未隔離的最新一期；缺期與來源標示見下方明細。"
-               "下載成功不代表有新期別：是否入庫以「成功入庫時間」為準。"
+               "下載成功不代表有新期別：是否入庫以最新期別為準。"
                "下次更新依固定開獎日程推算，是最早嘗試時間，不保證當時已有新資料。")
 
 

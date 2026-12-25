@@ -161,8 +161,8 @@ class GitHubReader(_GitHubStore):
 
     While the service gives no usable answer (no connection, 5xx, asks to wait) the
     kept ciphertext is used on, at most KEEP_SECONDS, and ``unconfirmed`` says for how
-    long it has not been confirmed. A refusal, a redirect or a missing file ends that
-    at once, so withdrawing the token or the bundle takes effect."""
+    long it has not been confirmed. A refusal, a redirect or a missing file drops
+    it for good, so withdrawing the token or the bundle takes effect."""
 
     unconfirmed = 0.0  # seconds
 
@@ -175,8 +175,11 @@ class GitHubReader(_GitHubStore):
             try:
                 status, headers, answer = self._call("GET", f"{self._path}?ref={BRANCH}", RAW,
                                                      limit, etag=etag)
-            except (StoreUnavailable, StoreBusy) as exc:
-                if not etag or isinstance(exc, StoreAnsweredNo) or now - kept >= KEEP_SECONDS:
+            except (StoreRefused, StoreRedirected, StoreAnsweredNo):
+                _CACHE.pop(self._key, None)  # withdrawn: only a new 200 shows data again
+                raise
+            except (StoreUnavailable, StoreBusy):
+                if not etag or now - kept >= KEEP_SECONDS:
                     raise
                 self.unconfirmed = now - kept
                 return data[:limit]

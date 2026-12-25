@@ -138,7 +138,7 @@ class LocalOverviewTest(OverviewBase, PageBase):
                                  "NAS：最近全部通過驗證": "2001-03-03 00:31"})
         self.assertEqual(table["資料是否過期"], ("未過期", "未過期"))
         stored = rows(DIRECT, 60, "L").iloc[-1]["retrieved_at"]  # the draw's own, not the run's
-        self.assertEqual(table["成功入庫時間（最新一期）"][0][:10], stored[:10])
+        self.assertEqual(table["成功入庫時間（以來源檔取得時間計）"][0][:10], stored[:10])
         self.assertTrue(app.success[0].value.startswith("資料正常"))
         self.assertEqual(len(app.error), 0)
 
@@ -172,6 +172,18 @@ class LocalOverviewTest(OverviewBase, PageBase):
         self.clock("2001-03-07T01:00")  # more than a day late; the 00:30 run may still work
         app = self.open("資料健康")
         self.assertTrue(any("威力彩" in e.value and "資料過期" in e.value for e in app.error))
+
+    def test_an_old_gap_is_never_normal(self) -> None:
+        """Too old for the overdue check, which looks back 35 days."""
+        self.clock("2001-03-03T12:00")
+        log(self.root, ("2001-03-02T16:31:00Z", "ok"))
+        full = rows(DIRECT, 60, "L")
+        fixtures.write(self.root, full[full["period"] != "999000010"], "L")
+        health = local_data.load_health(str(self.root), "L")
+        self.assertEqual((health.missing, health.overdue), (("999000010",), ()))
+        app = self.open("資料健康")
+        self.assertEqual([e.value.split("，")[0] for e in app.error], ["驗證失敗：大樂透有缺期"])
+        self.assertEqual(len(app.success), 0)
 
     def test_one_unreadable_game_is_not_normal(self) -> None:
         self.clock("2001-03-03T12:00")
@@ -265,6 +277,17 @@ class KeptBundleTest(unittest.TestCase):
                     else:
                         with self.assertRaises(githubstore.StoreError):
                             store.get()
+                if kept:
+                    continue
+                for later in (0, 429, 503):  # an outage never brings withdrawn data back
+                    now[0] += githubstore.MAX_HOLD
+                    answer = (later, githubstore.Message(), b"")
+                    with self.subTest(then=later), \
+                            mock.patch.object(store, "_once", return_value=answer), \
+                            self.assertRaises(githubstore.StoreError):
+                        store.get()
+                now[0] += githubstore.MAX_HOLD
+                self.assertEqual((store.get(), store.unconfirmed), (b"one", 0.0))
         self.assertNotEqual(READ, WRITE)
 
 

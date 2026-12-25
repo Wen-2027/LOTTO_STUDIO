@@ -112,7 +112,7 @@ class Health:
     calendar_version: str = ""
     notes: tuple[str, ...] = ()
     latest_draw: dict[str, Any] = field(default_factory=dict)  # newest one outside quarantine
-    stored_at: str = ""           # when that draw was stored (UTC)
+    stored_at: str = ""           # when the file with that draw was fetched (UTC)
     digest: str = ""              # SHA-256 of the observation file; `status` prints the same
     attempt_at: str = ""          # last automatic update (UTC), "" if none was logged ...
     attempt: str = ""             # ... how it ended (data.runs.WORDS) ...
