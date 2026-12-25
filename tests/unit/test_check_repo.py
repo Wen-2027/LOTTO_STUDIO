@@ -218,7 +218,8 @@ class LockTest(unittest.TestCase):
         except ImportError:
             self.skipTest("requirements.txt is not installed")
         pins = {canonicalize_name(r.name): r for r in map(Requirement, self.lines)}
-        todo = [(name, frozenset()) for name in ("numpy", "pandas", "streamlit")]
+        todo = [(name, frozenset()) for name in
+                ("authlib", "cryptography", "httpx", "numpy", "pandas", "streamlit")]
         seen = set()
         while todo:
             name, extras = todo.pop()
