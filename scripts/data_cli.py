@@ -12,6 +12,10 @@
                              register, import and analyse yearly ZIPs; writes an
                              aggregates-only report (D-044)
   snapshot [--code-ref SHA]  versioned copy of data/ with SHA256SUMS
+  publish --to DIR [--code-ref SHA]
+                             encrypted bundle of the observations (key in
+                             LOTTO_BUNDLE_KEY); refused for every source until
+                             cloud transfer rights are confirmed
   verify --snapshot DIR [--expect SUMS_SHA256]
   restore --snapshot DIR [--to NEW_DIR]
                              without --to: drill in a temporary directory
@@ -240,6 +244,21 @@ def snapshot_cmd(args: argparse.Namespace) -> int:
     return 0
 
 
+def publish_cmd(args: argparse.Namespace) -> int:
+    from lotto_studio.data.blobstore import DirectoryStore
+    from lotto_studio.data.publish import TransferDenied, publish
+
+    store = DirectoryStore(check_data_dir(args.to))
+    try:
+        result = publish(args.data_dir, store, os.environ.get("LOTTO_BUNDLE_KEY", ""),
+                         args.code_ref)
+    except TransferDenied as exc:
+        print(f"DENIED: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(result))
+    return 0
+
+
 def _verdict(errors: list[str]) -> int:
     for error in errors:
         print(error, file=sys.stderr)
@@ -263,8 +282,9 @@ def restore_cmd(args: argparse.Namespace) -> int:
         return _verdict(restore(args.snapshot, Path(tmp) / "restored", args.expect))
 
 
-# Commands that change the data directory and therefore need the lock.
-WRITERS = frozenset({"index", "years", "register", "import", "update", "snapshot", "accept"})
+# Commands that change the data directory, or must read it unchanged, and so lock it.
+WRITERS = frozenset({"index", "years", "register", "import", "update", "snapshot", "accept",
+                     "publish"})
 
 
 def _locked(args: argparse.Namespace, command) -> int:  # type: ignore[no-untyped-def]
@@ -317,6 +337,9 @@ def main(argv: list[str] | None = None) -> int:
     acc.add_argument("--report", type=Path)
     snp = sub.add_parser("snapshot")
     snp.add_argument("--code-ref", default=os.environ.get("LOTTO_CODE_SHA", "unknown"))
+    pub = sub.add_parser("publish")
+    pub.add_argument("--to", type=Path, required=True)
+    pub.add_argument("--code-ref", default=os.environ.get("LOTTO_CODE_SHA", ""))
     for name in ("verify", "restore"):
         check = sub.add_parser(name)
         check.add_argument("--snapshot", type=Path, required=True)
@@ -343,7 +366,8 @@ def main(argv: list[str] | None = None) -> int:
         commands = {"index": index, "years": years, "register": register,
                     "import": import_draws, "update": update, "snapshot": snapshot_cmd,
                     "verify": verify_cmd, "restore": restore_cmd, "accept": accept,
-                    "due": due_cmd, "status": status_cmd}
+                    "due": due_cmd, "status": status_cmd,
+                    "publish": publish_cmd}
         if args.command not in WRITERS:
             return commands[args.command](args)
         return _locked(args, commands[args.command])
