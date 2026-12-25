@@ -83,15 +83,22 @@ def check_data_dir(path: Path, root: Path = ROOT) -> Path:
 
 
 def probe() -> int:
-    """One request per endpoint, no retries."""
+    """One request per endpoint (robots.txt first at the agency), no retries."""
+    from lotto_studio.data.due import TAIPEI
+    from lotto_studio.data.update import ask_agency
+
     fetcher, code = Fetcher(attempts=1), 0
-    for name, url in (("metadata", METADATA_URL), ("index", INDEX_URL)):
+    year = datetime.now(TAIPEI).year - 1911
+    for name, ask in (
+            ("metadata", lambda: f"{len(fetcher.get(METADATA_URL))} bytes"),
+            ("agency year index", lambda: f"{year} " + (
+                "listed" if ask_agency(fetcher, year)[0] else "not listed"))):
         try:
-            print(f"{name}: OK, {len(fetcher.get(url))} bytes")
+            print(f"{name}: OK, {ask()}")
         except AccessDenied as exc:
             print(f"{name}: DENIED, {exc}")
             code = 2
-        except FetchError as exc:
+        except (FetchError, ValueError) as exc:
             print(f"{name}: FAILED, {exc}")
             code = code or 1
     return code

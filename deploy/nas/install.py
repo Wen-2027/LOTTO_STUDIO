@@ -1,12 +1,13 @@
 """NAS installer (T-41). Run as root on the NAS; steps for the Owner are in README.md.
 
-  install.py check       preflight only: changes nothing, starts no container
-  install.py install     check, then code, packages, accepted data, updater, verify
-  install.py verify      prove that the installed version works (safe at any time)
-  install.py rollback    back to the previous version; without one, stop the updater
-  install.py once        one update now (what the updater does after a draw)
-  install.py cli ARGS    data_cli.py in the container, e.g. ``cli status``
+  install.py check DIGEST    preflight only: changes nothing, starts no container
+  install.py install DIGEST  check, then code, packages, accepted data, updater, verify
+  install.py verify          prove that the installed version works (safe at any time)
+  install.py rollback        back to the previous version; without one, stop the updater.
+                             After an unfinished installation: keep the version in use
 
+DIGEST is the audited code digest. It comes from the Owner's command, not from the shared
+folder, which the Owner's account (and whatever runs under it) can write to.
 Standard library only and Python 3.8 syntax: DSM runs it, not the container. It
 touches nothing outside the shared folder it lies in and no container but those of its
 own Compose project, deletes nothing, opens no port and changes no DSM setting.
@@ -15,6 +16,7 @@ Every step can be repeated; the first failure stops the run.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -26,8 +28,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # this tree is mounted into the container as it is
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from nas_run import CODE_DIRS, CODE_FILES, code_digest, data_requirements  # noqa: E402
+# By path: with this folder on sys.path, any file in it could stand in for a module.
+_spec = importlib.util.spec_from_file_location(
+    "lotto_nas_run", str(Path(__file__).resolve().with_name("nas_run.py")))
+nas_run = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(nas_run)
+CODE_DIRS, CODE_FILES = nas_run.CODE_DIRS, nas_run.CODE_FILES
+code_digest, data_requirements = nas_run.code_digest, nas_run.data_requirements
 
 PROJECT = "lotto-studio-nas"
 ID = 61041  # user and group number of the containers; no DSM account has it (checked)
@@ -36,7 +43,6 @@ BUSY = (19 * 60 + 45, 20 * 60 + 15)  # minutes of the day (Taipei) kept free for
 LEAD = 30  # a whole installation must not start this many minutes before that either
 MIN_DISK, MIN_MEMORY = 5 * 10**9, 10**9
 TIMEOUT = 3600  # nas_run.py --once may run two commands of 1800 s
-SKIP = shutil.ignore_patterns("__pycache__", "@eaDir", "#recycle", ".git")
 SHARE = re.compile(r"/volume[0-9]+/[^/]+")
 RELEASE = re.compile(r"[0-9]{8}T[0-9]{6}Z(-[0-9]{2})?")
 # Old seccomp profiles break threads in newer images: start one before anything else.
@@ -64,52 +70,56 @@ def guard_time(lead: int = 0, now: datetime | None = None) -> None:
         raise Stop("現在是保留給 NAS 其他工作的時段，不執行。請於 20:15 後再試。")
 
 
+def not_code(folder: str, names: list[str]) -> list[str]:
+    """For copytree: only what code_digest covers is deployed, so .py files; no links."""
+    paths = [Path(folder, name) for name in names]
+    return [p.name for p in paths if p.is_symlink() or not (p.is_dir() or p.suffix == ".py")]
+
+
 class Nas:
-    def __init__(self, root: Path, source: Path) -> None:
+    def __init__(self, root: Path, source: Path, digest: str = "") -> None:
         self.root, self.source = root, source  # shared folder; code tree this file is in
+        self.digest = digest  # the audited one, for check and install
         self.config = root / "config" / "nas.env"
         self.previous = root / "config" / "nas.env.previous"
+        self.pending = root / "config" / "nas.env.new"  # left by an unfinished installation
         path = os.pathsep.join([os.environ.get("PATH", ""), "/usr/local/bin", "/usr/bin"])
         self.docker = shutil.which("docker", path=path) or ""
         self.compose_bin = shutil.which("docker-compose", path=path) or ""
 
     # -- commands ----------------------------------------------------------------
-    def run(self, command: list[str], ok: tuple[int, ...] = (0,), show: bool = False,
+    def run(self, command: list[str], ok: tuple[int, ...] = (0,),
             extra: dict[str, str] | None = None) -> str:
         # Compose prefers the caller's variables to the settings file: pass none of ours.
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("LOTTO_", "COMPOSE_"))}
         try:
             done = subprocess.run(command, stdin=subprocess.DEVNULL, timeout=TIMEOUT,
                                   env={**clean, **(extra or {})},
-                                  stdout=None if show else subprocess.PIPE,
-                                  stderr=None if show else subprocess.PIPE)
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except (OSError, subprocess.SubprocessError) as exc:
             raise Stop(f"指令無法完成（{type(exc).__name__}）") from None
         if done.returncode not in ok:
-            text = b"" if show else (done.stderr or b"") + (done.stdout or b"")
-            tail = "\n".join(text.decode("utf-8", "replace").strip().splitlines()[-8:])
-            raise Stop(f"指令結束碼 {done.returncode}（見上方輸出）" if show
-                       else f"指令失敗，結束碼 {done.returncode}\n{tail}".rstrip())
-        return "" if show else done.stdout.decode("utf-8", "replace")
+            tail = "\n".join((done.stderr + done.stdout).decode("utf-8", "replace").strip().splitlines()[-8:])
+            raise Stop(f"指令失敗，結束碼 {done.returncode}\n{tail}".rstrip())
+        return done.stdout.decode("utf-8", "replace")
 
-    def compose(self, env: Path, *args: str, ok: tuple[int, ...] = (0,),
-                show: bool = False) -> str:
+    def compose(self, env: Path, *args: str, ok: tuple[int, ...] = (0,)) -> str:
         guard_time()
         file = self.code(env) / COMPOSE_FILE
         return self.run([self.compose_bin, "-p", PROJECT, "--env-file", str(env), "-f", str(file),
-                         *args], ok, show)
+                         *args], ok)
 
-    def python(self, env: Path, *args: str, ok: tuple[int, ...] = (0,), show: bool = False,
+    def python(self, env: Path, *args: str, ok: tuple[int, ...] = (0,),
                volumes: tuple[str, ...] = ()) -> str:
         """Python of the packages, in a throwaway container like the updater's."""
         mounts = [part for volume in volumes for part in ("-v", volume)]
         return self.compose(env, "run", "--rm", "-T", *mounts, "updater",
-                            "/deps/venv/bin/python", "-I", "-B", *args, ok=ok, show=show)
+                            "/deps/venv/bin/python", "-I", "-B", *args, ok=ok)
 
-    def cli(self, env: Path, *args: str, ok: tuple[int, ...] = (0,), show: bool = False,
+    def cli(self, env: Path, *args: str, ok: tuple[int, ...] = (0,),
             volumes: tuple[str, ...] = ()) -> str:
         return self.python(env, "/app/scripts/data_cli.py", "--data-dir", "/data", *args,
-                           ok=ok, show=show, volumes=volumes)
+                           ok=ok, volumes=volumes)
 
     # -- state -------------------------------------------------------------------
     @staticmethod
@@ -124,12 +134,12 @@ class Nas:
         """What owner_pc.py prepare left next to the code; checked against that code."""
         try:
             note = json.loads((self.root / "incoming" / "handover.json").read_text("utf-8"))
-            sha, digest = str(note["sha"]), str(note["digest"])
+            sha = str(note["sha"])
         except (OSError, ValueError, KeyError, TypeError):
             raise Stop("incoming/handover.json 不存在或無法讀取：請重跑電腦端的 prepare。") from None
-        if not re.fullmatch(r"[0-9a-f]{40}", sha) or code_digest(self.source) != digest:
-            raise Stop("程式碼與稽核版本不符：請重跑電腦端的 prepare。")
-        return note
+        if not re.fullmatch(r"[0-9a-f]{40}", sha) or code_digest(self.source) != self.digest:
+            raise Stop("程式碼與稽核版本不符：請確認指令中的摘要，並重跑電腦端的 prepare。")
+        return {**note, "digest": self.digest}
 
     def others(self) -> list[str]:
         """Containers of other projects, as (id, running or not); never shown."""
@@ -186,10 +196,14 @@ class Nas:
 
     # -- install -----------------------------------------------------------------
     def own(self, path: Path, owner: int, directory: int, file: int) -> None:
-        """Set owner and mode one by one: on DSM chmod also ends the inherited share ACL."""
+        """Set owner and mode one by one: on DSM chmod also ends the inherited share ACL.
+
+        Links are never followed: those of a venv point out of the shared folder.
+        """
         for item in [path, *path.rglob("*")]:
-            os.chown(str(item), owner, owner)
-            item.chmod(directory if item.is_dir() else file)
+            os.chown(str(item), owner, owner, follow_symlinks=False)
+            if not item.is_symlink():
+                item.chmod(directory if item.is_dir() else file)
 
     def place_code(self, note: dict[str, str]) -> None:
         target = self.root / "code" / note["sha"]
@@ -197,7 +211,7 @@ class Nas:
             target.parent.mkdir(exist_ok=True)
             work = Path(tempfile.mkdtemp(dir=str(target.parent), prefix="incomplete-"))
             for name in CODE_DIRS:
-                shutil.copytree(str(self.source / name), str(work / name), ignore=SKIP)
+                shutil.copytree(str(self.source / name), str(work / name), ignore=not_code)
             for name in CODE_FILES:
                 shutil.copyfile(str(self.source / name), str(work / name))
             self.own(work, 0, 0o755, 0o644)
@@ -222,7 +236,7 @@ class Nas:
         handle, name = tempfile.mkstemp(dir=str(config), prefix="new-")  # mode 600
         with os.fdopen(handle, "w", encoding="utf-8") as out:
             out.writelines(f"{key}={value}\n" for key, value in {**kept, **self.managed(note)}.items())
-        os.replace(name, str(config / "nas.env.new"))
+        os.replace(name, str(self.pending))
 
     def install_packages(self, env: Path) -> None:
         data = self.root / "data"
@@ -293,7 +307,7 @@ class Nas:
     def install(self) -> None:
         before: list[str] = []
         note: dict[str, str] = {}
-        env = self.config.parent / "nas.env.new"
+        env = self.pending
         steps = (
             ("前置檢查", self.check),
             ("記錄其他容器狀態", lambda: before.extend(self.others())),
@@ -316,9 +330,16 @@ class Nas:
             except (Stop, OSError) as exc:
                 raise Stop(f"「{name}」未完成：{exc}\n已完成：{'、'.join(done) or '無'}。"
                            "沒有刪除任何資料；排除原因後重跑同一個指令即可。\n"
-                           "要回到前一版或停用更新服務：把指令最後的 install 改成 rollback。"
-                           ) from None
+                           + self.advice(name, "啟動更新服務" in done)) from None
             done.append(name)
+
+    def advice(self, step: str, switched: bool) -> str:
+        if switched:
+            return "新版已啟用。要回到前一版（沒有前一版則停用更新服務）：執行 rollback。"
+        if step == "啟動更新服務":
+            return "切換沒有完成。要確保原版本在執行（首次安裝則停用更新服務）：執行 rollback。"
+        return ("使用中的版本沒有變動，仍照常執行，不需要 rollback。" if self.config.exists()
+                else "更新服務尚未啟動，不需要 rollback。")
 
     def unchanged(self, before: list[str]) -> None:
         if self.others() != before:
@@ -372,15 +393,24 @@ class Nas:
             raise Stop(f"更新服務不符合：{'、'.join(bad)}")
 
     def rollback(self) -> None:
+        if self.pending.exists():  # never switched: the version in use is the one to keep
+            if self.config.exists():
+                self.compose(self.config, "up", "-d", "--no-deps", "updater")
+                text = f"使用中的版本 {self.code(self.config).name} 維持執行"
+            else:
+                self.compose(self.pending, "stop", "updater")
+                text = "更新服務已停止"
+            self.pending.unlink()
+            print(f"上次安裝沒有完成切換：{text}，資料原封不動。")
+            return
         env = self.active()
         if not self.previous.exists():
             self.compose(env, "stop", "updater")
             print("沒有前一版：更新服務已停止，資料原封不動。重新啟用請執行 install。")
             return
-        new = env.with_name("nas.env.new")
-        shutil.copyfile(str(self.previous), str(new))
-        new.chmod(0o600)
-        self.switch(new)
+        shutil.copyfile(str(self.previous), str(self.pending))
+        self.pending.chmod(0o600)
+        self.switch(self.pending)
         self.verify()
         print(f"已回到前一版 {self.code(self.config).name}；資料原封不動。")
 
@@ -390,28 +420,20 @@ def main(argv: list[str]) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")  # sudo may leave no locale
     command, extra = (argv[0] if argv else ""), argv[1:]
-    simple = ("check", "install", "verify", "rollback", "once")
-    if not (command in simple and not extra or command == "cli" and extra):
+    if not (command in ("verify", "rollback") and not extra or command in ("check", "install")
+            and len(extra) == 1 and re.fullmatch(r"[0-9a-f]{64}", extra[0])):
         print(__doc__, file=sys.stderr)
         return 2
     source = Path(__file__).resolve().parents[2]
-    nas = Nas(source.parents[1], source)
+    nas = Nas(source.parents[1], source, *extra)
     try:
-        if command in ("check", "install", "rollback"):
-            getattr(nas, command)()
-        else:
-            if os.geteuid() != 0:
-                raise Stop("需要 root：請用 sudo 執行。")
-            if command == "verify":
-                nas.verify()
-            elif command == "once":
-                nas.python(nas.active(), "/app/deploy/nas/nas_run.py", "--once", show=True)
-            else:
-                nas.cli(nas.active(), *extra, show=True)
+        if os.geteuid() != 0:
+            raise Stop("需要 root：請用 sudo 執行。")
+        getattr(nas, command)()
     except (Stop, OSError) as exc:
         print(f"\n停止：{exc}", file=sys.stderr)
         return 1
-    print("\n完成。" if command != "cli" else "", flush=True)
+    print("\n完成。", flush=True)
     return 0
 
 

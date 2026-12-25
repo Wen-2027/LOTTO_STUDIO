@@ -1,12 +1,13 @@
 # NAS 永久儲存與更新工作（T-41、T-42）
 
-**狀態：已在 Docker 20.10.3＋Compose 1.28.5 以虛構資料完整演練，未在 NAS 實機驗收。** 本庫不含開獎資料；資料只留在 NAS（D-031：僅私人保存與分析，不得散布）。
+**狀態：已在 Docker 20.10.3＋Compose 1.28.5 以虛構資料演練（容器設定與安裝流程；其後的安裝程式修正以單元測試驗證），未在 NAS 實機驗收。** 本庫不含開獎資料；資料只留在 NAS（D-031：僅私人保存與分析，不得散布）。
 
 ## 隔離與安全
 - 只使用一個專用共用資料夾（以下稱 `LOTTO_ROOT`，建議名稱 `LOTTO_STUDIO`），容器只掛它底下的 `code`、`data`、`deps`。
 - 容器以編號 61041 執行，安裝前確認沒有任何 DSM 帳號使用它，因此不必另建帳號，也沒有其他資料夾的權限。
 - 不開任何入站埠、不做 DSM 公網曝露、不掛 docker socket、不改 DSM 設定、不安裝套件；容器唯讀根檔案系統、移除 capabilities、上限 512 MB 記憶體與 128 程序，CPU 只設相對權重。
 - 安裝程式只操作自己的 compose 專案 `lotto-studio-nas`，不停止、不刪除其他容器、映像或網路；安裝前後比對其他容器狀態。每天 19:45～20:15（台北）拒絕執行。
+- **安裝程式以 root 執行**，而共用資料夾可由你的帳號寫入（含掛載它的 Windows 上任何以你身分執行的程式）。因此主機端只在安裝、驗證、回復時執行它，且先核對兩個程式檔的雜湊；稽核摘要由指令帶入，不讀共用資料夾內的值；日常指令與每日監看一律在受限容器內執行，**不要把 `install.py` 排成 DSM 定時任務**。殘餘風險：核對後到啟動之間的極短空檔，以及能改寫共用資料夾者可換掉容器所用的程式或資料（仍受容器限制）。共用資料夾只給自己的帳號權限。
 - compose 不限制對外連線。程式只請求自身白名單內的官方主機；啟用「發布」時另連 `api.github.com`；安裝時另需 Docker Hub 與 pypi.org。
 
 ## 目錄（皆由程式建立）
@@ -33,25 +34,30 @@ Expand-Archive "$env:TEMP\ls.zip" C:\ls-nas -Force
 py -3.12 -I -B "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\owner_pc.py" prepare --nas $nas --sha $sha --digest $digest --data $data
 ```
 
-**3. 前置檢查**（同一個 PowerShell；只讀取，不變更任何東西）：
+**3. 前置檢查**（同一個 PowerShell；只讀取，不變更任何東西）。前三行準備 NAS 端指令：先用電腦上已核對過的檔案比對 NAS 上的安裝程式，不符就不執行。
 
 ```powershell
-ssh -t <帳號>@<NAS> "sudo python3 /volume*/LOTTO_STUDIO/incoming/code/deploy/nas/install.py check"
+$me = '<帳號>@<NAS>'; $from = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas"
+$h1, $h2 = 'install.py', 'nas_run.py' | ForEach-Object { (Get-FileHash "$from\$_").Hash.ToLower() }
+$pre = "cd /volume*/LOTTO_STUDIO/incoming/code/deploy/nas && printf '%s  %s\n' $h1 install.py $h2 nas_run.py | sha256sum -c && sudo python3 -I -B install.py"
+ssh -t $me "$pre check $digest"
 ```
 
 **4. 部署並驗證**（避開 19:15～20:15；會自動完成 10 個步驟，最後印出「完成。」）：
 
 ```powershell
-ssh -t <帳號>@<NAS> "sudo python3 /volume*/LOTTO_STUDIO/incoming/code/deploy/nas/install.py install"
+ssh -t $me "$pre install $digest"
 ```
 
-最後的期數應為**大樂透 2,191 期、威力彩 1,968 期**；不同就先停用並回報。驗證內容：程式碼摘要、容器內執行緒與套件、快照逐檔雜湊、還原演練、期數、`due`／`status`、容器設定（無連接埠、非 root、只掛本資料夾）、其他容器狀態未變。事後可隨時把 `install` 改成 `verify` 重做。
+最後的期數應為**大樂透 2,191 期、威力彩 1,968 期**；不同就先停用並回報。驗證內容：程式碼摘要、容器內執行緒與套件、快照逐檔雜湊、還原演練、期數、`due`／`status`、容器設定（無連接埠、非 root、只掛本資料夾）、其他容器狀態未變。事後可隨時用 `ssh -t $me "$pre verify"` 重做。
 
-**5. 回復**：回到前一版；沒有前一版時停止更新服務。資料一律保留。
+**5. 回復**：回到前一版；沒有前一版時停止更新服務。上次安裝若在切換前失敗，則只確認原版本仍在執行，不會退版。是否需要執行，以失敗訊息的說明為準。資料一律保留。
 
 ```powershell
-ssh -t <帳號>@<NAS> "sudo python3 /volume*/LOTTO_STUDIO/current/deploy/nas/install.py rollback"
+ssh -t $me "$pre rollback"
 ```
+
+另開 PowerShell 時，先重貼步驟 2 的第一行與步驟 3 的前三行，再執行 `verify` 或 `rollback`。
 
 - **升級**：以新的 `<SHA>`、`<摘要>` 重做步驟 2（省略 `--data $data`）與步驟 4；既有資料不動。
 - **失敗時**：程式停在失敗的步驟，不刪除資料；排除後重跑同一指令。需要協助時只回傳畫面上從 `停止：` 起的文字；不要回傳 `nas.env`、資料檔或密碼。
@@ -66,10 +72,10 @@ ssh -t <帳號>@<NAS> "sudo python3 /volume*/LOTTO_STUDIO/current/deploy/nas/ins
 容器每天 00:30 醒來先做 `due` 檢查：沒有應到期或缺期就不發任何請求；有登錄的加開日隔天、或有缺期時也會抓。開獎時間與週期是營運設定，**不代表官方出處已核實**，也不影響歷史資料的連續性判定。`LOTTO_DRAW_TIME`（預設 20:30）與 `LOTTO_DELAY_HOURS`（預設 4）可覆寫。摘要值只能擋「版本放錯或被改動」，擋不住同時能改程式與設定的人。
 
 ### 延期、停開、臨時加開
-在 `LOTTO_ROOT/data/schedule_exceptions.json` 填公告日期（延期＝原日期停開＋新日期加開），下次檢查即生效；格式錯誤時 `due` 失敗、排程照常更新：
+在 `LOTTO_ROOT/data/schedule_exceptions.json` 填公告日期（延期＝原日期停開＋新日期加開），下次檢查即生效；格式錯誤時 `due` 失敗、排程照常更新。`data` 只有容器可寫，檔案總管改不了，請在 SSH 內執行（整檔覆寫，先保留既有日期）：
 
-```json
-{"L": {"added": ["2027-02-05"], "cancelled": []}, "P": {"added": [], "cancelled": []}}
+```bash
+echo '{"L": {"added": ["2027-02-05"], "cancelled": []}, "P": {"added": [], "cancelled": []}}' | sudo tee /volume1/LOTTO_STUDIO/data/schedule_exceptions.json
 ```
 
 ## 匯入、逾期與重試
@@ -86,20 +92,25 @@ ssh -t <帳號>@<NAS> "sudo python3 /volume*/LOTTO_STUDIO/current/deploy/nas/ins
 - 若實測發現來源是月更，可把 `LOTTO_RETRY_MAX` 設為 0。
 
 ## 日常指令
-在 SSH 內執行，前綴：`sudo python3 /volume1/LOTTO_STUDIO/current/deploy/nas/install.py`
+在 SSH 內執行（避開 19:45～20:15；更新服務須在執行中）。下表的 `cli` 代表這個前綴：
 
-| 目的 | 接在前綴之後 |
+```bash
+sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data
+```
+
+| 目的 | 指令 |
 |---|---|
-| 立即更新並快照（不重試；會連官方來源） | `once` |
+| 立即更新並快照（不重試；會連官方來源） | `sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/deploy/nas/nas_run.py --once` |
 | 查逾期開獎日 | `cli due` |
+| 來源連線測試（不下載號碼、不存檔；國庫署先讀 robots） | `cli probe` |
 | 監看（有問題時結束碼 1） | `cli status` |
-| 完整驗證（含還原演練） | `verify` |
+| 完整驗證（含還原演練） | 安裝步驟 5 說明的 `verify` |
 | 還原到新的空目錄 | `cli restore --snapshot /data/releases/<時間戳> --to /data/restore-<日期>` |
 
-`cli snapshot` 會印出 `sums_sha256`；另外記下它，驗證時加 `--expect <值>` 才能發現清單連同檔案一起被改。首次更新時，Owner 已交付的年度不會重新下載，只抓索引、`robots.txt` 與當年度檔。
+`cli snapshot` 會印出 `sums_sha256`；另外記下它，驗證時加 `--expect <值>` 才能發現清單連同檔案一起被改。首次更新時，Owner 已交付的年度不會重新下載，只抓索引、`robots.txt` 與當年度檔。跨年後平台索引尚未列出新年度時，另向國庫署查一次該年度連結；查不到只在紀錄的 `new_year` 註明，既有年度照常更新。
 
 ## 失敗通知
-`status` 在最近一次更新不是 `ok`、或有逾期超過一天的期別時回結束碼 1，不對外發送任何訊息。可用 DSM「任務排程表」以 root 每天 08:00 執行上表的 `cli status`（不加 `sudo`），並勾選「僅在指令異常終止時寄送執行詳情」（DSM 功能，本專案未在實機驗證）。
+`status` 在最近一次更新不是 `ok`、或有逾期超過一天的期別時回結束碼 1，不對外發送任何訊息。更新服務沒在執行時指令同樣失敗。可用 DSM「任務排程表」以 root 每天 08:00 執行上表的 `cli status`（完整前綴，不加 `sudo`；程式只在容器內執行），並勾選「僅在指令異常終止時寄送執行詳情」（DSM 功能，本專案未在實機驗證）。
 
 ## 發布加密資料包到私人庫（D-063）
 
@@ -125,7 +136,7 @@ py -3.12 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
 ```
 
 ### NAS 設定
-在 `config/nas.env` 加入（NAS 管理員可由容器設定看到這些值；安裝程式升級時保留它們）：`LOTTO_STUDIO_BUNDLE_REPO=<擁有者>/<庫名>`、`LOTTO_STUDIO_BUNDLE_WRITE_TOKEN=<寫入權杖>`、`LOTTO_BUNDLE_KEY=<金鑰>`，再重跑安裝步驟 4。`LOTTO_STUDIO_BUNDLE_REPO` 留空即不發布。權杖只由環境變數讀取，不作指令參數。
+`config/nas.env` 只有 root 可寫：在 SSH 內執行 `sudo vi /volume1/LOTTO_STUDIO/config/nas.env` 加入下列三行，不要用 `echo`（會留在指令紀錄）。NAS 管理員可由容器設定看到這些值；安裝程式升級時保留它們：`LOTTO_STUDIO_BUNDLE_REPO=<擁有者>/<庫名>`、`LOTTO_STUDIO_BUNDLE_WRITE_TOKEN=<寫入權杖>`、`LOTTO_BUNDLE_KEY=<金鑰>`，再重跑安裝步驟 4。`LOTTO_STUDIO_BUNDLE_REPO` 留空即不發布。權杖只由環境變數讀取，不作指令參數。
 
 - 更新與快照成功後自動發布；兩個觀測檔、金鑰與程式版本都沒變就不重送（紀錄在 `data/publish_state.json`）。
 - 只寫入回報 `private=true` 的庫，且拒絕公開程式庫。
@@ -163,7 +174,7 @@ python -I -B scripts/data_cli.py unpack --bundle <下載的檔案> --to <新資�
 寫入資料的指令互斥（`data/.lock`）。鎖由核心持有，程序結束、被終止或重開機即自動釋放，殘留的鎖檔不需刪除。等待超過 `--lock-timeout`（預設 600 秒）即失敗並顯示持有者。只適用本機磁碟區，不要把 `data` 放在 SMB／NFS。
 
 ## 備份
-快照用硬連結節省空間，**不是備份**。備份是把最新快照複製到 Windows 電腦，逐檔驗證並演練還原（`$to` 換成電腦上的資料夾；結果記在其中的 `backup_log.jsonl`，失敗時結束碼 1）：
+快照用硬連結節省空間，**不是備份**。備份是把最新快照複製到 Windows 電腦，逐檔驗證並演練還原（`$to` 換成電腦上的資料夾；另開 PowerShell 時先重貼安裝步驟 2 的第一行；結果記在其中的 `backup_log.jsonl`，失敗時結束碼 1）：
 
 ```powershell
 $to = 'D:\LOTTO_BACKUP'; $tool = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\owner_pc.py"

@@ -74,7 +74,7 @@ L-A04 每個里程碑彙整一次記於 Issue #1。「工程問題」指屬 D1 �
 - 所有 AI 共用 Owner 帳號，訊息首行標 `[L-Axx][類型]`。這是紀律標記，**不是身分驗證**。
 - commit、PR、Issue、文件一律不放 Claude 會話連結或會話 ID（[D-011](DECISION_LOG.md)）；追溯用角色名稱、Issue、PR、commit SHA。以會話標題定址。
 
-日常回報僅四項（[D-018](DECISION_LOG.md)）：`SPEC x/8`（Owner 已確認項數）、`真實資料筆數`（通過 G-DATA）、`引擎有效產出注數`（已併 `next` 的引擎產出且通過驗證器）、`已完成回測期數`。重大阻塞、驗收失敗、需 D2／D3 裁示另行具名回報（需 Owner 行動者單獨列出）。
+日常回報僅三項（[D-065](DECISION_LOG.md)）：`入庫期數`（通過 G-DATA）、`回測期數`（以真實資料完成且經稽核）、`部署狀態`。必要決策、重大異常或阻塞才另行具名說明（需 Owner 行動者單獨列出）。
 
 ## 3. 任務與租約
 狀態：`READY → LEASED → REVIEW → DONE`；另有 `REWORK`、`BLOCKED`、`WAIT`（等待前置：依賴未滿足，不得領取；滿足後改 `READY`）。

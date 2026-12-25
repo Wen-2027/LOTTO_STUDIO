@@ -26,6 +26,9 @@ ALLOWED_HOSTS: frozenset[str] = frozenset({"data.gov.tw", "gaze.nta.gov.tw", CDN
 # On the CDN only the files dataset 72921 links to (and robots.txt).
 _CDN_PATH = re.compile(r"/robots\.txt|/app/FilesForDownload/Download/LottoResult/[0-9]{4}\.zip")
 INDEX_URL = "https://gaze.nta.gov.tw/dntmb/OpenData/csvDw?ntaCode=D423F"
+# The agency's API (its answer for 2026 was handed over by the Owner, T-72): the
+# download link of one ROC year, not draws. Its gameType holds the issuing bank.
+YEAR_INDEX_URL = "https://gaze.nta.gov.tw/ntaOpenApi/restful/D423F?syear={year}&limit=100"
 METADATA_URL = "https://data.gov.tw/api/v2/rest/dataset/72921"
 # The platform's own converted copy of the index (the URL its dataset page loads).
 # It is a snapshot, not live; md5_url may change when the platform re-converts.

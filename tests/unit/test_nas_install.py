@@ -11,6 +11,7 @@ import io
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -85,13 +86,14 @@ class Base(unittest.TestCase):
         self.root = Path(temp.name).resolve() / "share"
         for target, name, value in (
                 (install, "SHARE", re.compile(r".*/share")), (install, "guard_time", lambda *a: None),
-                (install.os, "geteuid", lambda: 0), (install.os, "chown", lambda *a: None),
+                (install.os, "geteuid", lambda: 0), (install.os, "chown", lambda *a, **k: None),
                 (install, "MIN_DISK", 0), (install, "MIN_MEMORY", 0)):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
         self.hand_over(SHA)
         self.nas = FakeNas(self.root)
+        self.nas.digest = self.digest
 
     def hand_over(self, sha: str, mark: str = "", data: bool = True) -> None:
         code, incoming = self.root / "incoming" / "code", self.root / "incoming"
@@ -101,7 +103,8 @@ class Base(unittest.TestCase):
             (code / name / "a.py").write_text(f"# abstract {mark}\n", "utf-8")
         for name in nas_run.CODE_FILES:
             shutil.copyfile(str(ROOT / name), str(code / name))
-        note = {"sha": sha, "digest": nas_run.code_digest(code)}
+        self.digest = nas_run.code_digest(code)
+        note = {"sha": sha, "digest": "0" * 64}  # only the command line counts
         if data:
             snapshot = incoming / "snapshot" / STAMP
             names = ("manifest.jsonl", "canonical/draws_L.csv", "canonical/draws_P.csv")
@@ -200,7 +203,10 @@ class GuardTest(unittest.TestCase):
 
 class InstallTest(Base):
     def test_first_installation(self) -> None:
+        (self.root / "incoming" / "code" / "src" / "a.so").write_text("x", "utf-8")
         out = self.quiet(self.nas.install)
+        self.assertEqual(sorted(p.name for p in (self.root / "code" / SHA / "src").iterdir()),
+                         ["a.py"])  # what the digest does not cover is not deployed
         self.assertIn("[10/10]", out)
         self.assertNotIn("id1", out)  # nothing about other containers is shown
         env = self.nas.settings(self.nas.config)
@@ -237,6 +243,8 @@ class InstallTest(Base):
         with self.nas.config.open("a", encoding="utf-8") as out:
             out.write("LOTTO_EXTRA=kept\n")
         self.hand_over("b" * 40, mark="new", data=False)
+        self.stops("稽核版本不符", self.nas.install)  # still the old digest in the command
+        self.nas.digest = self.digest
         self.quiet(self.nas.install)
         self.assertEqual((self.root / "current").resolve().name, "b" * 40)
         self.assertEqual(self.nas.settings(self.nas.config)["LOTTO_EXTRA"], "kept")
@@ -262,22 +270,127 @@ class InstallTest(Base):
                 self.nas.fail = words
                 text = self.stops(f"「{step}」未完成", self.nas.install)
                 self.assertIn("已完成：前置檢查", text)
-                self.assertIn("rollback", text)
+                self.assertEqual("不需要 rollback" in text, step != "啟動更新服務")
                 self.assertIn(words, " ".join(self.nas.calls[-1]))  # nothing ran after it
                 self.assertFalse(self.nas.config.exists())  # not switched
         self.nas.fail = ""
         self.quiet(self.nas.install)
 
+    def test_rollback_after_an_unfinished_installation(self) -> None:
+        def unfinished(words: str) -> str:
+            self.nas.fail = words
+            text = self.stops("未完成", self.nas.install)
+            self.nas.fail = ""
+            self.nas.calls.clear()
+            return text
+
+        unfinished("up -d")  # the first installation: nothing to go back to
+        self.assertIn("更新服務已停止", self.quiet(self.nas.rollback))
+        self.assertEqual([c[-2:] for c in self.nas.calls], [["stop", "updater"]])
+        self.quiet(self.nas.install)
+        for versions, sha in enumerate(("b" * 40, "c" * 40), 1):
+            self.hand_over(sha, mark=sha, data=False)
+            self.nas.digest = self.digest
+            used = self.nas.code(self.nas.config).name
+            for words in ("pull updater", "up -d"):
+                with self.subTest(versions=versions, words=words):
+                    text = unfinished(words)
+                    self.assertEqual("仍照常執行，不需要 rollback" in text, words != "up -d")
+                    self.assertIn("沒有完成切換", self.quiet(self.nas.rollback))
+                    self.assertEqual([c[-4:] for c in self.nas.calls],
+                                     [["up", "-d", "--no-deps", "updater"]])
+                    self.assertIn(str(self.nas.config), self.nas.calls[0])
+                    self.assertEqual(self.nas.code(self.nas.config).name, used)
+                    self.assertFalse(self.nas.pending.exists())
+            self.quiet(self.nas.install)
+
     def test_problems_after_the_start_are_reported(self) -> None:
         self.nas.port = {"80/tcp": [{"HostPort": "80"}]}
-        self.stops("無連接埠", self.nas.install)
+        self.assertIn("新版已啟用", self.stops("無連接埠", self.nas.install))
         self.nas.port = None
         rows = iter(["id1\tUp 3 days\tother\n", "id1\tExited (0) now\tother\n"])
         with mock.patch.object(self.nas, "others", side_effect=lambda: [next(rows)]):
             self.stops("其他容器的狀態", self.nas.install)
 
 
+class LinkTest(unittest.TestCase):
+    """The venv the image makes holds absolute links; ``chown`` is the real one here."""
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.top = Path(temp.name).resolve()
+        self.folder = self.top / "share" / "deps"
+        (self.folder / "bin").mkdir(parents=True)
+        (self.folder / "bin" / "plain").write_text("x", "utf-8")
+        self.nas = install.Nas(self.top / "share", ROOT)
+
+    def own(self) -> list:
+        """As root to another number (a real change), else to our own."""
+        user = install.ID if install.os.geteuid() == 0 else install.os.geteuid()
+        seen, chown = [], install.os.chown
+
+        def spy(path: str, *owner: int, follow_symlinks: bool = True) -> None:
+            seen.append((path, follow_symlinks))
+            if user == install.ID:
+                chown(path, *owner, follow_symlinks=follow_symlinks)
+
+        def give_back() -> None:  # a root without CAP_DAC_OVERRIDE could not delete them
+            for item in [self.folder, *self.folder.rglob("*")]:
+                chown(str(item), 0, 0, follow_symlinks=False)
+
+        if user == install.ID:
+            self.addCleanup(give_back)
+        with mock.patch.object(install.os, "chown", spy):
+            self.nas.own(self.folder, user, 0o755, 0o755)
+        return seen
+
+    def test_a_dangling_link_is_no_obstacle(self) -> None:
+        (self.folder / "bin" / "python").symlink_to("/no/such/python")
+        self.assertEqual(len(self.own()), 4)
+        self.assertEqual((self.folder / "bin" / "plain").stat().st_mode & 0o777, 0o755)
+
+    def test_nothing_outside_the_folder_is_changed(self) -> None:
+        outside = self.top / "outside"
+        outside.mkdir()
+        (outside / "file").write_text("x", "utf-8")
+        for path, mode in ((outside / "file", 0o600), (outside, 0o700)):
+            path.chmod(mode)
+        (self.folder / "bin" / "python").symlink_to(outside / "file")
+        (self.folder / "lib64").symlink_to(outside, target_is_directory=True)
+
+        def state() -> list:
+            found = [p.stat() for p in (outside, outside / "file")]
+            return [(s.st_uid, s.st_gid, s.st_mode) for s in found]
+
+        before = state()
+        seen = self.own()
+        self.assertEqual(state(), before)
+        self.assertFalse([path for path, _ in seen if path.startswith(str(outside))])
+        self.assertEqual({follow for _, follow in seen}, {False})
+
+
 class CommandTest(unittest.TestCase):
+    def test_only_files_the_digest_covers_are_deployed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("a.py", "a.so", "run.sh"):
+                Path(tmp, name).write_text("x", "utf-8")
+            Path(tmp, "sub").mkdir()
+            Path(tmp, "link.py").symlink_to("a.py")
+            names = ["a.py", "a.so", "run.sh", "sub", "link.py"]
+            self.assertEqual(install.not_code(tmp, names), ["a.so", "run.sh", "link.py"])
+
+    def test_files_in_the_folder_do_not_stand_in_for_modules(self) -> None:
+        self.assertNotIn("sys.path.insert", Path(install.__file__).read_text("utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("install.py", "nas_run.py"):
+                shutil.copyfile(str(ROOT / "deploy" / "nas" / name), str(Path(tmp, name)))
+            for name in ("signal.py", "nas_run.so", "json.py"):
+                Path(tmp, name).write_text("raise SystemExit(99)\n", "utf-8")
+            done = subprocess.run([sys.executable, "-I", "-B", str(Path(tmp, "install.py"))],
+                                  stderr=subprocess.PIPE)
+        self.assertEqual(done.returncode, 2)
+
     def test_real_run_reports_failure_and_hides_our_variables(self) -> None:
         nas = install.Nas(Path("/abstract"), ROOT)
         code = "import os,sys;print([k for k in os.environ if k.startswith('LOTTO_')]);sys.exit(%d)"
@@ -290,7 +403,8 @@ class CommandTest(unittest.TestCase):
 
     def test_unknown_command(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()):
-            for argv in ([], ["remove"], ["install", "x"], ["cli"]):
+            for argv in ([], ["remove"], ["install"], ["install", "x"], ["check"], ["verify", "x"],
+                         ["cli", "status"], ["install", "0" * 64, "x"]):
                 self.assertEqual(install.main(argv), 2)
 
     def test_syntax_of_dsm_python(self) -> None:
