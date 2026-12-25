@@ -1,6 +1,6 @@
 # CHECKPOINT｜唯一交接入口
 
-更新：2026-12-25 UTC。階段：**M1 內部 Beta＋M2 資料**（[BLUEPRINT](BLUEPRINT.md)；[D-041](DECISION_LOG.md)：不公開部署）。部署 0。下一交付：收到 Owner 驗收報告（固定版本 df3ffcc，[指令](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8053084072)）即啟動 T-38、T-47、T-48、T-53；T-74、T-31、T-57 稽核併入（D-049）。
+更新：2026-12-25 UTC。階段：**M1 內部 Beta＋M2 資料**（[BLUEPRINT](BLUEPRINT.md)；[D-041](DECISION_LOG.md)：不公開部署）。部署 0。下一交付：收到 Owner 驗收報告（固定版本 df3ffcc，[指令](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8053084072)）即啟動 T-38、T-47、T-48、T-53；T-31、T-57 稽核併入（D-049）。
 
 ## 基準
 [SPEC](SPEC.md) v1.3 施工基準。`main`＝7667446。最新 SHA 以 git 為準。
@@ -18,7 +18,7 @@
 當時年內缺期 0、衝突 0，狀態 STALE：年度檔推定無法滿足 D-035 的 4 小時更新（單一快照，未核實）。下載主機 `robots.txt` 仍 503（12:51）。
 
 ## 任務池（唯一）
-任務 T-01～T-74 共 74 號（T-05 併入、T-49 依 D-043 取消，有效 72；T-73、T-74 為 D-048 新增）：DONE 45、LEASED 0、REVIEW 3、READY 0、WAIT 12、BLOCKED 12。
+任務 T-01～T-74 共 74 號（T-05 併入、T-49 依 D-043 取消，有效 72；T-73、T-74 為 D-048 新增）：DONE 46、LEASED 0、REVIEW 2、READY 0、WAIT 12、BLOCKED 12。
 
 | ID | M | P | 任務 | 角色 | 狀態 | 依賴／解除條件 | 可寫範圍 | 驗收／證據 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -27,13 +27,12 @@
 | T-29 | M7 | P1 | 建立 Streamlit 正式 APP（步驟 [#37](https://github.com/Wen-2027/LOTTO_STUDIO/issues/37)） | Owner | WAIT | T-60（發布版本進 `main` 後才通知 Owner） | Streamlit 帳號 | 公開網址 |
 | T-35 | M7 | P0 | 正式發布雲端實測：兩彩種選號、360px、手機、記憶體、冷啟動；通過才算正式交付 | L-A04、L-A08 | WAIT | T-29 | Issue | 實測紀錄與截圖 |
 | T-10 | M2 | P0 | 歷史資料取得（[#9](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9)，D-027、D-031） | L-A02 | BLOCKED | 解除：Owner 端以 96～115 共 20 檔本機匯入並回傳報告；自動取得仍受阻（`robots.txt` 503，重試排程已停用，#9） | `data/`、`scripts/` | 年度、筆數、授權依據、缺期；L-A07 |
-| T-74 | M6 | P2 | NAS 匯入版面單一來源、應有期別逾期判定、有限重試（自 T-31／T-57 拆出，D-048） | L-A02 | REVIEW | 本批稽核 | `data/`、`deploy/nas/` | 虛構資料測試；L-A07 |
 | T-38 | M2 | P0 | 首批真實資料解析、欄位對應、健康報告 | L-A02 | BLOCKED | 解除：Owner 電腦或 NAS 依 `deploy/acceptance.md` 回報彙總 | `data/` | G-DATA（SPEC 8.3）；L-A07；報告欄位見 `deploy/acceptance.md` |
 | T-68 | M2 | P0 | Owner 手動事項（清單 [#56](https://github.com/Wen-2027/LOTTO_STUDIO/issues/56)） | Owner | BLOCKED | 解除：Owner 本機執行 `deploy/acceptance.md` 並回傳報告；獎級規則原文 | 私人資料目錄 | 交付紀錄含 SHA-256 |
 | T-72 | M2 | P0 | 國庫署官方 Open API 研究（L-A00 優先；[#63](https://github.com/Wen-2027/LOTTO_STUDIO/issues/63)） | L-A02 | BLOCKED | 解除：Owner 以瀏覽器取得規格 JSON（gaze 連線被重置）；72921 只給年度 ZIP 連結 | Issue | 實際連線證據；L-A07 |
 | T-43 | M2 | P1 | 官方資料使用、第三方雲端處理及再散布書面依據（T-69 A） | Owner、L-A00 | BLOCKED | 解除：寄出詢問稿 v2（[#56](https://github.com/Wen-2027/LOTTO_STUDIO/issues/56)）與裁示 | Issue | 書面回覆 |
 | T-37 | M2 | P2 | 威力彩 113～116 年歷史日程官方核實（不擋例行排程，D-049） | L-A02 | BLOCKED | 解除：取得官方公告；重查見 [#9](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8052533911) | `data/schedule.py` | 出處與測試；固定設定不得登錄為已核實 |
-| T-41 | M2 | P2 | 私人永久儲存部署（建議 NAS） | L-A02、Owner | BLOCKED | 解除：L-A00 允許上機、Owner 提供 NAS 型號、DSM、Container Manager、空間、STOCK_FUND 時段、USB | 部署腳本 | 不開入站埠、隔離 STOCK_FUND |
+| T-41 | M2 | P2 | 私人永久儲存部署（建議 NAS） | L-A02、Owner | BLOCKED | 解除：L-A00 允許上機、Owner 提供 NAS 型號、DSM、Container Manager、空間、STOCK_FUND 時段、USB；上機前處理 403 後續打與超過一天的 Retry-After（[#70 P3](https://github.com/Wen-2027/LOTTO_STUDIO/pull/70#issuecomment-8053352255)） | 部署腳本 | 不開入站埠、隔離 STOCK_FUND |
 | T-42 | M2 | P3 | 備份 3-2-1 與還原演練 | L-A02 | WAIT | T-41 | 部署腳本 | 一次成功還原紀錄 |
 | T-44 | M2 | P4 | 第二合法來源交叉核對（Q11） | L-A02 | WAIT | 出現第二個已確認權利的來源 | `data/` | 衝突隔離測試 |
 | T-47 | M3 | P2 | 以真實資料驗收統計與均勻性檢定 | L-A03 | WAIT | T-38、T-46、T-70；Owner 端執行（D-044） | `tests/` | 報告之均勻性、交叉核對與特別號比率（T-73） |
@@ -67,6 +66,7 @@
 | M3、M5 | T-54、T-46、T-51、T-55、T-45、T-23、T-30、T-65 |
 | M8 | T-64 |
 | M2 | T-73、T-70、T-40、T-67、T-69、T-32、T-06、T-18、T-22、T-36、T-39 |
+| M6 | T-74 |
 
 ## 發布前置（只擋進 `main`，D-021）
 T-08、T-03，另見 T-59。
