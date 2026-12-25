@@ -208,12 +208,18 @@ python -I -B scripts/data_cli.py unpack --bundle <下載的檔案> --to <新資�
 寫入資料的指令互斥（`data/.lock`）。鎖由核心持有，程序結束、被終止或重開機即自動釋放，殘留的鎖檔不需刪除。等待超過 `--lock-timeout`（預設 600 秒）即失敗並顯示持有者。只適用本機磁碟區，不要把 `data` 放在 SMB／NFS。
 
 ## 備份
-快照用硬連結節省空間，**不是備份**。備份指令以 SSH 取回最新快照到 Windows 電腦，逐檔驗證並實際演練還原，**全部通過才存入** `$to\<時間戳>`，結果記在 `$to\backup_log.jsonl`。`$to` 換成電腦上的資料夾（路徑不要有空格）；`$sha` 換成 L-A04 提供的備份工具版本，先以安裝步驟 2 的前兩行下載；`$me`、`$port` 見安裝步驟 1。
+快照用硬連結節省空間，**不是備份**。備份指令以 SSH 取回最新快照到 Windows 電腦，逐檔驗證並實際演練還原，**全部通過才存入** `$to\<時間戳>`，結果記在 `$to\backup_log.jsonl`。`$me`、`$port` 見安裝步驟 1；`$to` 換成電腦上的資料夾（路徑不要有空格）；`$toolsha` 換成 L-A04 提供的**備份工具版本**，它與 NAS 上執行的部署版本不同，不要沿用 `$sha`。
+
+```powershell
+$toolsha = '<備份工具版本>'; $to = 'D:\LOTTO_BACKUP'
+Invoke-WebRequest "https://github.com/Wen-2027/LOTTO_STUDIO/archive/$toolsha.zip" -OutFile "$env:TEMP\ls-tool.zip"
+Expand-Archive "$env:TEMP\ls-tool.zip" C:\ls-nas -Force
+$tool = "C:\ls-nas\LOTTO_STUDIO-$toolsha\deploy\nas\owner_pc.py"
+```
 
 **手動**（輸入一次 NAS 密碼；自動方式不能用時的備援）：
 
 ```powershell
-$to = 'D:\LOTTO_BACKUP'; $tool = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\owner_pc.py"
 py -3.12 -I -B $tool backup --ssh $me --port $port --to $to
 ```
 
@@ -227,16 +233,17 @@ py -3.12 -I -B $tool backup-key --ssh $me --port $port --key $key
 看到「[2/2]」才登記排程並立即試跑：
 
 ```powershell
-$run = "/c py -3.12 -I -B $tool backup --ssh $me --port $port --to $to --key $key || pause"
+$run = "/c py -3.12 -I -B $tool backup --ssh $me --port $port --to $to --key ""$key"" || pause"
 $when = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Wednesday,Saturday -At 12:00
-Register-ScheduledTask -TaskName LOTTO_STUDIO_backup -Action (New-ScheduledTaskAction -Execute cmd.exe -Argument $run) -Trigger $when -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable)
+$set = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName LOTTO_STUDIO_backup -Action (New-ScheduledTaskAction -Execute cmd.exe -Argument $run) -Trigger $when -Settings $set
 Start-ScheduledTask -TaskName LOTTO_STUDIO_backup
 ```
 
-成功時視窗自動關閉；失敗時視窗停在錯誤訊息，等你看到。
+成功時視窗自動關閉；失敗時視窗停在錯誤訊息，等你看到。排程若根本沒有執行則不會有任何提示，請偶爾看 `$to\backup_log.jsonl` 最後一行的時間。
 
-- **金鑰的權限**：它在 NAS 上被限定為只能執行「送出最新快照」這一個指令，不能開指令列、改檔、轉送連線或讀其他資料夾；登記時會實測，沒有受限就拒絕使用。不修改 DSM 設定，也不更改家目錄權限：帳號沒有家目錄或 NAS 不接受金鑰時，程式停止並改用手動。撤銷：刪除 NAS 上 `~/.ssh/authorized_keys` 中以 `lotto-backup` 結尾的那一行。
-- **失敗與重跑**：未通過檢查的內容一律自動清除，直接重跑即可。執行中斷電或強制關閉時可能留下 `unchecked-…`，不影響重跑，可自行刪除。已存入的備份不刪除、不覆寫；發現既有備份損壞時，先取得並驗證新副本，再把損壞的移到 `damaged-…` 保留。NAS 的同名快照與完好的既有備份內容不同時，保留既有備份並停止。
+- **金鑰的權限**：它在 NAS 上被限定為只能執行「送出最新快照」這一個指令，不能開指令列、改檔、轉送連線或讀其他資料夾；登記時會實測，沒有受限就拒絕使用。不修改 DSM 設定，也不更改家目錄權限：帳號沒有家目錄或 NAS 不接受金鑰時，程式停止並改用手動。撤銷：刪除 NAS 上 `~/.ssh/authorized_keys` 中以 `lotto-backup` 結尾的各行。
+- **失敗與重跑**：未通過檢查的內容一律自動清除，直接重跑即可。執行中斷電或強制關閉時可能留下 `unchecked-…`，不影響重跑，可自行刪除。已存入的備份不刪除、不覆寫；發現既有備份損壞時，先取得並驗證新副本，再把損壞的移到 `damaged-…` 保留。NAS 的同名快照與完好的既有備份內容不同時，保留既有備份並停止；既有備份一時讀不到（防毒或同步軟體占用）時也停止，不移動。
 - **這不是完整的 3-2-1**：NAS 與 Windows 是兩台設備各一份，通常在同一地點，沒有異地副本；火災、竊盜或同時中勒索軟體時可能一起失去。原始年度檔可由官方來源重新取得（不保證持續提供）。
 - NAS 全毀時：`py -3.12 -I -B <程式目錄>\scripts\data_cli.py --data-dir <暫存目錄> restore --snapshot <備份> --to <新目錄>`（需要驗收時的 `.venv`），再以該新目錄作為 `$data` 重做安裝。
 - 舊快照與舊備份都不自動刪除，容量需自行監看。

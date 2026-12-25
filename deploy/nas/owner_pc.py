@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -147,6 +148,21 @@ def drill(copy: Path, expect: str, folder: Path) -> list[str]:
         return restore(copy, Path(place) / "data", expect)
 
 
+def damage(kept: Path) -> list[str]:
+    """Problems of a kept backup. One that cannot be read right now (virus scanner, sync
+    program) is not damaged: that raises OSError and nothing is moved."""
+    def unreadable(exc: OSError) -> None:
+        raise exc
+
+    if not verify(kept):
+        return []
+    for _ in os.walk(kept, onerror=unreadable):
+        pass
+    if (kept / SUMS_NAME).exists():
+        (kept / SUMS_NAME).read_bytes()
+    return verify(kept)
+
+
 def backup(login: str, port: int, share: str, key: Path | None, to: Path) -> None:
     if not SHARE.fullmatch(share):
         raise Stop("--share 的格式是 /volumeN/共用資料夾。")
@@ -165,7 +181,7 @@ def backup(login: str, port: int, share: str, key: Path | None, to: Path) -> Non
                 raise Stop(f"{name} 檢查未通過（{len(errors)} 項），沒有存入備份，例如 {errors[0]}")
             kept, note = to / name, ""
             if kept.exists():
-                if not verify(kept):
+                if not damage(kept):
                     if sha256_file(kept / SUMS_NAME) != expect:
                         raise Stop(f"NAS 的 {name} 與既有備份內容不同；既有備份完好，保留不動，請回報。")
                     work = None  # the same snapshot is already here, intact
@@ -210,7 +226,8 @@ def backup_key(login: str, port: int, share: str, key: Path) -> None:
             raise Stop("沒有登記成功：密碼錯誤、連線失敗，或此帳號在 NAS 沒有家目錄。"
                        "不要為此更改 DSM 設定，請用手動備份並回報。")
         if not key_works(login, port, key):
-            raise Stop("NAS 不接受金鑰登入。不要為此更改 DSM 設定或家目錄權限，請用手動備份並回報。")
+            raise Stop("NAS 不接受金鑰登入。不要為此更改 DSM 設定或家目錄權限，也不要重跑，請用手動備份並回報。"
+                       "已登記的那一行只能送出快照，可依 README「撤銷」刪除。")
     print("[2/2] 金鑰可用；它在 NAS 上只能送出最新快照")
 
 

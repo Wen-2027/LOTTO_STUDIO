@@ -92,6 +92,8 @@ if "-i" in argv:
 remote = remote.replace("/volume1/LOTTO_STUDIO", os.path.join(root, "nas"))
 done = subprocess.run(["sh", "-c", remote], stdout=subprocess.PIPE,
                       env=dict(os.environ, HOME=os.path.join(root, "home")))
+if os.path.exists(os.path.join(root, "failing")):
+    done.returncode = 1
 cut = os.path.join(root, "cut")
 out = done.stdout[:int(open(cut).read())] if os.path.exists(cut) else done.stdout
 sys.stdout.buffer.write(out)
@@ -165,8 +167,12 @@ class BackupTest(unittest.TestCase):
             self.assertEqual(self.call("backup")[0], 1, size)
             self.assertEqual(self.names(), {"backup_log.jsonl"})
         (self.root / "cut").unlink()
+        (self.root / "failing").touch()  # all of it arrived, yet ssh reports a failure
+        self.assertEqual(self.call("backup")[0], 1)
+        self.assertEqual(self.names(), {"backup_log.jsonl"})
+        (self.root / "failing").unlink()
         self.assertEqual(self.call("backup")[0], 0)
-        self.assertEqual(self.log(), [False] * 4 + [True])
+        self.assertEqual(self.log(), [False] * 5 + [True])
 
     def test_a_kept_backup_is_never_lost(self) -> None:
         self.assertEqual(self.call("backup")[0], 0)
@@ -183,6 +189,30 @@ class BackupTest(unittest.TestCase):
         self.assertEqual((self.to / aside[0] / self.name / "raw" / kept.name).read_bytes(),
                          b"damaged later")
         self.assertEqual(snapshot.verify(self.to / self.name, self.taken["sums_sha256"]), [])
+
+    def test_a_backup_in_use_is_not_taken_for_damaged(self) -> None:
+        self.assertEqual(self.call("backup")[0], 0)
+        kept = self.to / self.name
+        real, walk, busy = Path.open, os.walk, PermissionError("in use")
+
+        def locked(path: Path, *args: object, **kwargs: object) -> object:
+            if path == kept / "SHA256SUMS":
+                raise busy
+            return real(path, *args, **kwargs)
+
+        def closed(top: object, *args: object, onerror: object = None, **kwargs: object) -> object:
+            if Path(top) == kept and onerror:
+                onerror(busy)
+            return walk(top, *args, onerror=onerror, **kwargs)
+
+        with mock.patch.object(Path, "open", locked):
+            self.assertEqual(self.call("backup")[0], 1)
+        with mock.patch.object(os, "walk", closed), mock.patch.object(
+                owner_pc, "verify", lambda path: ["missing: raw/x"]):
+            self.assertEqual(self.call("backup")[0], 1)
+        with mock.patch.object(owner_pc, "verify", side_effect=[["busy once"], []]):
+            self.assertEqual(self.call("backup")[0], 0)
+        self.assertEqual(self.names(), {self.name, "backup_log.jsonl"})
 
     def test_other_content_under_the_same_name_does_not_replace_it(self) -> None:
         self.assertEqual(self.call("backup")[0], 0)
@@ -217,6 +247,9 @@ class BackupTest(unittest.TestCase):
         code, text = self.call("backup-key", "--key", self.root / "key", to=False)
         self.assertEqual(code, 1)
         self.assertIn("手動備份", text)
+        ssh_folder = self.root / "home" / ".ssh"
+        self.assertEqual(ssh_folder.stat().st_mode & 0o777, 0o700)  # for the account only
+        self.assertEqual((ssh_folder / "authorized_keys").stat().st_mode & 0o777, 0o600)
         shutil.rmtree(self.root / "home")  # account without a home folder
         self.assertEqual(self.call("backup-key", "--key", self.root / "key", to=False)[0], 1)
         self.assertFalse((self.root / "home").exists())
