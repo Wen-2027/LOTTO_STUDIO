@@ -139,6 +139,30 @@ class LimitTest(SolvingCase):
         self.assertEqual((response.relaxation_log, response.diagnostics.proof), ([], None))
         self.assertEqual(response.applied_conditions["S04"].params["c"], 2)
 
+    def test_a_time_limit_between_relaxation_steps_adds_no_further_step(self) -> None:
+        # L-A00 D-047: only a proof may relax. Three proofs lead to three steps; cutting
+        # the k-th attempt must leave exactly the k-1 steps that were already proven.
+        conditions = locked(only(S05={"big": [6]}, S03={"range": [21, 21]},
+                                 S02={"range": [3, 3]}), "S05", "S03")
+        payload = {"game": "P", "m": 2, "seed": 1, "conditions": conditions}
+        real = api._Solver._attempt
+        for cut in (1, 2, 3, 4):
+            calls: list[int] = []
+
+            def attempt(solver: object, m: int, node_limit: int | None = None,
+                        cut: int = cut, calls: list[int] = calls) -> object:
+                calls.append(m)
+                if len(calls) == cut:
+                    raise LimitHit("time_limit_ms")
+                return real(solver, m, node_limit)
+
+            with self.subTest(cut=cut), mock.patch.object(api._Solver, "_attempt", attempt):
+                response = generate(payload)
+                self.assertEqual(len(calls), cut)
+                self.assertEqual(len(response.relaxation_log), cut - 1)
+                self.assertEqual((response.status.value, response.diagnostics.limit_hit),
+                                 ("UNKNOWN", "time_limit_ms"))
+
     def test_node_budget_is_shared_by_all_relaxation_steps(self) -> None:
         # H4 off draws one node per ticket. Stage 0 has 2 rows ({1..6}, {1..5,7}), stage 1 more.
         payload = {"game": "P", "m": 5, "seed": 1, "h4_disjoint": False,
@@ -409,6 +433,28 @@ class RefineCapTest(SolvingCase):
         self.assertEqual((second.status.value, len(second.tickets)), ("FEASIBLE", 5))
         self.assertLess(waited, 15)
         self.assertEqual((first[0].status.value, len(first[0].tickets)), ("PARTIAL", 5))
+
+
+class RefineSpeedTest(SolvingCase):
+    """What refinement returns is set by node shares, not by how fast the machine is."""
+
+    def test_no_relaxation_is_checked_however_slow_the_machine(self) -> None:
+        payload = {"game": "P", "m": 6,
+                   "conditions": {"S02": {"locked": True, "params": {"range": [5, 5]}}}}
+        with mock.patch.object(api, "REFINE_TIME_LIMIT_S", 0.0):   # guard already over
+            response = self.check_partial(payload, 3)
+        self.assertEqual(response.relaxation_log, [])
+        self.assertNotIn(api.EARLIER_STAGE_UNCHECKED, response.shortfall_reason)
+
+    def test_an_undecided_stage_is_given_up_at_the_largest_share(self) -> None:
+        payload = LeastRelaxedStageTest.PARTWAY
+        with mock.patch.object(api, "STAGE_NODE_SLICE", 1), \
+                mock.patch.object(api, "STAGE_MAX_SLICE", 1):    # three tickets need 3 nodes
+            response = self.check_partial(payload, 3)
+        self.assertIsNone(response.diagnostics.limit_hit)
+        self.assertIn(api.EARLIER_STAGE_UNCHECKED, response.shortfall_reason)
+        self.assertNotIn("stopped by", response.shortfall_reason)
+        self.assertGreater(len(response.relaxation_log), 3)    # 3 is the least, see above
 
 
 class StepAsideTest(unittest.TestCase):

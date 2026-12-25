@@ -1,21 +1,27 @@
-"""Prize check page: the draw is typed by the user, never prefilled or fetched."""
+"""Prize check page.
+
+One draw: typed by the user, never prefilled or fetched. Batch: the periods of the
+user's own local data (batch_view).
+"""
 from __future__ import annotations
 
 import streamlit as st
 
 from ..domain.games import GAMES, PICK
 from ..domain.prizes import prize_table
-from . import records_view
+from . import batch_view, records_view
 from .prize import (EXTRA_NAMES, PERIOD_FORMAT, draw_problem, match, read_period, tier_labels,
                     unverified_reason)
 from .texts import GAME_NAMES, USER_INPUT
+from .widgets import init
 
 PAGE_SIZE = 50
+MODES = {"single": "單期（自行輸入開獎號碼）", "batch": "批次（依歷史期別）"}
 
 
 def _draw_input() -> tuple[str, list[int], int | None, str]:
     st.subheader(f"當期開獎號碼（{USER_INPUT}）")
-    st.caption("本工具沒有通過品質檢查的開獎資料，也不會代填；請自行查詢官方公告後輸入。")
+    st.caption("這裡的開獎號碼不代填；請自行查詢官方公告後輸入。")
     game = st.radio("彩種", list(GAMES), format_func=GAME_NAMES.__getitem__,
                     horizontal=True, key="w_prize_game")
     spec = GAMES[game]
@@ -90,6 +96,11 @@ def _results(game: str, main: list[int], extra: int | None, period: str) -> None
 
 def render() -> None:
     st.header("對獎")
-    _results(*_draw_input())
+    mode = st.radio("對獎方式", list(MODES), format_func=MODES.__getitem__, horizontal=True,
+                    key=init("w_prize_mode", "single"))
+    if mode == "batch":
+        batch_view.render()
+    else:
+        _results(*_draw_input())
     st.divider()
     records_view.render_import()

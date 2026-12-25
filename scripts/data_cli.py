@@ -1,8 +1,24 @@
 """Data pipeline entry point.
 
-  update [--years 96-115] [--import-plan JSON]
+  update [--years 96-115] [--import-plan JSON] [--retry-minutes N]
                              one run: index, yearly ZIPs (latest and gappy years
-                             again), then import if a plan is given
+                             again), then import (official layout unless a plan
+                             is given)
+  due [--draw-time 20:30] [--delay-hours 4]
+                             overdue draw dates; exit 3 if a retry is useful,
+                             5 if only older draws are missing, 0 if none
+  status                     last update and overdue draws; exit 1 if it needs a look
+  accept --zips DIR --decision ISSUE_COMMENT_URL [--backtest-periods N] [--report FILE]
+                             register, import and analyse yearly ZIPs; writes an
+                             aggregates-only report (D-044)
+  snapshot [--code-ref SHA]  versioned copy of data/ with SHA256SUMS
+  publish --to DIR [--code-ref SHA]
+                             encrypted bundle of the observations (key in
+                             LOTTO_BUNDLE_KEY); refused for every source until
+                             cloud transfer rights are confirmed
+  verify --snapshot DIR [--expect SUMS_SHA256]
+  restore --snapshot DIR [--to NEW_DIR]
+                             without --to: drill in a temporary directory
   probe                      test that the official endpoints answer (saves nothing)
   index [--source platform|agency] [--file PATH]
                              download (or read) the 72921 index; default is the
@@ -21,18 +37,25 @@ The same ``import`` command does the first load and every incremental update.
 --data-dir may be outside the repository or under its git-ignored data/ only.
 Year boundaries stay GAP_UNVERIFIED until an official draw calendar is
 registered. Conflicting periods are quarantined, never overwritten.
-Exit codes: 0 ok, 1 failed, 2 access denied (do not retry).
+Commands that write data take an exclusive lock (--lock-timeout seconds).
+Exit codes: 0 ok, 1 failed, 2 refused or asked to wait (do not retry),
+4 updated, but some files could not be imported (the rest is stored).
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import tempfile
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.append(str(ROOT / "scripts"))  # -I does not add it
 
+from lotto_studio.data.routine import DELAY_HOURS, DRAW_TIME  # noqa: E402
 from lotto_studio.data.fetch import (  # noqa: E402
     INDEX_URL, METADATA_URL, PLATFORM_INDEX_URL, AccessDenied, FetchError, Fetcher)
 from lotto_studio.data.store import save_raw  # noqa: E402
@@ -42,7 +65,8 @@ def check_data_dir(path: Path, root: Path = ROOT) -> Path:
     """Resolve ``path`` (symlinks included); inside the repository only data/ is allowed."""
     repo, target = root.resolve(), path.resolve()
     if target.is_relative_to(repo) and not target.is_relative_to(repo / "data"):
-        raise ValueError(f"--data-dir inside the repository must be under data/: {target}")
+        raise ValueError("--data-dir (likewise --zips, --report) inside the repository "
+                         f"must be under data/: {target}")
     return target
 
 
@@ -138,26 +162,150 @@ def import_draws(args: argparse.Namespace) -> int:
 
 def update(args: argparse.Namespace) -> int:
     from lotto_studio.data.download import MIN_INTERVAL
-    from lotto_studio.data.update import load_plan, log_run, parse_years, run_update
+    from lotto_studio.data.update import (
+        load_plan, log_run, official_plan, parse_years, run_update)
 
     try:  # a bad plan or year range is logged too, before anything goes online
-        plan = load_plan(args.import_plan.read_bytes()) if args.import_plan else None
+        plan = load_plan(args.import_plan.read_bytes()) if args.import_plan else official_plan()
         wanted = parse_years(args.years) if args.years else None
         # One attempt per request: on a server error the run is logged and ends.
         fetcher = Fetcher(attempts=1, min_interval=MIN_INTERVAL)
         summary = run_update(fetcher, args.data_dir, wanted, plan)
     except (AccessDenied, FetchError, OSError, ValueError) as exc:
-        log_run(args.data_dir, "denied" if isinstance(exc, AccessDenied) else "failed", str(exc))
+        # A server asking us to slow down is not retried before the next schedule either.
+        limited = isinstance(exc, FetchError) and exc.status == 429
+        status = "denied" if isinstance(exc, AccessDenied) else (
+            "rate_limited" if limited else "failed")
+        # The caller's retry would come sooner than the server asked for.
+        wait = getattr(exc, "retry_after", None)
+        too_soon = (wait is not None and args.retry_minutes is not None
+                    and wait > args.retry_minutes * 60)
+        if too_soon and not limited:
+            status = "wait_requested"
+        log_run(args.data_dir, status, str(exc))
+        if limited or too_soon:
+            raise AccessDenied(f"asked to wait, not retrying: {exc}") from exc
         raise
-    log_run(args.data_dir, "ok", summary)
+    result = summary["import"]
+    failures = result["failures"] if isinstance(result, dict) else []
+    log_run(args.data_dir, "partial" if failures else "ok", summary)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
+    for item in failures:
+        print("import failed: " + " ".join(filter(None, (
+            item["year"], item["game"], item["error"], item["reason"]))), file=sys.stderr)
+    return 4 if failures else 0
+
+
+def due_cmd(args: argparse.Namespace) -> int:
+    from lotto_studio.data.due import TAIPEI, report
+
+    result = report(args.data_dir, datetime.now(TAIPEI), args.draw_time, args.delay_hours)
+    print(json.dumps(result, ensure_ascii=False))
+    if any(game["retry_useful"] for game in result.values()):
+        return 3
+    return 5 if any(game["overdue"] for game in result.values()) else 0
+
+
+def status_cmd(args: argparse.Namespace) -> int:
+    """For a task scheduler: a non-zero exit is the notification. Sends nothing."""
+    from lotto_studio.data.due import TAIPEI, report
+    from lotto_studio.data.update import last_run
+
+    last = last_run(args.data_dir)
+    games = report(args.data_dir, datetime.now(TAIPEI), args.draw_time, args.delay_hours)
+    problems = ["never_ran"] if last is None else []
+    if last is not None and last["status"] != "ok":
+        problems.append(f"last_run_{last['status']}")
+    # A draw that became due within the last day may simply not be published yet.
+    problems += [f"stale_{game}" for game, result in games.items() if result["late"]]
+    print(json.dumps({"problems": problems, "last_run": last, "games": games},
+                     ensure_ascii=False))
+    return 1 if problems else 0
+
+
+def accept(args: argparse.Namespace) -> int:
+    import owner_acceptance  # next to this file
+
+    check_data_dir(args.zips)  # real files must not sit inside the repository
+    target = check_data_dir(args.report) if args.report else None
+    report = owner_acceptance.run(args.data_dir, args.zips, args.decision,
+                                  args.backtest_periods)
+    path = owner_acceptance.write_report(args.data_dir, report, target)
+    print(f"report (aggregates only): {path}")
+    for failure in report["failures"]:
+        print(" ".join(filter(None, failure.values())), file=sys.stderr)
+    return 1 if report["failures"] else 0
+
+
+def snapshot_cmd(args: argparse.Namespace) -> int:
+    from lotto_studio.data.snapshot import create
+
+    print(json.dumps(create(args.data_dir, args.code_ref), ensure_ascii=False))
     return 0
+
+
+def publish_cmd(args: argparse.Namespace) -> int:
+    from lotto_studio.data.blobstore import DirectoryStore
+    from lotto_studio.data.publish import TransferDenied, publish
+
+    store = DirectoryStore(check_data_dir(args.to))
+    try:
+        result = publish(args.data_dir, store, os.environ.get("LOTTO_BUNDLE_KEY", ""),
+                         args.code_ref)
+    except TransferDenied as exc:
+        print(f"DENIED: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(result))
+    return 0
+
+
+def _verdict(errors: list[str]) -> int:
+    for error in errors:
+        print(error, file=sys.stderr)
+    print(json.dumps({"ok": not errors, "errors": len(errors)}))
+    return 1 if errors else 0
+
+
+def verify_cmd(args: argparse.Namespace) -> int:
+    from lotto_studio.data.snapshot import verify
+
+    return _verdict(verify(args.snapshot, args.expect))
+
+
+def restore_cmd(args: argparse.Namespace) -> int:
+    from lotto_studio.data.snapshot import restore
+
+    if args.to:
+        return _verdict(restore(args.snapshot, check_data_dir(args.to), args.expect))
+    args.data_dir.mkdir(parents=True, exist_ok=True)  # same volume, room enough
+    with tempfile.TemporaryDirectory(dir=args.data_dir, prefix=".drill-") as tmp:
+        return _verdict(restore(args.snapshot, Path(tmp) / "restored", args.expect))
+
+
+# Commands that change the data directory, or must read it unchanged, and so lock it.
+WRITERS = frozenset({"index", "years", "register", "import", "update", "snapshot", "accept",
+                     "publish"})
+
+
+def _locked(args: argparse.Namespace, command) -> int:  # type: ignore[no-untyped-def]
+    from lotto_studio.data.lock import LockTimeout, data_lock
+    from lotto_studio.data.update import log_run
+
+    try:
+        with data_lock(args.data_dir, args.lock_timeout):
+            return command(args)
+    except LockTimeout as exc:
+        if args.command == "update":
+            log_run(args.data_dir, "failed", str(exc))
+        print(f"FAILED: {exc}", file=sys.stderr)
+        return 1
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
+    parser.add_argument("--lock-timeout", type=float, default=600.0)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("probe")
     idx = sub.add_parser("index")
@@ -175,6 +323,29 @@ def main(argv: list[str] | None = None) -> int:
     upd = sub.add_parser("update")
     upd.add_argument("--years", help="ROC year or range; default: every year in the index")
     upd.add_argument("--import-plan", type=Path)
+    upd.add_argument("--retry-minutes", type=float,
+                     help="the caller's retry delay; a longer server wait exits 2")
+    for name in ("due", "status"):
+        command = sub.add_parser(name)
+        command.add_argument("--draw-time", default=DRAW_TIME)
+        command.add_argument("--delay-hours", type=float, default=DELAY_HOURS)
+    acc = sub.add_parser("accept")
+    acc.add_argument("--zips", type=Path, required=True)
+    acc.add_argument("--decision", required=True,
+                     help="Issue comment URL recording this hand-over (D-030)")
+    acc.add_argument("--backtest-periods", type=int, default=100)
+    acc.add_argument("--report", type=Path)
+    snp = sub.add_parser("snapshot")
+    snp.add_argument("--code-ref", default=os.environ.get("LOTTO_CODE_SHA", "unknown"))
+    pub = sub.add_parser("publish")
+    pub.add_argument("--to", type=Path, required=True)
+    pub.add_argument("--code-ref", default=os.environ.get("LOTTO_CODE_SHA", ""))
+    for name in ("verify", "restore"):
+        check = sub.add_parser(name)
+        check.add_argument("--snapshot", type=Path, required=True)
+        check.add_argument("--expect", help="SHA-256 of SHA256SUMS noted earlier")
+        if name == "restore":
+            check.add_argument("--to", type=Path)
     imp = sub.add_parser("import")
     imp.add_argument("--game", choices=("L", "P"), required=True)
     imp.add_argument("--file", type=Path)
@@ -185,13 +356,21 @@ def main(argv: list[str] | None = None) -> int:
     imp.add_argument("--source-id")
     imp.add_argument("--first-period", help="launch period; without it: GAP_UNVERIFIED")
     args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):  # a Windows console may not be UTF-8
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     try:
         if args.command == "probe":
             return probe()
         args.data_dir = check_data_dir(args.data_dir)  # before any network or write
         commands = {"index": index, "years": years, "register": register,
-                    "import": import_draws, "update": update}
-        return commands[args.command](args)
+                    "import": import_draws, "update": update, "snapshot": snapshot_cmd,
+                    "verify": verify_cmd, "restore": restore_cmd, "accept": accept,
+                    "due": due_cmd, "status": status_cmd,
+                    "publish": publish_cmd}
+        if args.command not in WRITERS:
+            return commands[args.command](args)
+        return _locked(args, commands[args.command])
     except AccessDenied as exc:
         print(f"DENIED: {exc}", file=sys.stderr)
         return 2

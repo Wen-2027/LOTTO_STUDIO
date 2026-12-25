@@ -19,20 +19,24 @@ from .combos import from_mask
 from .context import Context, build_context, data_gaps, gap_message
 from .proofs import capacity, proof_counting, proof_sum
 from .relax import relax_sequence, relaxation_steps
-from .sampler import (Candidate, CandidateBuilder, LimitHit, Search, check_deadline,
-                      iter_filtered, size)
+from .sampler import (Candidate, CandidateBuilder, LimitHit, Search, SharedBitmaps,
+                      check_deadline, iter_filtered, size)
 from .verify import verify_tickets
 
-RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-3"
+RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-4"
 _PARSE_ERRORS = (RequestError, ValueError, TypeError, OverflowError, RecursionError)
 _SECOND_STREAM = 2  # second zone uses its own stream: independent of the first-zone search
 # added to shortfall_reason when the least relaxed stage could not be confirmed
 EARLIER_STAGE_UNCHECKED = "fewer relaxation steps may also give this many tickets"
 # nodes one stage may use per round while looking for the least relaxed stage
 STAGE_NODE_SLICE, STAGE_SLICE_GROWTH = 4096, 8
-# that search only polishes a result already in hand and holds the process lock meanwhile,
-# so it gets its own wall-clock cap inside the request's budget
-REFINE_TIME_LIMIT_S = 3.0
+# That search only polishes a result already in hand and holds the process lock meanwhile.
+# It is bounded by nodes, so that its answer does not depend on the machine's speed: a
+# stage still undecided with this share is given up.
+STAGE_MAX_SLICE = STAGE_NODE_SLICE * STAGE_SLICE_GROWTH
+# Wall-clock guard: bounds that hold on a slow machine. There the walk can stop earlier
+# than the node shares would, but it never cuts the first probe (no relaxation at all).
+REFINE_TIME_LIMIT_S = 8.0
 # A search still running this long after its request got the lock, over a small
 # enough F, goes on without the lock so that waiting requests are served. Its
 # budget, random stream and search order do not change.
@@ -69,8 +73,14 @@ def _degrade(request: Request, ignore: tuple[str, ...] = ()
     return blocked, conditions, suspended
 
 
-def generate(payload: Mapping[str, Any]) -> Response:
-    """Produce tickets for a request. Never raises on bad input."""
+def generate(payload: Mapping[str, Any], *,
+             shared_bitmaps: SharedBitmaps | None = None) -> Response:
+    """Produce tickets for a request. Never raises on bad input.
+
+    `shared_bitmaps` is internal (back-test only), not part of the request contract: a
+    dict the caller keeps between calls so history-independent filters are evaluated
+    once. Within the time limits the response is the same with or without it.
+    """
     try:
         request = parse_request(payload)
     except _PARSE_ERRORS as exc:
@@ -102,7 +112,7 @@ def generate(payload: Mapping[str, Any]) -> Response:
         response.diagnostics.messages.append("engine busy with another request")
         return response
     try:
-        _Solver(request, response, conditions, deadline, turn).run()
+        _Solver(request, response, conditions, deadline, turn, shared_bitmaps).run()
     except MemoryError:
         response.status, response.tickets = Status.UNKNOWN, []
         response.shortfall_reason = None
@@ -197,11 +207,12 @@ class _Solver:
     """Solves one request within one shared node / time budget."""
 
     def __init__(self, request: Request, response: Response,
-                 conditions: dict[str, Condition], deadline: float, turn: _Turn) -> None:
+                 conditions: dict[str, Condition], deadline: float, turn: _Turn,
+                 shared_bitmaps: SharedBitmaps | None = None) -> None:
         self.request, self.response, self.deadline = request, response, deadline
         self.turn = turn
         self.ctx: Context = build_context(request, conditions)
-        self.builder = CandidateBuilder(self.ctx)
+        self.builder = CandidateBuilder(self.ctx, shared_bitmaps)
         self.over = capacity(request)            # proof 2: never relaxed
         self.target = self.over[0] if self.over else request.m
         self.nodes = 0
@@ -292,7 +303,7 @@ class _Solver:
         self.chain, self.chain_state = self.found, self.state
         return True
 
-    def _least_relaxed_stage(self) -> None:
+    def _least_relaxed_stage(self) -> bool:
         """Move the result to the first stage that still holds len(self.chain) tickets.
 
         Each step only adds rows to F, so "holds that many tickets" is monotone in the
@@ -301,13 +312,22 @@ class _Solver:
         known to hold them (1, 2, 4 ... steps at a time, bisecting after a miss):
         finding tickets is usually far cheaper than disproving a stage. Every stage
         first gets a small share of the nodes; undecided stages are retried with a
-        larger one. Raises LimitHit when time or nodes end before this is settled.
+        larger one, up to STAGE_MAX_SLICE. Returns False when some stage stays
+        undecided at that share. Raises LimitHit when time or nodes end before this
+        is settled.
+
+        Only the first probe of stage 0 (the smallest share) runs under the request's own
+        limits alone; every later probe, retries of stage 0 included, also
+        under REFINE_TIME_LIMIT_S. A slow machine can therefore still return relaxation
+        that stage 0 could have done without, when its retry is cut by that guard.
         """
         count, high = len(self.chain), self.chain_state.steps  # `high` can hold them
         share = STAGE_NODE_SLICE
+        guard = time.monotonic() + REFINE_TIME_LIMIT_S
         first = self._probe(0, count, share)
         if first:
-            return
+            return True
+        self.deadline = min(self.deadline, guard)
         ruled_out = 1 if first is False else 0       # stages below this cannot
         while ruled_out < high:
             low, step = ruled_out, 1
@@ -322,23 +342,24 @@ class _Solver:
                     ruled_out = low
                 step = max(1, (high - low + 1) // 2)
             share *= STAGE_SLICE_GROWTH
+            if ruled_out < high and share > STAGE_MAX_SLICE:
+                return False
+        return True
 
     def _refine(self) -> tuple[bool, str | None]:
-        """_least_relaxed_stage under its own time cap.
+        """_least_relaxed_stage under its own node shares and time guard.
 
-        Returns (settled, request limit that was hit). Reaching only the cap is not a
-        request limit: diagnostics.limit_hit stays empty.
+        Returns (settled, request limit that was hit). Giving up on its own budget is
+        not a request limit: diagnostics.limit_hit stays empty.
         """
         outer = self.deadline
-        self.deadline = min(outer, time.monotonic() + REFINE_TIME_LIMIT_S)
         try:
-            self._least_relaxed_stage()
+            return self._least_relaxed_stage(), None
         except LimitHit as hit:
             own_cap = hit.limit == "time_limit_ms" and time.monotonic() <= outer
             return False, None if own_cap else hit.limit
         finally:
             self.deadline = outer
-        return True, None
 
     def run(self) -> None:
         request = self.request

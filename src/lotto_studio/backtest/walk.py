@@ -23,7 +23,7 @@ from typing import Any, Callable, Mapping, Sequence
 import numpy as np
 
 from ..domain.games import GAMES, PICK
-from ..domain.models import Draw, Status, Ticket, history_hash
+from ..domain.models import Draw, Response, Status, Ticket, history_hash
 from ..domain.prizes import PrizeTable, prize_table
 from ..engine import generate
 from ..engine.api import EARLIER_STAGE_UNCHECKED
@@ -47,7 +47,7 @@ class PeriodResult:
     ranks: tuple[int, ...] | None          # prize tier per ticket; None: not gradable
     table: PrizeTable | None               # verified tier table of this period, if any
     time_limited: bool = False             # stopped by the wall clock: not reproducible
-    refine_limited: bool = False           # relax refinement cap: not reproducible either
+    refine_limited: bool = False           # refinement budget: least steps unconfirmed
 
 
 @dataclass
@@ -98,7 +98,7 @@ class Backtest:
 
     @property
     def refine_limited_periods(self) -> list[str]:
-        """Looking for fewer relaxation steps reached its own time cap (SPEC 5.2, 5.5)."""
+        """Looking for fewer relaxation steps ran out of its own budget (SPEC 5.2, 5.5)."""
         return [p.period for p in self.periods if p.refine_limited]
 
 
@@ -205,8 +205,13 @@ class EngineStrategy:
     `statuses`, `time_limited` and `refine_limited` record how the runs went: a period
     stopped by the wall clock is not reproducible (SPEC 5.2); raise `time_limit_ms` and
     bound the search with `node_limit` when that must not happen. In `auto_relax` the
-    search for fewer relaxation steps also has a fixed cap of its own (SPEC 5.5), which
-    these settings cannot raise; periods that reached it are in `refine_limited`.
+    search for fewer relaxation steps also has a budget of its own (SPEC 5.5: node shares,
+    and a time guard for slow machines), which these settings cannot raise; periods that
+    ran out of it are in `refine_limited`.
+
+    One instance keeps the engine's history-independent filter bitmaps between periods
+    (at most about 55 MB, released with the instance). It only saves time, which can let
+    a period finish that would otherwise have reached a time limit.
     """
 
     def __init__(self, settings: Mapping[str, Any]) -> None:
@@ -215,22 +220,26 @@ class EngineStrategy:
         if type(settings.get("seed")) is not int:
             raise ValueError("a back-test needs a fixed integer seed")
         self.settings = dict(settings)
+        self._bitmaps: dict = {}           # filled by the engine, opaque here
         self.statuses: Counter[str] = Counter()
         self.time_limited: list[str] = []
         self.refine_limited: list[str] = []
+        self.last: Response | None = None  # full response of the latest call
 
     def __call__(self, past: tuple[Draw, ...], period: str) -> list[Ticket]:
         response = generate({
             **self.settings, "seed": period_seed(self.settings["seed"], period),
             "history": [{"period": d.period, "date": d.date, "main": list(d.main),
-                         "extra": d.extra} for d in past]})
+                         "extra": d.extra} for d in past]},
+            shared_bitmaps=self._bitmaps)
+        self.last = response
         if response.status is Status.INVALID_REQUEST:
             raise ValueError(f"engine rejected the settings: {response.diagnostics.messages}")
         self.statuses[response.status.value] += 1
         if response.diagnostics.limit_hit == "time_limit_ms":
             self.time_limited.append(period)
         # the engine marks every unconfirmed stage; with no request limit hit, only its
-        # refinement cap can be the reason (a node_limit stop is reproducible)
+        # refinement budget can be the reason (a node_limit stop is reproducible)
         elif (response.diagnostics.limit_hit is None
               and EARLIER_STAGE_UNCHECKED in response.diagnostics.messages):
             self.refine_limited.append(period)

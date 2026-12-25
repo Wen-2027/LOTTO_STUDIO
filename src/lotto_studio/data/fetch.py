@@ -7,12 +7,15 @@ returned when its completeness is proven (Content-Length or chunked framing).
 """
 from __future__ import annotations
 
+import email.utils
 import http.client
+import math
 import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from typing import Callable
 
 # Hosts whose content we may store (ARCHITECTURE section 4). Changing this list is
@@ -34,15 +37,38 @@ RETRY_STATUS: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 
 
 class FetchError(RuntimeError):
-    """Download failed; nothing was saved. ``status`` is the HTTP code, if any."""
+    """Download failed; nothing was saved. ``status`` is the HTTP code, if any.
 
-    def __init__(self, message: str, status: int | None = None) -> None:
+    ``retry_after`` is how many seconds the server asked us to wait: None if it
+    did not say, infinity if it did in a form we cannot read.
+    """
+
+    def __init__(
+        self, message: str, status: int | None = None, retry_after: float | None = None
+    ) -> None:
         super().__init__(message)
         self.status = status
+        self.retry_after = retry_after
 
 
 class AccessDenied(FetchError):
     """The site or the policy refused access. Never retry or route around."""
+
+
+def parse_retry_after(value: str | None, now: datetime | None = None) -> float | None:
+    """Seconds from a Retry-After header (delta-seconds or HTTP-date)."""
+    if value is None:
+        return None
+    text = value.strip()
+    if re.fullmatch(r"[0-9]{1,10}", text):
+        return float(text)
+    try:
+        when = email.utils.parsedate_to_datetime(text)
+    except (TypeError, ValueError, OverflowError):
+        return math.inf
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return max(0.0, (when - (now or datetime.now(timezone.utc))).total_seconds())
 
 
 def check_url(url: str) -> str:
@@ -118,7 +144,7 @@ class Fetcher:
 
     def get(self, url: str) -> bytes:
         check_url(url)
-        error, status = "", None
+        error, status, wait = "", None, None
         for attempt in range(self.attempts):
             self._throttle()
             delay = 2.0 ** (attempt + 1)
@@ -128,20 +154,20 @@ class Fetcher:
             except urllib.error.HTTPError as exc:
                 if exc.code in (401, 403, 407, 451):
                     raise AccessDenied(f"HTTP {exc.code}; stopping") from exc
+                wait = parse_retry_after((exc.headers or {}).get("Retry-After"))
                 if exc.code not in RETRY_STATUS:
-                    raise FetchError(f"HTTP {exc.code}", exc.code) from exc
-                retry_after = (exc.headers or {}).get("Retry-After", "")
-                if retry_after.isdigit():
-                    if int(retry_after) > 60:
-                        raise FetchError(f"server asks to wait {retry_after}s; stopping",
-                                         exc.code) from exc
-                    delay = max(delay, float(retry_after))
+                    raise FetchError(f"HTTP {exc.code}", exc.code, wait) from exc
+                if wait is not None:
+                    if wait > 60:
+                        raise FetchError(f"server asks to wait {wait:.0f}s; stopping",
+                                         exc.code, wait) from exc
+                    delay = max(delay, wait)
                 error, status = f"HTTP {exc.code}", exc.code
             except (OSError, http.client.HTTPException) as exc:
                 # A refused proxy tunnel is a policy denial, not a transient fault.
                 if "Tunnel connection failed: 40" in str(exc):
                     raise AccessDenied(str(exc)) from exc
-                error, status = f"{type(exc).__name__}: {exc}", None
+                error, status, wait = f"{type(exc).__name__}: {exc}", None, None
             if attempt + 1 < self.attempts:
                 self._sleep(delay)
-        raise FetchError(f"{self.attempts} attempts failed, last: {error}", status)
+        raise FetchError(f"{self.attempts} attempts failed, last: {error}", status, wait)

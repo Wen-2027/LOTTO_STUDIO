@@ -210,7 +210,7 @@ class CompletenessTest(unittest.TestCase):
                 mock.patch.object(data_cli, "Fetcher", lambda: fetcher), \
                 contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(data_cli.main(["--data-dir", tmp, "index"]), 1)
-            self.assertEqual(list(Path(tmp).iterdir()), [])
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], [".lock"])
 
 
 class GapTest(unittest.TestCase):
@@ -817,20 +817,22 @@ class UpdateTest(unittest.TestCase):
     def test_failed_import_is_retried(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             data, files = Path(tmp), self.files()
-            with mock.patch.object(update, "import_csv", side_effect=draws.DataError("x")), \
-                    self.assertRaises(draws.DataError):
-                self.run_update(data, self.Site(files))
+            with mock.patch.object(update, "import_csv", side_effect=draws.DataError("x")):
+                failed = self.run_update(data, self.Site(files))["import"]
+            self.assertEqual([f["year"] for f in failed["failures"]], ["999", "998"])
             result = self.run_update(data, self.Site(files))
             self.assertEqual(result["import"]["imported"], ["999:L", "998:L"])
 
     def test_bad_plan_or_no_match(self) -> None:
         two = {"998": zipped(**{"l1.csv": b"a", "l2.csv": b"a"})}
         other = {"998": zipped(x=b"a")}
-        for files in (two, other):
+        for files, reason in ((two, "several members"), (other, "no member matches")):
             files["999"] = files["998"]
-            with self.subTest(files=files), tempfile.TemporaryDirectory() as tmp, \
-                    self.assertRaises(ValueError):
-                self.run_update(Path(tmp), self.Site(files))
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as tmp:
+                result = self.run_update(Path(tmp), self.Site(files))["import"]
+                self.assertEqual(result["imported"], [])
+                self.assertEqual(len(result["failures"]), 2)
+                self.assertIn(reason, result["failures"][0]["reason"])
         for bad in (b"", b"[]", b"{}", b'{"date_format": "x", "games": {}}',
                     b'{"date_format": "x", "games": {"Z": {"member": "a", "mapping": {}}}}'):
             with self.subTest(bad=bad), self.assertRaises(ValueError):

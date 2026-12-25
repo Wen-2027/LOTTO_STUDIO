@@ -8,7 +8,7 @@
 
 | 模組 | `next` 現況（2026-12-24）與 v1.3 差額 |
 |---|---|
-| engine、domain | v1.2 範圍已實作；v1.3 為 engine-3 |
+| engine、domain | v1.2 範圍已實作；v1.3 為 engine-3；精修定界修正後 `rng_version` 為 engine-4（T-71） |
 | ui | 選號頁等 v1.2 範圍已實作；v1.3 項目見 [UI_UX](UI_UX.md) |
 | data（含 `scripts/data_cli.py`） | 含 `single_source`、衝突隔離、版本化開獎日程（登記表空白）與區段切分（SPEC 第 8 節）；索引已解析，未以真實開獎檔驗證 |
 | stats | 主號統計與特別號／第二區統計（SPEC 4.1）純函式已實作；主號統計未接 UI |
@@ -18,7 +18,7 @@
 
 ### engine-3 設計要點（SPEC 第 5 節）
 - 節點與時間預算整次請求共用，含全部放寬步與部分解搜尋。
-- 單次請求內按條件快取通過位元圖（`np.packbits`），放寬一步只重算變動的條件；快取隨請求結束釋放，記憶體有界。大樂透每條件約 ⌈13,983,816／8⌉=1,747,977 位元組，13 項篩選約 22.7 MB（算術估計，未實測）。
+- 單次請求內按條件快取通過位元圖（`np.packbits`），放寬一步只重算變動的條件；快取隨請求結束釋放（回測策略另持有僅含與歷史無關條件的通過遮罩，隨策略實例釋放，T-64），記憶體有界。大樂透每條件約 ⌈13,983,816／8⌉=1,747,977 位元組，13 項篩選約 22.7 MB（算術估計，未實測）。
 - S01 依鄰號數與原號數兩類分桶加權。
 - 驗證器獨立實作，自行判定暫停條件是否確實缺資料。
 
@@ -55,6 +55,9 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - 依賴檔為根目錄 `requirements.txt` 並鎖版本；只放 `pyproject.toml` 會被當 Poetry 處理。
 - Beta 為內部里程碑，不公開部署（D-041，取代 D-034 之部署時點）；正式版通過發布 Gate 後才由 Owner 部署。
 - 本機私人資料：僅在設定 `LOTTO_STUDIO_DATA_DIR` 且伺服器位址為本機時讀取（D-042；擋不住反向代理或通訊埠轉發）。
+- 正式版優先候選：Streamlit 私人 APP＋NAS 永久儲存，保留手機與外出使用（D-044）；第三方雲端處理權利未確認前不傳輸任何歷史資料。
+- Tailscale 僅為備用研究方案，未經裁示不得安裝或啟用（D-044）。
+- 工程容器不保存真實開獎資料；真實資料匯入與驗收在 Owner 私人電腦或 NAS 執行（D-044）。
 - 正式版部署自 `main`。預覽版部署自 `next`（不同子網域）**文件上可行、尚未實測**，列 S5 驗收項。
 - 本機檔案與 SQLite 一律視為暫存，不承諾保存。
 - 個人選號只放 `st.session_state`，以下載／匯入保存；不得進 `st.cache_data`（預設跨使用者共用）、不寫伺服器檔案、不寫 GitHub。
@@ -76,8 +79,8 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 匯入流程：索引解析與主機分類 → 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
 
-更新排程（D-035，SPEC 8.5；尚未實作）：優先 GitHub Actions，`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/main/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-24 實讀），另加 `workflow_dispatch` 供手動更新與補抓。
-- 啟用前置：①官方開獎時間出處 ②資料保存位置 ③來源更新及時性實測 ④workflow 併入 `main`。
+更新排程（D-035、D-049，SPEC 8.5；NAS 版已實作、未實機驗收，雲端版未實作）：優先 GitHub Actions，`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/main/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-24 實讀），另加 `workflow_dispatch` 供手動更新與補抓。
+- 雲端啟用前置：①資料保存位置與第三方雲端處理權利 ②來源更新及時性實測 ③workflow 併入 `main`。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
 - 保存位置（正式版前裁示）：公開庫不得保存開獎資料（D-031）。候選（私有庫方案涉第三方雲端與部署，現行 D-031 紀錄不涵蓋，須 L-A00 裁示，見 [#39](https://github.com/Wen-2027/LOTTO_STUDIO/issues/39)）：私有庫保存並執行（GitHub Free 每月含 $12 額度，約 2,000 分鐘 Linux；無付款方式時用盡即停，不扣款）；或取得再散布書面同意後公開保存；或只在本機執行。
 - 公開 APP 顯示開獎號碼屬散布，未取得同意前不得顯示，即使資料已自動更新。以下出自 GitHub 官方文件原始碼（L-A08 於 2026-12-24 實讀）：
 - 公開庫標準 runner 免費（[billing](https://github.com/github/docs/blob/4810584f/content/billing/concepts/product-billing/github-actions.md)）。

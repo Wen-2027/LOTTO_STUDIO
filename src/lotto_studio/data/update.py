@@ -1,7 +1,7 @@
 """One update run (T-39): index -> yearly archives -> import.
 
-The layout inside the ZIPs is unverified (T-38), so nothing is imported unless the
-caller supplies an import plan; there is no default column mapping::
+Members and columns come from ``layout.py`` (``official_plan``). A caller may
+override them with an import plan::
 
     {"date_format": "...",
      "games": {"L": {"member": "<glob>", "mapping": {...}, "first_period": "..."}}}
@@ -10,6 +10,10 @@ caller supplies an import plan; there is no default column mapping::
 again (except the latest one and years with detectable gaps). Every stored ZIP is
 imported on every run: the merge is idempotent, and the data itself is then the
 only record of what was imported, so deleted observations come back.
+
+A file that cannot be imported is recorded per year and game and the others go
+on. Such a year is listed in ``import_failures.json`` and is not fetched again
+just because its rows are missing (``years --refresh`` does that by hand).
 """
 from __future__ import annotations
 
@@ -19,10 +23,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import draws, quality
-from .archive import read_members
+from .archive import ArchiveError, read_members
 from .download import SOURCE_ID, download_years, read_recorded
 from .fetch import PLATFORM_INDEX_URL, AccessDenied, Fetcher
 from .index import parse_index
+from .layout import DATE_FORMAT, LAYOUT
 from .schedule import CALENDARS
 from .store import now_utc, recorded, save_raw, write_atomic
 
@@ -33,6 +38,11 @@ class GamePlan:
     mapping: dict[str, str]
     date_format: str
     first_period: str | None
+
+
+def official_plan() -> dict[str, GamePlan]:
+    return {game: GamePlan(member, dict(mapping), DATE_FORMAT, None)
+            for game, (member, mapping) in LAYOUT.items()}
 
 
 def load_plan(raw: bytes) -> dict[str, GamePlan]:
@@ -114,29 +124,67 @@ def years_with_gaps(data_dir: Path, latest: int) -> set[int]:
     return found
 
 
+def _expected(game: str, roc_year: int) -> bool:
+    """Should a yearly file of this year hold the game at all?"""
+    launch = CALENDARS[game].launch
+    return launch is None or roc_year + 1911 >= launch.year
+
+
+def _failure(item: dict[str, str], game: str, exc: Exception) -> dict[str, str]:
+    # Only our own messages are kept: they name rows and columns, never cells.
+    known = isinstance(exc, (draws.DataError, ArchiveError))
+    return {"year": item["year"], "game": game, "sha256": item["sha256"],
+            "error": type(exc).__name__,
+            "reason": str(exc)[:300] if known else "details withheld"}
+
+
 def _import_archives(
     data_dir: Path, items: list[dict[str, str]], plan: dict[str, GamePlan]
 ) -> dict[str, object]:
-    imported, missing, matched = [], [], 0
+    """One bad file never stops the others; disk errors still abort the run."""
+    imported: list[str] = []
+    missing: list[str] = []
+    failures: list[dict[str, str]] = []
     for item in items:
-        raw, source_id = read_recorded(data_dir, item["sha256"])
-        members = read_members(raw)
+        try:
+            raw, source_id = read_recorded(data_dir, item["sha256"])
+            members = read_members(raw)
+        except OSError:
+            raise
+        except Exception as exc:
+            failures.append(_failure(item, "", exc))
+            continue
         for game, entry in plan.items():
-            names = [n for n in members if fnmatch.fnmatchcase(n, entry.member)]
-            if len(names) > 1:
-                raise ValueError(f"{item['year']} {game}: plan matches several members {names}")
-            if not names:
-                missing.append(f"{item['year']}:{game}")
+            try:
+                names = [n for n in members if fnmatch.fnmatchcase(n, entry.member)]
+                if len(names) > 1:
+                    raise draws.DataError(f"plan matches several members {names}")
+                if not names:
+                    if _expected(game, int(item["year"])):
+                        raise draws.DataError("no member matches the plan")
+                    missing.append(f"{item['year']}:{game}")
+                    continue
+                _, added = import_csv(
+                    data_dir, game, members[names[0]], source_id,
+                    f"{item['sha256']}!{names[0]}", entry.mapping, entry.date_format,
+                    entry.first_period)
+            except OSError:
+                raise
+            except Exception as exc:
+                failures.append(_failure(item, game, exc))
                 continue
-            matched += 1
-            _, added = import_csv(
-                data_dir, game, members[names[0]], source_id, f"{item['sha256']}!{names[0]}",
-                entry.mapping, entry.date_format, entry.first_period)
             if added:
                 imported.append(f"{item['year']}:{game}")
-    if not matched:
-        raise ValueError("import plan matches no member of any archive")
-    return {"imported": imported, "no_member": missing}
+    return {"imported": imported, "no_member": missing, "failures": failures}
+
+
+def _failed_years(path: Path) -> dict[str, str]:
+    """``year -> sha256`` of files that did not import last time."""
+    try:
+        data = json.loads(path.read_text("utf-8"))
+        return {str(int(year)): str(sha) for year, sha in data.items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
 
 
 def _health(data_dir: Path, plan: dict[str, GamePlan]) -> dict[str, object]:
@@ -169,7 +217,9 @@ def run_update(
     if absent:
         raise ValueError(f"index offers no authorised link for years {absent}")
     latest = max(available)
-    refresh = {latest} | years_with_gaps(data_dir, latest)
+    failed_file = data_dir / "import_failures.json"
+    failed = _failed_years(failed_file)
+    refresh = {latest} | (years_with_gaps(data_dir, latest) - {int(y) for y in failed})
     items = download_years(fetcher, {str(y): available[y] for y in wanted}, data_dir,
                            frozenset(str(y) for y in refresh))
     summary: dict[str, object] = {
@@ -177,11 +227,31 @@ def run_update(
         "sha256": {i["year"]: i["sha256"] for i in items},
     }
     if plan is None:
-        summary["import"] = "pending: no import plan (ZIP layout not yet verified)"
+        summary["import"] = "pending: no import plan given"
         return summary
-    summary["import"] = _import_archives(data_dir, items, plan)
+    result = _import_archives(data_dir, items, plan)
+    summary["import"] = result
+    done = {item["year"] for item in items}
+    kept = {year: sha for year, sha in failed.items() if year not in done}
+    kept |= {f["year"]: f["sha256"] for f in result["failures"]}
+    write_atomic(failed_file, json.dumps(kept).encode("utf-8"))
     summary["health"] = _health(data_dir, plan)
     return summary
+
+
+def last_run(data_dir: Path) -> dict[str, str] | None:
+    """``{"at", "status"}`` of the latest logged update; None if there is none."""
+    path = data_dir / "update_log.jsonl"
+    if not path.is_file():
+        return None
+    lines = path.read_text("utf-8", errors="replace").splitlines()
+    if not lines:
+        return None
+    try:
+        entry = json.loads(lines[-1])
+        return {"at": str(entry["at"]), "status": str(entry["status"])}
+    except (ValueError, TypeError, KeyError):
+        return {"at": "", "status": "unreadable"}
 
 
 def log_run(data_dir: Path, status: str, detail: object) -> None:
