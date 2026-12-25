@@ -204,7 +204,7 @@
 }
 ```
 
-輸入密碼三次（傳送、登入、`sudo`），約需數分鐘。預期 `TRANSFER-OK`、每一輪各有「完成。」（演練時共三輪，第二輪為「已回到前一版」），最後 `UPGRADE-OK`；任一輪失敗即停止，不做後面的，原因排除後重貼同一區塊。停在第二、三輪時，NAS 可能停在前一版，仍照常更新。
+輸入密碼三次（傳送、登入、`sudo`），約需數分鐘。預期 `TRANSFER-OK`、每一輪各有「完成。」（演練時共三輪，第二輪為「已回到前一版」），最後 `UPGRADE-OK`；任一輪失敗即停止，不做後面的，原因排除後重貼同一區塊。停在第二、三輪時，NAS 可能停在前一版，仍照常更新。**已啟用發布後的升級**若停在設定檔被其他帳號讀到，服務仍會繼續發布：先執行「[停止傳輸](#停止傳輸)」第 2 步的 `publish-off`，修正權限後再升級，不要只做 `rollback`。升級完成後發布不會自動恢復，需重做「NAS 設定」（`publish-on`）並再貼一次權杖與金鑰。
 
 ## 排程（D-049，Owner 固定設定）
 | 彩種 | 開獎（Asia/Taipei） | 自動更新 |
@@ -414,6 +414,8 @@ py -3.12 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
 
 預期「完成。」與 `PUBLISH-OFF-OK`；出現「停止：」時更新服務可能仍持有舊設定，先確認第 1 步已刪除權杖再重跑。
 
+3. 第二階段啟用後另需（不論是否懷疑外流）：刪除 `lotto-app-read` → 在 Streamlit 的 APP 設定清空下節四項 secrets → Reboot app → 確認各頁不再顯示遠端資料（雲端未實測，於 T-35、T-58 驗）。**四步都要做：讀取權杖仍有效時，APP 可能一直讀取，沒有時間上限。**
+
 已送出的密文與 Streamlit 依條款取得的授權收不回（見 E-4）；金鑰外洩時換金鑰不能補救舊版。
 
 ### APP（Streamlit secrets）
@@ -438,11 +440,14 @@ APP 暫存密文最多 10 分鐘，NAS 新發布或修正最遲約 10 分鐘後�
     $ErrorActionPreference = 'Stop'
     $sha = '<SHA>'; $digest = '<摘要>'; $repo = '<擁有者>/<庫名>'; $code = "C:\ls-nas\LOTTO_STUDIO-$sha"
     $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $share = '/volume1/LOTTO_STUDIO'
+    $saved = ''
     $venv = 'C:\ls-nas\restore-venv'; $python = "$venv\Scripts\python.exe"
     $at = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmss', [cultureinfo]::InvariantCulture)
     $bundle = "C:\ls-nas\draws-$at.lsbundle"; $to = "C:\ls-nas\restored-$at"
     try {
-        if ("$sha $digest $repo $me $port" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        $need = @($sha, $digest); if (-not $saved) { $need += $repo }; if ($me) { $need += $me, $port }
+        if ("$need" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        if ($saved -and -not (Test-Path $saved -PathType Leaf)) { throw "找不到 $saved" }
         if ("$(py -3.12 -V)" -notlike 'Python 3.12*') { throw '找不到 Python 3.12' }
         if (-not (Test-Path $code)) { throw "找不到 $code，請先做「升級」或步驟 2" }
         if ("$(py -3.12 -I -B $code\deploy\nas\nas_run.py --print-digest)" -ne $digest) { throw '程式碼摘要不符' }
@@ -455,9 +460,11 @@ APP 暫存密文最多 10 分鐘，NAS 新發布或修正最遲約 10 分鐘後�
             if ($LASTEXITCODE) { throw "套件安裝失敗（結束碼 $LASTEXITCODE）" }
             Set-Content $venv\ready $digest
         }
-        py -3.12 -I -B $code\deploy\nas\owner_pc.py check-store --repo $repo --save $bundle
-        if ($LASTEXITCODE) { throw "檢查未通過或取回失敗（結束碼 $LASTEXITCODE）" }
-        $secret = Read-Host '再貼一次金鑰（貼上後按 Enter，不會顯示內容）' -AsSecureString
+        if ($saved) { $bundle = $saved } else {
+            py -3.12 -I -B $code\deploy\nas\owner_pc.py check-store --repo $repo --save $bundle
+            if ($LASTEXITCODE) { throw "檢查未通過或取回失敗（結束碼 $LASTEXITCODE）" }
+        }
+        $secret = Read-Host '貼上金鑰以解開資料包（貼上後按 Enter，不會顯示內容）' -AsSecureString
         $env:LOTTO_BUNDLE_KEY = [Net.NetworkCredential]::new('', $secret).Password
         & $python -I -B $code\scripts\data_cli.py unpack --bundle $bundle --to $to
         if ($LASTEXITCODE) { throw "還原失敗（結束碼 $LASTEXITCODE）" }
@@ -473,7 +480,7 @@ APP 暫存密文最多 10 分鐘，NAS 新發布或修正最遲約 10 分鐘後�
 }
 ```
 
-預期 15/15 項通過、「已用讀取權杖取回加密資料包」、「與 NAS 逐位元組相同」與 `UNPACK-OK`；摘要、套件雜湊、權限、金鑰、內容或 NAS 比對任一不符即停止，可直接重貼。兩個觀測檔的 SHA-256 由 NAS 自動比對（與 `cli status` 的 `observations_sha256` 同一算法、同一檔案），相同即期數與內容都相同，不必自行核對；不符且期間 NAS 有更新時，重送後再貼一次。NAS 已毀而只要還原時，把 `$me` 改成 `''` 即不比對。輸出不含號碼，可直接回傳。每次還原到新的 `restored-…` 資料夾，內為**未加密**的觀測檔，核對後可自行刪除。只還原兩個觀測檔，不含原始年度檔。
+預期 15/15 項通過、「已用讀取權杖取回加密資料包」、「與 NAS 逐位元組相同」與 `UNPACK-OK`；摘要、套件雜湊、權限、金鑰、內容或 NAS 比對任一不符即停止，可直接重貼。兩個觀測檔的 SHA-256 由 NAS 自動比對（與 `cli status` 的 `observations_sha256` 同一算法、同一檔案），相同即期數與內容都相同，不必自行核對；不符且期間 NAS 有更新時，重送後再貼一次。NAS 已毀而只要還原時，把 `$me` 改成 `''` 即不比對（`$port` 可不填）。權杖已撤銷或只剩先前取回的檔案時，把 `$saved` 改成該檔路徑（例如 `'C:\ls-nas\draws-….lsbundle'`）：不連 GitHub、不問權杖，`$repo` 可不填；這只證明該檔可還原，不算取回驗收，且檔案較舊時與 NAS 比對不符是正常的。輸出不含號碼，可直接回傳。每次還原到新的 `restored-…` 資料夾，內為**未加密**的觀測檔，核對後可自行刪除。只還原兩個觀測檔，不含原始年度檔。
 
 ### 撤銷與更換（沒有定期輪替，D-076）
 權杖為永久，平時不需維護。**發現洩漏、異常存取或權限變更時必須立即更換**：懷疑洩漏先照「停止傳輸」刪除權杖，再做：
