@@ -29,7 +29,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 雲端記憶體下限僅 690MB，大樂透窮舉（uint8 約 84MB，另加遮罩）須分塊並實測。
 
 ## 3. 雲端部署：Streamlit Community Cloud
-官方文件實讀（[streamlit/docs](https://github.com/streamlit/docs) commit c370087，限制值標示為 2024-02，隨時可能變動）：
+官方文件實讀（[streamlit/docs](https://github.com/streamlit/docs) commit c370087，限制值標示為 2024-02，隨時可能變動；L-A04 於 2026-12-25 依 `add_repo` 允許途徑重讀，下表各項相符，初讀經過見 [G-1](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8056447529)）：
 
 | 項目 | 內容 |
 |---|---|
@@ -43,7 +43,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 服務條款（[Terms of Use](https://streamlit.io/terms-of-use) 2025-11 版、[Community Guidelines](https://streamlit.io/community-guidelines)，2026-12-24 實讀；非法律意見）：兩頁未見賭博、樂透條款。部署限制：
 - 帳號持有人須滿 18 歲。
-- 上傳內容授權平台廣泛使用（含再授權，6.2），且使用者須擁有授權所需權利（6.3） → 開獎資料不得入公開庫或隨程式部署；私人雲端處理依第 4 節，這兩條是主要殘餘風險（待 L-A07 核證）。
+- 上傳內容授權平台廣泛使用（含再授權，6.2），且使用者須擁有授權所需權利（6.3） → 開獎資料不得入公開庫或隨程式部署；私人雲端處理依第 4 節，這兩條是主要殘餘風險（E-4 [L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8056530499)：無具體衝突只繫於「逐期事實非著作」推論；傳輸仍須 Owner 授權）。
 - 禁以自動化程式存取服務 → 不做防休眠定時請求。
 - 平台得以任何理由移除內容（法律、安全、聲譽風險並得終止帳號）→ 保留備援。
 - 不處理金融、健康、生物辨識等資料（不加投注金額或花費紀錄）；處理個資時限個人及非商業用途。公開 APP 任何人可看。
@@ -70,7 +70,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 | 資料集連結的年度開獎檔（`cdn.taiwanlottery.com.tw`） | 私人下載：D-031 有條件接受（須遵守 `robots.txt`，讀不到即停止） | 僅私人（D-031） | 僅私人（D-031） | 禁止（無法確認） |
 | [台彩官網](https://www.taiwanlottery.com)網頁、素材與標誌 | 人工瀏覽 | 不取用 | 不取用 | 禁止 |
 
-依據：資料集頁、授權頁、台彩隱私權政策頁已實讀（2026-12-23）；72921 標示政府資料開放授權條款第1版、免費（[D-027](DECISION_LOG.md)）。[D-058](DECISION_LOG.md) 查證（2026-12-25，整體評等「部分」，**待 L-A07 核證**，非法律意見）：
+依據：資料集頁、授權頁、台彩隱私權政策頁已實讀（2026-12-23）；72921 標示政府資料開放授權條款第1版、免費（[D-027](DECISION_LOG.md)）。[D-058](DECISION_LOG.md) 查證（2026-12-25，整體評等「部分」，[L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8055839858)，非法律意見）：
 - 適用條款第1版的資料無須另向機關取得書面授權；不以個別書面回函作為發布前置。
 - 資料集檔案只含年度下載連結清單，不含號碼。連結的 20 個年度 ZIP（民國 96～115）是否在條款內評等「部分」：支持者為國庫署 2026-05-25 回覆稱開獎資料「可供下載應用」、資料集作用即提供連結；反對者為檔案在發行機構網域、查無機關擁有權利或取得再授權的證據、條款未提外部連結、回覆未提授權。
 - 逐期事實（期別、日期、號碼）的私人利用，著作權面評等充分（推論）。公開顯示、公開庫保存、再散布無法確認，維持禁止；如要開放須另有書面依據並上呈（D2）。

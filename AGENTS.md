@@ -11,6 +11,9 @@
 4. [GOVERNANCE](GOVERNANCE.md)、[AGENT_ASSIGNMENT](AGENT_ASSIGNMENT.md)、[SPEC](SPEC.md)、[BLUEPRINT](BLUEPRINT.md)
 5. 依任務讀 [ARCHITECTURE](ARCHITECTURE.md)、[UI_UX](UI_UX.md)、[DECISION_LOG](DECISION_LOG.md)（歷史裁示只依「效力」欄所列仍有效部分引用）
 
+## 遇拒即停（所有角色與子代理）
+網路、API 或權限被拒（403 等）即停止並回報，不改走其他途徑；儲存庫範圍外內容先呼叫 `add_repo`（[GOVERNANCE](GOVERNANCE.md) 第 3.1 節）。
+
 ## 回報格式
 角色、基準 SHA、實讀檔案、結果、證據、未驗項、阻塞、下一步。分開寫事實、推論、未核實。一律繁體中文。
 
