@@ -85,7 +85,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 更新排程（D-035、D-049，SPEC 8.5；NAS 版已實作、未實機驗收，雲端版未實作）：優先 GitHub Actions，`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/main/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-24 實讀），另加 `workflow_dispatch` 供手動更新與補抓。
 - 雲端啟用前置：①保存端選型、帳號、金鑰、傳輸授權與第三方雲端處理權利 ②來源自動存取依據與更新及時性實測 ③workflow 併入 `main`。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
 - 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端**待 L-A00 裁示**（PENDING；L-A04 推薦只存密文的私有 GitHub 庫，[D-055](DECISION_LOG.md)，[#39](https://github.com/Wen-2027/LOTTO_STUDIO/issues/39)）；真實資料傳輸須 Owner 授權（[GOVERNANCE](GOVERNANCE.md) 第 1 節）。
-- 公開 APP 顯示開獎號碼屬散布，維持禁止（D-031、D-058），即使資料已自動更新。以下出自 GitHub 官方文件原始碼（L-A08 於 2026-12-24 實讀）：
+- 公開 APP 顯示開獎號碼屬散布，維持禁止（D-031、D-058），即使資料已自動更新。以下出自 GitHub 官方文件原始碼 commit 4810584（L-A04 於 2026-12-25 依 `add_repo` 允許途徑重讀確認；初讀經過見 [G-1](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8056447529)）：
 - 公開庫標準 runner 免費（[billing](https://github.com/github/docs/blob/4810584f/content/billing/concepts/product-billing/github-actions.md)）。
 - 排程只跑預設分支（目前 `main`）；公開庫 60 天無活動自動停用（[events](https://github.com/github/docs/blob/4810584f/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md)）。
 - 高負載時可能延遲或丟棄（[schedule-delay](https://github.com/github/docs/blob/4810584f/data/reusables/actions/schedule-delay.md)）。
