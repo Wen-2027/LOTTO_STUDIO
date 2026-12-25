@@ -62,6 +62,9 @@ def denial(user: Mapping[str, Any], secrets: Mapping[str, Any], trusted_headers:
         return NOT_CONFIGURED
 
 
+OTHER_TABS = "登出只結束目前分頁；先前開啟的其他分頁請關閉或重新整理。"
+
+
 def reason() -> str:
     try:
         return denial(st.user, st.secrets, st.get_option("server.trustedUserHeaders"))
@@ -79,6 +82,8 @@ def panel() -> bool:
     why = reason()
     if not why:
         if not st.button("登出", key="owner_logout"):
+            # the login belongs to each open tab: logging out here ends only this one
+            st.caption(OTHER_TABS)
             return True
         st.logout()  # empties st.user, so the rest of this run is denied as well
         return False
