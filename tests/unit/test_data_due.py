@@ -442,6 +442,11 @@ class RetryTest(unittest.TestCase):
         self.assertEqual(self.schedule([0], [0], gate=5), (0, 1, []))  # catch-up, no retry
         self.assertEqual(self.schedule([0], [0], gate=1), (0, 1, []))  # cannot tell: run
 
+    def test_wrong_code_is_reported_even_when_nothing_is_due(self) -> None:
+        for settings in ({"LOTTO_CODE_DIGEST": "0" * 64}, {"LOTTO_CODE_SHA": "abc"}):
+            with self.subTest(settings=settings), self.assertRaises(ValueError):
+                self.schedule([0], [0], gate=0, **settings)
+
     def test_refusal_is_never_retried(self) -> None:
         self.assertEqual(self.schedule([2], [3]), (2, 1, []))
         self.assertEqual(self.schedule([1, 2], [3]), (2, 2, [3600.0]))

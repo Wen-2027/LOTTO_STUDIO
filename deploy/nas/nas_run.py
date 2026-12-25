@@ -139,6 +139,7 @@ def run_scheduled(
     clock: Callable[[], datetime] = lambda: datetime.now(TAIPEI),
 ) -> int:
     """One scheduled run plus its bounded retries. Returns the last exit code."""
+    check_code(env, root)  # first: a skipped day must not hide a wrong checkout
     retries, minutes = retry_settings(env)
     draw_time = env.get("LOTTO_DRAW_TIME", DRAW_TIME)
     delay = float(env.get("LOTTO_DELAY_HOURS", "4"))
