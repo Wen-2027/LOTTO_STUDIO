@@ -252,6 +252,11 @@ def render() -> None:
     if not data.draws:
         st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
         return
+    _body(game, data)
+    attribution_line(game)
+
+
+def _body(game: str, data: local_data.LocalData) -> None:
     st.caption(f"最新{segment_name(data.corroborated_boundaries)} {len(data.draws):,} 期"
                f"（期別 {data.first_period}～{data.last_period}），資料截止 {data.last_date}。")
     corroborated_warning("本段歷史", data.corroborated_boundaries)
@@ -281,4 +286,3 @@ def render() -> None:
         if used != chosen:
             st.info("設定已變更；下面是上一次執行的結果。要套用新設定請再按一次「執行回測」。")
         _show(used[0], outcome)
-        attribution_line(game)

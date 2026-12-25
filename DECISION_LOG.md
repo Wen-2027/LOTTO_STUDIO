@@ -65,6 +65,7 @@
 | D-058 | L-A00（Owner 轉達，2026-12-25） | 政府開放資料授權政策修正：適用政府資料開放授權條款第1版者無須另取機關書面授權，取消一律個別書面授權要求；T-43 改為公開授權適用性核證（L-A07 獨立核證）；依條款顯名；不得繞過限制或略過稽核；資料授權與自動存取分開認定。現況：查證評等「部分」、待 L-A07 核證，年度 ZIP 未確定適用；公開顯示、公開庫、再散布維持禁止。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8055504186) | ACTIVE；核證結果待 L-A07 |
 | D-059 | Owner（2026-12-25） | 確認 `CONSTITUTION` 第 15 條：分層授權不得放寬最高治理限制、略過獨立稽核或取代 Owner 專屬授權；不得解讀為工程事項均須 Owner 或 L-A00 批准，D0、D1 仍自主；同義條文原位整併。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/pull/80#issuecomment-8055554757) | ACTIVE（條文由 PR #80 併入） |
 | D-060 | L-A00（Owner 轉達，2026-12-25） | 工程精簡：`main`／`next` 兩主線、施工線最多 3、活躍 PR 原則 1～3、合批整合、本地測試後再送 CI；必要 CI、稽核、指定 SHA 與發布閘門不取消；安全條件下清理分支，不改寫歷史。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8055629345) | ACTIVE（整併於 GOVERNANCE 第 5 節） |
+| D-061 | L-A00（Owner 轉達，2026-12-25） | E-4：不以甲案（雲端版不帶歷史資料）作正式交付，維持 D-041、D-051；乙案列優先核證方向，**不代表批准傳輸**；L-A04 統籌核證純開獎事實欄位、公開授權範圍與 Streamlit 條款相容性，有具體衝突提最小解法；不恢復個別書面授權一律必要；核證與 Owner 傳輸授權前不傳真實資料。併修 T-02、T-08、T-43、T-59（[ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8056118707)） | ACTIVE |
 
 D-007 取代初始化指令中「支援 Windows、NAS」作為必要部署目標的要求。
 

@@ -248,6 +248,136 @@ class RetryAfterTest(unittest.TestCase):
         self.assertEqual((code, sleeps, len(site.calls)), (2, [], 2))  # index, robots
 
 
+class Reply(io.BytesIO):
+    def __init__(self, body: bytes) -> None:
+        super().__init__(body)
+        self.headers = {"Content-Length": str(len(body))}
+
+
+class Server:
+    """A fake opener under the real Fetcher; ``fail_on`` picks which URLs answer ``status``."""
+
+    def __init__(self, status: int = 200, retry_after: str | None = None,
+                 fail_on: str = "") -> None:
+        self.status, self.retry_after, self.fail_on = status, retry_after, fail_on
+        self.site = Site({"998": official_zip("998", "2000-01-03"),
+                          "999": official_zip("999", "2000-01-10")})
+        self.calls: list[str] = []
+
+    def open(self, url: str, timeout: float) -> Reply:
+        self.calls.append(url)
+        if self.status != 200 and self.fail_on in url:
+            headers = {} if self.retry_after is None else {"Retry-After": self.retry_after}
+            raise urllib.error.HTTPError(url, self.status, "x", headers, None)
+        # An empty robots.txt is refused by the fetcher, so send a comment.
+        return Reply(b"# x\n" if url.endswith("robots.txt") else self.site.get(url))
+
+    def wake(self, data: Path, now: datetime) -> tuple[int, int]:
+        """One ``update`` command (a new process in real life): exit code, requests."""
+        before = len(self.calls)
+        fetcher = fetch.Fetcher(opener=self.open, sleep=lambda s: None, attempts=1)
+        with mock.patch.object(update, "_now", lambda: now):
+            code = run_update(data, fetcher, "--retry-minutes", "60")[0]
+        return code, len(self.calls) - before
+
+
+class RequestHoldTest(unittest.TestCase):
+    """2000-01: Mon 10 (P) and Tue 11 (L) fall due Tue 11 and Wed 12 at 00:30."""
+
+    def test_403_waits_for_the_next_period_across_restarts(self) -> None:
+        for place in ("qc_download", "robots.txt", "2999.zip", "2998.zip"):
+            with self.subTest(place=place), tempfile.TemporaryDirectory() as tmp:
+                data, server = Path(tmp), Server(403, fail_on=place)
+                self.assertEqual(server.wake(data, at("2000-01-12", "00:30"))[0], 2)
+                self.assertIn(place, server.calls[-1])  # nothing after the refusal
+                for day, clock in (("2000-01-12", "00:31"), ("2000-01-13", "00:30"),
+                                   ("2000-01-14", "00:29")):
+                    self.assertEqual(server.wake(data, at(day, clock)), (2, 0))
+                    self.assertEqual(log_entries(data)[-1]["status"], "denied")
+                    self.assertIn("on hold", log_entries(data)[-1]["detail"])
+                server.status = 200  # Thursday's Super Lotto draw is a new period
+                code, requests = server.wake(data, at("2000-01-14", "00:30"))
+                self.assertEqual(code, 0)
+                self.assertGreater(requests, 0)
+
+    def test_a_long_retry_after_is_waited_out_in_full(self) -> None:
+        start, days = at("2000-01-12", "00:30"), 3 * 86400
+        for status in (429, 503, 403):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
+                data, server = Path(tmp), Server(status, str(days), fail_on="robots.txt")
+                server.wake(data, start)
+                server.status = 200
+                for wait in (60, 86400, 2 * 86400, days - 1):
+                    self.assertEqual(server.wake(data, start + timedelta(seconds=wait)), (2, 0))
+                self.assertEqual(server.wake(data, start + timedelta(seconds=days))[0], 0)
+
+    def test_a_retry_after_shorter_than_the_period_keeps_the_403_hold(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data, server = Path(tmp), Server(403, "60")
+            server.wake(data, at("2000-01-12", "00:30"))
+            self.assertEqual(server.wake(data, at("2000-01-13", "00:30")), (2, 0))
+
+    def test_unreadable_wait_holds_and_other_failures_do_not(self) -> None:
+        for status, header, held in ((503, "soon", True), (503, None, False),
+                                     (429, None, False), (404, None, False)):
+            with self.subTest(status=status, header=header), \
+                    tempfile.TemporaryDirectory() as tmp:
+                data, server = Path(tmp), Server(status, header, fail_on="qc_download")
+                server.wake(data, at("2000-01-12", "00:30"))
+                requests = server.wake(data, at("2000-01-13", "00:30"))[1]
+                self.assertEqual(requests, 0 if held else 1)
+
+    def test_added_draw_and_nas_settings_set_the_next_period(self) -> None:
+        for settings, added, last_held, free in (
+                ({}, ["2000-01-12"], "00:29", ("2000-01-13", "00:30")),
+                ({"LOTTO_DELAY_HOURS": "6"}, [], "02:29", ("2000-01-14", "02:30"))):
+            with self.subTest(settings=settings), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.dict("os.environ", settings):
+                data, server = Path(tmp), Server(403)
+                (data / routine.EXCEPTIONS_FILE).write_text(
+                    json.dumps({"L": {"added": added}}), "utf-8")
+                server.wake(data, at("2000-01-12", "03:00"))
+                self.assertEqual(server.wake(data, at(free[0], last_held)), (2, 0))
+                self.assertEqual(server.wake(data, at(*free))[1], 1)
+
+    def test_bad_exceptions_file_does_not_lose_the_hold(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data, server = Path(tmp), Server(403)
+            (data / routine.EXCEPTIONS_FILE).write_text("[", "utf-8")
+            server.wake(data, at("2000-01-12", "00:30"))
+            self.assertEqual(server.wake(data, at("2000-01-13", "00:30")), (2, 0))
+
+    def test_unreadable_hold_file_requests_nothing(self) -> None:
+        for bad in ("", "[1]", "{}", '{"until": "x"}', '{"until": 1e30}'):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as tmp:
+                data, server = Path(tmp), Server()
+                (data / update.HOLD_FILE).write_text(bad, "utf-8")
+                self.assertEqual(server.wake(data, at("2000-01-12")), (2, 0))
+
+    def test_scheduled_wakes_after_a_403(self) -> None:
+        """The scheduler and the real CLI: one request per period, none in between."""
+        server = Server(403)
+        per_wake: list[int] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"LOTTO_CODE_SHA": "a" * 40, "LOTTO_CODE_DIGEST": nas_run.code_digest(ROOT),
+                   "LOTTO_DATA_DIR": tmp}
+            for n in range(7):  # Wed 12 .. Tue 18, the daily 00:30 wake
+                now = at("2000-01-12", "00:30") + timedelta(n)
+
+                def run(command: list[str], timeout: float,
+                        now: datetime = now) -> SimpleNamespace:
+                    if command[6] == "due":
+                        return SimpleNamespace(returncode=3)
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        return SimpleNamespace(returncode=server.wake(Path(tmp), now)[0])
+
+                before = len(server.calls)
+                code = nas_run.run_scheduled(env, ROOT, run, self.fail, lambda: now)
+                self.assertEqual(code, 2)
+                per_wake.append(len(server.calls) - before)
+        self.assertEqual(per_wake, [1, 0, 1, 1, 0, 0, 1])  # Wed, Fri, Sat, Tue
+
+
 class FixedScheduleTest(unittest.TestCase):
     """D-049: the Owner's routine days, apart from official verification."""
 

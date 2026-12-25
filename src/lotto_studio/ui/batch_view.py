@@ -123,6 +123,11 @@ def render() -> None:
     if not data.draws:
         st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
         return
+    _body(game, data)
+    attribution_line(game)
+
+
+def _body(game: str, data: local_data.LocalData) -> None:
     st.caption(f"可比對範圍：最新{segment_name(data.corroborated_boundaries)} {len(data.draws):,} 期"
                f"（期別 {data.first_period}～{data.last_period}），資料截止 {data.last_date}。")
     corroborated_warning("本段歷史", data.corroborated_boundaries)
@@ -149,4 +154,3 @@ def render() -> None:
     _summary(result, bonus_name)
     _detail(result, mine, bonus_name)
     st.caption("兌獎請以發行機構公告為準。")
-    attribution_line(game)

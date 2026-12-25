@@ -1,14 +1,15 @@
 """Data health page (SPEC 8, T-55). Shows the report local_data hands over, nothing else."""
 from __future__ import annotations
 
+import re
 from typing import Sequence
 
 import streamlit as st
 
 from ..domain.games import GAMES
 from . import local_data
-from .attribution import (DATASET_NAME, DATASET_URL, LICENCE_NAME, LICENCE_URL, PROVIDER,
-                          VERIFIED_ON)
+from .attribution import (DATASET_NAME, LICENCE_URL, PROVIDER,  # noqa: F401 (re-exported)
+                          VERIFIED_ON, attribution_lines)
 from .main_stats_view import data_problem
 from .texts import CORROBORATED, GAME_NAMES, boundary_name, segment_name
 from .widgets import corroborated_warning, init
@@ -23,10 +24,16 @@ STATUS_TEXT = {
     "BLOCKED": "有期別未能通過來源與使用權利檢查。",
 }
 
+
+def _plain(value: object) -> str:
+    """A value read from an imported file, made inert for Markdown."""
+    return re.sub(r"([\\`*_\[\]<>|~$:])", r"\\\1", " ".join(str(value).split()))
+
+
 def _listing(title: str, column: str, values: Sequence[str]) -> None:
     st.markdown(f"**{title}：{len(values):,} 筆**")
     if values:
-        st.table([{column: v} for v in values], hide_index=True,
+        st.table([{column: _plain(v)} for v in values], hide_index=True,
                  height=360 if len(values) > 10 else "content")
 
 
@@ -40,7 +47,8 @@ def _summary(health: local_data.Health) -> None:
     for flag in health.status:
         st.markdown(f"- {flag}：{STATUS_TEXT.get(flag, '未定義的狀態。')}")
     corroborated_warning("本資料檔的區段", years)
-    span = f"{health.earliest}～{health.latest}" if health.latest else "無可用期別"
+    span = (f"{_plain(health.earliest)}～{_plain(health.latest)}" if health.latest
+            else "無可用期別")
     st.table([{"項目": name, "值": value} for name, value in (
         ("未隔離期別數", f"{health.rows:,}"),
         (f"{segment_name(years)}內期別數", f"{health.verified_rows:,}"),
@@ -76,25 +84,38 @@ def _segments(health: local_data.Health) -> None:
     st.markdown(f"**{segment_name(health.corroborated_boundaries)}："
                 f"{len(health.segments):,} 段**")
     if health.segments:
-        st.table([{"起始期別": s["first_period"], "結束期別": s["last_period"],
-                   "起始日期": s["first_date"], "結束日期": s["last_date"],
+        st.table([{"起始期別": _plain(s["first_period"]), "結束期別": _plain(s["last_period"]),
+                   "起始日期": _plain(s["first_date"]), "結束日期": _plain(s["last_date"]),
                    "期數": s["rows"]} for s in health.segments], hide_index=True)
     st.caption("選號與統計頁只使用最後一段；不同區段不合併。")
 
 
+def _source_files(health: local_data.Health) -> None:
+    st.markdown("**來源檔與完整性雜湊**")
+    st.caption("取自資料目錄 manifest.jsonl 的紀錄值，本頁未重新核對原始檔；兩彩種共用，不逐期對應。")
+    if not health.files:
+        st.caption("本機資料未記錄年度來源檔，無法列出來源檔網址與 SHA-256。")
+    records = [("下載連結清單", health.index_file)] if health.index_file else []
+    records += [("年度開獎檔", f) for f in health.files]
+    if records:  # st.code: shown literally, never as Markdown
+        st.code("\n\n".join(
+            f"{kind}\n"
+            + (f"網址（宣稱值，手動提供）：{f.url}\n匯入時間（UTC）：{f.time}"
+               if f.owner_supplied else f"網址：{f.url}\n取得時間（UTC）：{f.time}")
+            + f"\nSHA-256：{f.sha256}" for kind, f in records),
+            language=None, wrap_lines=True)
+    if health.manifest_skipped:
+        st.caption("manifest.jsonl 有內容無法讀取或格式不符，未列出。")
+
+
 def _attribution(health: local_data.Health) -> None:
     st.markdown("**資料來源顯名**")
-    st.table([{"來源代號": name, "觀測列數": rows} for name, rows in health.sources],
+    st.table([{"來源代號": _plain(name), "觀測列數": rows} for name, rows in health.sources],
              hide_index=True)
     if health.dataset_72921:
-        years = "、".join(str(y) for y in health.years) or "期別格式不符，無法判定"
-        st.markdown(
-            f"- 提供機關：{PROVIDER}\n"
-            f"- 年份（民國）：{years}\n"
-            f"- 資料集名稱：[{DATASET_NAME}]({DATASET_URL})（政府資料開放平臺資料集 72921）\n"
-            f"- 授權名稱與網址：[{LICENCE_NAME}]({LICENCE_URL})")
-        st.caption(f"資料集名稱與授權核實日 {VERIFIED_ON}。上述授權指資料集本身；"
-                   "資料集連結的年度開獎檔授權另行認定。")
+        st.markdown("\n".join(f"- {line}" for line in attribution_lines(health)))
+        st.caption(f"資料集名稱與授權核實日 {VERIFIED_ON}。")
+        _source_files(health)
     else:
         st.caption("本檔沒有已登錄於資料集 72921 的來源，不套用該資料集的顯名與授權。")
     for note in health.notes:
