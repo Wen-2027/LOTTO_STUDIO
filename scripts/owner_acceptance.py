@@ -27,11 +27,12 @@ import acceptance_checks as checks
 from lotto_studio.backtest import (compare, report as backtest_report, simulate,
                                    simulation_runs, walk_forward)
 from lotto_studio.data import draws, quality
-from lotto_studio.data.schedule import CALENDARS
 from lotto_studio.data.archive import ArchiveError, read_members
 from lotto_studio.data.download import (
     OWNER_SOURCE_ID, is_decision_url, read_recorded, register_owner_supplied)
 from lotto_studio.data.fetch import CDN_HOST, MAX_BYTES
+from lotto_studio.data.layout import DATE_FORMAT, LAYOUT
+from lotto_studio.data.schedule import CALENDARS
 from lotto_studio.data.store import now_utc, recorded, write_atomic
 from lotto_studio.data.update import import_csv
 from lotto_studio.domain.games import GAMES
@@ -43,13 +44,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "deploy" / "nas"))
 from nas_run import code_digest  # noqa: E402  (same digest as the NAS version pin)
 
-# Layout confirmed on the real official files (T-70 dispatch).
-DATE_FORMAT = "%Y/%m/%d"
-_COMMON = {"period": "期別", "draw_date": "開獎日期", **{f"m{i}": f"獎號{i}" for i in range(1, 7)}}
-LAYOUT: dict[str, tuple[str, dict[str, str]]] = {
-    "L": ("*大樂透_*.csv", _COMMON | {"extra": "特別號"}),
-    "P": ("*威力彩_*.csv", _COMMON | {"extra": "第二區"}),
-}
 URL_BASE = f"https://{CDN_HOST}/app/FilesForDownload/Download/LottoResult/"
 # Below this many draws an aggregate can give single draws away: not reported.
 MIN_REPORT_PERIODS = 50
