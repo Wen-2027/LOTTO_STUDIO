@@ -21,81 +21,152 @@
 | `seed-…` | 首次匯入的驗收資料原樣副本 | root，唯讀 |
 
 ## 安裝（Owner 操作）
-`<SHA>`、`<摘要>` 由 L-A04 隨稽核通過的版本提供。全程在同一個 PowerShell 視窗以 SSH／SCP 進行，不使用 SMB。密碼只在畫面提示時輸入，不要貼到對話或 GitHub。
+`<SHA>`、`<摘要>` 由 L-A04 隨稽核通過的版本提供。全程以 SSH／SCP 進行，不使用 SMB。密碼只在畫面提示時輸入，不要貼到對話或 GitHub。
 
-**1. 設定與寫入權限檢查**：先在 DSM「控制台 → 共用資料夾」建立 `LOTTO_STUDIO`（只給自己的帳號「可讀寫」，不勾選加密），「控制台 → 終端機」啟用 SSH。`$data` 是驗收時 `--data-dir` 後面的路徑。
+**本文件每個 PowerShell 區塊都可在新開的視窗單獨貼上執行**：先把 `<…>` 換成實際值（位址、帳號等不要寫回本庫），不需其他視窗的變數。最後一行是該區塊的 `…-OK` 才繼續；出現「停止：」就不往下做，後續動作不會執行，視窗也不會關閉，排除後可重貼同一區塊或回報該行。
 
-```powershell
-$sha = '<SHA>'; $digest = '<摘要>'; $data = 'D:\lotto\data'
-$me = '<帳號>@<NAS>'; $port = 22; $share = '/volume1/LOTTO_STUDIO'
-```
+**1. 設定與寫入權限檢查**：先在 DSM「控制台 → 共用資料夾」建立 `LOTTO_STUDIO`（只給自己的帳號「可讀寫」，不勾選加密），「控制台 → 終端機」啟用 SSH。
 
 ```powershell
-"PowerShell $($PSVersionTable.PSVersion)"; ssh -V
+& {
+    $ErrorActionPreference = 'Stop'
+    $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $share = '/volume1/LOTTO_STUDIO'
+    try {
+        if ("$me $port" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        "PowerShell $($PSVersionTable.PSVersion)"; ssh -V
+        $probe = "cd $share && { id; tar --version | head -n 1; ls -ld .; /usr/syno/bin/synoacltool -get $share; " + 'd=$(mktemp -d probe.XXXXXX) && echo x > $d/f && mv $d $d.ok && rm $d.ok/f && rmdir $d.ok && echo WRITE-OK; }'
+        ssh -p $port $me $probe
+        if ($LASTEXITCODE) { throw "連線或寫入權限檢查失敗（結束碼 $LASTEXITCODE）" }
+        'PROBE-OK 請再核對上列 ACL'
+    } catch { "停止：$_" }
+}
 ```
+
+預期 `WRITE-OK`（建立、改名、刪除一個暫存資料夾皆成功）與 `PROBE-OK`，且 ACL 清單中除自己與管理者群組外沒有其他可寫入者；否則先回報，不要繼續。出現 `Linux mode` 而 `ls -ld` 顯示其他人可寫時也一樣。
+
+**2. 電腦端準備**：下載稽核版本、對驗收過的資料做快照、複製到電腦上的 `C:\ls-nas\send` 並逐檔核對。不重新下載開獎檔、不重新分析；原資料不變，只在資料目錄的 `releases` 內新增一份快照。`$data` 是驗收時 `--data-dir` 後面的路徑；升級時改成 `''`。
 
 ```powershell
-$probe = "cd $share && { id; tar --version | head -n 1; ls -ld .; /usr/syno/bin/synoacltool -get $share; " + 'd=$(mktemp -d probe.XXXXXX) && echo x > $d/f && mv $d $d.ok && rm $d.ok/f && rmdir $d.ok && echo WRITE-OK; }'
-ssh -p $port $me $probe
+& {
+    $ErrorActionPreference = 'Stop'
+    $sha = '<SHA>'; $digest = '<摘要>'; $data = '<驗收資料目錄>'
+    try {
+        if ("$sha $digest $data" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        if ("$(py -3.12 -V)" -notlike 'Python 3.12*') { throw '找不到 Python 3.12' }
+        if ($data -and -not (Test-Path $data)) { throw "找不到 $data" }
+        Invoke-WebRequest "https://github.com/Wen-2027/LOTTO_STUDIO/archive/$sha.zip" -OutFile "$env:TEMP\ls.zip" -UseBasicParsing
+        Expand-Archive "$env:TEMP\ls.zip" C:\ls-nas -Force -ErrorAction Stop
+        New-Item -ItemType Directory -Force C:\ls-nas\send | Out-Null
+        $more = @(if ($data) { '--data', $data })
+        py -3.12 -I -B "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\owner_pc.py" prepare --nas C:\ls-nas\send --sha $sha --digest $digest @more
+        if ($LASTEXITCODE) { throw "電腦端準備沒有完成（結束碼 $LASTEXITCODE）" }
+        'PREPARE-OK'
+    } catch { "停止：$_" }
+}
 ```
 
-最後一行須是 `WRITE-OK`（建立、改名、刪除一個暫存資料夾皆成功），且 ACL 清單中除自己與管理者群組外沒有其他可寫入者；否則先回報，不要繼續。出現 `Linux mode` 而 `ls -ld` 顯示其他人可寫時也一樣。
-
-**2. 電腦端準備**：下載稽核版本、對驗收過的資料做快照、複製到電腦上的 `C:\ls-nas\send` 並逐檔核對。不重新下載開獎檔、不重新分析；原資料不變，只在資料目錄的 `releases` 內新增一份快照。
-
-```powershell
-Invoke-WebRequest "https://github.com/Wen-2027/LOTTO_STUDIO/archive/$sha.zip" -OutFile "$env:TEMP\ls.zip"
-Expand-Archive "$env:TEMP\ls.zip" C:\ls-nas -Force
-New-Item -ItemType Directory -Force C:\ls-nas\send | Out-Null
-py -3.12 -I -B "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\owner_pc.py" prepare --nas C:\ls-nas\send --sha $sha --digest $digest --data $data
-```
-
-印出「[3/3]」才繼續。
+預期「[3/3]」與 `PREPARE-OK`；下載失敗、摘要不符或資料目錄不對即停止。
 
 **3. 傳送**：打包成一個檔、以 SCP 傳送；NAS 端先比對 SHA-256，相符才解開並換上，舊的 `incoming` 改名保留。`-O` 是新版 `scp` 才需要的舊協定參數（DSM 的 SFTP 看不到 `/volume1` 路徑），會自動判斷。
 
 ```powershell
-Push-Location C:\ls-nas\send; py -3.12 -I -m tarfile -c ..\send.tar incoming; Pop-Location
-$hash = (Get-FileHash C:\ls-nas\send.tar).Hash.ToLower()
-$old = @(if ("$(scp 2>&1)" -cmatch '\[-\w*O') { '-O' })
-scp @old -P $port C:\ls-nas\send.tar "${me}:$share/send.tar"
+& {
+    $ErrorActionPreference = 'Stop'
+    $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $share = '/volume1/LOTTO_STUDIO'
+    try {
+        if ("$me $port" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        if ("$(py -3.12 -V)" -notlike 'Python 3.12*') { throw '找不到 Python 3.12' }
+        if (-not (Test-Path C:\ls-nas\send\incoming\handover.json)) { throw '步驟 2 尚未完成' }
+        Push-Location C:\ls-nas\send
+        try { py -3.12 -I -m tarfile -c ..\send.tar incoming } finally { Pop-Location }
+        if ($LASTEXITCODE) { throw "打包失敗（結束碼 $LASTEXITCODE）" }
+        $hash = (Get-FileHash C:\ls-nas\send.tar).Hash.ToLower()
+        $usage = & { $ErrorActionPreference = 'Continue'; "$(scp 2>&1)" }
+        $old = @(if ($usage -cmatch '\[-\w*O') { '-O' })
+        scp @old -P $port C:\ls-nas\send.tar "${me}:$share/send.tar"
+        if ($LASTEXITCODE) { throw "傳送失敗（結束碼 $LASTEXITCODE）" }
+        $put = "cd $share && echo '$hash  send.tar' | sha256sum -c && " + 'n=$(mktemp -d incoming-new.XXXXXX) && tar -xmf send.tar -C $n && { [ ! -e incoming ] || mv incoming incoming-old.$(date +%Y%m%d%H%M%S); } && mv $n/incoming incoming && rmdir $n && rm send.tar && echo TRANSFER-OK'
+        ssh -p $port $me $put
+        if ($LASTEXITCODE) { throw "NAS 端核對或解開失敗（結束碼 $LASTEXITCODE）" }
+        'SEND-OK'
+    } catch { "停止：$_" }
+}
 ```
+
+預期輸入兩次密碼後印出 `TRANSFER-OK` 與 `SEND-OK`；打包、傳送或雜湊核對失敗即停止。失敗時 NAS 上可能留下 `incoming-new.*` 與 `send.tar`，電腦上則一直保留 `C:\ls-nas\send` 與 `send.tar`；都含資料快照副本，部署驗證完成後可自行移除。
+
+**4. 前置檢查**（只讀取，不變更任何東西）。本步驟起的各區塊都先用電腦上已核對過的檔案比對 NAS 上的安裝程式，不符就不執行；`<SHA>` 須是步驟 3 最後傳送的版本。
 
 ```powershell
-$put = "cd $share && echo '$hash  send.tar' | sha256sum -c && " + 'n=$(mktemp -d incoming-new.XXXXXX) && tar -xmf send.tar -C $n && { [ ! -e incoming ] || mv incoming incoming-old.$(date +%Y%m%d%H%M%S); } && mv $n/incoming incoming && rmdir $n && rm send.tar && echo TRANSFER-OK'
-ssh -p $port $me $put
+& {
+    $ErrorActionPreference = 'Stop'
+    $sha = '<SHA>'; $digest = '<摘要>'; $do = "check $digest"
+    $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $share = '/volume1/LOTTO_STUDIO'
+    try {
+        if ("$sha $me $port $do" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        $h1, $h2 = 'install.py', 'nas_run.py' | ForEach-Object {
+            $file = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\$_"
+            if (-not (Test-Path $file)) { throw "找不到 $file，請先做步驟 2" }
+            (Get-FileHash $file).Hash.ToLower()
+        }
+        ssh -t -p $port $me "cd $share/incoming/code/deploy/nas && printf '%s  %s\n' $h1 install.py $h2 nas_run.py | sha256sum -c && sudo python3 -I -B install.py $do"
+        if ($LASTEXITCODE) { throw "NAS 端沒有完成，原因見上方（結束碼 $LASTEXITCODE）" }
+        'CHECK-OK'
+    } catch { "停止：$_" }
+}
 ```
 
-印出 `TRANSFER-OK` 才繼續。傳送失敗時 NAS 上可能留下 `incoming-new.*` 與 `send.tar`，電腦上則一直保留 `C:\ls-nas\send` 與 `send.tar`；都含資料快照副本，部署驗證完成後可自行移除。
+預期 `CHECK-OK`；雜湊不符或任一檢查未通過即停止。
 
-**4. 前置檢查**（只讀取，不變更任何東西）。前三行準備 NAS 端指令：先用電腦上已核對過的檔案比對 NAS 上的安裝程式，不符就不執行。
+**5. 部署並驗證**（避開 19:15～20:15；會自動完成 10 個步驟）：
 
 ```powershell
-$from = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas"
-$h1, $h2 = 'install.py', 'nas_run.py' | ForEach-Object { (Get-FileHash "$from\$_").Hash.ToLower() }
-$pre = "cd $share/incoming/code/deploy/nas && printf '%s  %s\n' $h1 install.py $h2 nas_run.py | sha256sum -c && sudo python3 -I -B install.py"
-ssh -t -p $port $me "$pre check $digest"
+& {
+    $ErrorActionPreference = 'Stop'
+    $sha = '<SHA>'; $digest = '<摘要>'; $do = "install $digest"
+    $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $share = '/volume1/LOTTO_STUDIO'
+    try {
+        if ("$sha $me $port $do" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        $h1, $h2 = 'install.py', 'nas_run.py' | ForEach-Object {
+            $file = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\$_"
+            if (-not (Test-Path $file)) { throw "找不到 $file，請先做步驟 2" }
+            (Get-FileHash $file).Hash.ToLower()
+        }
+        ssh -t -p $port $me "cd $share/incoming/code/deploy/nas && printf '%s  %s\n' $h1 install.py $h2 nas_run.py | sha256sum -c && sudo python3 -I -B install.py $do"
+        if ($LASTEXITCODE) { throw "NAS 端沒有完成，原因見上方（結束碼 $LASTEXITCODE）" }
+        'INSTALL-OK'
+    } catch { "停止：$_" }
+}
 ```
 
-**5. 部署並驗證**（避開 19:15～20:15；會自動完成 10 個步驟，最後印出「完成。」）：
-
-```powershell
-ssh -t -p $port $me "$pre install $digest"
-```
-
-最後的期數應為**大樂透 2,191 期、威力彩 1,968 期**；不同就先停用並回報。驗證內容：程式碼摘要、容器內執行緒與套件、快照逐檔雜湊、還原演練、期數、`due`／`status`、容器設定（無連接埠、非 root、只掛本資料夾）、其他容器狀態未變。事後可隨時用 `ssh -t -p $port $me "$pre verify"` 重做。
+預期「完成。」與 `INSTALL-OK`；任一步驟失敗即停止。最後的期數應為**大樂透 2,191 期、威力彩 1,968 期**；不同就先停用並回報。驗證內容：程式碼摘要、容器內執行緒與套件、快照逐檔雜湊、還原演練、期數、`due`／`status`、容器設定（無連接埠、非 root、只掛本資料夾）、其他容器狀態未變。事後可隨時重做：把步驟 4 區塊的 `$do = "check $digest"` 改成 `$do = 'verify'` 再貼上。
 
 **6. 回復**：回到前一版；沒有前一版時停止更新服務。上次安裝若在切換前失敗，則只確認原版本仍在執行，不會退版。是否需要執行，以失敗訊息的說明為準。資料一律保留。
 
 ```powershell
-ssh -t -p $port $me "$pre rollback"
+& {
+    $ErrorActionPreference = 'Stop'
+    $sha = '<SHA>'; $do = 'rollback'
+    $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $share = '/volume1/LOTTO_STUDIO'
+    try {
+        if ("$sha $me $port" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        $h1, $h2 = 'install.py', 'nas_run.py' | ForEach-Object {
+            $file = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\$_"
+            if (-not (Test-Path $file)) { throw "找不到 $file，請先做步驟 2" }
+            (Get-FileHash $file).Hash.ToLower()
+        }
+        ssh -t -p $port $me "cd $share/incoming/code/deploy/nas && printf '%s  %s\n' $h1 install.py $h2 nas_run.py | sha256sum -c && sudo python3 -I -B install.py $do"
+        if ($LASTEXITCODE) { throw "NAS 端沒有完成，原因見上方（結束碼 $LASTEXITCODE）" }
+        'ROLLBACK-OK'
+    } catch { "停止：$_" }
+}
 ```
 
-另開 PowerShell 時，先重貼步驟 1 的兩行設定與步驟 4 的前三行，再執行 `verify` 或 `rollback`。
+預期「完成。」與 `ROLLBACK-OK`；雜湊不符或回復失敗即停止。
 
-- **升級**：以新的 `<SHA>`、`<摘要>` 重做步驟 2（省略 `--data $data`）至 5；既有資料不動。
+- **升級**：以新的 `<SHA>`、`<摘要>` 重做步驟 2（`$data = ''`）至 5；既有資料不動。
 - **失敗時**：程式停在失敗的步驟，不刪除資料；排除後重跑同一指令（已傳送的資料與已下載的映像會沿用；上次中斷留下、屬於本專案且已停止的一次性容器會自動移除）。需要協助時只回傳畫面上從 `停止：` 起的文字；不要回傳 `nas.env`、資料檔或密碼。
-- **`a0283d9` 的已知缺失**：停在 [6/10] 且顯示 ``Couldn't find `docker` binary`` 時，把步驟 4 的 `sudo python3` 換成 `sudo env PATH=/var/packages/Docker/target/usr/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin python3` 再重跑步驟 5；`verify`、`rollback` 與另開視窗重貼步驟 4 時也要同樣替換。後續版本已修正。
+- **`a0283d9` 的已知缺失**：停在 [6/10] 且顯示 ``Couldn't find `docker` binary`` 時，把步驟 4～6 各區塊的 `sudo python3` 換成 `sudo env PATH=/var/packages/Docker/target/usr/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin python3` 再重跑步驟 5。後續版本已修正。
 - 首次安裝後的 `status` 會列 `never_ran` 與 `stale_…`，直到第一次更新成功。
 
 ## 排程（D-049，Owner 固定設定）
@@ -177,37 +248,94 @@ py -3.12 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
 ```
 
 ### 權限檢查（傳輸前必做，L-A07 依此核證）
-`$tool` 是備份工具路徑（見「備份」；須為含本功能的版本）。權杖與金鑰在隱藏輸入時貼上，不會顯示、不會留在指令紀錄：
+先依「備份」下載備份工具（須為含本功能的版本）。權杖與金鑰在隱藏輸入時貼上，不會顯示、不會留在指令紀錄：
 
 ```powershell
-py -3.12 -I -B $tool check-store --repo '<擁有者>/<庫名>'
+& {
+    $ErrorActionPreference = 'Stop'
+    $toolsha = '<備份工具版本>'; $toolHash = '<備份工具 SHA-256>'; $repo = '<擁有者>/<庫名>'
+    $tool = "C:\ls-nas\LOTTO_STUDIO-$toolsha\deploy\nas\owner_pc.py"
+    try {
+        if ("$toolsha $toolHash $repo" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        if ("$(py -3.12 -V)" -notlike 'Python 3.12*') { throw '找不到 Python 3.12' }
+        if (-not (Test-Path $tool)) { throw "找不到 $tool，請先下載備份工具" }
+        if ((Get-FileHash $tool).Hash -ne $toolHash) { throw '備份工具雜湊不符' }
+        py -3.12 -I -B $tool check-store --repo $repo
+        if ($LASTEXITCODE) { throw "有項目未通過或需人工確認（結束碼 $LASTEXITCODE）" }
+        'STORE-OK'
+    } catch { "停止：$_" }
+}
 ```
+
+預期 17/17 項通過與 `STORE-OK`；任一項不是「通過」即停止。
 
 共 17 項：該庫為私人、不是公開程式庫、沒有發布成網站、協作者只有本人；讀取權杖不能寫、寫入權杖不能寫公開程式庫；兩把都只看得到這一個私人庫且 90 天內到期等。輸出只有「通過／未通過／需人工確認」，可以直接貼回。它只以固定文字 `permission test` 試寫（不屬於任何分支或檔案），不傳開獎資料。「需人工確認」不算通過，請對照 GitHub 畫面並回報。GitHub 的實際回應未在真實服務驗證。
 
 ### NAS 設定（收到 L-A04 通知後）
-先用新版重做安裝步驟 2（省略 `--data $data`）至 5，再執行；`$pre` 見安裝步驟 4：
+先用新版重做安裝步驟 2（`$data = ''`）至 5，再執行：
 
 ```powershell
-ssh -t -p $port $me "$pre publish-on"
+& {
+    $ErrorActionPreference = 'Stop'
+    $sha = '<SHA>'; $do = 'publish-on'
+    $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $share = '/volume1/LOTTO_STUDIO'
+    try {
+        if ("$sha $me $port" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        $h1, $h2 = 'install.py', 'nas_run.py' | ForEach-Object {
+            $file = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\$_"
+            if (-not (Test-Path $file)) { throw "找不到 $file，請先做步驟 2" }
+            (Get-FileHash $file).Hash.ToLower()
+        }
+        ssh -t -p $port $me "cd $share/incoming/code/deploy/nas && printf '%s  %s\n' $h1 install.py $h2 nas_run.py | sha256sum -c && sudo python3 -I -B install.py $do"
+        if ($LASTEXITCODE) { throw "NAS 端沒有完成，原因見上方（結束碼 $LASTEXITCODE）" }
+        'PUBLISH-ON-OK'
+    } catch { "停止：$_" }
+}
 ```
+
+預期「完成。」與 `PUBLISH-ON-OK`；雜湊或輸入格式不符即停止。
 
 依序輸入庫名、寫入權杖、金鑰（後兩項不顯示）。三項寫入 `config/nas.env`（只有 root 可讀），更新服務隨即以新設定重新啟動；升級與回復都會保留。NAS 管理員可由容器設定看到這些值。格式不符時不變更任何設定。
 
 立即發布第一份，再於電腦以讀取權杖取回：
 
 ```powershell
-$cli = "sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data"
-ssh -t -p $port $me "$cli publish --github"
+& {
+    $ErrorActionPreference = 'Stop'
+    $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'
+    $cli = "sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data"
+    try {
+        if ("$me $port" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        ssh -t -p $port $me "$cli publish --github"
+        if ($LASTEXITCODE) { throw "發布失敗（結束碼 $LASTEXITCODE）" }
+        'PUBLISH-OK'
+    } catch { "停止：$_" }
+}
 ```
 
 ```powershell
-py -3.12 -I -B $tool check-store --repo '<擁有者>/<庫名>' --save C:\ls-nas\draws.lsbundle
+& {
+    $ErrorActionPreference = 'Stop'
+    $toolsha = '<備份工具版本>'; $toolHash = '<備份工具 SHA-256>'; $repo = '<擁有者>/<庫名>'
+    $tool = "C:\ls-nas\LOTTO_STUDIO-$toolsha\deploy\nas\owner_pc.py"; $save = 'C:\ls-nas\draws.lsbundle'
+    try {
+        if ("$toolsha $toolHash $repo" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        if ("$(py -3.12 -V)" -notlike 'Python 3.12*') { throw '找不到 Python 3.12' }
+        if (-not (Test-Path $tool)) { throw "找不到 $tool，請先下載備份工具" }
+        if ((Get-FileHash $tool).Hash -ne $toolHash) { throw '備份工具雜湊不符' }
+        if (Test-Path $save) { throw "$save 已存在，請先改名" }
+        py -3.12 -I -B $tool check-store --repo $repo --save $save
+        if ($LASTEXITCODE) { throw "檢查未通過或取回失敗（結束碼 $LASTEXITCODE）" }
+        'FETCH-OK'
+    } catch { "停止：$_" }
+}
 ```
+
+預期依序為 `PUBLISH-OK`、`FETCH-OK`；發布失敗就不要取回，檢查未全數通過則不會取回。
 
 - 更新與快照成功後自動發布；兩個觀測檔、金鑰與程式版本都沒變就不重送（紀錄在 `data/publish_state.json`）。
 - 每次寫入前都確認該庫回報 `private=true`，否則不送；一律拒絕公開程式庫。
-- 失敗（權杖、網路、庫非私人等）時，該次執行結束碼非 0，`status` 列 `publish_failed`。下次有到期期別時再送；要立即重送用上面的指令，加 `--force` 則資料未變也重送。
+- 失敗（權杖、網路、庫非私人等）時，該次執行結束碼非 0，`status` 列 `publish_failed`。下次有到期期別時再送；要立即重送用上面的發布區塊，在 `--github` 後加 `--force` 則資料未變也重送。
 
 ### 停止傳輸
 發現來源授權衝突、平台條款限制、資料外流或安全異常時（D-068 第 8 點），立即依序做並回報：
@@ -216,8 +344,25 @@ py -3.12 -I -B $tool check-store --repo '<擁有者>/<庫名>' --save C:\ls-nas\
 2. 清除 NAS 上的發布設定（資料更新照常）：
 
 ```powershell
-ssh -t -p $port $me "$pre publish-off"
+& {
+    $ErrorActionPreference = 'Stop'
+    $sha = '<SHA>'; $do = 'publish-off'
+    $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $share = '/volume1/LOTTO_STUDIO'
+    try {
+        if ("$sha $me $port" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        $h1, $h2 = 'install.py', 'nas_run.py' | ForEach-Object {
+            $file = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\$_"
+            if (-not (Test-Path $file)) { throw "找不到 $file，請先做步驟 2" }
+            (Get-FileHash $file).Hash.ToLower()
+        }
+        ssh -t -p $port $me "cd $share/incoming/code/deploy/nas && printf '%s  %s\n' $h1 install.py $h2 nas_run.py | sha256sum -c && sudo python3 -I -B install.py $do"
+        if ($LASTEXITCODE) { throw "NAS 端沒有完成，原因見上方（結束碼 $LASTEXITCODE）" }
+        'PUBLISH-OFF-OK'
+    } catch { "停止：$_" }
+}
 ```
+
+預期「完成。」與 `PUBLISH-OFF-OK`；出現「停止：」時更新服務可能仍持有舊設定，先確認第 1 步已刪除權杖再重跑。
 
 已送出的密文與 Streamlit 依條款取得的授權收不回（見 E-4）；金鑰外洩時換金鑰不能補救舊版。
 
@@ -254,66 +399,137 @@ python -I -B scripts/data_cli.py unpack --bundle <下載的檔案> --to <新資�
 寫入資料的指令互斥（`data/.lock`）。鎖由核心持有，程序結束、被終止或重開機即自動釋放，殘留的鎖檔不需刪除。等待超過 `--lock-timeout`（預設 600 秒）即失敗並顯示持有者。只適用本機磁碟區，不要把 `data` 放在 SMB／NFS。
 
 ## 備份
-快照用硬連結節省空間，**不是備份**。備份指令以 SSH 取回最新快照到 Windows 電腦，逐檔驗證並實際演練還原，**全部通過才存入** `$to\<時間戳>`，結果記在 `$to\backup_log.jsonl`。`$me`、`$port` 見安裝步驟 1；`$to` 換成電腦上的資料夾（路徑不要有空格）；`$toolsha` 換成 L-A04 提供的**備份工具版本**，它與 NAS 上執行的部署版本不同，不要沿用 `$sha`。
+快照用硬連結節省空間，**不是備份**。備份指令以 SSH 取回最新快照到 Windows 電腦，逐檔驗證並實際演練還原，**全部通過才存入** `$to\<時間戳>`，結果記在 `$to\backup_log.jsonl`。`$to` 是電腦上的資料夾（路徑不要有空格），下列各區塊須一致；`<備份工具版本>` 與雜湊由 L-A04 提供，它與 NAS 上執行的部署版本不同，不要沿用 `<SHA>`。先下載備份工具：
 
 ```powershell
-$toolsha = '<備份工具版本>'; $to = 'D:\LOTTO_BACKUP'
-Invoke-WebRequest "https://github.com/Wen-2027/LOTTO_STUDIO/archive/$toolsha.zip" -OutFile "$env:TEMP\ls-tool.zip"
-Expand-Archive "$env:TEMP\ls-tool.zip" C:\ls-nas -Force
-$tool = "C:\ls-nas\LOTTO_STUDIO-$toolsha\deploy\nas\owner_pc.py"
+& {
+    $ErrorActionPreference = 'Stop'
+    $toolsha = '<備份工具版本>'; $toolHash = '<備份工具 SHA-256>'
+    $tool = "C:\ls-nas\LOTTO_STUDIO-$toolsha\deploy\nas\owner_pc.py"
+    try {
+        if ("$toolsha $toolHash" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        Invoke-WebRequest "https://github.com/Wen-2027/LOTTO_STUDIO/archive/$toolsha.zip" -OutFile "$env:TEMP\ls-tool.zip" -UseBasicParsing
+        Expand-Archive "$env:TEMP\ls-tool.zip" C:\ls-nas -Force -ErrorAction Stop
+        if ((Get-FileHash $tool).Hash -ne $toolHash) { throw '備份工具雜湊不符' }
+        'TOOL-OK'
+    } catch { "停止：$_" }
+}
 ```
+
+預期 `TOOL-OK`；下載失敗或雜湊不符即停止。
 
 **手動**（輸入一次 NAS 密碼；自動方式不能用時的備援）：
 
 ```powershell
-py -3.12 -I -B $tool backup --ssh $me --port $port --to $to
+& {
+    $ErrorActionPreference = 'Stop'
+    $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $to = 'C:\LOTTO_BACKUP'
+    $toolsha = '<備份工具版本>'; $toolHash = '<備份工具 SHA-256>'
+    $tool = "C:\ls-nas\LOTTO_STUDIO-$toolsha\deploy\nas\owner_pc.py"
+    try {
+        if ("$me $port $toolsha $toolHash" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        if ("$(py -3.12 -V)" -notlike 'Python 3.12*') { throw '找不到 Python 3.12' }
+        if (-not (Test-Path $tool)) { throw "找不到 $tool，請先下載備份工具" }
+        if ((Get-FileHash $tool).Hash -ne $toolHash) { throw '備份工具雜湊不符' }
+        py -3.12 -I -B $tool backup --ssh $me --port $port --to $to
+        if ($LASTEXITCODE) { throw "備份沒有完成（結束碼 $LASTEXITCODE）" }
+        'BACKUP-OK'
+    } catch { "停止：$_" }
+}
 ```
+
+預期「逐檔雜湊與還原演練通過」與 `BACKUP-OK`；連線或任一檢查失敗即停止，不存入。
 
 **自動，每週三、六 12:00**（手動成功一次後才設定；電腦須開機且已登入，錯過則之後補跑一次）。先建立備份專用金鑰：
 
 ```powershell
-$key = "$env:USERPROFILE\.ssh\lotto_backup"
-py -3.12 -I -B $tool backup-key --ssh $me --port $port --key $key
+& {
+    $ErrorActionPreference = 'Stop'
+    $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $key = "$env:USERPROFILE\.ssh\lotto_backup"
+    $toolsha = '<備份工具版本>'; $toolHash = '<備份工具 SHA-256>'
+    $tool = "C:\ls-nas\LOTTO_STUDIO-$toolsha\deploy\nas\owner_pc.py"
+    try {
+        if ("$me $port $toolsha $toolHash" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        if ("$(py -3.12 -V)" -notlike 'Python 3.12*') { throw '找不到 Python 3.12' }
+        if (-not (Test-Path $tool)) { throw "找不到 $tool，請先下載備份工具" }
+        if ((Get-FileHash $tool).Hash -ne $toolHash) { throw '備份工具雜湊不符' }
+        py -3.12 -I -B $tool backup-key --ssh $me --port $port --key $key
+        if ($LASTEXITCODE) { throw "金鑰沒有登記成功（結束碼 $LASTEXITCODE）" }
+        'KEY-OK'
+    } catch { "停止：$_" }
+}
 ```
 
-看到「[2/2]」才下載並核對排程腳本 [`backup_task.ps1`](backup_task.ps1)。`$jobsha`、`$want` 換成 L-A04 提供的版本與雜湊；印出 `JOB-OK` 才繼續：
+預期「[2/2]」與 `KEY-OK`；登記失敗或金鑰未受限即停止。已登記過的金鑰不必重做。
+
+接著下載並核對排程腳本 [`backup_task.ps1`](backup_task.ps1)、登記排程並立即試跑（重跑會覆寫同名排程，不會多出一份）；腳本版本與雜湊由 L-A04 提供：
 
 ```powershell
-$jobsha = '<排程腳本版本>'; $want = '<腳本 SHA-256>'; $job = "$to\backup_task.ps1"
-Invoke-WebRequest "https://raw.githubusercontent.com/Wen-2027/LOTTO_STUDIO/$jobsha/deploy/nas/backup_task.ps1" -OutFile $job -UseBasicParsing
-if ((Get-FileHash $job).Hash -eq $want) { 'JOB-OK' } else { '停止：腳本雜湊不符' }
+& {
+    $ErrorActionPreference = 'Stop'
+    $nas = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'
+    $to = 'C:\LOTTO_BACKUP'; $key = "$env:USERPROFILE\.ssh\lotto_backup"; $job = "$to\backup_task.ps1"
+    $tool = 'C:\ls-nas\LOTTO_STUDIO-<備份工具版本>\deploy\nas\owner_pc.py'
+    $from = 'https://raw.githubusercontent.com/Wen-2027/LOTTO_STUDIO/<排程腳本版本>/deploy/nas/backup_task.ps1'
+    $toolHash = '<備份工具 SHA-256>'
+    $jobHash = '<腳本 SHA-256>'
+    try {
+        if ("$nas $port $tool $from $toolHash $jobHash" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        if ((Get-TimeZone).Id -ne 'Taipei Standard Time') { throw '電腦時區不是台北' }
+        if ("$(py -3.12 -V)" -notlike 'Python 3.12*') { throw '找不到 Python 3.12' }
+        foreach ($p in $to, $key, $tool) { if (-not (Test-Path $p)) { throw "找不到 $p" } }
+        if ((Get-FileHash $tool).Hash -ne $toolHash) { throw '備份工具雜湊不符' }
+        Invoke-WebRequest $from -OutFile "$job.new" -UseBasicParsing
+        if ((Get-FileHash "$job.new").Hash -ne $jobHash) { throw '排程腳本雜湊不符' }
+        Move-Item "$job.new" $job -Force
+        $arg = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File ""$job"" -Tool ""$tool"" -Nas $nas -Port $port -To ""$to"" -Key ""$key"""
+        $act = New-ScheduledTaskAction -Execute powershell.exe -Argument $arg
+        $when = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Wednesday,Saturday -At 12:00
+        $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3)
+        Register-ScheduledTask -TaskName LOTTO_STUDIO_backup -Action $act -Trigger $when -Settings $set -Force -ErrorAction Stop | Out-Null
+        Start-ScheduledTask -TaskName LOTTO_STUDIO_backup -ErrorAction Stop
+        "2B-OK 已登記並開始試跑 $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+    } catch { "停止：$_" }
+}
 ```
 
-登記排程並立即試跑（重跑會覆寫同名排程，不會多出一份）：
+預期 `2B-OK`；時區、檔案、雜湊不符或登記失敗即停止。
+
+確認結果（等排程跑完才印出；`backup_log.jsonl` 是 UTC 時間）：
 
 ```powershell
-$arg = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File ""$job"" -Tool ""$tool"" -Nas $me -Port $port -To ""$to"" -Key ""$key"""
-$when = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Wednesday,Saturday -At 12:00
-$set = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3)
-Register-ScheduledTask -TaskName LOTTO_STUDIO_backup -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument $arg) -Trigger $when -Settings $set -Force
-Start-ScheduledTask -TaskName LOTTO_STUDIO_backup
+& {
+    $ErrorActionPreference = 'Stop'
+    $to = 'C:\LOTTO_BACKUP'; $name = 'LOTTO_STUDIO_backup'
+    try {
+        while ("$((Get-ScheduledTask $name -ErrorAction Stop).State)" -in 'Running', 'Queued') { Start-Sleep 2 }
+        $info = Get-ScheduledTaskInfo $name -ErrorAction Stop
+        $log = "$(Get-Content "$to\backup_task.log" -Encoding UTF8 -Tail 1)"
+        $row = Get-Content "$to\backup_log.jsonl" -Encoding UTF8 -Tail 1 | ConvertFrom-Json
+        $log; "備份紀錄：ok=$($row.ok) at=$($row.at)"
+        $info | Format-List LastRunTime, LastTaskResult, NextRunTime
+        $since = $info.LastRunTime.AddSeconds(-2)
+        if ($info.LastTaskResult -ne 0) { throw "結束碼 $($info.LastTaskResult)" }
+        if ($log -notmatch '^(\S+ \S+) exit 0 ' -or [datetime]$Matches[1] -lt $since) { throw 'backup_task.log 沒有本次的成功紀錄' }
+        if (-not $row.ok -or ([datetime]$row.at).ToLocalTime() -lt $since) { throw 'backup_log.jsonl 沒有本次的成功紀錄' }
+        '2C-OK 試跑成功'
+    } catch { "停止：$_" }
+}
 ```
 
-確認結果（等排程跑完才印出；`LastTaskResult` 須為 0，兩份紀錄最後一筆須成功且晚於本次試跑；`backup_log.jsonl` 是 UTC 時間）：
-
-```powershell
-while ((Get-ScheduledTask LOTTO_STUDIO_backup).State -eq 'Running') { Start-Sleep 2 }
-Get-Content "$to\backup_task.log" -Encoding UTF8 -Tail 1
-Get-Content "$to\backup_log.jsonl" -Encoding UTF8 -Tail 1
-Get-ScheduledTaskInfo LOTTO_STUDIO_backup | Select-Object LastRunTime, LastTaskResult, NextRunTime
-```
+預期 `2C-OK`；結束碼不為 0，或兩份紀錄沒有本次的成功紀錄即停止。
 
 - **排程的行為**：不詢問、不停在視窗、不重試，失敗就等下一次排程；執行中不會再開第二份，最長 3 小時。時段依電腦本地時間判斷，電腦時區須是台北；18:45～20:15 之間啟動（多為錯過後補跑）時，等到 20:15 才連 NAS；提早到 18:45 是因為一次取回最長 30 分鐘。
 - **失敗時沒有通知**：結束碼在工作排程器的「上次執行結果」，原因在 `backup_task.log` 與 `backup_log.jsonl`。請偶爾看最後一筆成功的時間。
 - **金鑰的權限**：它在 NAS 上被限定為只能執行「送出最新快照」這一個指令，不能開指令列、改檔、轉送連線或讀其他資料夾；登記時會實測，沒有受限就拒絕使用。不修改 DSM 設定，也不更改家目錄權限：帳號沒有家目錄或 NAS 不接受金鑰時，程式停止並改用手動。撤銷：刪除 NAS 上 `~/.ssh/authorized_keys` 中以 `lotto-backup` 結尾的各行。
 - **失敗與重跑**：未通過檢查的內容一律自動清除，直接重跑即可。執行中斷電或強制關閉時可能留下 `unchecked-…`，不影響重跑，可自行刪除。已存入的備份不刪除、不覆寫；發現既有備份損壞時，先取得並驗證新副本，再把損壞的移到 `damaged-…` 保留。NAS 的同名快照與完好的既有備份內容不同時，保留既有備份並停止；既有備份一時讀不到（防毒或同步軟體占用）時也停止，不移動；若每次都讀不到（壞軌、權限被改），把該時間戳資料夾改名後重跑，即另存一份新的。
 - **這不是完整的 3-2-1**：NAS 與 Windows 是兩台設備各一份，通常在同一地點，沒有異地副本；火災、竊盜或同時中勒索軟體時可能一起失去。原始年度檔可由官方來源重新取得（不保證持續提供）。
-- NAS 全毀時：`py -3.12 -I -B <程式目錄>\scripts\data_cli.py --data-dir <暫存目錄> restore --snapshot <備份> --to <新目錄>`（需要驗收時的 `.venv`），再以該新目錄作為 `$data` 重做安裝。
+- NAS 全毀時：`py -3.12 -I -B <程式目錄>\scripts\data_cli.py --data-dir <暫存目錄> restore --snapshot <備份> --to <新目錄>`（需要驗收時的 `.venv`），再以該新目錄作為步驟 2 的 `$data` 重做安裝。
 - 舊快照與舊備份都不自動刪除，容量需自行監看。
 
 ## 相容性與未驗
 - **已實測**（虛構資料，x86_64 主機）：Docker 20.10.3＋Compose 1.28.5 完成安裝、套件下載失敗後重跑、升級、升級失敗與回復，其他容器與資料夾外的檔案未變；該版 Docker 的預設 seccomp 使 `python:3.12-slim`（Debian 12、13）無法開執行緒，故改用 musl 版映像；套件在模擬的無 AVX Atom（Denverton）CPU 與只有 Linux 4.4 系統呼叫的環境可用；更新、快照、還原、加密的記憶體峰值約 100 MB（年度檔接近 20 MB 上限時約 190 MB）。
-- **已實測**（虛構資料）：安裝步驟 1～6 的指令以 PowerShell 7.4 經 SSH／SCP（非 root 帳號＋`sudo`）照原文執行，含雜湊不符、重送、NAS 端安裝程式被改、資料夾不可寫、舊版 `scp`；僅改路徑與連線參數。備份與專用金鑰經真實 OpenSSH 伺服器實跑；另驗由備份還原後重新交付（模擬 NAS 全毀）。**以上都不取代實機驗收。**
-- **NAS 實機已通過**（Owner 2026-12-25 回報，`a0283d9`）：Windows PowerShell 5.1 與內建 `ssh`／`scp`、DSM 的 SCP 與 GNU tar 1.32、寫入權限、核心 4.4.180+、Python 3.8.12、Docker 20.10.3、Compose 1.28.5；安裝 10／10，含 Docker Hub 與 PyPI 連線、套件可用、快照與還原演練、無連接埠、其他容器未變；`data.gov.tw` 可連。國庫署年度索引當時逾時（30 秒），後續版本放寬為 90 秒，**實機未驗**。
-- **未驗**：家目錄與金鑰登入；DSM 對共用資料夾 ACL 與 `chmod` 的處理（程式逐檔設定權限；不成立時會在「安裝並測試套件」或「還原驗收資料」停下）；以自己的帳號能否讀到 `data/releases`；硬連結；國庫署主機與年度檔主機的實機連線；年度檔實際更新頻率；DSM 任務排程表的通知。
+- **已實測**（虛構資料）：安裝步驟 1～6 改寫為可單獨貼上之前的指令以 PowerShell 7.4 經 SSH／SCP（非 root 帳號＋`sudo`）照原文執行，含雜湊不符、重送、NAS 端安裝程式被改、資料夾不可寫、舊版 `scp`；僅改路徑與連線參數。備份與專用金鑰經真實 OpenSSH 伺服器實跑；另驗由備份還原後重新交付（模擬 NAS 全毀）。**以上都不取代實機驗收。**
+- **NAS 實機已通過**（Owner 2026-12-25 回報，`a0283d9`）：Windows PowerShell 5.1 與內建 `ssh`／`scp`、DSM 的 SCP 與 GNU tar 1.32、寫入權限、核心 4.4.180+、Python 3.8.12、Docker 20.10.3、Compose 1.28.5；安裝 10／10，含 Docker Hub 與 PyPI 連線、套件可用、快照與還原演練、無連接埠、其他容器未變；`data.gov.tw` 可連；手動備份與還原演練、專用金鑰登入（備份工具 `f4dc9dc`）。國庫署年度索引當時逾時（30 秒），後續版本放寬為 90 秒，**實機未驗**。
+- **未驗**：改寫為可單獨貼上的 PowerShell 區塊只以 PowerShell 7 與替身指令測過，Windows PowerShell 5.1 與實機未驗；DSM 對共用資料夾 ACL 與 `chmod` 的處理（程式逐檔設定權限；不成立時會在「安裝並測試套件」或「還原驗收資料」停下）；以自己的帳號能否讀到 `data/releases`；硬連結；國庫署主機與年度檔主機的實機連線；年度檔實際更新頻率；DSM 任務排程表的通知。
 - 映像以 digest 固定，不會自動取得安全更新；升級時由 L-A04 更換 digest。
