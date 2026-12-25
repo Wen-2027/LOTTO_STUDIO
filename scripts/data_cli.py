@@ -303,7 +303,7 @@ def restore_cmd(args: argparse.Namespace) -> int:
 
 # Commands that change the data directory, or must read it unchanged, and so lock it.
 WRITERS = frozenset({"index", "years", "register", "import", "update", "snapshot", "accept",
-                     "publish", "recheck"})
+                     "publish"})
 
 
 def _locked(args: argparse.Namespace, command) -> int:  # type: ignore[no-untyped-def]
