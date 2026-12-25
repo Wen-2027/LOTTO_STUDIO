@@ -14,22 +14,36 @@ only record of what was imported, so deleted observations come back.
 A file that cannot be imported is recorded per year and game and the others go
 on. Such a year is listed in ``import_failures.json`` and is not fetched again
 just because its rows are missing (``years --refresh`` does that by hand).
+
+After an HTTP 403 (or an unreadable Retry-After) nothing is requested until the
+next draw falls due; a readable Retry-After is waited out in full. Both are kept
+in ``request_hold.json``, so later runs and restarts wait too.
 """
 from __future__ import annotations
 
 import fnmatch
 import json
+import math
+import os
+import urllib.error
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import draws, quality
+from . import draws, quality, routine
 from .archive import ArchiveError, read_members
 from .download import SOURCE_ID, download_years, read_recorded
-from .fetch import PLATFORM_INDEX_URL, AccessDenied, Fetcher
+from .due import TAIPEI, due_at
+from .fetch import (
+    PLATFORM_INDEX_URL, AccessDenied, FetchError, Fetcher, parse_retry_after)
 from .index import parse_index
 from .layout import DATE_FORMAT, LAYOUT
 from .schedule import CALENDARS
 from .store import now_utc, recorded, save_raw, write_atomic
+
+HOLD_FILE = "request_hold.json"
 
 
 @dataclass(frozen=True)
@@ -198,6 +212,66 @@ def _health(data_dir: Path, plan: dict[str, GamePlan]) -> dict[str, object]:
     return out
 
 
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _next_period(data_dir: Path, now: datetime) -> datetime:
+    """When the next draw of either game falls due (the NAS settings, if set)."""
+    draw_time = os.environ.get("LOTTO_DRAW_TIME", routine.DRAW_TIME)
+    delay = float(os.environ.get("LOTTO_DELAY_HOURS", routine.DELAY_HOURS))
+    try:
+        changes = routine.load_exceptions(data_dir)
+    except ValueError:  # a bad hand entry must not lose the hold
+        changes = {}
+    today = now.astimezone(TAIPEI).date()
+    for day in (today + timedelta(n) for n in range(-2, 60)):
+        moment = due_at(day, draw_time, delay)
+        if moment > now and any(
+                routine.expects_draw(game, calendar, day,
+                                     changes.get(game, routine.Exceptions()))
+                for game, calendar in CALENDARS.items()):
+            return moment
+    return now + timedelta(days=7)
+
+
+def _record_hold(data_dir: Path, exc: FetchError) -> None:
+    cause = exc.__cause__
+    refused = isinstance(cause, urllib.error.HTTPError) and cause.code == 403
+    wait = (parse_retry_after((cause.headers or {}).get("Retry-After")) if refused
+            else exc.retry_after)
+    now = _now()
+    ends = []
+    if refused or wait == math.inf:
+        ends.append(_next_period(data_dir, now).timestamp())
+    if wait is not None and wait < math.inf:
+        ends.append(now.timestamp() + wait)
+    if ends:
+        write_atomic(data_dir / HOLD_FILE,
+                     json.dumps({"until": max(ends), "after": str(exc)}).encode("utf-8"))
+
+
+@contextmanager
+def _request_hold(data_dir: Path) -> Iterator[None]:
+    """Around every request: refuse while on hold, and start one when told to."""
+    path = data_dir / HOLD_FILE
+    if path.exists():
+        try:
+            until = float(json.loads(path.read_text("utf-8"))["until"])
+            end = datetime.fromtimestamp(until, timezone.utc)
+        except (ValueError, TypeError, KeyError, OverflowError) as exc:
+            raise AccessDenied(
+                f"{HOLD_FILE} is unreadable; nothing requested until it is removed") from exc
+        if _now() < end:
+            raise AccessDenied(f"on hold until {end.isoformat()} ({HOLD_FILE}); "
+                               "nothing requested")
+    try:
+        yield
+    except FetchError as exc:
+        _record_hold(data_dir, exc)
+        raise
+
+
 def run_update(
     fetcher: Fetcher, data_dir: Path, wanted: list[int] | None,
     plan: dict[str, GamePlan] | None,
@@ -205,7 +279,8 @@ def run_update(
     """Raises on the first refusal or failure; what was already stored is kept."""
     if not quality.SOURCES[SOURCE_ID].download_confirmed:
         raise AccessDenied("yearly files: download not confirmed in quality.SOURCES")
-    raw_index = fetcher.get(PLATFORM_INDEX_URL)
+    with _request_hold(data_dir):
+        raw_index = fetcher.get(PLATFORM_INDEX_URL)
     frame = parse_index(raw_index)
     save_raw(data_dir, raw_index, "data.gov.tw:72921:index", PLATFORM_INDEX_URL)
     rows = frame[frame["downloadable"]]
@@ -220,8 +295,9 @@ def run_update(
     failed_file = data_dir / "import_failures.json"
     failed = _failed_years(failed_file)
     refresh = {latest} | (years_with_gaps(data_dir, latest) - {int(y) for y in failed})
-    items = download_years(fetcher, {str(y): available[y] for y in wanted}, data_dir,
-                           frozenset(str(y) for y in refresh))
+    with _request_hold(data_dir):
+        items = download_years(fetcher, {str(y): available[y] for y in wanted}, data_dir,
+                               frozenset(str(y) for y in refresh))
     summary: dict[str, object] = {
         "years": {i["year"]: i["state"] for i in items},
         "sha256": {i["year"]: i["sha256"] for i in items},
