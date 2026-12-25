@@ -111,7 +111,7 @@
         }
         ssh -t -p $port $me "cd $share/incoming/code/deploy/nas && printf '%s  %s\n' $h1 install.py $h2 nas_run.py | sha256sum -c && sudo python3 -I -B install.py $do"
         if ($LASTEXITCODE) { throw "NAS 端沒有完成，原因見上方（結束碼 $LASTEXITCODE）" }
-        'CHECK-OK'
+        if ($do -eq 'verify') { 'VERIFY-OK' } else { 'CHECK-OK' }
     } catch { "停止：$_" }
 }
 ```
@@ -407,11 +407,38 @@ LOTTO_STUDIO_BUNDLE_MIN_TIME = "<最低時間>"
 APP 暫存密文最多 10 分鐘，NAS 新發布或修正最遲約 10 分鐘後生效（重啟 APP 立即生效）。
 
 ### 從資料包還原（災難復原與演練）
-從私人庫下載 `draws.lsbundle`，在有驗收時 `.venv` 的電腦上，用新版程式碼資料夾，先設定環境變數 `LOTTO_BUNDLE_KEY` 後執行；目的資料夾必須尚不存在。只還原兩個觀測檔，不含原始年度檔。
+先完成安裝步驟 2（下載同一版程式碼），再以上面的取回區塊把資料包存到 `C:\ls-nas\draws.lsbundle`。首次執行會在 `C:\ls-nas\restore-venv` 安裝固定雜湊的套件；金鑰在隱藏輸入時貼上，用完即從環境變數清除。
 
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $sha = '<SHA>'; $digest = '<摘要>'; $code = "C:\ls-nas\LOTTO_STUDIO-$sha"
+    $bundle = 'C:\ls-nas\draws.lsbundle'; $venv = 'C:\ls-nas\restore-venv'; $python = "$venv\Scripts\python.exe"
+    $to = 'C:\ls-nas\restored-' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmss', [cultureinfo]::InvariantCulture)
+    try {
+        if ("$sha $digest" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        if ("$(py -3.12 -V)" -notlike 'Python 3.12*') { throw '找不到 Python 3.12' }
+        foreach ($p in $code, $bundle) { if (-not (Test-Path $p)) { throw "找不到 $p" } }
+        if ("$(py -3.12 -I -B $code\deploy\nas\nas_run.py --print-digest)" -ne $digest) { throw '程式碼摘要不符' }
+        if ("$(Get-Content $venv\ready -ErrorAction SilentlyContinue)" -ne $digest) {
+            py -3.12 -m venv --clear $venv
+            if ($LASTEXITCODE) { throw "建立 Python 環境失敗（結束碼 $LASTEXITCODE）" }
+            py -3.12 -I -B $code\deploy\nas\nas_run.py --data-requirements | Set-Content $venv\need.txt -Encoding ascii
+            & $python -m pip install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes -r $venv\need.txt
+            if ($LASTEXITCODE) { throw "套件安裝失敗（結束碼 $LASTEXITCODE）" }
+            Set-Content $venv\ready $digest
+        }
+        $secret = Read-Host '金鑰（貼上後按 Enter，不會顯示內容）' -AsSecureString
+        $env:LOTTO_BUNDLE_KEY = [Net.NetworkCredential]::new('', $secret).Password
+        & $python -I -B $code\scripts\data_cli.py unpack --bundle $bundle --to $to
+        if ($LASTEXITCODE) { throw "還原失敗（結束碼 $LASTEXITCODE）" }
+        Get-ChildItem $to\observations -ErrorAction Stop | ForEach-Object { "$($_.Name) $((Get-FileHash $_.FullName).Hash.ToLower())" }
+        'UNPACK-OK'
+    } catch { "停止：$_" } finally { Remove-Item Env:LOTTO_BUNDLE_KEY -ErrorAction SilentlyContinue }
+}
 ```
-python -I -B scripts/data_cli.py unpack --bundle <下載的檔案> --to <新資料夾>
-```
+
+預期 `UNPACK-OK`；摘要、套件雜湊、金鑰或內容任一不符即停止。印出的 `rows` 應等於 NAS 期數，兩個 SHA-256 應等於同時間 `cli status` 的 `observations_sha256`；輸出不含號碼，可直接回傳。每次還原到新的 `restored-…` 資料夾，內為**未加密**的觀測檔，核對後可自行刪除。只還原兩個觀測檔，不含原始年度檔。
 
 ### 輪替（至多每 90 天；懷疑外洩時立即）
 1. 建立兩把新權杖與新金鑰，重跑「權限檢查」與 `publish-on`。
@@ -536,7 +563,7 @@ python -I -B scripts/data_cli.py unpack --bundle <下載的檔案> --to <新資�
         $info | Format-List LastRunTime, LastTaskResult, NextRunTime
         $since = $info.LastRunTime.AddSeconds(-2)
         if ($info.LastTaskResult -ne 0) { throw "結束碼 $($info.LastTaskResult)" }
-        if ($log -notmatch '^(\S+ \S+) exit 0 ' -or [datetime]$Matches[1] -lt $since) { throw 'backup_task.log 沒有本次的成功紀錄' }
+        if ($log -notmatch '^(\S+ \S+) exit 0 ' -or [datetime]::Parse($Matches[1]) -lt $since) { throw 'backup_task.log 沒有本次的成功紀錄' }
         if (-not $row.ok -or ([datetime]$row.at).ToLocalTime() -lt $since) { throw 'backup_log.jsonl 沒有本次的成功紀錄' }
         '2C-OK 試跑成功'
     } catch { "停止：$_" }
