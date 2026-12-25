@@ -6,7 +6,8 @@ length, JSON manifest, then the member bytes in manifest order (no compression).
 Parsing is strict: size limits, a fixed member list, per-member SHA-256.
 
 Packing grants no right to send anything: publish.py decides that. An older,
-genuine bundle still opens; readers must check ``created_at`` themselves.
+genuine bundle still opens unless the reader passes ``not_before`` to unpack():
+the newest ``created_at`` it has accepted, kept somewhere that persists.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -58,12 +60,23 @@ def _check_key(key: bytes) -> None:
         raise BundleError(f"key must be {KEY_BYTES} bytes")
 
 
-def _check_stamp(created_at: object, code_sha: object) -> None:
-    if not (isinstance(created_at, str) and re.fullmatch(
-            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", created_at)):
-        raise BundleError("created_at must be a UTC time")
+def _utc_time(value: object, field: str) -> datetime:
+    """An existing UTC time written exactly as YYYY-MM-DDTHH:MM:SSZ."""
+    # the pattern fixes the width, which strptime alone does not; strptime checks ranges
+    if isinstance(value, str) and re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value):
+        try:
+            return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            pass
+    raise BundleError(f"{field} must be a UTC time")
+
+
+def _check_stamp(created_at: object, code_sha: object) -> datetime:
+    created = _utc_time(created_at, "created_at")
     if not (isinstance(code_sha, str) and re.fullmatch(r"[0-9a-f]{40}", code_sha)):
         raise BundleError("code_sha must be a full commit SHA")
+    return created
 
 
 def pack(members: Mapping[str, bytes], code_sha: str, key: bytes,
@@ -92,9 +105,13 @@ def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return dict(pairs)
 
 
-def unpack(blob: bytes, key: bytes) -> Bundle:
-    """Everything or BundleError; nothing is read before the tag is verified."""
+def unpack(blob: bytes, key: bytes, not_before: str | None = None) -> Bundle:
+    """Everything or BundleError; nothing is read before the tag is verified.
+
+    With ``not_before`` (same format as created_at) an older bundle is refused.
+    """
     _check_key(key)
+    floor = None if not_before is None else _utc_time(not_before, "not_before")
     if len(blob) > MAX_BUNDLE:
         raise BundleError("bundle too large")
     start = len(HEADER) + NONCE_BYTES
@@ -119,7 +136,9 @@ def unpack(blob: bytes, key: bytes) -> Bundle:
         raise BundleError("manifest is not valid JSON") from None
     if not isinstance(manifest, dict) or set(manifest) != {"created_at", "code_sha", "members"}:
         raise BundleError("unexpected manifest fields")
-    _check_stamp(manifest["created_at"], manifest["code_sha"])
+    created = _check_stamp(manifest["created_at"], manifest["code_sha"])
+    if floor is not None and created < floor:
+        raise BundleError("bundle is older than not_before")
     entries = manifest["members"]
     if not (isinstance(entries, list) and len(entries) == len(MEMBERS) and all(
             isinstance(e, dict) and set(e) == {"name", "size", "sha256"} for e in entries)):

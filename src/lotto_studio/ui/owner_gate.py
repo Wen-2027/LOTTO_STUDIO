@@ -10,23 +10,30 @@ Settings, kept in the deployment's secrets and never in the repository:
 Behaviour relied on, read in the installed Streamlit 1.69 source: st.user has no
 ``is_logged_in`` unless authentication is configured; its values come from a
 signed cookie, but headers named in server.trustedUserHeaders override them, so
-any such setting denies; token expiry is not checked by Streamlit (nor here).
+any such setting denies; token expiry is not checked by Streamlit. Nor is ``exp``
+checked here: instead the ID token's ``iat`` may be at most MAX_LOGIN_AGE old.
 """
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping
 from typing import Any
 
 import streamlit as st
 
+MAX_LOGIN_AGE = 12 * 60 * 60  # seconds
+CLOCK_SKEW = 60  # seconds an ``iat`` may lie ahead of this machine's clock
+
 NOT_CONFIGURED = "尚未完成擁有者登入設定，不載入遠端資料。"
 NOT_LOGGED_IN = "遠端資料僅限擁有者，請先登入。"
 UNVERIFIED = "此帳號的電子郵件未經身分提供者驗證，不載入遠端資料。"
 NOT_OWNER = "此帳號不在擁有者名單，不載入遠端資料。"
+STALE_LOGIN = "登入已超過 12 小時或無法確認登入時間，不載入遠端資料；請登出後重新登入。"
 LOGIN_FAILED = "無法啟動登入，請檢查部署的登入設定。"
 
 
-def denial(user: Mapping[str, Any], secrets: Mapping[str, Any], trusted_headers: object) -> str:
+def denial(user: Mapping[str, Any], secrets: Mapping[str, Any], trusted_headers: object,
+           now: float | None = None) -> str:
     """"" only for the verified, listed owner; otherwise the reason to show."""
     try:
         auth, listed = secrets["auth"], secrets["owner"]["emails"]
@@ -45,6 +52,11 @@ def denial(user: Mapping[str, Any], secrets: Mapping[str, Any], trusted_headers:
         if not (isinstance(email, str) and email.isascii()
                 and email.lower() in {e.lower() for e in listed}):
             return NOT_OWNER
+        iat, now = user.get("iat"), time.time() if now is None else now
+        # type(), because a bool is an int; NaN and infinities fail the range test
+        if not (type(iat) in (int, float)
+                and now - MAX_LOGIN_AGE <= iat <= now + CLOCK_SKEW):
+            return STALE_LOGIN
         return ""
     except Exception:  # boundary: no secrets file, wrong shapes, unknown errors
         return NOT_CONFIGURED
@@ -73,6 +85,6 @@ def panel() -> bool:
                 st.login()
             except Exception:  # details may name settings; keep them off the page
                 st.error(LOGIN_FAILED)
-    elif why in (UNVERIFIED, NOT_OWNER) and st.button("登出", key="owner_logout"):
+    elif why in (UNVERIFIED, NOT_OWNER, STALE_LOGIN) and st.button("登出", key="owner_logout"):
         st.logout()
     return False
