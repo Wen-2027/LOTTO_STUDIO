@@ -32,7 +32,18 @@ from ..domain.prizes import PrizeTable
 from .walk import Backtest
 
 MIN_RUNS = 1_000
+MAX_RUNS = 100_000  # ceiling; beyond its resolution nothing is claimed
 _CHUNK_ROWS = 100_000   # simulated periods held at once
+
+
+def simulation_runs(tests: int, alpha: float = 0.05) -> int:
+    """Runs giving a simulated p-value room under the level alpha / tests.
+
+    The smallest two-sided p-value of R runs is 2 / (R + 1). With R = 10 * tests / alpha
+    it is a fifth of the level, so up to four simulated values may be as extreme as the
+    observed one and the check can still be flagged.
+    """
+    return min(MAX_RUNS, max(MIN_RUNS, math.ceil(10 * tests / alpha)))
 
 
 def cell_pmf(game: str) -> np.ndarray:

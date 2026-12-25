@@ -23,7 +23,7 @@ from typing import Any, Callable, Mapping, Sequence
 import numpy as np
 
 from ..domain.games import GAMES, PICK
-from ..domain.models import Draw, Status, Ticket, history_hash
+from ..domain.models import Draw, Response, Status, Ticket, history_hash
 from ..domain.prizes import PrizeTable, prize_table
 from ..engine import generate
 from ..engine.api import EARLIER_STAGE_UNCHECKED
@@ -224,6 +224,7 @@ class EngineStrategy:
         self.statuses: Counter[str] = Counter()
         self.time_limited: list[str] = []
         self.refine_limited: list[str] = []
+        self.last: Response | None = None  # full response of the latest call
 
     def __call__(self, past: tuple[Draw, ...], period: str) -> list[Ticket]:
         response = generate({
@@ -231,6 +232,7 @@ class EngineStrategy:
             "history": [{"period": d.period, "date": d.date, "main": list(d.main),
                          "extra": d.extra} for d in past]},
             shared_bitmaps=self._bitmaps)
+        self.last = response
         if response.status is Status.INVALID_REQUEST:
             raise ValueError(f"engine rejected the settings: {response.diagnostics.messages}")
         self.statuses[response.status.value] += 1
