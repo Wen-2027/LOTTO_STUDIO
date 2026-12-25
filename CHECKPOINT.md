@@ -71,4 +71,4 @@
 T-75 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/78#issuecomment-8055080827)（併入 `next` 7b2b94c，[PR #78](https://github.com/Wen-2027/LOTTO_STUDIO/pull/78)）。
 
 ## 自主續工
-每小時排程＋事件喚醒（GOVERNANCE 6.1）。實測證據、未驗項與巡檢紀錄見 [#40](https://github.com/Wen-2027/LOTTO_STUDIO/issues/40)。環境重啟（磁碟保留）後由 Owner 訊息喚醒接續、對話壓縮後接續，已有自然證據；容器回收後重新複製、帳號額度中斷、他人逾期租約接手未實測。
+每小時排程＋事件喚醒（GOVERNANCE 6.1）。實測證據、未驗項與巡檢紀錄見 [#40](https://github.com/Wen-2027/LOTTO_STUDIO/issues/40)。環境重啟（磁碟保留）後由 Owner 訊息或[排程](https://github.com/Wen-2027/LOTTO_STUDIO/issues/40#issuecomment-8061174984)喚醒接續、對話壓縮後接續，已有自然證據；容器回收後重新複製、帳號額度中斷、他人逾期租約接手未實測。
