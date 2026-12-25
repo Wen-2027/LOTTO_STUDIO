@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
+from datetime import datetime
 from importlib import metadata
 from pathlib import Path
 from unittest import mock
@@ -254,6 +255,93 @@ class TaskRecordTest(unittest.TestCase):
         cut = head + "## 已完成" + tail.replace(f"T-{last}、", "", 1)
         self.assertNotEqual(cut, text)
         self.assertIn(f"T-{last}: missing", "\n".join(check_repo.check_tasks(cut)[0]))
+
+
+class LeaseTest(unittest.TestCase):
+    NOW = datetime(2030, 1, 1, 12, 0)
+    LOCKS = {"claude/lock-T-04-g1", "claude/lock-T-04-g2"}
+
+    CLAIM = "[L-A04][CLAIM] L-A06 T-04 gen=2 base=abc until=2030-01-01T12:01Z"
+
+    def problem(self, *lines: str, locks: set[str] = LOCKS, author: str = "OWNER") -> str:
+        """The problem, or the line of the CLAIM that holds T-04."""
+        comments = [{"created_at": f"2030-01-01T10:{n:02d}:00Z", "author_association": author,
+                     "body": line + "\nT-04 gen=9 只有首行算數"} for n, line in enumerate(lines, 1)]
+        problem, held = check_repo.lease_problem("T-04", comments[::-1], locks, self.NOW)
+        self.assertNotEqual(bool(problem), bool(held))
+        return problem or held
+
+    def test_only_an_open_claim_with_a_lock_counts(self) -> None:
+        claim = self.CLAIM
+        for lines in ((claim,), ("[L-A04][RELEASE] T-04 g1：送審", claim),
+                      (claim, "[L-A04][RELEASE] T-05 gen=2"), (claim, "[L-A04][RELEASE] T-040 g2"),
+                      (claim, claim)):  # renewed
+            with self.subTest(lines=lines):
+                self.assertEqual(self.problem(*lines), claim)
+        for message, lines, more in (
+                ("no CLAIM", (), {}), ("no CLAIM", (claim,), {"author": "NONE"}),
+                ("no CLAIM", (claim.replace("T-04", "T-040"),), {}),
+                ("no CLAIM", (claim.replace("[CLAIM]", "[缺失紀錄] CLAIM"),), {}),
+                ("expired", (claim.replace("12:01", "12:00"),), {}),
+                ("names no end", (claim.split(" until")[0],), {}),
+                ("longer than", (claim.replace("12:01", "12:02"),), {}),
+                ("longer than", (claim.replace("2030", "2099"),), {}),
+                ("without its lock", (claim,), {"locks": {"claude/lock-T-04-g1"}}),
+                ("old generation", (claim,), {"locks": self.LOCKS | {"claude/lock-T-04-g10"}})):
+            with self.subTest(message=message, lines=lines):
+                self.assertIn(message, self.problem(*lines, **more))
+
+    def test_every_way_a_release_was_written_ends_the_lease(self) -> None:
+        # The first lines are the forms found in this repository's issues.
+        for line in ("RELEASE gen=2 task=T-04 lock=x", "[L-A04] RELEASE T-04：已交付",
+                     "[L-A04][RELEASE] T-05、T-04 g1", "\n[L-A04][RELEASE] t-04", "[L-A04] T-04 已釋放",
+                     "[L-A06][RELEASE] T-04 gen=2 head=abc", "[L-A04][RELEASE] T-04 g2：送審",
+                     "[L-A04] RELEASE T-04 g2：已交付", "[L-A08 研究][T-04｜方案][RELEASE T-04 g2]",
+                     "[L-A04][CLAIM／RELEASE] T-04 g2（L-A02）", "[L-A04][release] T-04"):
+            with self.subTest(line=line):
+                self.assertIn("released", self.problem(self.CLAIM, line))
+                self.assertIn("released", self.problem(self.CLAIM, line, self.CLAIM))  # not brought back
+                same_second = [{"created_at": "2030-01-01T10:01:00Z", "author_association": "OWNER",
+                                "id": n, "body": body} for n, body in ((2, line), (1, self.CLAIM))]
+                self.assertIn("released", check_repo.lease_problem(
+                    "T-04", same_second, self.LOCKS, self.NOW)[0])
+        line = "[L-A04][RELEASE] T-04 gen=2"
+        old = self.CLAIM.replace("gen=2", "gen=1")
+        self.assertIn("old generation", self.problem(self.CLAIM, line, old))
+
+    def test_what_cannot_be_confirmed_is_not_a_lease(self) -> None:
+        def answers(command: tuple[str, ...], **_: object) -> mock.Mock:
+            if command[0] == "gh":
+                raise failure
+            return mock.Mock(stdout={"rev-parse": branch, "remote": "https://h.example/a/b.git"}
+                             .get(command[1], ""))
+        for branch, failure, text in (
+                ("claude/t04-x-g1", OSError(), "cannot be confirmed"),
+                ("claude/t04-x-g1", subprocess.TimeoutExpired("gh", 60), "cannot be confirmed"),
+                ("next", OSError(), "names no task")):
+            out = io.StringIO()
+            with self.subTest(branch=branch), redirect_stdout(out), \
+                    mock.patch.object(check_repo.subprocess, "run", answers):
+                self.assertEqual(check_repo.check_lease(ROOT), 1)
+            self.assertIn(text, out.getvalue())
+
+    def test_the_hook_stops_a_commit_and_replaces_no_other(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            root = Path(tmp)
+            def git(*args: str) -> int:
+                return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@h.example",
+                                       *args], cwd=root, capture_output=True, timeout=60).returncode
+            git("init", "-q")
+            self.assertEqual(check_repo.install_hook(root), 0)
+            self.assertEqual(check_repo.install_hook(root), 0)  # again: nothing to do
+            (root / "tools").mkdir()
+            for code in (1, 0):  # the check decides
+                (root / "tools" / "check_repo.py").write_text(f"raise SystemExit({code})")
+                self.assertEqual(git("commit", "-q", "--allow-empty", "-m", "x") != 0, bool(code))
+            hook = root / ".git" / "hooks" / "pre-commit"
+            hook.write_text("other", encoding="utf-8")
+            self.assertEqual(check_repo.install_hook(root), 1)
+            self.assertEqual(hook.read_text(encoding="utf-8"), "other")
 
 
 class CiWorkflowTest(unittest.TestCase):
