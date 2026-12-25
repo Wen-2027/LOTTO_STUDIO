@@ -16,10 +16,13 @@
                              (default: game P only, D-052); no ZIPs, no import,
                              writes nothing but the report
   snapshot [--code-ref SHA]  versioned copy of data/ with SHA256SUMS
-  publish --to DIR [--code-ref SHA]
+  publish (--to DIR | --github [--force]) [--code-ref SHA]
                              encrypted bundle of the observations (key in
                              LOTTO_BUNDLE_KEY); refused for every source until
-                             cloud transfer rights are confirmed
+                             cloud transfer rights are confirmed. --github writes
+                             to the private repository LOTTO_STUDIO_BUNDLE_REPO
+                             (token in LOTTO_STUDIO_BUNDLE_WRITE_TOKEN) and skips
+                             unchanged data unless --force
   verify --snapshot DIR [--expect SUMS_SHA256]
   restore --snapshot DIR [--to NEW_DIR]
                              without --to: drill in a temporary directory
@@ -62,7 +65,9 @@ sys.path.append(str(ROOT / "scripts"))  # -I does not add it
 from lotto_studio.data.routine import DELAY_HOURS, DRAW_TIME  # noqa: E402
 from lotto_studio.data.fetch import (  # noqa: E402
     INDEX_URL, METADATA_URL, PLATFORM_INDEX_URL, AccessDenied, FetchError, Fetcher)
-from lotto_studio.data.store import save_raw  # noqa: E402
+from lotto_studio.data.store import save_raw, write_atomic  # noqa: E402
+
+PUBLISH_STATE = "publish_state.json"  # in the data directory: last publish --github
 
 
 def check_data_dir(path: Path, root: Path = ROOT) -> Path:
@@ -220,6 +225,12 @@ def status_cmd(args: argparse.Namespace) -> int:
     problems = ["never_ran"] if last is None else []
     if last is not None and last["status"] != "ok":
         problems.append(f"last_run_{last['status']}")
+    try:  # plain JSON: status must work without the packages publishing needs
+        sent = json.loads((args.data_dir / PUBLISH_STATE).read_text("utf-8"))["ok"]
+    except (OSError, ValueError, KeyError, TypeError):
+        sent = True
+    if sent is False:
+        problems.append("publish_failed")
     # A draw that became due within the last day may simply not be published yet.
     problems += [f"stale_{game}" for game, result in games.items() if result["late"]]
     print(json.dumps({"problems": problems, "last_run": last, "games": games},
@@ -265,15 +276,35 @@ def snapshot_cmd(args: argparse.Namespace) -> int:
 
 def publish_cmd(args: argparse.Namespace) -> int:
     from lotto_studio.data.blobstore import DirectoryStore
+    from lotto_studio.data.bundle import BundleError
     from lotto_studio.data.publish import TransferDenied, publish
 
-    store = DirectoryStore(check_data_dir(args.to))
+    state, target = None, ""
+    if args.github:
+        state = args.data_dir / PUBLISH_STATE
+        if args.force:
+            state.unlink(missing_ok=True)
     try:
+        if args.github:  # settings from the environment only, never the command line
+            from lotto_studio.data.githubstore import GitHubWriter
+
+            target = os.environ.get("LOTTO_STUDIO_BUNDLE_REPO", "")
+            store = GitHubWriter(target, os.environ.get("LOTTO_STUDIO_BUNDLE_WRITE_TOKEN", ""))
+        else:
+            store = DirectoryStore(check_data_dir(args.to))
         result = publish(args.data_dir, store, os.environ.get("LOTTO_BUNDLE_KEY", ""),
-                         args.code_ref)
+                         args.code_ref, state, target)
     except TransferDenied as exc:
         print(f"DENIED: {exc}", file=sys.stderr)
         return 2
+    except (BundleError, OSError, ValueError) as exc:
+        if state is None:  # --to: fail as before
+            raise
+        write_atomic(state, b'{"ok": false}')  # `status` reports it; the next run sends
+        # BundleError and OSError hold no key, token, repository or URL; others might
+        reason = f": {exc}" if isinstance(exc, (BundleError, OSError)) else ""
+        print(f"FAILED: publish: {type(exc).__name__}{reason}", file=sys.stderr)
+        return 1
     print(json.dumps(result))
     return 0
 
@@ -361,7 +392,10 @@ def main(argv: list[str] | None = None) -> int:
     snp = sub.add_parser("snapshot")
     snp.add_argument("--code-ref", default=os.environ.get("LOTTO_CODE_SHA", "unknown"))
     pub = sub.add_parser("publish")
-    pub.add_argument("--to", type=Path, required=True)
+    where = pub.add_mutually_exclusive_group(required=True)
+    where.add_argument("--to", type=Path)
+    where.add_argument("--github", action="store_true", help="the private repository")
+    pub.add_argument("--force", action="store_true", help="send even if the data is unchanged")
     pub.add_argument("--code-ref", default=os.environ.get("LOTTO_CODE_SHA", ""))
     for name in ("verify", "restore"):
         check = sub.add_parser(name)

@@ -60,6 +60,22 @@ def _summary(health: local_data.Health) -> None:
     )], hide_index=True)
 
 
+def _bundle(health: local_data.Health) -> None:
+    """Private repository only: which bundle this is, and what a restart forgets."""
+    floor = local_data.minimum_time()
+    if not floor:
+        return
+    st.markdown("**遠端資料包**")
+    st.table([{"項目": name, "值": _plain(value)} for name, value in (
+        ("建立時間（UTC）", health.packed_at),
+        ("打包程式版本", health.packed_by),
+        ("固定最低時間（UTC）", floor),
+        ("資料截止日期", health.latest or "無可用期別"),
+    )], hide_index=True)
+    st.markdown("防回放限制：APP 重新啟動後，只剩固定最低時間擋下舊資料包；能寫入資料庫的人可以放回"
+                "在該時間之後建立的較舊資料包。請核對建立時間與資料截止日期。")
+
+
 def _gaps(health: local_data.Health) -> None:
     if health.missing is None:
         st.markdown("**缺期：期別格式不符，無法依序號判定**")
@@ -135,6 +151,7 @@ def render() -> None:
         data_problem(health)
         return
     _summary(health)
+    _bundle(health)
     _segments(health)
     _gaps(health)
     _attribution(health)
