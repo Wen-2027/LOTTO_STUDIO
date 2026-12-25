@@ -211,8 +211,11 @@ $to = 'D:\LOTTO_BACKUP'; $pull = "C:\ls-nas\pull-$(Get-Date -Format yyyyMMddHHmm
 $tool = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas\owner_pc.py"
 $old = @(if ("$(scp 2>&1)" -cmatch '\[-\w*O') { '-O' })
 $pack = "cd $share && " + 'r=$(cd data/releases && ls -d 2???????T??????Z* | LC_ALL=C sort | tail -n 1) && tar -C data/releases -cf backup.tar $r && sha256sum backup.tar'
-$want = "$(ssh -p $port $me $pack)".Split(' ')[0]
 New-Item -ItemType Directory -Force "$pull\data\releases" | Out-Null
+$want = "$(ssh -p $port $me $pack)".Split(' ')[0]
+```
+
+```powershell
 scp @old -P $port "${me}:$share/backup.tar" "$pull\backup.tar"
 ```
 
@@ -220,10 +223,10 @@ scp @old -P $port "${me}:$share/backup.tar" "$pull\backup.tar"
 if ((Get-FileHash "$pull\backup.tar").Hash.ToLower() -eq $want) {
   py -3.12 -I -m tarfile --filter data -e "$pull\backup.tar" "$pull\data\releases"
   py -3.12 -I -B $tool backup --nas $pull --to $to
-} else { '停止：傳輸內容與 NAS 不符，請重跑上一段。' }
+} else { '停止：傳輸內容與 NAS 不符，請從第一段重跑。' }
 ```
 
-印出「逐檔雜湊與還原演練通過」才算完成；之後可刪除 `$pull`（`Remove-Item -Recurse -Force $pull`）。NAS 上的 `backup.tar` 每次覆寫。
+印出「逐檔雜湊與還原演練通過」才算完成；之後可刪除 `$pull`（`Remove-Item -Recurse -Force $pull`）。NAS 上的 `backup.tar` 每次覆寫。若印出「停止：備份 … 檢查未通過」，先刪除 `$to` 內該時間戳的資料夾再從第一段重跑（失敗的副本會留著，不刪就不會重抄）。
 
 - **頻率**：每週一次，手動執行（要輸入兩次密碼）。不做自動排程：那需要把能登入 NAS 管理者帳號的金鑰放在電腦上，且可能要改 DSM 設定。自動的異地副本由發布加密資料包提供（T-81，需 Owner 授權傳輸）。
 - **這不是完整的 3-2-1**：NAS 與 Windows 是兩台設備各一份，通常在同一地點，沒有異地副本；火災、竊盜或同時中勒索軟體時可能一起失去。原始年度檔可由官方來源重新取得（不保證持續提供）。
