@@ -7,11 +7,14 @@ the decrypted members stay in memory.
 """
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from .blobstore import BlobStore
 from .bundle import Bundle, BundleError, parse_key, parse_time, unpack
 from .store import write_atomic
+
+_FLOOR_LOCK = threading.Lock()  # Streamlit sessions are threads of one process
 
 
 class NoFloor(BundleError):
@@ -38,11 +41,12 @@ class FloorFile:
 
     def advance(self, created_at: str) -> None:
         """Only ever forward; the fixed-width format orders as text."""
-        if created_at > self.read():
-            try:
-                write_atomic(self.path, f"{created_at}\n".encode("ascii"))
-            except OSError:
-                raise NoFloor("the not_before floor cannot be saved") from None
+        with _FLOOR_LOCK:  # read and write together, or an older time can land last
+            if created_at > self.read():
+                try:
+                    write_atomic(self.path, f"{created_at}\n".encode("ascii"))
+                except OSError:
+                    raise NoFloor("the not_before floor cannot be saved") from None
 
 
 def open_bundle(store: BlobStore, key_text: str, floor: FloorFile,

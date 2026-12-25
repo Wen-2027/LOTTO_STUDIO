@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 from .bundle import MAX_MEMBER, MEMBERS, BundleError, pack, parse_key
 from .draws import load_canonical
-from .provenance import read_facts
+from .provenance import INDEX_SOURCE, read_facts
 
 if TYPE_CHECKING:  # blobstore imports this module
     from .blobstore import BlobStore
@@ -49,8 +49,8 @@ def cleared_bytes(item: object) -> bytes:
     return item._blob
 
 
-def _checked(data_dir: Path, name: str) -> bytes:
-    """The bytes of one observation file, only if every row of it may be sent."""
+def _checked(data_dir: Path, name: str) -> tuple[bytes, set[str]]:
+    """(bytes, row source ids) of one file, only if every row of it may be sent."""
     with (data_dir / name).open("rb") as handle:
         content = handle.read(MAX_MEMBER + 1)
     if len(content) > MAX_MEMBER:
@@ -58,19 +58,24 @@ def _checked(data_dir: Path, name: str) -> bytes:
     frame = load_canonical(content)
     if frame.empty:
         raise TransferDenied(f"{name} has no rows, so no right to send it can be shown")
-    refused = sorted(set(frame["source_id"].fillna("")) - CLOUD_TRANSFER_ALLOWED)
+    used = set(frame["source_id"].fillna(""))
+    refused = sorted(used - CLOUD_TRANSFER_ALLOWED)
     if refused:
         raise TransferDenied(f"{name}: cloud transfer not confirmed for source(s) {refused}")
-    return content
+    return content, used
 
 
 def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str) -> dict[str, int]:
     """Check every row of both files, then encrypt exactly the checked bytes and store.
 
-    The source facts of manifest.jsonl (URL, SHA-256, time) go along for attribution.
+    For attribution, the facts of manifest.jsonl (URL, SHA-256, time) go along for
+    the sources of the rows sent and for the link list; other records stay here.
     """
-    members = {name: _checked(data_dir, name) for name in MEMBERS}
-    sources, skipped = read_facts(data_dir)
+    checked = {name: _checked(data_dir, name) for name in MEMBERS}
+    members = {name: content for name, (content, _) in checked.items()}
+    wanted = {INDEX_SOURCE}.union(*(used for _, used in checked.values()))
+    facts, skipped = read_facts(data_dir)
+    sources = tuple(fact for fact in facts if fact.source_id in wanted)
     blob = pack(members, code_sha, parse_key(key_text), sources=sources,
                 sources_skipped=skipped)
     store.put(ClearedBundle(blob, _SEAL))

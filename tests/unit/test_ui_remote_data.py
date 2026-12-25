@@ -149,6 +149,13 @@ class RemoteTest(RemoteBase):
                     self.assertNotIn(secret, shown)
                 self.assertEqual(self.floor.read_text("ascii"), floor)
 
+    def test_a_floor_inside_the_store_is_refused(self) -> None:
+        inside = self.store.path.parent / "floor"
+        inside.write_text(FLOOR + "\n", "ascii")
+        app = self.remote("資料健康", env=self.env | {local_data.FLOOR_ENV_VAR: str(inside)})
+        self.assert_no_data(app, local_data.FLOOR_IN_STORE)
+        self.assertEqual(inside.read_text("ascii"), FLOOR + "\n")
+
     def test_the_local_directory_is_not_a_fallback(self) -> None:
         self.store.path.unlink()
         fixtures.set_server_address(self, "localhost")
@@ -162,9 +169,11 @@ class RemoteTest(RemoteBase):
         app.run()
         self.assert_clean(app)
         self.assertEqual(len(app.session_state["last_result"][0]["history"]), 60)
+        app.session_state["backtest_result"] = app.session_state["pass_cache"] = {}
         self.store.path.unlink()
         app.run()
-        self.assertNotIn("last_result", app.session_state)
+        for key in ("last_result", "backtest_result", "pass_cache"):
+            self.assertNotIn(key, app.session_state)
         self.assertIn("找不到資料包", self.warnings(app))
 
 
