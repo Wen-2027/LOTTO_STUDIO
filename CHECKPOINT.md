@@ -1,6 +1,6 @@
 # CHECKPOINT｜唯一交接入口
 
-更新：2026-12-25 UTC。階段：**M2 資料＋M3～M5 真實資料驗收**（[BLUEPRINT](BLUEPRINT.md)；[D-041](DECISION_LOG.md)：不公開部署）。部署 0。下一交付：L-A00 裁示交付路徑與威力彩年界（[D-050](DECISION_LOG.md)、[#1](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1)）；工程待辦：驗收工具補測 App 實際使用的最新區段（T-48）。
+更新：2026-12-25 UTC。階段：**M2 資料＋M3～M5 真實資料驗收**（[BLUEPRINT](BLUEPRINT.md)；[D-041](DECISION_LOG.md)：不公開部署）。部署 0。下一交付：授權詢問寄出（T-43，正式版關鍵路徑）、威力彩年界裁示（T-37）。目標日 2027-01-08（非期限，[D-051](DECISION_LOG.md)：維持雲端正式版，不分軌）。工程平行：最新資料來源查證、雲端安全連線設計、驗收工具補測最新區段（T-48）。
 
 ## 基準
 [SPEC](SPEC.md) v1.3 施工基準。`main`＝7667446。最新 SHA 以 git 為準。
@@ -26,7 +26,7 @@
 | T-35 | M7 | P0 | 正式發布雲端實測：兩彩種選號、360px、手機、記憶體、冷啟動；通過才算正式交付 | L-A04、L-A08 | WAIT | T-29 | Issue | 實測紀錄與截圖 |
 | T-68 | M2 | P0 | Owner 手動事項（清單 [#56](https://github.com/Wen-2027/LOTTO_STUDIO/issues/56)） | Owner | BLOCKED | Owner 本機驗收已完成並回傳；解除：獎級規則原文（T-52） | 私人資料目錄 | 交付紀錄含 SHA-256 |
 | T-72 | M2 | P0 | 國庫署官方 Open API 研究（L-A00 優先；[#63](https://github.com/Wen-2027/LOTTO_STUDIO/issues/63)） | L-A02 | BLOCKED | 解除：Owner 以瀏覽器取得規格 JSON（gaze 連線被重置）；72921 只給年度 ZIP 連結 | Issue | 實際連線證據；L-A07 |
-| T-43 | M2 | P1 | 官方資料使用、第三方雲端處理及再散布書面依據（T-69 A） | Owner、L-A00 | BLOCKED | 解除：寄出詢問稿 v2（[#56](https://github.com/Wen-2027/LOTTO_STUDIO/issues/56)）與裁示 | Issue | 書面回覆 |
+| T-43 | M2 | P0 | 官方資料使用、第三方雲端處理及再散布書面依據（T-69 A） | Owner、L-A00 | BLOCKED | 解除：Owner 寄出詢問稿 v2（[#56](https://github.com/Wen-2027/LOTTO_STUDIO/issues/56)；含第三方雲端處理與自動取得）與書面回覆；D-051 列為首要 | Issue | 書面回覆 |
 | T-37 | M2 | P2 | 威力彩 113～116 年歷史日程官方核實（不擋例行排程，D-049） | L-A02 | BLOCKED | 解除：取得官方公告，或 L-A00 裁示是否接受資料一致性佐證（[稽核](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8054331668)）；重查見 [#9](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8052533911) | `data/schedule.py` | 出處與測試；固定設定不得登錄為已核實 |
 | T-41 | M2 | P2 | 私人永久儲存部署（建議 NAS） | L-A02、Owner | BLOCKED | 解除：L-A00 允許上機、Owner 提供 NAS 型號、DSM、Container Manager、空間、STOCK_FUND 時段、USB；上機前處理 403 後續打與超過一天的 Retry-After（[#70 P3](https://github.com/Wen-2027/LOTTO_STUDIO/pull/70#issuecomment-8053352255)） | 部署腳本 | 不開入站埠、隔離 STOCK_FUND |
 | T-42 | M2 | P3 | 備份 3-2-1 與還原演練 | L-A02 | WAIT | T-41 | 部署腳本 | 一次成功還原紀錄 |
