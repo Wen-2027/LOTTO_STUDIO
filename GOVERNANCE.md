@@ -121,7 +121,7 @@ L-A04 每個里程碑彙整一次記於 Issue #1。「工程問題」指屬 D1 �
 | G-PR（進 `next`） | CI 全過＋L-A07 對**指定 head SHA** 判 PASS（僅快照 PR 依第 3 節） |
 | G-REL（進 `main`） | G-PR 全部＋發布清單（資料權利、秘密掃描、回復方式）＋L-A07 發布稽核＋L-A00 核准（D-054）；里程碑另需 L-A00 驗收 |
 
-判定：`PASS`／`FAIL`／`BLOCKED`／`NOT VERIFIED`。head 變動後原 PASS 失效；base 前進且觸及相同檔案須複核。有略過項不得判 PASS。PR 送審時列出核心主張；任一核心主張未驗證即判 `NOT VERIFIED`，不得以 PASS 加註代替，補證後對同一 head 重判；只認單一 `PASS` 才可併入。僅能在併入後取得的驗收（實機、Owner 操作、雲端實測）不屬核心主張，須明列未驗，任務不得因此標 `DONE`（[D-071](DECISION_LOG.md)）。純文件 PR 依 CI 規則未執行單元測試者不算略過項，惟稽核須註明單元測試未於該 head 執行。
+判定：`PASS`／`FAIL`／`BLOCKED`／`NOT VERIFIED`。head 變動後原 PASS 失效；base 前進且觸及相同檔案須複核。有略過項不得判 PASS。PR 送審時列出核心主張；任一核心主張未驗證即判 `NOT VERIFIED`，不得以 PASS 加註代替，補證後對同一 head 重判；只認單一 `PASS` 才可併入。僅能在併入後取得的驗收（實機、Owner 操作、雲端實測）不屬核心主張，須於送審時明列未驗，任務不得因此標 `DONE`；不得以此規避原本可在併入前完成的核心驗證（[D-072](DECISION_LOG.md)）。純文件 PR 依 CI 規則未執行單元測試者不算略過項，惟稽核須註明單元測試未於該 head 執行。
 
 併入 `next`：含既有連結提交（3e30a74、c6a8c57）的分支，以單一壓縮提交併入，其檔案樹須與受審 head 完全相同（`git rev-parse <sha>^{tree}`），PR 註記後關閉。之後的短期分支一律由 `next` 開出。
 
