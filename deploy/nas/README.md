@@ -258,8 +258,8 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 開啟預填連結後核對粗體項目即可。權杖與金鑰只顯示一次，存進自己的密碼管理工具；**不要貼到對話、Issue 或任何 Repository**。
 
 1. **私人庫**：開啟 <https://github.com/new?name=lotto-bundle&visibility=private>，確認 Visibility 是 **Private**，加入 **README**（否則沒有分支可寫），按 Create repository。建立後預設分支須為 `main`。此庫只放加密資料包 `draws.lsbundle`，不要邀請協作者。
-2. **讀取權杖（給 APP）**：開啟 <https://github.com/settings/personal-access-tokens/new?name=lotto-app-read&expires_in=90&contents=read>，Repository access 選 **Only select repositories** 並只勾該庫，確認 Contents 是 **Read-only**，按 Generate token。
-3. **寫入權杖（給 NAS）**：開啟 <https://github.com/settings/personal-access-tokens/new?name=lotto-nas-write&expires_in=90&contents=write>，同樣只勾該庫，確認 Contents 是 **Read and write**。兩把不可互換：寫入權杖不得放進 APP。
+2. **讀取權杖（給 APP）**：開啟 <https://github.com/settings/personal-access-tokens/new?name=lotto-app-read&expires_in=none&contents=read>，Repository access 選 **Only select repositories** 並只勾該庫，確認 Expiration 是 **No expiration**（D-076）、Contents 是 **Read-only**，按 Generate token。
+3. **寫入權杖（給 NAS）**：開啟 <https://github.com/settings/personal-access-tokens/new?name=lotto-nas-write&expires_in=none&contents=write>，同樣只勾該庫，確認 **No expiration**、Contents 是 **Read and write**。兩把不可互換：寫入權杖不得放進 APP。
    **不要選 All repositories**：那會讓寫入權杖能改你帳號下所有庫，包含公開程式庫。建立後在權杖頁面確認只列出 1 個庫，且**權限只有 Contents 與必附的 Metadata**；`check-store` 只抽查三種管理類權限，不能取代這一眼。
 4. **金鑰**：在 Windows PowerShell 執行下列指令，保存印出的一行（遺失就無法解開既有資料包，須換新金鑰重新發布）：
 
@@ -267,7 +267,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 py -3.12 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
 ```
 
-5. **最低時間**：APP 拒絕早於此時間建立的資料包。首次設定取當下的 UTC 時間。年份必須是西元（例如 2026）；APP 會拒絕早於 2026-12 的值。輪替時的時間 T 也用同一指令：
+5. **最低時間**：APP 拒絕早於此時間建立的資料包。首次設定取當下的 UTC 時間。年份必須是西元（例如 2026）；APP 會拒絕早於 2026-12 的值。更換金鑰時的時間 T 也用同一指令：
 
 ```
 [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", [cultureinfo]::InvariantCulture)
@@ -293,9 +293,9 @@ py -3.12 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
 }
 ```
 
-預期 17/17 項通過與 `STORE-OK`；任一項不是「通過」即停止。
+預期 15/15 項通過與 `STORE-OK`；任一項不是「通過」即停止。
 
-共 17 項：該庫為私人、不是公開程式庫、沒有發布成網站、協作者只有本人；讀取權杖不能寫、寫入權杖不能寫公開程式庫；兩把都只看得到這一個私人庫且 90 天內到期等。輸出只有「通過／未通過／需人工確認」，可以直接貼回。它只以固定文字 `permission test` 試寫（不屬於任何分支或檔案），不傳開獎資料。「需人工確認」不算通過，請對照 GitHub 畫面並回報。GitHub 的實際回應未在真實服務驗證。
+共 15 項：該庫為私人、不是公開程式庫、沒有發布成網站、協作者只有本人；讀取權杖不能寫、寫入權杖不能寫公開程式庫；兩把都只看得到這一個私人庫等。另列兩行「期限」只供閱讀，不計入通過項數：永久權杖是 Owner 核准的政策（D-076），不是檢查通過；工具只能由 GitHub 沒有回報到期日推斷為永久，以權杖頁面顯示為準。輸出只有「通過／未通過／需人工確認」，可以直接貼回。它只以固定文字 `permission test` 試寫（不屬於任何分支或檔案），不傳開獎資料。「需人工確認」不算通過，請對照 GitHub 畫面並回報。GitHub 的實際回應未在真實服務驗證。
 
 ### NAS 設定（收到 L-A04 通知後）
 先用新版重做安裝步驟 2（`$data = ''`）至 5，再執行：
@@ -424,6 +424,7 @@ APP 暫存密文最多 10 分鐘，NAS 新發布或修正最遲約 10 分鐘後�
             py -3.12 -m venv --clear $venv
             if ($LASTEXITCODE) { throw "建立 Python 環境失敗（結束碼 $LASTEXITCODE）" }
             py -3.12 -I -B $code\deploy\nas\nas_run.py --data-requirements | Set-Content $venv\need.txt -Encoding ascii
+            if ($LASTEXITCODE) { throw "取得套件清單失敗（結束碼 $LASTEXITCODE）" }
             & $python -m pip install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes -r $venv\need.txt
             if ($LASTEXITCODE) { throw "套件安裝失敗（結束碼 $LASTEXITCODE）" }
             Set-Content $venv\ready $digest
@@ -440,11 +441,18 @@ APP 暫存密文最多 10 分鐘，NAS 新發布或修正最遲約 10 分鐘後�
 
 預期 `UNPACK-OK`；摘要、套件雜湊、金鑰或內容任一不符即停止。印出的 `rows` 應等於 NAS 期數，兩個 SHA-256 應等於同時間 `cli status` 的 `observations_sha256`；輸出不含號碼，可直接回傳。每次還原到新的 `restored-…` 資料夾，內為**未加密**的觀測檔，核對後可自行刪除。只還原兩個觀測檔，不含原始年度檔。
 
-### 輪替（至多每 90 天；懷疑外洩時立即）
+### 撤銷與更換（沒有定期輪替，D-076）
+權杖為永久，平時不需維護。**發現洩漏、異常存取或權限變更時必須立即更換**：懷疑洩漏先照「停止傳輸」刪除權杖，再做：
+
 1. 建立兩把新權杖與新金鑰，重跑「權限檢查」與 `publish-on`。
 2. 記下目前 UTC 時間 T，執行 `cli publish --github --force`。
-3. APP 更新讀取權杖與金鑰，並把**最低時間提高到 T**（縮小 APP 重啟後可回放舊資料包的範圍），重啟 APP。Community Cloud 閒置 12 小時即休眠，重啟是常態，平時真正擋舊包的就是這個時間；可隨時只做第 2、3 步提高它，不必等輪替。
+3. APP 更新讀取權杖與金鑰，並把**最低時間提高到 T**，重啟 APP。
 4. 刪除舊權杖。
+
+- **永久不等於不會失效**：GitHub 會自動撤銷一年未使用、或被推送到公開庫的權杖（[官方文件](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/token-expiration-and-revocation)）。失效時 NAS 的 `status` 列 `publish_failed`，APP 停止顯示資料。
+- **程式不會主動偵測異常存取**：請留意 GitHub 的安全通知信；`check-store` 可隨時重跑，確認權限沒有變動。
+- **回放風險**：APP 閒置 12 小時即休眠，重啟後擋舊資料包的是最低時間。取消輪替後它不再定期提高，能寫入私人庫的人可在重啟後放回較舊的資料包；頁面仍會標示資料過期與同步過期。可隨時只做第 2、3 步提高它，非必要。
+- **平台條款（未解決）**：[Streamlit 條款](https://streamlit.io/terms-of-use)（November 2025）Community Cloud 附錄要求提供給它的密鑰至少每 90 天更換，適用 APP 端的讀取權杖與金鑰，不適用只在 NAS 的寫入權杖。永久使用即與該條不符；第二階段啟用前須由 Owner 知情裁定。
 
 資料庫的 git 歷史保留每一版舊密文：金鑰外洩時舊版同樣可被解開，換金鑰不能補救，須刪除該庫後重建。
 

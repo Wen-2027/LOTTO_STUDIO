@@ -26,7 +26,7 @@ import owner_pc  # noqa: E402
 REPO = "made-up-owner/made-up-data"
 READ, WRITE = "github_pat_" + "r" * 30, "github_pat_" + "w" * 30  # test values only
 KEY = base64.b64encode(bytes(range(32))).decode()
-ALL = 17
+ALL = 15
 
 
 class CheckStoreTest(unittest.TestCase):
@@ -36,7 +36,7 @@ class CheckStoreTest(unittest.TestCase):
         self.people, self.branch, self.bundle = 1, 200, b"ciphertext"
         self.sees = {READ: [REPO], WRITE: [REPO]}
         self.writes = {(WRITE, REPO)}
-        self.days = {READ: 89, WRITE: 89}
+        self.days: dict[str, int | None] = {READ: None, WRITE: None}  # None: no end
         self.extra: dict[str, list[str]] = {READ: [], WRITE: []}  # lists it may also read
         self.answers: dict[str, int] = {}  # path -> status that replaces the answer
         self.requests: list[tuple[str, str, dict[str, str], bytes]] = []
@@ -120,7 +120,7 @@ class CheckStoreTest(unittest.TestCase):
         code, lines = self.check()
         for name, value in old.items():
             setattr(self, name, value)
-        found = [line for line in lines if "｜" in line and not line.startswith("通過")]
+        found = [line for line in lines if "｜" in line and not line.startswith(("通過", "期限"))]
         self.assertEqual(code, 1 if found else 0)
         return found
 
@@ -157,11 +157,33 @@ class CheckStoreTest(unittest.TestCase):
                 ({"extra": {READ: [], WRITE: ["keys"]}}, ["未通過｜寫入權杖沒有查到管理類權限"]),
                 ({"extra": {READ: [], WRITE: ["hooks"]}}, ["未通過｜寫入權杖沒有查到管理類權限"]),
                 ({"extra": {READ: ["actions/secrets"], WRITE: []}},
-                 ["未通過｜讀取權杖沒有查到管理類權限"]),
-                ({"days": {READ: 200, WRITE: 89}}, ["未通過｜讀取權杖 90 天內到期"]),
-                ({"days": {READ: 89, WRITE: None}}, ["需人工確認｜寫入權杖 90 天內到期"])):
+                 ["未通過｜讀取權杖沒有查到管理類權限"])):
             with self.subTest(changes=changes):
                 self.assertEqual(self.bad(**changes), expected)
+
+    def test_the_life_of_a_token_is_told_but_never_counted_as_a_pass(self) -> None:
+        def told() -> list[str]:
+            code, lines = self.check()
+            self.assertEqual(code, 0, lines)
+            self.assertIn(f"{ALL}/{ALL} 項通過；沒有傳送任何開獎資料。", lines)
+            return [line for line in lines if "到期" in line or line.startswith("期限")]
+
+        forever = "GitHub 沒有回報到期日，視為永久（D-076）"
+        self.assertEqual(told(), [f"期限（不計入通過項數）｜{name}：{forever}"
+                                  for name in ("讀取權杖", "寫入權杖")])
+        self.days = {READ: 30, WRITE: None}
+        end = datetime.now(timezone.utc) + timedelta(days=30)
+        lines = told()
+        self.assertIn(f"讀取權杖：{end:%Y-%m-%d} 到期，不是永久", lines[0])
+        self.assertIn(forever, lines[1])
+        odd = owner_pc.Message()
+        odd["github-authentication-token-expiration"] = "someday"
+        for answer, expected in (((200, odd, b""), "有到期日但無法辨識"),
+                                 ((0, owner_pc.Message(), b""), "讀不到"),
+                                 ((401, owner_pc.Message(), b""), "讀不到")):
+            with self.subTest(expected), \
+                    mock.patch.object(owner_pc, "github", return_value=answer):
+                self.assertIn(expected, owner_pc.lifetime(READ, REPO))
 
     def test_what_cannot_be_read_does_not_pass(self) -> None:
         for path, expected in (
