@@ -102,6 +102,7 @@ class AcceptanceTest(unittest.TestCase):
             self.assertIn("p_value", block["statistics"]["uniformity"])
             self.assertIn("p_value", block["statistics"]["extra_uniformity"])
             self.assertEqual(block["backtest"]["judged_periods"], 3, block["backtest"])
+            self.assertNotIn("feasibility_latest_segment", block)  # one run: already covered
             self.assert_new_measurements(block, ticket_ceiling=8 if game == "L" else 6)
         self.assertEqual((first["report_version"], len(first["tool"]["code_digest"])), (2, 64))
         self.assertEqual(len(first["files"][0]["sha256"]), 64)
@@ -155,6 +156,26 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual((health["missing_periods"], health["missing_period_ids"]),
                          (1, ["999000004"]))
         self.assertIn("skipped", body["games"]["L"]["feasibility"])
+
+    def test_the_newest_run_is_measured_when_it_is_not_the_longest(self) -> None:
+        lines = csv_text("L", 12).splitlines(keepends=True)
+        make_zip(self.zips / "2099.zip", 大樂透="".join(lines[:9] + lines[10:]))  # no 000009
+        for target, name, value in ((owner_acceptance, "MIN_REPORT_PERIODS", 3),
+                                    (acceptance_checks, "RECENT_PERIODS", 1)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        code, _, body = self.cli()
+        self.assertEqual((code, body["failures"]), (0, []))
+        block = body["games"]["L"]
+        self.assertEqual(block["segment_used"]["last_period"], "999000008")
+        self.assertEqual(block["latest_segment_used"]["first_period"], "999000010")
+        self.assertEqual(block["statistics_latest_segment"]["periods"], 3)
+        self.assertEqual(block["backtest_latest_segment"]["skipped"],
+                         "fewer than 3 judged periods")  # 3 draws: only 2 can be judged
+        newest = block["feasibility_latest_segment"]
+        self.assertEqual(newest["m=8"]["past_periods"]["runs"], 1)
+        self.assertEqual(newest["m=5"]["latest"]["tickets"], 5)
 
     def test_a_disagreeing_check_or_a_failing_step_is_a_failure(self) -> None:
         make_zip(self.zips / "2099.zip", 大樂透=csv_text("L", 10))
