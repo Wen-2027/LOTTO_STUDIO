@@ -24,7 +24,7 @@
 
 **1. 建立共用資料夾**：DSM「控制台 → 共用資料夾 → 新增」，名稱 `LOTTO_STUDIO`，只給自己的帳號「可讀寫」，不勾選加密。用檔案總管開一次 `\\<NAS>\LOTTO_STUDIO` 完成登入；「控制台 → 終端機」確認 SSH 已啟用。
 
-**2. 電腦端交付**（PowerShell）：下載稽核版本、對驗收過的資料做快照、複製並逐檔核對。不重新下載開獎檔、不重新分析，也不更動原資料。`$data` 是驗收時 `--data-dir` 後面的路徑。
+**2. 電腦端交付**（PowerShell）：下載稽核版本、對驗收過的資料做快照、複製並逐檔核對。不重新下載開獎檔、不重新分析；原資料不變，只在資料目錄的 `releases` 內新增一份快照。`$data` 是驗收時 `--data-dir` 後面的路徑。
 
 ```powershell
 $sha = '<SHA>'; $digest = '<摘要>'; $nas = '\\<NAS>\LOTTO_STUDIO'; $data = 'D:\lotto\data'
@@ -45,7 +45,7 @@ ssh -t <帳號>@<NAS> "sudo python3 /volume*/LOTTO_STUDIO/incoming/code/deploy/n
 ssh -t <帳號>@<NAS> "sudo python3 /volume*/LOTTO_STUDIO/incoming/code/deploy/nas/install.py install"
 ```
 
-驗證內容：程式碼摘要、容器內執行緒與套件、快照逐檔雜湊、還原演練、期數、`due`／`status`、容器設定（無連接埠、非 root、只掛本資料夾）、其他容器狀態未變。事後可隨時把 `install` 改成 `verify` 重做。
+最後的期數應為**大樂透 2,191 期、威力彩 1,968 期**；不同就先停用並回報。驗證內容：程式碼摘要、容器內執行緒與套件、快照逐檔雜湊、還原演練、期數、`due`／`status`、容器設定（無連接埠、非 root、只掛本資料夾）、其他容器狀態未變。事後可隨時把 `install` 改成 `verify` 重做。
 
 **5. 回復**：回到前一版；沒有前一版時停止更新服務。資料一律保留。
 
@@ -145,7 +145,7 @@ LOTTO_STUDIO_BUNDLE_MIN_TIME = "<最低時間>"
 APP 暫存密文最多 10 分鐘，NAS 新發布或修正最遲約 10 分鐘後生效（重啟 APP 立即生效）。
 
 ### 從資料包還原（災難復原與演練）
-從私人庫下載 `draws.lsbundle`，在任一台裝好本專案的電腦設定環境變數 `LOTTO_BUNDLE_KEY` 後執行；目的資料夾必須尚不存在。只還原兩個觀測檔，不含原始年度檔。
+從私人庫下載 `draws.lsbundle`，在有驗收時 `.venv` 的電腦上，用新版程式碼資料夾，先設定環境變數 `LOTTO_BUNDLE_KEY` 後執行；目的資料夾必須尚不存在。只還原兩個觀測檔，不含原始年度檔。
 
 ```
 python -I -B scripts/data_cli.py unpack --bundle <下載的檔案> --to <新資料夾>
@@ -153,7 +153,7 @@ python -I -B scripts/data_cli.py unpack --bundle <下載的檔案> --to <新資�
 
 ### 輪替（至多每 90 天；懷疑外洩時立即）
 1. 建立兩把新權杖與新金鑰，更新 `config/nas.env` 並重跑安裝步驟 4。
-2. 記下目前 UTC 時間 T，執行 `publish --github --force`。
+2. 記下目前 UTC 時間 T，執行 `cli publish --github --force`。
 3. APP 更新讀取權杖與金鑰，並把**最低時間提高到 T**（縮小 APP 重啟後可回放舊資料包的範圍），重啟 APP。Community Cloud 閒置 12 小時即休眠，重啟是常態，平時真正擋舊包的就是這個時間；可隨時只做第 2、3 步提高它，不必等輪替。
 4. 刪除舊權杖。
 
