@@ -1,7 +1,7 @@
 """One update run (T-39): index -> yearly archives -> import.
 
-The layout inside the ZIPs is unverified (T-38), so nothing is imported unless the
-caller supplies an import plan; there is no default column mapping::
+Members and columns come from ``layout.py`` (``official_plan``). A caller may
+override them with an import plan::
 
     {"date_format": "...",
      "games": {"L": {"member": "<glob>", "mapping": {...}, "first_period": "..."}}}
@@ -23,6 +23,7 @@ from .archive import read_members
 from .download import SOURCE_ID, download_years, read_recorded
 from .fetch import PLATFORM_INDEX_URL, AccessDenied, Fetcher
 from .index import parse_index
+from .layout import DATE_FORMAT, LAYOUT
 from .schedule import CALENDARS
 from .store import now_utc, recorded, save_raw, write_atomic
 
@@ -33,6 +34,11 @@ class GamePlan:
     mapping: dict[str, str]
     date_format: str
     first_period: str | None
+
+
+def official_plan() -> dict[str, GamePlan]:
+    return {game: GamePlan(member, dict(mapping), DATE_FORMAT, None)
+            for game, (member, mapping) in LAYOUT.items()}
 
 
 def load_plan(raw: bytes) -> dict[str, GamePlan]:
@@ -177,7 +183,7 @@ def run_update(
         "sha256": {i["year"]: i["sha256"] for i in items},
     }
     if plan is None:
-        summary["import"] = "pending: no import plan (ZIP layout not yet verified)"
+        summary["import"] = "pending: no import plan given"
         return summary
     summary["import"] = _import_archives(data_dir, items, plan)
     summary["health"] = _health(data_dir, plan)

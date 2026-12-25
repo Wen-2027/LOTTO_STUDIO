@@ -24,14 +24,21 @@
 4. `docker compose --profile setup run --rm setup`（從 `code/requirements.txt` 取資料層需要的套件，以雜湊驗證安裝）
 5. `docker compose up -d updater`
 
-`LOTTO_DRAW_TIME` 例如 `20:30`，**官方開獎時間出處尚未核實**；延遲預設 4 小時，即次日 00:30（Asia/Taipei）。每天執行一次，涵蓋加開與延期；失敗不密集重試，下次再補。摘要值只能擋「版本放錯或被改動」，擋不住同時能改程式與設定的人。
+`LOTTO_DRAW_TIME` 例如 `20:30`，**官方開獎時間出處尚未核實**；延遲預設 4 小時，即次日 00:30（Asia/Taipei）。每天執行一次，涵蓋加開與延期。摘要值只能擋「版本放錯或被改動」，擋不住同時能改程式與設定的人。
+
+## 匯入、逾期與重試
+- 年度檔的成員名與欄位已內建，下載後直接匯入；`LOTTO_IMPORT_PLAN` 只在要覆寫時才設。
+- 更新後依版本化開獎日程比對應有的開獎日（開獎時間＋延遲，Asia/Taipei），逾期未取得者標 `STALE`。日程未核實的日子只計為 `SCHEDULE_UNVERIFIED`，不推測（威力彩 113 年起整段如此，因此不會觸發重試）。
+- 只有「24 小時內剛到期」的期別仍缺時才重試：預設最多 3 次、間隔 60 分鐘，且保證在下次排程前結束。403、robots.txt 拒絕、429 限流不重試。
+- 若實測發現來源是月更，可把 `LOTTO_RETRY_MAX` 設為 0。
 
 ## 日常指令
 前綴：`docker compose run --rm updater /deps/venv/bin/python -I -B`
 
 | 目的 | 接在前綴之後 |
 |---|---|
-| 立即更新並快照 | `/app/deploy/nas/nas_run.py --once` |
+| 立即更新並快照（不重試） | `/app/deploy/nas/nas_run.py --once` |
+| 查逾期開獎日 | `/app/scripts/data_cli.py --data-dir /data due --draw-time 20:30` |
 | 驗證快照 | `/app/scripts/data_cli.py --data-dir /data verify --snapshot /data/releases/<時間戳>` |
 | 還原演練（還原到暫存目錄後刪除） | `/app/scripts/data_cli.py --data-dir /data restore --snapshot /data/releases/<時間戳>` |
 | 實際還原到新的空目錄 | 同上再加 `--to /data/restore-<日期>` |

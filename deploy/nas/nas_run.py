@@ -2,10 +2,13 @@
 
 Standard library only. The run time is ``LOTTO_DRAW_TIME`` + ``LOTTO_DELAY_HOURS``
 in Asia/Taipei. The draw time is a setting, NOT a verified official fact.
-A failed run is not retried; the next scheduled run picks up what is missing.
+
+If a draw that just became due is still missing, the run is repeated at most
+``LOTTO_RETRY_MAX`` times, ``LOTTO_RETRY_MINUTES`` apart, and never into the next
+scheduled run. A refusal (403, robots.txt, rate limit) is never retried.
 
   nas_run.py                 wait for each scheduled time (container default)
-  nas_run.py --once          run now and exit
+  nas_run.py --once          run now and exit, without retries
   nas_run.py --print-digest  digest of this code tree, to pin the audited version
   nas_run.py --data-requirements
                              hash-pinned lines of requirements.txt the NAS needs
@@ -27,6 +30,8 @@ TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
 CODE_DIRS = ("src", "scripts", "deploy")
 # The data layer only; the app (Streamlit and friends) is not installed on the NAS.
 DATA_PACKAGES = ("numpy", "pandas", "python-dateutil", "tzdata")
+REFUSED, RETRY_USEFUL = 2, 3  # exit codes of data_cli.py
+MAX_RETRIES, MIN_RETRY_MINUTES = 6, 30.0  # hard limits on what settings may ask for
 
 
 def next_run(now: datetime, draw_time: str, delay_hours: float) -> datetime:
@@ -85,19 +90,66 @@ def check_code(env: Mapping[str, str], root: Path) -> str:
     return sha
 
 
+def _cli(env: Mapping[str, str], root: Path) -> list[str]:
+    return [sys.executable, "-I", "-B", str(root / "scripts" / "data_cli.py"),
+            "--data-dir", env.get("LOTTO_DATA_DIR", "/data")]
+
+
+def _run_timeout(env: Mapping[str, str]) -> float:
+    return float(env.get("LOTTO_RUN_TIMEOUT", "1800"))
+
+
 def run_once(
     env: Mapping[str, str], root: Path = ROOT, run: Callable = subprocess.run
 ) -> int:
     sha = check_code(env, root)
-    base = [sys.executable, "-I", "-B", str(root / "scripts" / "data_cli.py"),
-            "--data-dir", env.get("LOTTO_DATA_DIR", "/data")]
+    base = _cli(env, root)
     plan = env.get("LOTTO_IMPORT_PLAN")
     update = [*base, "update", *(["--import-plan", plan] if plan else [])]
     # The timeout ends a hung run; the kernel then releases its lock.
-    timeout = float(env.get("LOTTO_RUN_TIMEOUT", "1800"))
+    timeout = _run_timeout(env)
     code = run(update, timeout=timeout).returncode
     if code == 0:
         code = run([*base, "snapshot", "--code-ref", sha], timeout=timeout).returncode
+    return code
+
+
+def retry_settings(env: Mapping[str, str]) -> tuple[int, float]:
+    retries = int(env.get("LOTTO_RETRY_MAX", "3"))
+    minutes = float(env.get("LOTTO_RETRY_MINUTES", "60"))
+    if not 0 <= retries <= MAX_RETRIES or not minutes >= MIN_RETRY_MINUTES:
+        raise ValueError(f"need 0 <= LOTTO_RETRY_MAX <= {MAX_RETRIES} and "
+                         f"LOTTO_RETRY_MINUTES >= {MIN_RETRY_MINUTES:g}")
+    return retries, minutes
+
+
+def run_scheduled(
+    env: Mapping[str, str], root: Path = ROOT, run: Callable = subprocess.run,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], datetime] = lambda: datetime.now(TAIPEI),
+) -> int:
+    """One scheduled run plus its bounded retries. Returns the last exit code."""
+    retries, minutes = retry_settings(env)
+    draw_time = env.get("LOTTO_DRAW_TIME", "")
+    delay = float(env.get("LOTTO_DELAY_HOURS", "4"))
+    deadline = next_run(clock(), draw_time, delay)
+    due = [*_cli(env, root), "due", "--draw-time", draw_time, "--delay-hours", str(delay)]
+    for attempt in range(retries + 1):
+        try:
+            code = run_once(env, root, run)
+        except subprocess.SubprocessError as exc:  # timed out; the lock is released
+            print(f"attempt failed: {exc}", file=sys.stderr, flush=True)
+            code = 1
+        if code == REFUSED or attempt == retries:
+            break
+        if run(due, timeout=_run_timeout(env)).returncode != RETRY_USEFUL:
+            break
+        # A retry must be able to finish before the next scheduled run.
+        if clock() + timedelta(minutes=minutes, seconds=_run_timeout(env)) >= deadline:
+            break
+        print(f"a due draw is missing; retry {attempt + 1}/{retries} in {minutes:g} min",
+              flush=True)
+        sleep(minutes * 60)
     return code
 
 
@@ -116,13 +168,14 @@ def main(argv: list[str]) -> int:
     draw_time = os.environ.get("LOTTO_DRAW_TIME", "")
     delay = float(os.environ.get("LOTTO_DELAY_HOURS", "4"))
     check_code(os.environ, ROOT)
+    retry_settings(os.environ)
     while True:
         target = next_run(datetime.now(TAIPEI), draw_time, delay)
         print(f"next run {target.isoformat()}", flush=True)
         while (left := (target - datetime.now(TAIPEI)).total_seconds()) > 0:
             time.sleep(min(left, 600))  # short naps survive clock changes
         try:
-            print(f"run finished, exit code {run_once(os.environ)}", flush=True)
+            print(f"run finished, exit code {run_scheduled(os.environ)}", flush=True)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             print(f"run failed: {exc}", file=sys.stderr, flush=True)
 

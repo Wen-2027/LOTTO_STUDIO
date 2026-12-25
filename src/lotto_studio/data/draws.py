@@ -1,6 +1,6 @@
 """Canonical draw table (SPEC section 8): validation and per-year gaps.
 
-The layout of the official draw files is unverified, so there is no default
+This module takes any layout (the official one is in layout.py), so there is no default
 column mapping: the caller supplies one after reading a real authorised file.
 Missing values stay missing; any invalid row rejects the whole import.
 """
