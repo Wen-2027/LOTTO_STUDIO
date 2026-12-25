@@ -1,6 +1,6 @@
 """Data pipeline entry point.
 
-  update [--years 96-115] [--import-plan JSON]
+  update [--years 96-115] [--import-plan JSON] [--retry-minutes N]
                              one run: index, yearly ZIPs (latest and gappy years
                              again), then import (official layout unless a plan
                              is given)
@@ -32,7 +32,8 @@ The same ``import`` command does the first load and every incremental update.
 Year boundaries stay GAP_UNVERIFIED until an official draw calendar is
 registered. Conflicting periods are quarantined, never overwritten.
 Commands that write data take an exclusive lock (--lock-timeout seconds).
-Exit codes: 0 ok, 1 failed, 2 access denied (do not retry).
+Exit codes: 0 ok, 1 failed, 2 refused or asked to wait (do not retry),
+4 updated, but some files could not be imported (the rest is stored).
 """
 from __future__ import annotations
 
@@ -168,13 +169,24 @@ def update(args: argparse.Namespace) -> int:
         limited = isinstance(exc, FetchError) and exc.status == 429
         status = "denied" if isinstance(exc, AccessDenied) else (
             "rate_limited" if limited else "failed")
+        # The caller's retry would come sooner than the server asked for.
+        wait = getattr(exc, "retry_after", None)
+        too_soon = (wait is not None and args.retry_minutes is not None
+                    and wait > args.retry_minutes * 60)
+        if too_soon and not limited:
+            status = "wait_requested"
         log_run(args.data_dir, status, str(exc))
-        if limited:
-            raise AccessDenied(f"rate limited, not retrying: {exc}") from exc
+        if limited or too_soon:
+            raise AccessDenied(f"asked to wait, not retrying: {exc}") from exc
         raise
-    log_run(args.data_dir, "ok", summary)
+    result = summary["import"]
+    failures = result["failures"] if isinstance(result, dict) else []
+    log_run(args.data_dir, "partial" if failures else "ok", summary)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    return 0
+    for item in failures:
+        print("import failed: " + " ".join(filter(None, (
+            item["year"], item["game"], item["error"], item["reason"]))), file=sys.stderr)
+    return 4 if failures else 0
 
 
 def due_cmd(args: argparse.Namespace) -> int:
@@ -269,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
     upd = sub.add_parser("update")
     upd.add_argument("--years", help="ROC year or range; default: every year in the index")
     upd.add_argument("--import-plan", type=Path)
+    upd.add_argument("--retry-minutes", type=float,
+                     help="the caller's retry delay; a longer server wait exits 2")
     due = sub.add_parser("due")
     due.add_argument("--draw-time", required=True)
     due.add_argument("--delay-hours", type=float, default=4.0)

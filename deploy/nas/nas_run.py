@@ -4,8 +4,11 @@ Standard library only. The run time is ``LOTTO_DRAW_TIME`` + ``LOTTO_DELAY_HOURS
 in Asia/Taipei. The draw time is a setting, NOT a verified official fact.
 
 If a draw that just became due is still missing, the run is repeated at most
-``LOTTO_RETRY_MAX`` times, ``LOTTO_RETRY_MINUTES`` apart, and never into the next
-scheduled run. A refusal (403, robots.txt, rate limit) is never retried.
+``LOTTO_RETRY_MAX`` times, ``LOTTO_RETRY_MINUTES`` apart. A retry starts only if
+the delay plus three command timeouts still ends before the next scheduled run.
+Not retried: a refusal (403, robots.txt, rate limit) and a server asking to wait
+longer than the retry delay. A snapshot is taken even if some files failed to
+import; the exit code then stays non-zero.
 
   nas_run.py                 wait for each scheduled time (container default)
   nas_run.py --once          run now and exit, without retries
@@ -30,7 +33,7 @@ TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
 CODE_DIRS = ("src", "scripts", "deploy")
 # The data layer only; the app (Streamlit and friends) is not installed on the NAS.
 DATA_PACKAGES = ("numpy", "pandas", "python-dateutil", "tzdata")
-REFUSED, RETRY_USEFUL = 2, 3  # exit codes of data_cli.py
+REFUSED, RETRY_USEFUL, PARTIAL = 2, 3, 4  # exit codes of data_cli.py
 MAX_RETRIES, MIN_RETRY_MINUTES = 6, 30.0  # hard limits on what settings may ask for
 
 
@@ -100,17 +103,21 @@ def _run_timeout(env: Mapping[str, str]) -> float:
 
 
 def run_once(
-    env: Mapping[str, str], root: Path = ROOT, run: Callable = subprocess.run
+    env: Mapping[str, str], root: Path = ROOT, run: Callable = subprocess.run,
+    retry_minutes: float | None = None,
 ) -> int:
     sha = check_code(env, root)
     base = _cli(env, root)
     plan = env.get("LOTTO_IMPORT_PLAN")
     update = [*base, "update", *(["--import-plan", plan] if plan else [])]
     # The timeout ends a hung run; the kernel then releases its lock.
+    if retry_minutes is not None:
+        update += ["--retry-minutes", f"{retry_minutes:g}"]
     timeout = _run_timeout(env)
     code = run(update, timeout=timeout).returncode
-    if code == 0:
-        code = run([*base, "snapshot", "--code-ref", sha], timeout=timeout).returncode
+    if code in (0, PARTIAL):
+        snapshot = run([*base, "snapshot", "--code-ref", sha], timeout=timeout).returncode
+        code = snapshot or code
     return code
 
 
@@ -136,7 +143,7 @@ def run_scheduled(
     due = [*_cli(env, root), "due", "--draw-time", draw_time, "--delay-hours", str(delay)]
     for attempt in range(retries + 1):
         try:
-            code = run_once(env, root, run)
+            code = run_once(env, root, run, retry_minutes=minutes)
         except subprocess.SubprocessError as exc:  # timed out; the lock is released
             print(f"attempt failed: {exc}", file=sys.stderr, flush=True)
             code = 1
@@ -144,8 +151,8 @@ def run_scheduled(
             break
         if run(due, timeout=_run_timeout(env)).returncode != RETRY_USEFUL:
             break
-        # A retry must be able to finish before the next scheduled run.
-        if clock() + timedelta(minutes=minutes, seconds=_run_timeout(env)) >= deadline:
+        # Update, snapshot and the due check each have their own timeout.
+        if clock() + timedelta(minutes=minutes, seconds=3 * _run_timeout(env)) >= deadline:
             break
         print(f"a due draw is missing; retry {attempt + 1}/{retries} in {minutes:g} min",
               flush=True)

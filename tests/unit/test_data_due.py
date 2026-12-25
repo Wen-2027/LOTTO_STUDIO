@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 import zipfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -42,34 +43,59 @@ def quiet(*argv: str) -> tuple[int, str]:
     return code, out.getvalue()
 
 
-def official_zip(year: str, *days: str) -> bytes:
-    """Made-up rows under the official headers."""
-    columns = layout.LAYOUT["L"][1]
-    lines = [",".join(columns.values())]
-    for seq, day in enumerate(days, 1):
-        cells = {"period": f"{year}{seq:06d}", "draw_date": day.replace("-", "/"),
-                 "extra": "7", **{f"m{i}": str(i) for i in range(1, 7)}}
-        lines.append(",".join(cells[name] for name in columns))
+def official_zip(year: str, *days: str, games: str = "LP", broken: bool = False) -> bytes:
+    """Made-up rows under the official headers; ``broken`` renames the period column."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr(f"大樂透_{year}.csv", "\ufeff" + "\n".join(lines) + "\n")
+        for game in games:
+            member, columns = layout.LAYOUT[game]
+            header = ",".join(columns.values())
+            lines = [header.replace("期別", "abstract") if broken else header]
+            for seq, day in enumerate(days, 1):
+                cells = {"period": f"{year}{seq:06d}", "draw_date": day.replace("-", "/"),
+                         "extra": "7", **{f"m{i}": str(i) for i in range(1, 7)}}
+                lines.append(",".join(cells[name] for name in columns))
+            archive.writestr(member.replace("*", "").replace(".csv", f"{year}.csv"),
+                             "\ufeff" + "\n".join(lines) + "\n")
     return buffer.getvalue()
 
 
 class Site:
-    """Stands in for the fetcher; no network."""
+    """Stands in for the fetcher; no network. ``fail_on`` picks which URLs raise."""
 
-    def __init__(self, files: dict[str, bytes], error: Exception | None = None) -> None:
-        self.files, self.error, self.min_interval = files, error, 0.0
+    def __init__(
+        self, files: dict[str, bytes], error: Exception | None = None,
+        fail_on: str = "", years: tuple[str, ...] = ("998", "999"),
+    ) -> None:
+        self.files, self.error, self.fail_on, self.years = files, error, fail_on, years
+        self.min_interval = 0.0
+        self.calls: list[str] = []
 
     def get(self, url: str) -> bytes:
+        self.calls.append(url)
         if url == fetch.PLATFORM_INDEX_URL:
             return json.dumps([dict.fromkeys(index.COLUMNS, "x") | {
                 "資料所屬年度": year, "下載連結": f"{BASE}2{year}.zip"}
-                for year in ("998", "999")]).encode()
-        if self.error:
+                for year in self.years]).encode()
+        if self.error and self.fail_on in url:
             raise self.error
         return b"" if url.endswith("robots.txt") else self.files[url[-7:-4]]
+
+    def zips(self) -> list[str]:
+        return [u[-8:] for u in self.calls if u.endswith(".zip")]
+
+
+def run_update(data: Path, site: Site, *extra: str) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with mock.patch.object(data_cli, "Fetcher", return_value=site), \
+            contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = data_cli.main(["--data-dir", str(data), "update", *extra])
+    return code, out.getvalue(), err.getvalue()
+
+
+def log_entries(data: Path) -> list[dict]:
+    text = (data / "update_log.jsonl").read_text("utf-8")
+    return [json.loads(line) for line in text.splitlines()]
 
 
 class OfficialLayoutTest(unittest.TestCase):
@@ -84,24 +110,142 @@ class OfficialLayoutTest(unittest.TestCase):
     def test_update_imports_without_a_plan_file(self) -> None:
         site = Site({"998": official_zip("998", "2000-01-03"),
                      "999": official_zip("999", "2000-01-10", "2000-01-17")})
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(data_cli, "Fetcher", return_value=site):
-            code, out = quiet("--data-dir", tmp, "update")
-            self.assertEqual(code, 0, out)
-            summary = json.loads(out)
-            self.assertEqual(summary["import"]["imported"], ["999:L", "998:L"])
-            self.assertEqual(summary["import"]["no_member"], ["999:P", "998:P"])
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err = run_update(Path(tmp), site)
+            self.assertEqual(code, 0, err)
+            result = json.loads(out)["import"]
+            self.assertEqual(result["imported"], ["999:L", "999:P", "998:L", "998:P"])
+            self.assertEqual((result["no_member"], result["failures"]), ([], []))
             self.assertEqual(due.stored_dates(Path(tmp), "L"),
                              [date(2000, 1, 3), date(2000, 1, 10), date(2000, 1, 17)])
 
     def test_rate_limit_is_not_retried(self) -> None:
         for status, code, logged in ((429, 2, "rate_limited"), (503, 1, "failed")):
             site = Site({}, fetch.FetchError(f"HTTP {status}", status))
-            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp, \
-                    mock.patch.object(data_cli, "Fetcher", return_value=site):
-                self.assertEqual(quiet("--data-dir", tmp, "update")[0], code)
-                entry = json.loads((Path(tmp) / "update_log.jsonl").read_text("utf-8"))
-                self.assertEqual(entry["status"], logged)
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(run_update(Path(tmp), site)[0], code)
+                self.assertEqual(log_entries(Path(tmp))[-1]["status"], logged)
+
+
+class PartialImportTest(unittest.TestCase):
+    FILES = {"997": official_zip("997", "2000-01-03"),
+             "998": official_zip("998", "2000-01-10", broken=True),
+             "999": official_zip("999", "2000-01-17")}
+
+    def site(self) -> Site:
+        return Site(self.FILES, years=("997", "998", "999"))
+
+    def test_one_bad_year_is_reported_and_the_others_are_stored(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            code, out, err = run_update(data, self.site())
+            self.assertEqual(code, 4)
+            result = json.loads(out)["import"]
+            self.assertEqual(result["imported"], ["999:L", "999:P", "997:L", "997:P"])
+            self.assertEqual([(f["year"], f["game"], f["error"]) for f in result["failures"]],
+                             [("998", "L", "DataError"), ("998", "P", "DataError")])
+            self.assertIn("import failed: 998 L DataError", err)
+            self.assertEqual(log_entries(data)[-1]["status"], "partial")
+            self.assertEqual(len(due.stored_dates(data, "L")), 2)
+            # The year is now an inner gap, but the same bad file is not fetched daily.
+            self.assertEqual(update.years_with_gaps(data, 999), {998})
+            again = self.site()
+            self.assertEqual(run_update(data, again)[0], 4)
+            self.assertEqual(again.zips(), ["2999.zip"])
+
+    def test_failure_record_clears_once_the_year_imports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            run_update(data, self.site())
+            failed = data / "import_failures.json"
+            self.assertEqual(set(json.loads(failed.read_text("utf-8"))), {"998"})
+            run_update(data, self.site(), "--years", "999")  # 998 not processed: kept
+            self.assertEqual(set(json.loads(failed.read_text("utf-8"))), {"998"})
+            plan = data / "plan.json"
+            member, columns = layout.LAYOUT["L"]
+            plan.write_text(json.dumps({"date_format": layout.DATE_FORMAT, "games": {"L": {
+                "member": member, "mapping": columns | {"period": "abstract"}}}}), "utf-8")
+            code, out, _ = run_update(data, self.site(), "--years", "998",
+                                      "--import-plan", str(plan))
+            self.assertEqual((code, json.loads(failed.read_text("utf-8"))), (0, {}))
+
+    def test_unexpected_error_withholds_details(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(update, "import_csv", side_effect=KeyError("SECRET123")):
+            code, out, err = run_update(Path(tmp), self.site())
+            self.assertEqual(code, 4)
+            self.assertNotIn("SECRET123", out + err)
+
+    def test_nas_snapshots_after_a_partial_import(self) -> None:
+        env = {"LOTTO_CODE_SHA": "a" * 40, "LOTTO_CODE_DIGEST": nas_run.code_digest(ROOT),
+               "LOTTO_DATA_DIR": "/abstract"}
+        for codes, expected, calls in (((4, 0), 4, 2), ((4, 1), 1, 2), ((1,), 1, 1)):
+            seen: list[str] = []
+
+            def run(command: list[str], timeout: float) -> SimpleNamespace:
+                seen.append(command[6])
+                return SimpleNamespace(returncode=codes[len(seen) - 1])
+
+            with self.subTest(codes=codes):
+                self.assertEqual(nas_run.run_once(env, ROOT, run), expected)
+                self.assertEqual(seen, ["update", "snapshot"][:calls])
+
+
+class RetryAfterTest(unittest.TestCase):
+    NOW = datetime(2000, 1, 1, tzinfo=due.timezone.utc)
+
+    def test_header_forms(self) -> None:
+        def parse(value: str | None) -> float | None:
+            return fetch.parse_retry_after(value, self.NOW)
+
+        self.assertIsNone(parse(None))
+        self.assertEqual(parse(" 86400 "), 86400.0)
+        self.assertEqual(parse("Sat, 01 Jan 2000 02:00:00 GMT"), 7200.0)
+        self.assertEqual(parse("Fri, 31 Dec 1999 00:00:00 GMT"), 0.0)
+        for bad in ("", "soon", "-1", "1.5", "9" * 5000):
+            with self.subTest(bad=bad[:10]):
+                self.assertEqual(parse(bad), float("inf"))
+
+    def test_fetcher_keeps_the_requested_wait(self) -> None:
+        later = "Fri, 01 Jan 2100 00:00:00 GMT"
+        for header, low in (("86400", 86400), (later, 10 ** 8), ("soon", 10 ** 8), ("30", 30)):
+            def opener(url: str, timeout: float, header: str = header) -> None:
+                raise urllib.error.HTTPError(url, 503, "x", {"Retry-After": header}, None)
+
+            fetcher = fetch.Fetcher(opener=opener, attempts=1, sleep=lambda s: None)
+            with self.subTest(header=header), self.assertRaises(fetch.FetchError) as caught:
+                fetcher.get(fetch.INDEX_URL)
+            self.assertEqual(caught.exception.status, 503)
+            self.assertGreaterEqual(caught.exception.retry_after, low)
+
+    def test_longer_than_the_retry_delay_is_not_retried(self) -> None:
+        cases = ((86400.0, ("--retry-minutes", "60"), 2), (1800.0, ("--retry-minutes", "60"), 1),
+                 (float("inf"), ("--retry-minutes", "60"), 2), (86400.0, (), 1))
+        for place in ("robots.txt", ".zip"):
+            for wait, extra, code in cases:
+                site = Site({}, fetch.FetchError("HTTP 503", 503, wait), fail_on=place)
+                with self.subTest(place=place, wait=wait, extra=extra), \
+                        tempfile.TemporaryDirectory() as tmp:
+                    self.assertEqual(run_update(Path(tmp), site, *extra)[0], code)
+                    status = "wait_requested" if code == 2 else "failed"
+                    self.assertEqual(log_entries(Path(tmp))[-1]["status"], status)
+
+    def test_nas_stops_after_one_request_set(self) -> None:
+        """The scheduler and the real CLI together, with a server asking for a day."""
+        site = Site({}, fetch.FetchError("HTTP 503", 503, 86400.0), fail_on="robots.txt")
+        sleeps: list[float] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"LOTTO_CODE_SHA": "a" * 40, "LOTTO_CODE_DIGEST": nas_run.code_digest(ROOT),
+                   "LOTTO_DRAW_TIME": "20:30", "LOTTO_DATA_DIR": tmp}
+
+            def run(command: list[str], timeout: float) -> SimpleNamespace:
+                with mock.patch.object(data_cli, "Fetcher", return_value=site), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    return SimpleNamespace(returncode=data_cli.main(command[4:]))
+
+            code = nas_run.run_scheduled(env, ROOT, run, sleeps.append,
+                                         lambda: at("2000-01-11", "00:30"))
+        self.assertEqual((code, sleeps, len(site.calls)), (2, [], 2))  # index, robots
 
 
 def mondays(**kwargs: object) -> DrawCalendar:
@@ -227,6 +371,27 @@ class RetryTest(unittest.TestCase):
         code, attempts, sleeps = self.schedule([1], [3], LOTTO_RETRY_MAX="6",
                                                LOTTO_RETRY_MINUTES="600")
         self.assertEqual((attempts, sleeps), (3, [36000.0, 36000.0]))
+
+    def test_guard_counts_every_command_timeout(self) -> None:
+        """Each command takes its whole timeout: a started retry must still finish in time."""
+        for start, attempts_expected in (("20:40", 1), ("20:20", 2)):
+            now, count = [at("2000-01-11", start)], [0]
+            env = {"LOTTO_CODE_SHA": "a" * 40, "LOTTO_CODE_DIGEST": nas_run.code_digest(ROOT),
+                   "LOTTO_DRAW_TIME": "20:30", "LOTTO_DATA_DIR": "/abstract"}
+
+            def run(command: list[str], timeout: float) -> SimpleNamespace:
+                now[0] += timedelta(seconds=timeout)
+                name = command[6]
+                count[0] += name == "update"
+                return SimpleNamespace(returncode=3 if name == "due" else 0)
+
+            def sleep(seconds: float) -> None:
+                now[0] += timedelta(seconds=seconds)
+
+            with self.subTest(start=start), contextlib.redirect_stdout(io.StringIO()):
+                nas_run.run_scheduled(env, ROOT, run, sleep, lambda: now[0])
+                self.assertEqual(count[0], attempts_expected)
+                self.assertLess(now[0], at("2000-01-12", "00:30"))
 
     def test_settings_have_hard_limits(self) -> None:
         for settings in ({"LOTTO_RETRY_MAX": "7"}, {"LOTTO_RETRY_MAX": "-1"},
