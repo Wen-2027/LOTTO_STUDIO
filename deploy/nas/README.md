@@ -149,7 +149,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 
 ## 發布加密資料包到私人庫（D-063）
 
-**現況：Owner 已有條件授權（[D-068](../../DECISION_LOG.md)），真實資料尚未傳輸。** 放行清單 `CLOUD_TRANSFER_ALLOWED` 只含官方年度檔的兩個來源 ID（NAS 下載、Owner 匯入）；其他來源一律拒絕。**L-A07 完成權限、資料範圍、來源使用條件及安全四項核證，並由 L-A04 通知之前，不要執行 `publish-on`**：沒有發布設定就不會傳送，資料更新照常。
+**現況：Owner 已有條件授權（[D-068](../../DECISION_LOG.md)），先只到私人庫（D-069）；真實資料尚未傳輸。Streamlit 讀取真實資料未啟用，不要把讀取權杖或金鑰放進 APP。** 放行清單 `CLOUD_TRANSFER_ALLOWED` 只含官方年度檔的兩個來源 ID（NAS 下載、Owner 匯入）；其他來源一律拒絕。**L-A07 完成權限、資料範圍及安全核證（來源風險已由 D-069 裁定），並由 L-A04 通知之前，不要執行 `publish-on`**：沒有發布設定就不會傳送，資料更新照常。
 
 - **會傳**：加密後的開獎事實（彩種、期別、日期、號碼、來源 ID、取得時間、雜湊）與來源紀錄（網址、SHA-256、時間）。加密在 NAS 上完成。
 - **不傳**：官方原始 ZIP、CSV、完整原始文件，以及銷售額、獎金。
