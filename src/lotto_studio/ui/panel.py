@@ -41,10 +41,10 @@ def _data_status(data: local_data.LocalData | None) -> None:
     if data is None:
         return
     if data.problem:
-        st.warning(f"本機資料未載入：{data.problem}依無資料狀態運作。")
+        st.warning(f"{local_data.label()}未載入：{data.problem}依無資料狀態運作。")
         return
     years = data.corroborated_boundaries
-    st.info(f"本機資料：最新{segment_name(years)} {len(data.history):,} 期"
+    st.info(f"{local_data.label()}：最新{segment_name(years)} {len(data.history):,} 期"
             f"（期別 {data.first_period}～{data.last_period}），資料截止 {data.last_date}。")
     corroborated_warning("本段歷史", years)
     if data.newer_unverified:
@@ -82,12 +82,12 @@ def _previous_draw(game: GameSpec, needed: list[str],
         key=init(f"w_{game.code}_previous", []), max_selections=PICK,
         placeholder="請自行查詢後選入 6 個號碼")
     if latest is not None and not numbers:
-        st.caption(f"未輸入時，使用本機資料末期（期別 {latest.last_period}，"
+        st.caption(f"未輸入時，使用{local_data.label()}末期（期別 {latest.last_period}，"
                    f"{latest.last_date}）的號碼。")
     elif needed and len(numbers) != PICK:
         names = "、".join(condition_label(c) for c in needed)
         empty = ("清空時本次會暫停這些條件，鎖定時則停止選號。本工具不會代填號碼。"
-                 if latest is None else "清空時改用本機資料末期的號碼。")
+                 if latest is None else f"清空時改用{local_data.label()}末期的號碼。")
         st.info(f"{names}需要上一期號碼（已選 {len(numbers)} 個，需剛好 6 個或全部清空）。{empty}")
     return {"main": sorted(numbers)} if numbers else None
 

@@ -94,7 +94,7 @@ def _source_files(health: local_data.Health) -> None:
     st.markdown("**來源檔與完整性雜湊**")
     st.caption("取自資料目錄 manifest.jsonl 的紀錄值，本頁未重新核對原始檔；兩彩種共用，不逐期對應。")
     if not health.files:
-        st.caption("本機資料未記錄年度來源檔，無法列出來源檔網址與 SHA-256。")
+        st.caption(f"{local_data.label()}未記錄年度來源檔，無法列出來源檔網址與 SHA-256。")
     records = [("下載連結清單", health.index_file)] if health.index_file else []
     records += [("年度開獎檔", f) for f in health.files]
     if records:  # st.code: shown literally, never as Markdown
@@ -123,8 +123,9 @@ def _attribution(health: local_data.Health) -> None:
 
 
 def render() -> None:
-    """Call only when a data directory is configured."""
-    st.caption("只讀取本機私人資料檔並即時檢查，不寫入、不下載、不上傳。")
+    """Call only when local_data.configured()."""
+    st.caption("只讀取加密資料包並即時檢查，解密內容只在記憶體中，不落地。" if local_data.remote()
+               else "只讀取本機私人資料檔並即時檢查，不寫入、不下載、不上傳。")
     game = st.radio("彩種", list(GAMES), format_func=GAME_NAMES.__getitem__,
                     horizontal=True, key=init("w_health_game", "L"))
     health = local_data.current_health(game)

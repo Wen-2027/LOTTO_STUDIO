@@ -1,7 +1,7 @@
 """Owner check for REMOTE private data only (T-75); the rest of the app stays open.
 
 Default deny: anything missing, unexpected or failing means "not the owner".
-Not wired into the app: there is no remote data source yet.
+Guards the encrypted bundle that local_data loads (T-81).
 
 Settings, kept in the deployment's secrets and never in the repository:
   [auth]   the settings st.login() needs (OpenID Connect)
