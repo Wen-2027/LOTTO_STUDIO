@@ -1,0 +1,199 @@
+"""NAS scheduler: run ``data_cli.py update`` then ``snapshot`` once a day.
+
+Standard library only. It wakes daily at ``LOTTO_DRAW_TIME`` + ``LOTTO_DELAY_HOURS``
+(Asia/Taipei; default 20:30 + 4 h, the Owner's fixed schedule, D-049 -- not an
+official verification) and requests nothing unless a draw is due or missing:
+normally Tue, Wed, Fri and Sat, plus added draws and catch-up.
+
+If a draw that just became due is still missing, the run is repeated at most
+``LOTTO_RETRY_MAX`` times, ``LOTTO_RETRY_MINUTES`` apart. A retry starts only if
+the delay plus three command timeouts still ends before the next scheduled run.
+Not retried: a refusal (403, robots.txt, rate limit) and a server asking to wait
+longer than the retry delay. A snapshot is taken even if some files failed to
+import; the exit code then stays non-zero.
+
+  nas_run.py                 wait for each scheduled time (container default)
+  nas_run.py --once          run now and exit, without retries
+  nas_run.py --print-digest  digest of this code tree, to pin the audited version
+  nas_run.py --data-requirements
+                             hash-pinned lines of requirements.txt the NAS needs
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Mapping
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
+CODE_DIRS = ("src", "scripts", "deploy")
+# The data layer only; the app (Streamlit and friends) is not installed on the NAS.
+DATA_PACKAGES = ("numpy", "pandas", "python-dateutil", "tzdata")
+NOTHING_DUE, REFUSED, RETRY_USEFUL, PARTIAL = 0, 2, 3, 4  # exit codes of data_cli.py
+DRAW_TIME = "20:30"  # same as data/routine.py; a test keeps them equal
+MAX_RETRIES, MIN_RETRY_MINUTES = 6, 30.0  # hard limits on what settings may ask for
+
+
+def next_run(now: datetime, draw_time: str, delay_hours: float) -> datetime:
+    """The first scheduled moment after ``now`` (which must be timezone-aware)."""
+    match = re.fullmatch(r"([01][0-9]|2[0-3]):([0-5][0-9])", draw_time)
+    if not match or not 0 <= delay_hours < 24:
+        raise ValueError("need LOTTO_DRAW_TIME=HH:MM and 0 <= LOTTO_DELAY_HOURS < 24")
+    offset = timedelta(hours=int(match[1]) + delay_hours, minutes=int(match[2]))
+    local = now.astimezone(TAIPEI)
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    run = midnight + offset % timedelta(days=1)
+    return run if run > local else run + timedelta(days=1)
+
+
+def code_digest(root: Path) -> str:
+    """SHA-256 over every .py file under the code directories."""
+    digest = hashlib.sha256()
+    for path in sorted(p for d in CODE_DIRS for p in (root / d).rglob("*.py")):
+        rel = path.relative_to(root).as_posix()
+        digest.update(f"{rel}\0{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode())
+    return digest.hexdigest()
+
+
+def data_requirements(text: str) -> str:
+    """Cut the data packages, with their hashes, out of the root requirements.txt.
+
+    One source of truth; ``pip --require-hashes`` then fails on anything unlisted.
+    """
+    blocks: dict[str, list[str]] = {}
+    current: list[str] = []
+    for line in text.splitlines():
+        if line[:1] not in ("", " ", "\t", "#"):
+            current = blocks.setdefault(line.split("==")[0].strip(), [])
+            current.append(line)
+        elif line[:1] in (" ", "\t") and current:
+            current.append(line)
+        else:
+            current = []
+    bad = [n for n in DATA_PACKAGES if "--hash=" not in "".join(blocks.get(n, []))]
+    if bad:
+        raise ValueError(f"requirements.txt has no hash-pinned entry for {bad}")
+    return "".join(f"{line}\n" for name in DATA_PACKAGES for line in blocks[name])
+
+
+def check_code(env: Mapping[str, str], root: Path) -> str:
+    """Guard against running another version than the audited one.
+
+    This catches a wrong or edited checkout; it is not a defence against someone
+    who can also edit this file or the settings.
+    """
+    sha = env.get("LOTTO_CODE_SHA", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("LOTTO_CODE_SHA must be the full audited commit SHA")
+    if code_digest(root) != env.get("LOTTO_CODE_DIGEST", ""):
+        raise ValueError("code does not match LOTTO_CODE_DIGEST; refusing to run")
+    return sha
+
+
+def _cli(env: Mapping[str, str], root: Path) -> list[str]:
+    return [sys.executable, "-I", "-B", str(root / "scripts" / "data_cli.py"),
+            "--data-dir", env.get("LOTTO_DATA_DIR", "/data")]
+
+
+def _run_timeout(env: Mapping[str, str]) -> float:
+    return float(env.get("LOTTO_RUN_TIMEOUT", "1800"))
+
+
+def run_once(
+    env: Mapping[str, str], root: Path = ROOT, run: Callable = subprocess.run,
+    retry_minutes: float | None = None,
+) -> int:
+    sha = check_code(env, root)
+    base = _cli(env, root)
+    plan = env.get("LOTTO_IMPORT_PLAN")
+    update = [*base, "update", *(["--import-plan", plan] if plan else [])]
+    # The timeout ends a hung run; the kernel then releases its lock.
+    if retry_minutes is not None:
+        update += ["--retry-minutes", f"{retry_minutes:g}"]
+    timeout = _run_timeout(env)
+    code = run(update, timeout=timeout).returncode
+    if code in (0, PARTIAL):
+        snapshot = run([*base, "snapshot", "--code-ref", sha], timeout=timeout).returncode
+        code = snapshot or code
+    return code
+
+
+def retry_settings(env: Mapping[str, str]) -> tuple[int, float]:
+    retries = int(env.get("LOTTO_RETRY_MAX", "3"))
+    minutes = float(env.get("LOTTO_RETRY_MINUTES", "60"))
+    if not 0 <= retries <= MAX_RETRIES or not minutes >= MIN_RETRY_MINUTES:
+        raise ValueError(f"need 0 <= LOTTO_RETRY_MAX <= {MAX_RETRIES} and "
+                         f"LOTTO_RETRY_MINUTES >= {MIN_RETRY_MINUTES:g}")
+    return retries, minutes
+
+
+def run_scheduled(
+    env: Mapping[str, str], root: Path = ROOT, run: Callable = subprocess.run,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], datetime] = lambda: datetime.now(TAIPEI),
+) -> int:
+    """One scheduled run plus its bounded retries. Returns the last exit code."""
+    check_code(env, root)  # first: a skipped day must not hide a wrong checkout
+    retries, minutes = retry_settings(env)
+    draw_time = env.get("LOTTO_DRAW_TIME", DRAW_TIME)
+    delay = float(env.get("LOTTO_DELAY_HOURS", "4"))
+    deadline = next_run(clock(), draw_time, delay)
+    due = [*_cli(env, root), "due", "--draw-time", draw_time, "--delay-hours", str(delay)]
+    # Skip only on a clear "nothing due": if the check itself fails, update anyway.
+    if run(due, timeout=_run_timeout(env)).returncode == NOTHING_DUE:
+        print("no draw is due or missing; nothing to fetch", flush=True)
+        return 0
+    for attempt in range(retries + 1):
+        try:
+            code = run_once(env, root, run, retry_minutes=minutes)
+        except subprocess.SubprocessError as exc:  # timed out; the lock is released
+            print(f"attempt failed: {exc}", file=sys.stderr, flush=True)
+            code = 1
+        if code == REFUSED or attempt == retries:
+            break
+        if run(due, timeout=_run_timeout(env)).returncode != RETRY_USEFUL:
+            break
+        # Update, snapshot and the due check each have their own timeout.
+        if clock() + timedelta(minutes=minutes, seconds=3 * _run_timeout(env)) >= deadline:
+            break
+        print(f"a due draw is missing; retry {attempt + 1}/{retries} in {minutes:g} min",
+              flush=True)
+        sleep(minutes * 60)
+    return code
+
+
+def main(argv: list[str]) -> int:
+    if argv == ["--print-digest"]:
+        print(code_digest(ROOT))
+        return 0
+    if argv == ["--data-requirements"]:
+        print(data_requirements((ROOT / "requirements.txt").read_text("utf-8")), end="")
+        return 0
+    if argv == ["--once"]:
+        return run_once(os.environ)
+    if argv:
+        print(__doc__, file=sys.stderr)
+        return 2
+    draw_time = os.environ.get("LOTTO_DRAW_TIME", DRAW_TIME)
+    delay = float(os.environ.get("LOTTO_DELAY_HOURS", "4"))
+    check_code(os.environ, ROOT)
+    retry_settings(os.environ)
+    while True:
+        target = next_run(datetime.now(TAIPEI), draw_time, delay)
+        print(f"next run {target.isoformat()}", flush=True)
+        while (left := (target - datetime.now(TAIPEI)).total_seconds()) > 0:
+            time.sleep(min(left, 600))  # short naps survive clock changes
+        try:
+            print(f"run finished, exit code {run_scheduled(os.environ)}", flush=True)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            print(f"run failed: {exc}", file=sys.stderr, flush=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
