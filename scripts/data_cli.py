@@ -2,7 +2,10 @@
 
   update [--years 96-115] [--import-plan JSON]
                              one run: index, yearly ZIPs (latest and gappy years
-                             again), then import if a plan is given
+                             again), then import (official layout unless a plan
+                             is given)
+  due --draw-time HH:MM [--delay-hours 4]
+                             overdue draw dates; exit 3 if a retry is useful
   accept --zips DIR --decision ISSUE_COMMENT_URL [--backtest-periods N] [--report FILE]
                              register, import and analyse yearly ZIPs; writes an
                              aggregates-only report (D-044)
@@ -38,6 +41,7 @@ import json
 import os
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -150,20 +154,35 @@ def import_draws(args: argparse.Namespace) -> int:
 
 def update(args: argparse.Namespace) -> int:
     from lotto_studio.data.download import MIN_INTERVAL
-    from lotto_studio.data.update import load_plan, log_run, parse_years, run_update
+    from lotto_studio.data.update import (
+        load_plan, log_run, official_plan, parse_years, run_update)
 
     try:  # a bad plan or year range is logged too, before anything goes online
-        plan = load_plan(args.import_plan.read_bytes()) if args.import_plan else None
+        plan = load_plan(args.import_plan.read_bytes()) if args.import_plan else official_plan()
         wanted = parse_years(args.years) if args.years else None
         # One attempt per request: on a server error the run is logged and ends.
         fetcher = Fetcher(attempts=1, min_interval=MIN_INTERVAL)
         summary = run_update(fetcher, args.data_dir, wanted, plan)
     except (AccessDenied, FetchError, OSError, ValueError) as exc:
-        log_run(args.data_dir, "denied" if isinstance(exc, AccessDenied) else "failed", str(exc))
+        # A server asking us to slow down is not retried before the next schedule either.
+        limited = isinstance(exc, FetchError) and exc.status == 429
+        status = "denied" if isinstance(exc, AccessDenied) else (
+            "rate_limited" if limited else "failed")
+        log_run(args.data_dir, status, str(exc))
+        if limited:
+            raise AccessDenied(f"rate limited, not retrying: {exc}") from exc
         raise
     log_run(args.data_dir, "ok", summary)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
+
+
+def due_cmd(args: argparse.Namespace) -> int:
+    from lotto_studio.data.due import TAIPEI, report
+
+    result = report(args.data_dir, datetime.now(TAIPEI), args.draw_time, args.delay_hours)
+    print(json.dumps(result, ensure_ascii=False))
+    return 3 if any(game["retry_useful"] for game in result.values()) else 0
 
 
 def accept(args: argparse.Namespace) -> int:
@@ -250,6 +269,9 @@ def main(argv: list[str] | None = None) -> int:
     upd = sub.add_parser("update")
     upd.add_argument("--years", help="ROC year or range; default: every year in the index")
     upd.add_argument("--import-plan", type=Path)
+    due = sub.add_parser("due")
+    due.add_argument("--draw-time", required=True)
+    due.add_argument("--delay-hours", type=float, default=4.0)
     acc = sub.add_parser("accept")
     acc.add_argument("--zips", type=Path, required=True)
     acc.add_argument("--decision", required=True,
@@ -283,7 +305,8 @@ def main(argv: list[str] | None = None) -> int:
         args.data_dir = check_data_dir(args.data_dir)  # before any network or write
         commands = {"index": index, "years": years, "register": register,
                     "import": import_draws, "update": update, "snapshot": snapshot_cmd,
-                    "verify": verify_cmd, "restore": restore_cmd, "accept": accept}
+                    "verify": verify_cmd, "restore": restore_cmd, "accept": accept,
+                    "due": due_cmd}
         if args.command not in WRITERS:
             return commands[args.command](args)
         return _locked(args, commands[args.command])
