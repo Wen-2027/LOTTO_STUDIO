@@ -1,0 +1,131 @@
+"""NAS scheduler: run ``data_cli.py update`` then ``snapshot`` once a day.
+
+Standard library only. The run time is ``LOTTO_DRAW_TIME`` + ``LOTTO_DELAY_HOURS``
+in Asia/Taipei. The draw time is a setting, NOT a verified official fact.
+A failed run is not retried; the next scheduled run picks up what is missing.
+
+  nas_run.py                 wait for each scheduled time (container default)
+  nas_run.py --once          run now and exit
+  nas_run.py --print-digest  digest of this code tree, to pin the audited version
+  nas_run.py --data-requirements
+                             hash-pinned lines of requirements.txt the NAS needs
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Mapping
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
+CODE_DIRS = ("src", "scripts", "deploy")
+# The data layer only; the app (Streamlit and friends) is not installed on the NAS.
+DATA_PACKAGES = ("numpy", "pandas", "python-dateutil", "tzdata")
+
+
+def next_run(now: datetime, draw_time: str, delay_hours: float) -> datetime:
+    """The first scheduled moment after ``now`` (which must be timezone-aware)."""
+    match = re.fullmatch(r"([01][0-9]|2[0-3]):([0-5][0-9])", draw_time)
+    if not match or not 0 <= delay_hours < 24:
+        raise ValueError("need LOTTO_DRAW_TIME=HH:MM and 0 <= LOTTO_DELAY_HOURS < 24")
+    offset = timedelta(hours=int(match[1]) + delay_hours, minutes=int(match[2]))
+    local = now.astimezone(TAIPEI)
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    run = midnight + offset % timedelta(days=1)
+    return run if run > local else run + timedelta(days=1)
+
+
+def code_digest(root: Path) -> str:
+    """SHA-256 over every .py file under the code directories."""
+    digest = hashlib.sha256()
+    for path in sorted(p for d in CODE_DIRS for p in (root / d).rglob("*.py")):
+        rel = path.relative_to(root).as_posix()
+        digest.update(f"{rel}\0{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode())
+    return digest.hexdigest()
+
+
+def data_requirements(text: str) -> str:
+    """Cut the data packages, with their hashes, out of the root requirements.txt.
+
+    One source of truth; ``pip --require-hashes`` then fails on anything unlisted.
+    """
+    blocks: dict[str, list[str]] = {}
+    current: list[str] = []
+    for line in text.splitlines():
+        if line[:1] not in ("", " ", "\t", "#"):
+            current = blocks.setdefault(line.split("==")[0].strip(), [])
+            current.append(line)
+        elif line[:1] in (" ", "\t") and current:
+            current.append(line)
+        else:
+            current = []
+    bad = [n for n in DATA_PACKAGES if "--hash=" not in "".join(blocks.get(n, []))]
+    if bad:
+        raise ValueError(f"requirements.txt has no hash-pinned entry for {bad}")
+    return "".join(f"{line}\n" for name in DATA_PACKAGES for line in blocks[name])
+
+
+def check_code(env: Mapping[str, str], root: Path) -> str:
+    """Guard against running another version than the audited one.
+
+    This catches a wrong or edited checkout; it is not a defence against someone
+    who can also edit this file or the settings.
+    """
+    sha = env.get("LOTTO_CODE_SHA", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("LOTTO_CODE_SHA must be the full audited commit SHA")
+    if code_digest(root) != env.get("LOTTO_CODE_DIGEST", ""):
+        raise ValueError("code does not match LOTTO_CODE_DIGEST; refusing to run")
+    return sha
+
+
+def run_once(
+    env: Mapping[str, str], root: Path = ROOT, run: Callable = subprocess.run
+) -> int:
+    sha = check_code(env, root)
+    base = [sys.executable, "-I", "-B", str(root / "scripts" / "data_cli.py"),
+            "--data-dir", env.get("LOTTO_DATA_DIR", "/data")]
+    plan = env.get("LOTTO_IMPORT_PLAN")
+    update = [*base, "update", *(["--import-plan", plan] if plan else [])]
+    # The timeout ends a hung run; the kernel then releases its lock.
+    timeout = float(env.get("LOTTO_RUN_TIMEOUT", "1800"))
+    code = run(update, timeout=timeout).returncode
+    if code == 0:
+        code = run([*base, "snapshot", "--code-ref", sha], timeout=timeout).returncode
+    return code
+
+
+def main(argv: list[str]) -> int:
+    if argv == ["--print-digest"]:
+        print(code_digest(ROOT))
+        return 0
+    if argv == ["--data-requirements"]:
+        print(data_requirements((ROOT / "requirements.txt").read_text("utf-8")), end="")
+        return 0
+    if argv == ["--once"]:
+        return run_once(os.environ)
+    if argv:
+        print(__doc__, file=sys.stderr)
+        return 2
+    draw_time = os.environ.get("LOTTO_DRAW_TIME", "")
+    delay = float(os.environ.get("LOTTO_DELAY_HOURS", "4"))
+    check_code(os.environ, ROOT)
+    while True:
+        target = next_run(datetime.now(TAIPEI), draw_time, delay)
+        print(f"next run {target.isoformat()}", flush=True)
+        while (left := (target - datetime.now(TAIPEI)).total_seconds()) > 0:
+            time.sleep(min(left, 600))  # short naps survive clock changes
+        try:
+            print(f"run finished, exit code {run_once(os.environ)}", flush=True)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            print(f"run failed: {exc}", file=sys.stderr, flush=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
