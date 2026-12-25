@@ -107,6 +107,8 @@ def _distribution(title: str, label: str, names: Sequence[object], values: Seque
 def _shape(stats: MainStats, n: int) -> None:
     starts = [z for z in ZONE_STARTS if z <= n]
     ends = [*(z - 1 for z in starts[1:]), n]
+    low, high = min(stats.sums), max(stats.sums)
+    edges = range(low // SUM_STEP * SUM_STEP, high + 1, SUM_STEP)
     figures = (
         ("奇偶：一期裡的奇數個數", "奇數個數", range(PICK + 1), stats.odd_counts, "期數"),
         ("連號：一期裡最長的連續號碼個數", "最長連號", range(1, PICK + 1), stats.longest_runs, "期數"),
@@ -114,19 +116,14 @@ def _shape(stats: MainStats, n: int) -> None:
          [f"{a:02d}～{b:02d}" for a, b in zip(starts, ends)], stats.zone_numbers, "號碼數"),
         ("區段：一期分散到幾段", "段數", range(1, len(ZONE_STARTS) + 1), stats.zones_used, "期數"),
         ("區段：一期裡單一區段最多幾個", "個數", range(1, PICK + 1), stats.zone_peaks, "期數"),
+        (f"和值：每 {SUM_STEP} 為一組", f"各組起點（例：100＝100～{99 + SUM_STEP}）", list(edges),
+         [sum(c for s, c in stats.sums.items() if e <= s < e + SUM_STEP) for e in edges], "期數"),
     )
     with st.grid(2, min_column_width=300, gap="small") as grid:
         for figure in figures:
             with grid.cell():
                 _distribution(*figure)
-        with grid.cell():
-            low, high = min(stats.sums), max(stats.sums)
-            edges = range(low // SUM_STEP * SUM_STEP, high + 1, SUM_STEP)
-            _distribution(f"和值：每 {SUM_STEP} 為一組", f"各組起點（例：100＝100～{99 + SUM_STEP}）",
-                          [str(e) for e in edges],
-                          [sum(c for s, c in stats.sums.items() if e <= s < e + SUM_STEP)
-                           for e in edges])
-            st.caption(f"平均和值 {stats.sum_mean:.1f}，最小 {low}，最大 {high}。")
+    st.caption(f"平均和值 {stats.sum_mean:.1f}，最小 {low}，最大 {high}。")
     with st.expander("分布數值表", key="shape_table"), \
             st.grid(3, min_column_width=230, gap="small") as grid:
         for title, label, names, values, column in figures:

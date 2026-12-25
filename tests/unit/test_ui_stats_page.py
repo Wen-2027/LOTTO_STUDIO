@@ -89,6 +89,8 @@ class StatisticsPageTest(PageBase):
         expected = main_statistics(local_data.load(str(self.root), "L").draws, "L")
         self.assertEqual(list(frequency["次數"]), list(expected.frequency.values()))
         self.assertEqual(frequency["次數"].sum(), 600 * 6)
+        sums = next(t.value for t in app.table if t.value.columns[0].startswith("各組起點"))
+        self.assertEqual(sums["期數"].sum(), 600)  # grouping loses no period
         # both extra panels are fed from the same segment
         panels = [t.value for t in app.table if "冷熱" in t.value.columns]
         self.assertEqual([len(t) for t in panels], [49])  # the second game has no file

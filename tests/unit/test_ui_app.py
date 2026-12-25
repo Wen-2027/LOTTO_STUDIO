@@ -290,6 +290,16 @@ class AppTestCase(unittest.TestCase):
                     for box in boxes:
                         self.assertEqual((box.min, box.max), (low, high), prefix + name)
 
+    def test_untouched_settings_are_the_engine_defaults(self) -> None:
+        with mock.patch("lotto_studio.ui.selection.generate",
+                        side_effect=lambda request: engine_generate({})) as engine:
+            for code, game in GAMES.items():
+                app = generate(start(code))
+                self.assert_clean(app)
+                sent = engine.call_args.args[0]
+                self.assertEqual(sent["conditions"], {
+                    cid: c.to_dict() for cid, c in default_conditions(game).items()})
+
     def test_settings_are_restored_but_not_the_typed_draw_and_seed(self) -> None:
         app = start("P")
         app.number_input(key="w_m").set_value(2).run()
