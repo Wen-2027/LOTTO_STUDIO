@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -36,6 +37,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
 CODE_DIRS = ("src", "scripts", "deploy")
+CODE_FILES = ("requirements.txt", "deploy/nas/compose.yml")  # they decide what runs, too
 # The data layer only; the app (Streamlit and friends) is not installed on the NAS.
 # cryptography (and what it needs) is for publishing the encrypted bundle.
 DATA_PACKAGES = ("numpy", "pandas", "python-dateutil", "tzdata",
@@ -58,9 +60,10 @@ def next_run(now: datetime, draw_time: str, delay_hours: float) -> datetime:
 
 
 def code_digest(root: Path) -> str:
-    """SHA-256 over every .py file under the code directories."""
+    """SHA-256 over every .py file under the code directories, then CODE_FILES."""
     digest = hashlib.sha256()
-    for path in sorted(p for d in CODE_DIRS for p in (root / d).rglob("*.py")):
+    for path in [*sorted(p for d in CODE_DIRS for p in (root / d).rglob("*.py")),
+                 *(root / name for name in CODE_FILES)]:
         rel = path.relative_to(root).as_posix()
         digest.update(f"{rel}\0{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode())
     return digest.hexdigest()
@@ -202,6 +205,8 @@ def main(argv: list[str]) -> int:
     delay = float(os.environ.get("LOTTO_DELAY_HOURS", "4"))
     check_code(os.environ, ROOT)
     retry_settings(os.environ)
+    # As process 1 of the container it would otherwise ignore a stop and be killed later.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     while True:
         target = next_run(datetime.now(TAIPEI), draw_time, delay)
         print(f"next run {target.isoformat()}", flush=True)
