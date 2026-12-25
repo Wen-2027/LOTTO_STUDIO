@@ -8,7 +8,7 @@ import streamlit as st
 from ..domain.games import GAMES
 from ..domain.models import Draw
 from ..stats import DEFAULT_EXTRA_PARAMS, ExtraStats, extra_statistics
-from . import local_data
+from . import charts, local_data
 from .attribution import attribution_line
 from .messages import translate
 from .texts import NO_DATA, NOT_ENABLED
@@ -27,12 +27,15 @@ def _show(stats: ExtraStats) -> None:
     st.caption(f"樣本 {stats.sample_periods} 期（缺值 {stats.missing_periods} 期不計入分母）；"
                f"期間 {stats.first_period}～{stats.last_period}，資料截止 {stats.last_date}。")
     hot, cold = set(stats.hot or ()), set(stats.cold or ())
+    st.markdown("**出現次數熱力圖**")
+    charts.heat(stats.frequency, "出現次數", "次", "0", "出現次數熱力圖")
     st.table([{
         "號碼": f"{x:02d}",
         "次數": count,
         "遺漏": "未出現" if stats.gaps[x] is None else str(stats.gaps[x]),
         "冷熱": "熱" if x in hot else "冷" if x in cold else "",
-    } for x, count in stats.frequency.items()], hide_index=True, height=360)
+    } for x, count in stats.frequency.items()], hide_index=True,
+             height=360 if len(stats.frequency) > 10 else "content")
     params = stats.params
     assert params is not None
     overdue = "、".join(f"{x:02d}" for x in stats.overdue) or "無"
@@ -60,9 +63,10 @@ def _panel(game: str) -> None:
               ("cold_n", "冷號取後幾名", default.cold_n, 1, pool - 1),
               ("theta", "幾期以上未開出算遺漏", default.theta, 1, 200),
               ("r", "鄰號距離", default.r, 1, 5))
-    params = {name: int(st.number_input(label, low, high, step=1, key=init(prefix + name, value),
-                                        disabled=off))
-              for name, label, value, low, high in fields}
+    with st.grid(2, min_column_width=130, gap="xsmall", vertical_alignment="bottom"):
+        params = {name: int(st.number_input(label, low, high, step=1,
+                                            key=init(prefix + name, value), disabled=off))
+                  for name, label, value, low, high in fields}
     if off:
         return
     stats = extra_statistics(draws, game, {"W": window, **params})
@@ -79,6 +83,7 @@ def _panel(game: str) -> None:
 def render() -> None:
     st.subheader("特別號／第二區獨立統計")
     st.caption("各自計算、參數獨立，不混入第一區號碼；只是歷史描述，不影響選號。")
-    for game, title in PANELS.items():
-        with st.expander(title, key=f"extra_box_{game}"):
+    for column, (game, title) in zip(st.columns(2, gap="medium"), PANELS.items()):
+        with column, st.container(border=True):
+            st.markdown(f"**{title}**")
             _panel(game)

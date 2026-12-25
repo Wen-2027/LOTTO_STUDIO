@@ -6,6 +6,16 @@ gatherUsageStats = false
 [server]
 maxUploadSize = 1
 
-# 說明小字是文字色的 60%：預設色在白底只有 3.9:1，改黑色為 5.7:1。只設淺色，深色不變。
-[theme.light]
-textColor = "#000000"
+# 深色、高對比、緊湊（D-079）。說明小字是文字色的 60%，對比由 test_ui_config 計算。
+# backgroundColor 與 ui/charts.py 的 SURFACE 相同，圖表配色以它驗證。
+[theme]
+base = "dark"
+primaryColor = "#338ced"
+backgroundColor = "#0d1117"
+secondaryBackgroundColor = "#1c2430"
+textColor = "#f2f5fa"
+borderColor = "#3a475c"
+showWidgetBorder = true
+baseFontSize = 15
+headingFontSizes = ["1.7rem", "1.4rem", "1.15rem"]
+metricValueFontSize = "1.3rem"

@@ -6,10 +6,16 @@ from typing import Any, Mapping, Sequence
 import streamlit as st
 
 from ..domain.models import RelaxationEntry, Response, Suspension
+from . import analysis, charts
 from .messages import (STATUS_NAMES, relax_reason, shortfall, suggestions, time_limited,
                        translate)
+from ..domain.games import GAMES
 from .texts import (BUSY_NOTE, GAME_NAMES, MODE_NAMES, USER_INPUT, condition_label,
                     format_condition)
+
+
+NOT_AVAILABLE = "未取得"
+SHOWN_PAIRS = 10
 
 
 def _changed(entry: RelaxationEntry) -> tuple[str, str]:
@@ -37,7 +43,7 @@ def _relaxation_log(response: Response) -> None:
         rows.append({"條件": condition_label(entry.condition), "原值": before, "新值": after,
                      "處置": action})
     st.markdown("\n".join(f"- 原因 {n}：{why}" for why, n in reasons.items()))
-    st.table(rows)
+    st.table(rows, hide_index=True)
 
 
 def _shortfall(response: Response) -> None:
@@ -54,26 +60,122 @@ def suspended_table(suspended: Sequence[Suspension]) -> None:
         return
     st.markdown("**暫停的條件（資料不足，不是放寬）**")
     st.table([{"條件": condition_label(s.condition), "缺少的資料": translate(s.reason)}
-              for s in suspended])
+              for s in suspended], hide_index=True)
 
 
-def _tickets(response: Response) -> None:
+def _comparison(request: Mapping[str, Any], response: Response) -> None:
+    """Net effect of the relaxation: requested against applied, one row per condition."""
+    if not response.relaxation_log:
+        return
+    first: dict[str, RelaxationEntry] = {}
+    steps: dict[str, int] = {}
+    for entry in response.relaxation_log:
+        first.setdefault(entry.condition, entry)
+        steps[entry.condition] = steps.get(entry.condition, 0) + 1
+    st.markdown("**放寬前後對照**")
+    st.table([{"策略": condition_label(cid),
+               "放寬前": format_condition(cid, entry.before),
+               "放寬後": format_condition(cid, response.applied_conditions[cid].to_dict()),
+               "步數": str(steps[cid])} for cid, entry in first.items()], hide_index=True)
+
+
+def _tickets(response: Response, found: analysis.Analysis) -> None:
+    checked = [c.passed for c in found.checks if c.passed is not None]
     for index, ticket in enumerate(response.tickets, 1):
         numbers = " ".join(f"`{x:02d}`" for x in ticket.main)
         second = "" if ticket.second is None else f"　第二區 `{ticket.second:02d}`"
-        st.markdown(f"**第 {index} 注**　{numbers}{second}")
+        met = sum(passed[index - 1] for passed in checked)
+        mark = ":green[✓" if met == len(checked) else ":red[✗"
+        st.markdown(f"**第 {index} 注**　{numbers}{second}　{mark} 符合 {met}／{len(checked)}]")
 
 
-def _applied(request: Mapping[str, Any], response: Response) -> None:
-    st.markdown("**實際套用條件**")
+def _setting(check: analysis.Check) -> str:
+    final = format_condition(check.condition, check.final.to_dict())
+    if check.state == analysis.RELAXED:
+        before = format_condition(check.condition, check.requested.to_dict())
+        return f"{before} → 放寬為 {final}"
+    if check.state == analysis.RELAXED_OFF:
+        before = format_condition(check.condition, check.requested.to_dict())
+        return f"{before} → 停用"
+    if check.state == analysis.SUSPENDED:
+        return format_condition(check.condition, check.requested.to_dict())
+    return final
+
+
+def _numbered(values: Sequence[str]) -> str:
+    """①.. for each ticket, so that a value is never matched to the wrong one."""
+    starts = ((1, 0x2460), (21, 0x3251), (36, 0x32B1))  # circled 1-20, 21-35, 36-50
+    marks = [chr(code + i - first) for i in range(1, len(values) + 1)
+             for first, code in [max(s for s in starts if s[0] <= i)]]
+    return " ".join(f"{mark}\u2060{value}" for mark, value in zip(marks, values))
+
+
+def _verdict(check: analysis.Check) -> str:
+    if check.passed is not None:
+        met, total = sum(check.passed), len(check.passed)
+        return f"{'✓' if met == total else '✗'} {met}／{total}"
+    return {analysis.WEIGHT: "— 只加權", analysis.OFF: "— 停用",
+            analysis.RELAXED_OFF: "△ 放寬後停用",
+            analysis.SUSPENDED: "— 暫停（缺資料）"}[check.state]
+
+
+def _applied(request: Mapping[str, Any], response: Response, found: analysis.Analysis) -> None:
+    st.markdown("**條件驗證：設定值與實際值**")
     lines = [f"- H4 跨組零重疊：{'開' if request['h4_disjoint'] else '關'}"]
     if "h6_second_disjoint" in request:
         lines.append(f"- H6 第二區跨組不重複：{'開' if request['h6_second_disjoint'] else '關'}")
-    for cid, condition in response.applied_conditions.items():
-        if condition.enabled:
-            lock = "（鎖定）" if condition.locked else ""
-            lines.append(f"- {condition_label(cid)}{lock}：{format_condition(cid, condition.to_dict())}")
     st.markdown("\n".join(lines))
+    st.table([{"策略": condition_label(c.condition) + ("（鎖定）" if c.final.locked else ""),
+               "設定值": _setting(c),
+               "實際值（①＝第 1 注）": "未取得" if c.actual is None else _numbered(c.actual),
+               "符合": _verdict(c)} for c in found.checks], hide_index=True)
+    st.caption("「符合」採引擎自己的判定式；引擎回傳前另已獨立複核全部條件。")
+
+
+def _coverage(request: Mapping[str, Any], response: Response, found: analysis.Analysis) -> None:
+    cover, game = found.coverage, GAMES[request["game"]]
+    st.markdown("**號碼覆蓋與跨注重疊**")
+    overlap = cover.pairs[0][0] if cover.pairs else 0
+    with st.grid(4, min_column_width=130, gap="xsmall"):
+        st.metric("覆蓋號碼", f"{cover.covered}／{game.n}")
+        st.metric("覆蓋率", f"{cover.covered / game.n:.1%}")
+        st.metric("重複使用的號碼", f"{cover.repeated} 個")
+        st.metric("兩注最多重疊", f"{overlap} 個")
+        if game.second_n:
+            st.metric("第二區覆蓋", f"{len(cover.second)}／{game.second_n}")
+    single = max(cover.counts.values()) <= 1 and len(response.tickets) <= len(charts.SERIES)
+    top = max(cover.counts.values())
+    cells = {}
+    for x, owners in cover.owners.items():
+        who = "、".join(f"第 {i} 注" for i in owners) or "未選"
+        if not owners:
+            fill, ink, note = charts.EMPTY, charts.INK_SOFT, "·"
+        elif single:
+            fill, ink, note = charts.SERIES[owners[0] - 1], charts.INK_DARK, f"注{owners[0]}"
+        else:
+            (fill, ink), note = charts.ramp(len(owners), 1, top), f"{len(owners)}次"
+        cells[x] = {"fill": fill, "ink": ink, "note": note, "號碼": f"{x:02d}", "使用": who}
+    charts.board(cells, ("號碼", "使用"), "號碼覆蓋矩陣")
+    st.caption(("每種顏色是一注，格內「注 1」等文字標明是哪一注" if single
+                else "顏色越亮代表越多注用到，格內文字是使用次數")
+               + "；「·」是沒有選到的號碼。覆蓋多寡不影響單注中獎機率。")
+    if overlap:
+        most = [p for p in cover.pairs if p[0] == overlap]
+        st.caption(f"重疊最多的注組（{overlap} 個相同）："
+                   + "、".join(f"第 {i}＋{j} 注" for _, i, j in most[:SHOWN_PAIRS])
+                   + (f"等 {len(most)} 組" if len(most) > SHOWN_PAIRS else "") + "。")
+
+
+def _run_facts(response: Response, seconds: float | None) -> None:
+    diagnostics = response.diagnostics
+    with st.grid(4, min_column_width=130, gap="xsmall"):
+        st.metric("注數（實際／要求）", f"{len(response.tickets)}／{response.requested or '未取得'}")
+        st.metric("求解時間", NOT_AVAILABLE if seconds is None else f"{seconds:.2f} 秒",
+                  help="從送出到取得結果的時間，含等候其他請求。")
+        st.metric("搜尋節點", f"{diagnostics.nodes:,}", help="引擎回報的累計節點數。")
+        st.metric("可行組合數", NOT_AVAILABLE if diagnostics.feasible_count is None
+                  else f"{diagnostics.feasible_count:,}",
+                  help="同時通過全部套用條件的第一區組合數；已由證明得知無解時不計算。")
 
 
 def _pass_counts(response: Response) -> None:
@@ -87,30 +189,39 @@ def _pass_counts(response: Response) -> None:
             st.markdown(f"同時通過全部條件：{response.diagnostics.feasible_count:,} 組")
 
 
-def render(request: Mapping[str, Any], response: Response) -> None:
+def render(request: Mapping[str, Any], response: Response, seconds: float | None = None,
+           found: analysis.Analysis | None = None, *, outdated: bool = False) -> None:
     status = response.status.value
-    title = f"{GAME_NAMES[request['game']]}｜{MODE_NAMES[request['mode']]}模式｜{STATUS_NAMES[status]}（{status}）"
-    st.subheader("結果")
+    title = (f"{'依先前設定｜' if outdated else ''}{GAME_NAMES[request['game']]}｜"
+             f"{MODE_NAMES[request['mode']]}模式｜{STATUS_NAMES[status]}（{status}）")
     # shortfall, suspensions and the relaxation log always precede the numbers, never collapsed
+    produced = status in ("FEASIBLE", "PARTIAL")
+    (st.success if status == "FEASIBLE" else st.warning if produced else st.error)(title)
+    _run_facts(response, seconds)
     _shortfall(response)
     if time_limited(response):
         st.info(BUSY_NOTE)
     suspended_table(response.suspended)
+    _comparison(request, response)
     _relaxation_log(response)
-    if status in ("FEASIBLE", "PARTIAL"):
-        (st.success if status == "FEASIBLE" else st.warning)(title)
-        _tickets(response)
-        _applied(request, response)
+    if produced:
+        found = found or analysis.analyse(request, response)
+        assert found is not None  # these two states always hold tickets
+        st.markdown("**選號結果**")
+        _tickets(response, found)
         source = {"user": USER_INPUT, "history": "歷史資料"}.get(response.previous_source or "")
         st.caption(f"亂數種子：{response.seed}"
                    + (f"　上期號碼來源：{source}" if source else "")
                    + f"　版本：{response.rng_version}")
+        _coverage(request, response, found)
+        _applied(request, response, found)
     else:
-        st.error(title)
         reasons = [translate(m) for m in response.diagnostics.messages] or ["引擎未提供原因。"]
         st.markdown("**原因**\n" + "\n".join(f"- {r}" for r in reasons))
         tips = suggestions(response)
         if status == "INFEASIBLE" and request["mode"] == "strict":
             tips = tips + ["或改用「自動放寬」模式（只放寬未鎖定的軟性條件）。"]
         st.markdown("**可以調整**\n" + "\n".join(f"- {t}" for t in tips))
+        st.caption(f"亂數種子：{NOT_AVAILABLE if response.seed is None else response.seed}"
+                   f"　版本：{response.rng_version}")
     _pass_counts(response)

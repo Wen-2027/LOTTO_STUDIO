@@ -249,7 +249,7 @@ class RemoteOverviewTest(OverviewBase, RepositoryBase):
             self.assertIn("沿用", state["雲端：讀取狀態"])
             self.assertEqual(table["累計入庫期數"], ("60", "60"))
             self.assertEqual(len(app.success), 0)
-            stats = self.remote("統計")
+            stats = self.remote("歷史統計")
             self.assertTrue(any("同步失敗" in c.value for c in stats.caption))
 
 
