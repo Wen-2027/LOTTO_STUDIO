@@ -7,15 +7,14 @@ of judged periods is capped and a total time budget stops a slow run between per
 from __future__ import annotations
 
 import json
-import math
 import re
 import time
 from typing import Any, Sequence
 
 import streamlit as st
 
-from ..backtest import (MIN_RUNS, Backtest, EngineStrategy, cell_pmf, compare, random_strategy,
-                        report, simulate, walk_forward)
+from ..backtest import (MAX_RUNS, MIN_RUNS, Backtest, EngineStrategy, cell_pmf, compare,
+                        random_strategy, report, simulate, simulation_runs, walk_forward)
 from ..backtest.walk import Strategy
 from ..domain.conditions import CONDITION_IDS, default_conditions
 from ..domain.games import GAMES, PICK
@@ -34,7 +33,6 @@ SOURCE_NAMES = {"default": "預設條件", "selection": "選號頁上次產生�
 PERIOD_LIMITS = {"engine": (30, 10), "random": (500, 100)}
 TIME_BUDGET_S = 300  # checked between periods
 ALPHA = 0.05
-MAX_RUNS = 100_000  # ceiling of the simulation; beyond its resolution nothing is claimed
 UNDECIDABLE = "次數不足，無法判定"
 _NOT_SETTINGS = ("history", "previous_draw", "seed")  # the walk supplies these itself
 
@@ -111,22 +109,12 @@ def _walk(game: str, draws: Sequence[Draw], strategy: Strategy, warmup: int,
     return result
 
 
-def simulation_runs(tests: int, alpha: float = ALPHA) -> int:
-    """Runs giving a simulated p-value room under the level alpha / tests.
-
-    The smallest two-sided p-value of R runs is 2 / (R + 1). With R = 10 * tests / alpha
-    it is a fifth of the level, so up to four simulated values may be as extreme as the
-    observed one and the check can still be flagged.
-    """
-    return min(MAX_RUNS, max(MIN_RUNS, math.ceil(10 * tests / alpha)))
-
-
 def assess(result: Backtest, settings: dict[str, Any], configurations: int, *,
            seed: int, h4: bool, h6: bool) -> dict[str, Any]:
     """Baseline simulation, checks and report of one finished walk."""
     rows = (1 + any(p.extra_hits is not None for p in result.periods)
             + len(result.tier_counts()))  # as many as compare() tests
-    simulation = simulate(result, runs=simulation_runs(rows * configurations), seed=seed,
+    simulation = simulate(result, runs=simulation_runs(rows * configurations, ALPHA), seed=seed,
                           h4_disjoint=h4, h6_second_disjoint=h6)
     checks = compare(result, simulation, alpha=ALPHA, configurations=configurations)
     return report(result, simulation, checks, settings, alpha=ALPHA,

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import json
 import sys
@@ -16,8 +17,12 @@ ROOT = Path(__file__).resolve().parents[2]
 for extra in ("src", "scripts"):
     sys.path.insert(0, str(ROOT / extra))
 
+import acceptance_checks  # noqa: E402
 import data_cli  # noqa: E402
 import owner_acceptance  # noqa: E402
+from lotto_studio.backtest import EngineStrategy  # noqa: E402
+from lotto_studio.domain.models import Draw, Ticket  # noqa: E402
+from lotto_studio.stats import main_statistics  # noqa: E402
 
 DECISION = "https://github.com/Wen-2027/LOTTO_STUDIO/issues/999#issuecomment-1"  # abstract
 FORBIDDEN_KEYS = {"frequency", "gaps", "never_seen", "overdue", "hot", "cold", "cooccurrence",
@@ -80,9 +85,11 @@ class AcceptanceTest(unittest.TestCase):
     def test_end_to_end_is_repeatable_and_aggregate_only(self) -> None:
         make_zip(self.zips / "2099.zip", 大樂透=csv_text("L", 60), 威力彩=csv_text("P", 60))
         # The 50-period floor is lowered so the engine only has to run 3 periods here.
-        floor = mock.patch.object(owner_acceptance, "MIN_REPORT_PERIODS", 3)
-        floor.start()
-        self.addCleanup(floor.stop)
+        for target, name, value in ((owner_acceptance, "MIN_REPORT_PERIODS", 3),
+                                    (acceptance_checks, "RECENT_PERIODS", 2)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
         code, _, first = self.cli()
         self.assertEqual((code, first["failures"]), (0, []))
         for game in ("L", "P"):
@@ -94,6 +101,8 @@ class AcceptanceTest(unittest.TestCase):
             self.assertIn("p_value", block["statistics"]["uniformity"])
             self.assertIn("p_value", block["statistics"]["extra_uniformity"])
             self.assertEqual(block["backtest"]["judged_periods"], 3, block["backtest"])
+            self.assert_new_measurements(block, ticket_ceiling=8 if game == "L" else 6)
+        self.assertEqual((first["report_version"], len(first["tool"]["code_digest"])), (2, 64))
         self.assertEqual(len(first["files"][0]["sha256"]), 64)
         manifest = (self.data / "manifest.jsonl").read_text("utf-8")
         code, _, again = self.cli()
@@ -109,11 +118,91 @@ class AcceptanceTest(unittest.TestCase):
                 self.assertNotIn(tuple(node), drawn)
         self.assertNotIn(self.tmp.name, json.dumps(first))
 
+    def assert_new_measurements(self, block: dict, ticket_ceiling: int) -> None:
+        """D-048: what T-38, T-47, T-48 and T-53 are accepted on."""
+        health = block["health"]
+        self.assertEqual((health["missing_period_ids"], health["rows_by_year"]), ([], {"999": 60}))
+        evidence = block["calendar_evidence"]["999"]
+        self.assertEqual((sum(evidence["weekdays"].values()), evidence["last_sequence"],
+                          evidence["calendar_year_end"]), (60, 60, None))
+        statistics = block["statistics"]
+        self.assertEqual((len(statistics["cross_check"]), set(statistics["cross_check"].values())),
+                         (8, {True}))
+        for part in statistics["special"].values():
+            self.assertEqual(set(part["cross_check"].values()), {True}, part)
+        backtest = block["backtest"]
+        self.assertEqual((backtest["leakage_and_repeat"]["passed"],
+                          backtest["leakage_and_repeat"]["different"]), (True, 0))
+        self.assertIn("within", backtest["random_control"])
+        feasibility = block["feasibility"]
+        self.assertEqual(set(feasibility), {"note", "m=5", f"m={ticket_ceiling}"})
+        for m, past in ((5, 3), (ticket_ceiling, 2)):   # m=5 reuses the back-test's runs
+            part = feasibility[f"m={m}"]
+            self.assertIsInstance(part["latest"]["tickets"], int)
+            self.assertGreater(part["latest"]["feasible"], 0)
+            self.assertIn("steps", part["latest"])
+            self.assertIn("S13", part["latest"]["suspended"])   # 60 draws < W=500
+            self.assertEqual(part["past_periods"]["runs"], past)
+            self.assertIn("relaxation_steps", part["past_periods"])
+
+    def test_gaps_are_listed_by_period_identifier(self) -> None:
+        lines = csv_text("L", 10).splitlines(keepends=True)
+        make_zip(self.zips / "2099.zip", 大樂透="".join(lines[:4] + lines[5:]))
+        code, _, body = self.cli()
+        self.assertEqual(code, 0, body)
+        health = body["games"]["L"]["health"]
+        self.assertEqual((health["missing_periods"], health["missing_period_ids"]),
+                         (1, ["999000004"]))
+        self.assertIn("skipped", body["games"]["L"]["feasibility"])
+
+    def test_a_disagreeing_check_or_a_failing_step_is_a_failure(self) -> None:
+        make_zip(self.zips / "2099.zip", 大樂透=csv_text("L", 10))
+        with mock.patch.object(owner_acceptance, "MIN_REPORT_PERIODS", 3), \
+                mock.patch.object(owner_acceptance, "_feasibility",
+                                  side_effect=KeyError("SECRET123")), \
+                mock.patch.object(acceptance_checks, "cross_check_main",
+                                  return_value={"sums_match": False}):
+            code, printed, body = self.cli()
+        self.assertEqual(code, 1)
+        stages = {(f["stage"], f["reason"]) for f in body["failures"]}
+        self.assertIn(("check", "statistics.sums_match"), stages)
+        self.assertIn("feasibility", {f["stage"] for f in body["failures"]})
+        self.assertNotIn("SECRET123", printed + json.dumps(body))
+
+    def test_cross_check_notices_a_wrong_statistic(self) -> None:
+        history = [Draw(f"999{i + 1:06d}", f"2000-01-{i + 1:02d}", tuple(numbers("P", i)[0]),
+                        numbers("P", i)[1]) for i in range(20)]
+        got = main_statistics(history, "P")
+        self.assertEqual(set(acceptance_checks.cross_check_main(history, "P", got).values()), {True})
+        wrong = dataclasses.replace(got, odd_counts=[got.odd_counts[0] + 1, *got.odd_counts[1:]],
+                                    gaps={**got.gaps, 1: 999})
+        found = acceptance_checks.cross_check_main(history, "P", wrong)
+        self.assertEqual({k for k, ok in found.items() if not ok}, {"odd_even_match", "gaps_match"})
+
+    def test_leakage_check_notices_tickets_that_change(self) -> None:
+        history = tuple(Draw(f"999{i + 1:06d}", f"2000-01-{i + 1:02d}", tuple(numbers("L", i)[0]),
+                             None) for i in range(12))
+        calls: list[int] = []
+
+        def changing(strategy: object, past: tuple, period: str) -> list:
+            calls.append(1)
+            return [Ticket(tuple(range(len(calls) % 5 + 1, len(calls) % 5 + 7)), None)]
+
+        settings = {"game": "L", "m": 1, "seed": 1}
+        with mock.patch.object(EngineStrategy, "__call__", changing):
+            result = owner_acceptance.walk_forward("L", history, EngineStrategy(settings), warmup=8)
+            found = acceptance_checks.leakage_and_repeat(history, "L", result, settings)
+        self.assertEqual((found["passed"], found["different"] > 0), (False, True))
+
+    def test_ticket_ceilings_follow_spec_2(self) -> None:
+        self.assertEqual([acceptance_checks.ticket_ceiling(g) for g in ("L", "P")], [8, 6])
+
     def test_short_backtest_is_not_reported(self) -> None:
         make_zip(self.zips / "2099.zip", 大樂透=csv_text("L", 60))
-        with mock.patch.object(owner_acceptance, "EngineStrategy") as engine:
+        with mock.patch.object(owner_acceptance, "walk_forward") as walk, \
+                mock.patch.object(acceptance_checks, "RECENT_PERIODS", 1):
             code, _, body = self.cli()
-        engine.assert_not_called()
+        walk.assert_not_called()   # no hit is counted; feasibility only reads past draws
         self.assertEqual(code, 0, body)
         self.assertIn("skipped", body["games"]["L"]["backtest"])
         self.assertNotIn("hit_counts", json.dumps(body["games"]["L"]))
