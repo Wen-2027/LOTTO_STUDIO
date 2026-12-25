@@ -26,7 +26,7 @@ import data_cli  # noqa: E402
 import nas_run  # noqa: E402
 import owner_acceptance  # noqa: E402
 
-from lotto_studio.data import due, fetch, index, layout, update  # noqa: E402
+from lotto_studio.data import due, fetch, index, layout, routine, schedule, update  # noqa: E402
 from lotto_studio.data.schedule import DrawCalendar, ScheduleRule  # noqa: E402
 
 BASE = f"https://{fetch.CDN_HOST}/app/FilesForDownload/Download/LottoResult/"
@@ -248,6 +248,81 @@ class RetryAfterTest(unittest.TestCase):
         self.assertEqual((code, sleeps, len(site.calls)), (2, [], 2))  # index, robots
 
 
+class FixedScheduleTest(unittest.TestCase):
+    """D-049: the Owner's routine days, apart from official verification."""
+
+    def test_update_moments_are_those_of_the_ruling(self) -> None:
+        nothing = DrawCalendar("abstract")  # judges no day, so only the setting applies
+        week = [date(2000, 1, 10) + timedelta(n) for n in range(7)]  # Monday first
+        for game, updates in (("L", [2, 5]), ("P", [1, 4])):  # Wed Sat / Tue Fri
+            draws = [d for d in week if routine.expects_draw(game, nothing, d,
+                                                             routine.Exceptions())]
+            moments = [due.due_at(d, routine.DRAW_TIME, routine.DELAY_HOURS) for d in draws]
+            self.assertEqual([m.weekday() for m in moments], updates)
+            self.assertEqual({(m.hour, m.minute, m.utcoffset()) for m in moments},
+                             {(0, 30, timedelta(hours=8))})
+
+    def test_a_week_of_daily_wakes_fetches_on_four_days(self) -> None:
+        nothing = DrawCalendar("abstract")
+        fetched = set()
+        for n in range(7):
+            now = at("2000-01-17", "00:30") + timedelta(n)
+            for game in ("L", "P"):
+                expects = lambda d, g=game: routine.expects_draw(g, nothing, d,
+                                                                 routine.Exceptions())
+                stored = [d for d in (date(2000, 1, 1) + timedelta(i) for i in range(30))
+                          if expects(d) and d < now.date() - timedelta(1)]
+                if due.overdue(nothing, stored, now, "20:30", 4.0, expects=expects).overdue:
+                    fetched.add(now.weekday())
+        self.assertEqual(fetched, {1, 2, 4, 5})  # Tue Wed Fri Sat
+
+    def test_official_calendar_outranks_the_setting(self) -> None:
+        calendar = mondays(added=frozenset({date(2000, 1, 12)}),
+                           cancelled=frozenset({date(2000, 1, 17)}))
+        days = [date(2000, 1, n) for n in (10, 11, 12, 17)]  # Tue 11 is routine for L
+        self.assertEqual([routine.expects_draw("L", calendar, d, routine.Exceptions())
+                          for d in days], [True, False, True, False])
+
+    def test_the_setting_does_not_verify_any_date(self) -> None:
+        self.assertIsNone(schedule.CALENDARS["P"].is_draw_day(date(2025, 1, 6)))
+        self.assertEqual(nas_run.DRAW_TIME, routine.DRAW_TIME)
+
+    def test_hand_entered_postponement_and_bad_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            path = data / routine.EXCEPTIONS_FILE
+            path.write_text(json.dumps({"P": {"cancelled": ["2025-01-06"],
+                                              "added": ["2025-01-07"]}}), "utf-8")
+            out = due.report(data, at("2025-01-08", "00:30"), "20:30", 4.0)
+            self.assertEqual(out["P"]["overdue"][-2:], ["2025-01-02", "2025-01-07"])
+            self.assertTrue(out["P"]["retry_useful"])
+            for bad in ("[", "[1]", '{"X": {}}', '{"P": {"add": []}}', '{"P": 1}',
+                        '{"P": {"added": "2025-01-07"}}', '{"P": {"added": [1]}}',
+                        '{"P": {"added": ["2025-01-07"], "cancelled": ["2025-01-07"]}}'):
+                path.write_text(bad, "utf-8")
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    routine.load_exceptions(data)
+                self.assertEqual(quiet("--data-dir", tmp, "due")[0], 1)
+
+    def test_status_reports_failures_and_late_draws(self) -> None:
+        def status(data: Path, late: bool) -> tuple[int, list[str]]:
+            found = {"L": {"late": late}, "P": {"late": False}}
+            with mock.patch.object(due, "report", return_value=found):
+                code, out = quiet("--data-dir", str(data), "status")
+            return code, json.loads(out)["problems"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            self.assertEqual(status(data, False), (1, ["never_ran"]))
+            update.log_run(data, "ok", {})
+            self.assertEqual(status(data, False), (0, []))
+            self.assertEqual(status(data, True), (1, ["stale_L"]))
+            update.log_run(data, "denied", "HTTP 403")
+            self.assertEqual(status(data, False), (1, ["last_run_denied"]))
+            (data / "update_log.jsonl").write_text("{broken\n", "utf-8")
+            self.assertEqual(status(data, False), (1, ["last_run_unreadable"]))
+
+
 def mondays(**kwargs: object) -> DrawCalendar:
     """Abstract calendar, not a real schedule."""
     rule = ScheduleRule(date(2000, 1, 1), date(2000, 1, 31), frozenset({0}),
@@ -311,12 +386,16 @@ class OverdueTest(unittest.TestCase):
         self.assertFalse(out["P"]["retry_useful"])
         with tempfile.TemporaryDirectory() as tmp:
             out = due.report(Path(tmp), at("2025-01-08"), "20:30", 4.0)
-        self.assertEqual(out["P"]["status"], ["NO_DATA", "SCHEDULE_UNVERIFIED"])
-        self.assertEqual(out["P"]["overdue"], [])
+        # Not verified officially: expected by the Owner's Mon/Thu setting, and marked so.
+        self.assertEqual(out["P"]["status"], ["NO_DATA", "STALE", "SCHEDULE_UNVERIFIED"])
+        self.assertEqual(out["P"]["overdue"][-1], "2025-01-06")
+        self.assertEqual(out["P"]["overdue_by_owner_setting"], out["P"]["overdue"])
+        self.assertEqual(out["L"]["overdue_by_owner_setting"], [])
 
     def test_cli_exit_code(self) -> None:
-        for useful, expected in ((True, 3), (False, 0)):
-            with mock.patch.object(due, "report", return_value={"L": {"retry_useful": useful}}), \
+        for useful, missing, expected in ((True, ["x"], 3), (False, ["x"], 5), (False, [], 0)):
+            found = {"L": {"retry_useful": useful, "overdue": missing}}
+            with mock.patch.object(due, "report", return_value=found), \
                     tempfile.TemporaryDirectory() as tmp:
                 self.assertEqual(quiet("--data-dir", tmp, "due", "--draw-time", "20:30")[0],
                                  expected)
@@ -326,10 +405,11 @@ class OverdueTest(unittest.TestCase):
 
 class RetryTest(unittest.TestCase):
     def schedule(self, updates: list[object], due_codes: list[int], start: str = "00:30",
-                 **settings: str) -> tuple[int, int, list[float]]:
+                 gate: int = 3, **settings: str) -> tuple[int, int, list[float]]:
         env = {"LOTTO_CODE_SHA": "a" * 40, "LOTTO_CODE_DIGEST": nas_run.code_digest(ROOT),
                "LOTTO_DRAW_TIME": "20:30", "LOTTO_DATA_DIR": "/abstract", **settings}
         now, sleeps, count = [at("2000-01-11", start)], [], {"update": 0, "due": 0}
+        due_codes = [gate, *due_codes]  # the first check decides whether to run at all
 
         def run(command: list[str], timeout: float) -> SimpleNamespace:
             name = command[6]
@@ -357,6 +437,16 @@ class RetryTest(unittest.TestCase):
         self.assertEqual(self.schedule([1], [1]), (1, 1, []))  # cannot tell: no retry
         self.assertEqual(self.schedule([0], [3], LOTTO_RETRY_MAX="0"), (0, 1, []))
 
+    def test_runs_only_when_something_is_due_or_the_check_fails(self) -> None:
+        self.assertEqual(self.schedule([0], [0], gate=0), (0, 0, []))  # no request at all
+        self.assertEqual(self.schedule([0], [0], gate=5), (0, 1, []))  # catch-up, no retry
+        self.assertEqual(self.schedule([0], [0], gate=1), (0, 1, []))  # cannot tell: run
+
+    def test_wrong_code_is_reported_even_when_nothing_is_due(self) -> None:
+        for settings in ({"LOTTO_CODE_DIGEST": "0" * 64}, {"LOTTO_CODE_SHA": "abc"}):
+            with self.subTest(settings=settings), self.assertRaises(ValueError):
+                self.schedule([0], [0], gate=0, **settings)
+
     def test_refusal_is_never_retried(self) -> None:
         self.assertEqual(self.schedule([2], [3]), (2, 1, []))
         self.assertEqual(self.schedule([1, 2], [3]), (2, 2, [3600.0]))
@@ -374,7 +464,7 @@ class RetryTest(unittest.TestCase):
 
     def test_guard_counts_every_command_timeout(self) -> None:
         """Each command takes its whole timeout: a started retry must still finish in time."""
-        for start, attempts_expected in (("20:40", 1), ("20:20", 2)):
+        for start, attempts_expected in (("20:10", 1), ("19:50", 2)):
             now, count = [at("2000-01-11", start)], [0]
             env = {"LOTTO_CODE_SHA": "a" * 40, "LOTTO_CODE_DIGEST": nas_run.code_digest(ROOT),
                    "LOTTO_DRAW_TIME": "20:30", "LOTTO_DATA_DIR": "/abstract"}

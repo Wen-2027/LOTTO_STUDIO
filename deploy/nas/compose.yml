@@ -40,8 +40,8 @@ services:
     environment:
       HOME: /tmp
       LOTTO_DATA_DIR: /data
-      # 開獎時間官方出處未核實，由 Owner 設定；執行時刻 = 此時間 + 延遲（Asia/Taipei）。
-      LOTTO_DRAW_TIME: "${LOTTO_DRAW_TIME:?}"
+      # Owner 固定排程（D-049）：20:30 開獎 + 4 小時；每天 00:30（Asia/Taipei）檢查，有應到期期別才抓。
+      LOTTO_DRAW_TIME: "${LOTTO_DRAW_TIME:-20:30}"
       LOTTO_DELAY_HOURS: "${LOTTO_DELAY_HOURS:-4}"
       LOTTO_CODE_SHA: "${LOTTO_CODE_SHA:?}"
       LOTTO_CODE_DIGEST: "${LOTTO_CODE_DIGEST:?}"

@@ -1,7 +1,9 @@
 """NAS scheduler: run ``data_cli.py update`` then ``snapshot`` once a day.
 
-Standard library only. The run time is ``LOTTO_DRAW_TIME`` + ``LOTTO_DELAY_HOURS``
-in Asia/Taipei. The draw time is a setting, NOT a verified official fact.
+Standard library only. It wakes daily at ``LOTTO_DRAW_TIME`` + ``LOTTO_DELAY_HOURS``
+(Asia/Taipei; default 20:30 + 4 h, the Owner's fixed schedule, D-049 -- not an
+official verification) and requests nothing unless a draw is due or missing:
+normally Tue, Wed, Fri and Sat, plus added draws and catch-up.
 
 If a draw that just became due is still missing, the run is repeated at most
 ``LOTTO_RETRY_MAX`` times, ``LOTTO_RETRY_MINUTES`` apart. A retry starts only if
@@ -33,7 +35,8 @@ TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
 CODE_DIRS = ("src", "scripts", "deploy")
 # The data layer only; the app (Streamlit and friends) is not installed on the NAS.
 DATA_PACKAGES = ("numpy", "pandas", "python-dateutil", "tzdata")
-REFUSED, RETRY_USEFUL, PARTIAL = 2, 3, 4  # exit codes of data_cli.py
+NOTHING_DUE, REFUSED, RETRY_USEFUL, PARTIAL = 0, 2, 3, 4  # exit codes of data_cli.py
+DRAW_TIME = "20:30"  # same as data/routine.py; a test keeps them equal
 MAX_RETRIES, MIN_RETRY_MINUTES = 6, 30.0  # hard limits on what settings may ask for
 
 
@@ -136,11 +139,16 @@ def run_scheduled(
     clock: Callable[[], datetime] = lambda: datetime.now(TAIPEI),
 ) -> int:
     """One scheduled run plus its bounded retries. Returns the last exit code."""
+    check_code(env, root)  # first: a skipped day must not hide a wrong checkout
     retries, minutes = retry_settings(env)
-    draw_time = env.get("LOTTO_DRAW_TIME", "")
+    draw_time = env.get("LOTTO_DRAW_TIME", DRAW_TIME)
     delay = float(env.get("LOTTO_DELAY_HOURS", "4"))
     deadline = next_run(clock(), draw_time, delay)
     due = [*_cli(env, root), "due", "--draw-time", draw_time, "--delay-hours", str(delay)]
+    # Skip only on a clear "nothing due": if the check itself fails, update anyway.
+    if run(due, timeout=_run_timeout(env)).returncode == NOTHING_DUE:
+        print("no draw is due or missing; nothing to fetch", flush=True)
+        return 0
     for attempt in range(retries + 1):
         try:
             code = run_once(env, root, run, retry_minutes=minutes)
@@ -172,7 +180,7 @@ def main(argv: list[str]) -> int:
     if argv:
         print(__doc__, file=sys.stderr)
         return 2
-    draw_time = os.environ.get("LOTTO_DRAW_TIME", "")
+    draw_time = os.environ.get("LOTTO_DRAW_TIME", DRAW_TIME)
     delay = float(os.environ.get("LOTTO_DELAY_HOURS", "4"))
     check_code(os.environ, ROOT)
     retry_settings(os.environ)

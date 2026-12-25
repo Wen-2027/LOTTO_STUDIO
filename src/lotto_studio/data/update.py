@@ -239,6 +239,21 @@ def run_update(
     return summary
 
 
+def last_run(data_dir: Path) -> dict[str, str] | None:
+    """``{"at", "status"}`` of the latest logged update; None if there is none."""
+    path = data_dir / "update_log.jsonl"
+    if not path.is_file():
+        return None
+    lines = path.read_text("utf-8", errors="replace").splitlines()
+    if not lines:
+        return None
+    try:
+        entry = json.loads(lines[-1])
+        return {"at": str(entry["at"]), "status": str(entry["status"])}
+    except (ValueError, TypeError, KeyError):
+        return {"at": "", "status": "unreadable"}
+
+
 def log_run(data_dir: Path, status: str, detail: object) -> None:
     data_dir.mkdir(parents=True, exist_ok=True)
     line = json.dumps({"at": now_utc(), "status": status, "detail": detail}, ensure_ascii=False)
