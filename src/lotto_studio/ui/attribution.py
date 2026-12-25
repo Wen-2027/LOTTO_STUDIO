@@ -23,8 +23,9 @@ ISSUER = "中國信託商業銀行"  # issuer column of the dataset's link list
 PROCESSED = "本工具已解析、整理並計算衍生統計。"
 NOT_AFFILIATED = ("本工具與財政部國庫署、中國信託商業銀行及台灣彩券無隸屬關係，"
                   "未獲其推薦、認可或背書。")
-COVERAGE = ("授權指資料集本身，年度開獎檔授權另行認定"
-            "（年度開獎檔是否在開放授權範圍尚未完全核實）。")
+SCOPE = "下列授權聲明僅指政府資料開放平臺資料集 72921："
+COVERAGE = ("年度開獎檔由該資料集連結、發行機構提供，"
+            "是否適用上述授權條款尚未完全核實。")
 
 
 def _span(times: Sequence[str]) -> str:
@@ -44,14 +45,15 @@ def attribution_lines(health: local_data.Health) -> list[str]:
     lines = [
         f"提供機關：{PROVIDER}；資料年份（民國）：{years}",
         f"資料集名稱：[{DATASET_NAME}]({DATASET_URL})（政府資料開放平臺資料集 72921）",
+        SCOPE,
         STATEMENT,
         LICENCE_LINE,
+        COVERAGE,
         f"授權名稱與網址：[{LICENCE_NAME}]({LICENCE_URL})",
         f"年度開獎檔來源（資料集清單所載發行機構）：{ISSUER}",
         version,
         times,
         PROCESSED + NOT_AFFILIATED,
-        COVERAGE,
     ]
     if health.other_rows:
         lines.append(f"資料檔另有 {health.other_rows:,} 列觀測來自其他來源，不適用上述顯名與授權。")
