@@ -55,6 +55,10 @@
 | D-049 | Owner（L-A00 轉達，2026-12-25） | 固定例行排程：大樂透週二、五、威力彩週一、四 20:30 開獎，開獎後 4 小時（次日 00:30，`Asia/Taipei`）更新；保留加開、延期、停開、手動更新、有限重試與補抓；不再由歷史資料推定例行星期；解除 T-37、T-56 對例行排程之阻塞，官方出處與歷史特殊日程核實另行保留；授權、安全與發布閘門不變；不再詢問 Owner 日程。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8053292664) |
 | D-050 | L-A00（Owner 轉達，2026-12-25） | 真實資料驗收交接：Owner 已完成 Windows 驗收；L-A07 審查後依符合程度更新任務（不得全標 DONE）；處理威力彩 GAP_UNVERIFIED、STALE 與更新來源；Windows 長路徑入文件；提議 2027-01-08 為正式版目標日，不得為趕期降標；維持不發 Beta、Community Cloud 正式部署、NAS 候選、開獎後 4 小時、月費 NT$0、未授權原始資料不上雲、不得要求 Owner 重跑已完成驗收，除非有具體必要性及稽核證據；手機與電腦可操作、Windows 可關機。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054288468) |
 | D-051 | L-A00（Owner 轉達，2026-12-25） | 正式交付路徑：以 Streamlit Community Cloud 正式版為最終目標，不做 NAS 私人完整版分軌；NAS 作私人儲存、自動更新與內部驗收，可平行施工；2027-01-08 為目標日非期限，不得為趕期改架構或降標；優先資料授權、最新資料取得、雲端安全連線；PR #73 須 CI 與 L-A07 通過；維持 D-041；授權造成延期須回報原因、替代方案與修訂日期。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054426669) |
+| D-052 | L-A00（Owner 轉達，2026-12-25） | 威力彩跨年度接合採甲案：新增「資料一致性佐證（非官方核實）」邊界等級，經期別、日期、年度筆數、重複、缺期、公告錨點核對後可供統計、選號、回測；保留 `GAP_UNVERIFIED` 與來源標記，不得宣稱官方完整驗證；保留公告後重核；工具與 APP 區段一致；重用 Owner 資料、補測一次且最小；T-75 立即以虛構資料施工、零傳輸；維持 D-051。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054793029) |
+| D-053 | L-A00（Owner 轉達，2026-12-25） | 分層授權 v3.0（分級編號已由 D-054 取代）：D1 專業角色、D2 L-A04 工程自主（含過閘後併 `next`）、D3 L-A00、D4 Owner；升級須附問題、影響、已試、推薦、風險、最晚時間；已裁示不重問；獨立稽核與既有硬限制不得放寬；`CONSTITUTION` 僅 Owner 可改。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054917200) |
+| D-054 | L-A00（Owner 轉達，2026-12-25） | 治理 v3.0 最終整合版：D0 專業 AI、D1 L-A04、D2 L-A00、D3 Owner；標準處理閉環與上呈必要條件；逾時不代表批准；L-A07 可直接通報重大違規；任務管理欄位與績效指標；威力彩接合演算法、補測、UI 標示屬 D1；安全底線與 D-051、D-041 不變。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054977157) |
+| D-055 | L-A04（D1，L-A00／Owner 可改） | 雲端資料儲存端採私有 GitHub 庫只存密文（帳號、金鑰、真實傳輸仍屬 D3）；不自動讀取未表示許可之來源；驗收工具與 App 暫不傳 `first_period`，`GAP_UNVERIFIED` 維持；NAS 403／Retry-After 拆為 T-77。[理由](https://github.com/Wen-2027/LOTTO_STUDIO/issues/77) |
 
 D-007 取代初始化指令中「支援 Windows、NAS」作為必要部署目標的要求。
 
