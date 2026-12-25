@@ -1,6 +1,6 @@
 # NAS 永久儲存與更新工作（T-41、T-42）
 
-**狀態：已在 Docker 20.10.3＋Compose 1.28.5 以虛構資料演練（容器設定與安裝流程；其後的安裝程式修正以單元測試驗證），未在 NAS 實機驗收。** 本庫不含開獎資料；資料只留在 NAS（D-031：僅私人保存與分析，不得散布）。
+**狀態：已在 Docker 20.10.3＋Compose 1.28.5 以虛構資料實跑檢查、安裝（含套件下載失敗後重跑）、升級、升級失敗與回復，未在 NAS 實機驗收。** 本庫不含開獎資料；資料只留在 NAS（D-031：僅私人保存與分析，不得散布）。
 
 ## 隔離與安全
 - 只使用一個專用共用資料夾（以下稱 `LOTTO_ROOT`，建議名稱 `LOTTO_STUDIO`），容器只掛它底下的 `code`、`data`、`deps`。
@@ -83,7 +83,7 @@ echo '{"L": {"added": ["2027-02-05"], "cancelled": []}, "P": {"added": [], "canc
 - 更新後依版本化開獎日程比對應有的開獎日（開獎時間＋延遲，Asia/Taipei），逾期未取得者標 `STALE`。官方日程未核實的日子依上表固定週期判定應到期，並保留 `SCHEDULE_UNVERIFIED` 標記（清單見 `overdue_by_owner_setting`）。
 - 只有「24 小時內剛到期」的期別仍缺時才重試：預設最多 3 次、間隔 60 分鐘。只有「間隔＋三個指令逾時上限（`LOTTO_RUN_TIMEOUT`）」仍早於下次排程時才啟動重試。
 - 不重試：401、403、451、robots.txt 拒絕、429 限流，以及伺服器用 `Retry-After` 要求等候超過重試間隔（或格式無法解讀）。
-- 暫停請求（寫入 `data/request_hold.json`，重啟後仍有效；`update` 與 `--once` 期間回結束碼 2、不發任何請求）：
+- 暫停請求（寫入 `data/request_hold.json`，重啟後仍有效；跨年查詢國庫署遭拒時，同一次執行仍會讀另一主機的既有年度，結束後才暫停；`update` 與 `--once` 期間回結束碼 2、不發任何請求）：
   - 401、403、451：停到下一個開獎期別到期（任一彩種的下一個應開獎日＋延遲）。
   - `Retry-After`：依要求的時間等滿（超過一天也一樣）；格式無法解讀時比照上列拒絕。
   - 429、5xx 未帶 `Retry-After`：不暫停，隔日排程照常請求。
@@ -194,6 +194,6 @@ Register-ScheduledTask -TaskName LOTTO_STUDIO_backup -Action $action -Trigger $w
 - 舊快照與舊備份都不自動刪除，容量需自行監看。
 
 ## 相容性與未驗
-- **已實測**（虛構資料，x86_64 主機）：Docker 20.10.3＋Compose 1.28.5 完成安裝、升級、回復；該版 Docker 的預設 seccomp 使 `python:3.12-slim`（Debian 12、13）無法開執行緒，故改用 musl 版映像；套件在模擬的無 AVX Atom（Denverton）CPU 與只有 Linux 4.4 系統呼叫的環境可用；更新、快照、還原、加密的記憶體峰值約 100 MB（年度檔接近 20 MB 上限時約 190 MB）。
+- **已實測**（虛構資料，x86_64 主機）：Docker 20.10.3＋Compose 1.28.5 完成安裝、套件下載失敗後重跑、升級、升級失敗與回復，其他容器與資料夾外的檔案未變；該版 Docker 的預設 seccomp 使 `python:3.12-slim`（Debian 12、13）無法開執行緒，故改用 musl 版映像；套件在模擬的無 AVX Atom（Denverton）CPU 與只有 Linux 4.4 系統呼叫的環境可用；更新、快照、還原、加密的記憶體峰值約 100 MB（年度檔接近 20 MB 上限時約 190 MB）。
 - **未驗**：NAS 實機；DSM 對共用資料夾 ACL 與 `chmod` 的處理（程式逐檔設定權限；不成立時會在「安裝並測試套件」或「還原驗收資料」停下）；SMB 能否讀到 `data/releases`；硬連結；NAS 能否連到官方主機、Docker Hub 與 PyPI；年度檔實際更新頻率；DSM 任務排程表與 Windows 工作排程器的通知。
 - 映像以 digest 固定，不會自動取得安全更新；升級時由 L-A04 更換 digest。

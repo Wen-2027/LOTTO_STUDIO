@@ -326,6 +326,22 @@ class NewYearTest(unittest.TestCase):
                 self.assertEqual(site.zips(), ["2999.zip", "2998.zip"])
                 self.assertEqual((Path(tmp) / update.HOLD_FILE).exists(), held)
 
+    def test_a_refusal_is_kept_when_the_other_site_fails_too(self) -> None:
+        refused = fetch.AccessDenied("HTTP 403")
+        refused.__cause__ = urllib.error.HTTPError(self.URL, 403, "x", {}, None)
+        week = 7 * 86400.0
+        for wait, least in ((None, 3600.0), (60.0, 3600.0), (week, week)):
+            with self.subTest(wait=wait), tempfile.TemporaryDirectory() as tmp:
+                site = self.site(refused)
+                site.error, site.fail_on = fetch.FetchError("HTTP 503", 503, wait), "robots.txt"
+                with mock.patch.object(update, "_now", lambda: at("2911-01-05")):
+                    self.assertNotEqual(run_update(Path(tmp), site)[0], 0)
+                    again = self.site(refused)
+                    self.assertEqual(run_update(Path(tmp), again)[0], 2)
+                self.assertEqual(again.calls, [])  # neither site is asked again
+                until = json.loads((Path(tmp) / update.HOLD_FILE).read_text("utf-8"))["until"]
+                self.assertGreaterEqual(until - at("2911-01-05").timestamp(), least)
+
     def test_probe_reports_the_agency_without_saving(self) -> None:
         year = datetime.now(due.TAIPEI).year - 1911
         good = json.dumps([YearIndexTest().answer(year)]).encode()

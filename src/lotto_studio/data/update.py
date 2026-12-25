@@ -20,7 +20,8 @@ asked for that year's link; whatever it answers, the known years are updated as 
 
 After an HTTP 401, 403 or 451 (or an unreadable Retry-After) nothing is requested until the
 next draw falls due; a readable Retry-After is waited out in full. Both are kept
-in ``request_hold.json``, so later runs and restarts wait too.
+in ``request_hold.json``, so later runs and restarts wait too. One exception: after a
+refusal by the agency the same run still reads the known years from their own site.
 """
 from __future__ import annotations
 
@@ -241,6 +242,10 @@ def _next_period(data_dir: Path, now: datetime) -> datetime:
     return now + timedelta(days=7)
 
 
+def _held_until(path: Path) -> float:
+    return float(json.loads(path.read_text("utf-8"))["until"])
+
+
 def _record_hold(data_dir: Path, exc: FetchError) -> None:
     cause = exc.__cause__
     refused = isinstance(cause, urllib.error.HTTPError) and cause.code in REFUSALS
@@ -252,8 +257,10 @@ def _record_hold(data_dir: Path, exc: FetchError) -> None:
         ends.append(_next_period(data_dir, now).timestamp())
     if wait is not None and wait < math.inf:
         ends.append(now.timestamp() + wait)
-    if ends:
-        write_atomic(data_dir / HOLD_FILE,
+    path = data_dir / HOLD_FILE
+    # Never shorten a wait another site asked for in the same run.
+    if ends and (not path.exists() or max(ends) > _held_until(path)):
+        write_atomic(path,
                      json.dumps({"until": max(ends), "after": str(exc)}).encode("utf-8"))
 
 
@@ -263,8 +270,7 @@ def _request_hold(data_dir: Path) -> Iterator[None]:
     path = data_dir / HOLD_FILE
     if path.exists():
         try:
-            until = float(json.loads(path.read_text("utf-8"))["until"])
-            end = datetime.fromtimestamp(until, timezone.utc)
+            end = datetime.fromtimestamp(_held_until(path), timezone.utc)
         except (ValueError, TypeError, KeyError, OverflowError) as exc:
             raise AccessDenied(
                 f"{HOLD_FILE} is unreadable; nothing requested until it is removed") from exc
@@ -341,11 +347,13 @@ def run_update(
     failed = _failed_years(failed_file)
     behind = years_with_gaps(data_dir, latest) | _unfinished_year(data_dir, latest)
     refresh = {latest} | (behind - {int(y) for y in failed})
-    with _request_hold(data_dir):
-        items = download_years(fetcher, {str(y): available[y] for y in wanted}, data_dir,
-                               frozenset(str(y) for y in refresh))
-    if refusal:  # the other site has been read; now wait as after any refusal
-        _record_hold(data_dir, refusal)
+    try:
+        with _request_hold(data_dir):
+            items = download_years(fetcher, {str(y): available[y] for y in wanted}, data_dir,
+                                   frozenset(str(y) for y in refresh))
+    finally:
+        if refusal:  # the other site was asked, with or without success: now wait
+            _record_hold(data_dir, refusal)
     summary: dict[str, object] = {"new_year": new_year} if new_year else {}
     summary |= {
         "years": {i["year"]: i["state"] for i in items},
