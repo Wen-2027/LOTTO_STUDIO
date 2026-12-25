@@ -102,4 +102,4 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - 雲端接線（只以虛構資料與本機假伺服器測試）：真實 GitHub API 的 ETag、409／422 與大檔上傳，Community Cloud 根層 secrets 轉環境變數，真實 OIDC 登入。
 - 部署：Snowflake 隱私聲明、喚醒耗時、手機實機表現、stlite 相容性。
 - 引擎：雲端實機時間與記憶體（含整次請求 30 秒預算是否足夠）、真實高緊度條件下回溯最壞時間。
-- 資料：第 4 節未確認項、真實下載成功路徑、`gaze.nta.gov.tw` 於 NAS 能否連線（`data_cli.py probe`）、停開／延期之官方明示紀錄、113 年起獎級規則原文。
+- 資料：第 4 節未確認項、真實下載成功路徑、`gaze.nta.gov.tw` 於 NAS 能否連線（`data_cli.py probe`）、停開／延期之官方明示紀錄、113 年 1 月 1 日規則說明之後有無獎級變更公告。

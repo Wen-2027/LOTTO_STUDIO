@@ -2,7 +2,9 @@
 
 A table applies only to the periods whose official announcement was read. Every other
 period is NOT_VERIFIED: report the hit counts only and never borrow a neighbouring
-table. Tiers are about matching; prize money changes between periods and is not modelled.
+table. The newest table of a game has no end (`last_period` None): its document names none
+and leaves changes to later announcements. When one appears, close it and add a table.
+Tiers are about matching; prize money changes between periods and is not modelled.
 
 The `extra_hit` flag means what it means on the ticket: 大樂透, the special number is
 among the six picked; 威力彩, the second-zone number is equal.
@@ -24,6 +26,13 @@ VERIFIED_ON = "2026-12-24"
 
 _SITE = "https://lotto.ctbcbank.com/"
 _END_OF_FOURTH_TERM = _SITE + "news1121016.htm"  # names the last period of each game
+# 「電腦型彩券遊戲規則暨相關事項說明」 dated 2024-01-01, a PDF supplied by the Owner; SHA-256
+# 9618d8805bd8021fba687f7b7874685e8fdb5af9994dd4476c525dbce1c768b6. Never fetch it by
+# program: robots.txt of that site forbids the path.
+_FIFTH_TERM_RULES = (
+    "https://www.taiwanlottery.com/TLC_WEB/PDF/%E7%AC%AC%E4%BA%94%E5%B1%86%E9%9B%BB%E8%85%A6"
+    "%E5%9E%8B%E5%BD%A9%E5%88%B8%E9%81%8A%E6%88%B2%E8%A6%8F%E5%89%87%E6%9A%A8%E7%9B%B8%E9%97%9C"
+    "%E4%BA%8B%E9%A0%85%E8%AA%AA%E6%98%8E.pdf")
 
 
 @dataclass(frozen=True)
@@ -37,10 +46,16 @@ class Tier:
 class PrizeTable:
     game: str
     first_period: str        # inclusive
-    last_period: str         # inclusive
+    last_period: str | None  # inclusive; None: until an announcement changes the rules
     tiers: tuple[Tier, ...]  # tiers[0] is rank 1
     sources: tuple[str, ...]
+    issued_on: str           # date of the document that set these tiers
     verified_on: str = VERIFIED_ON
+
+    def covers(self, number: int | np.ndarray) -> bool | np.ndarray:
+        """Whether a period number, or each one of an array, falls in this table."""
+        return (number >= int(self.first_period)) & (
+            self.last_period is None or number <= int(self.last_period))
 
     def ranks(self) -> np.ndarray:
         """Lookup [hits, extra_hit] -> rank (NO_PRIZE when nothing is won)."""
@@ -64,16 +79,24 @@ _P_TOP = (("頭獎", 6, True), ("貳獎", 6, False), ("參獎", 5, True), ("肆�
 TABLES: tuple[PrizeTable, ...] = (
     PrizeTable("L", "096000001", "103000080",
                _tiers(*_L_TOP, ("普獎", 3, False)),
-               (_SITE + "news951228.htm", _SITE + "news1021227-2.htm")),
+               (_SITE + "news951228.htm", _SITE + "news1021227-2.htm"), "2006-12-28"),
     PrizeTable("L", "103000081", "112000116",
                _tiers(*_L_TOP, ("柒獎", 2, True), ("普獎", 3, False)),
-               (_SITE + "news1030722.htm", _SITE + "news1060706.htm", _END_OF_FOURTH_TERM)),
+               (_SITE + "news1030722.htm", _SITE + "news1060706.htm", _END_OF_FOURTH_TERM),
+               "2014-07-22"),
+    PrizeTable("L", "113000001", None,
+               _tiers(*_L_TOP, ("柒獎", 2, True), ("普獎", 3, False)),
+               (_FIFTH_TERM_RULES,), "2024-01-01", "2026-12-25"),
     PrizeTable("P", "097000001", "099000071",
                _tiers(*_P_TOP, ("普獎", 1, True)),
-               (_SITE + "news970116_1.htm",)),
+               (_SITE + "news970116_1.htm",), "2008-01-16"),
     PrizeTable("P", "099000072", "112000104",
                _tiers(*_P_TOP, ("玖獎", 3, False), ("普獎", 1, True)),
-               (_SITE + "news990902_4.html", _SITE + "news1021227-2.htm", _END_OF_FOURTH_TERM)),
+               (_SITE + "news990902_4.html", _SITE + "news1021227-2.htm", _END_OF_FOURTH_TERM),
+               "2010-09-02"),
+    PrizeTable("P", "113000001", None,
+               _tiers(*_P_TOP, ("玖獎", 3, False), ("普獎", 1, True)),
+               (_FIFTH_TERM_RULES,), "2024-01-01", "2026-12-25"),
 )
 
 _PERIOD = re.compile(r"[0-9]{3}(?!000000)[0-9]{6}")  # ROC year + sequence in that year
@@ -87,7 +110,7 @@ def prize_table(game: str, period: str) -> PrizeTable | None:
     """The verified table for this draw, or None: not verified."""
     number = _number(str(period))
     for table in TABLES:
-        if table.game == game and int(table.first_period) <= number <= int(table.last_period):
+        if table.game == game and table.covers(number):
             return table
     return None
 
@@ -116,7 +139,7 @@ def grade(game: str, periods, hits, extra_hit) -> np.ndarray:
     out = np.full(numbers.shape, UNVERIFIED_RANK, dtype=np.int8)
     for table in TABLES:
         if table.game == game:
-            inside = (numbers >= int(table.first_period)) & (numbers <= int(table.last_period))
+            inside = table.covers(numbers)
             out[inside] = table.ranks()[hits[inside], extra_hit[inside]]
     return out
 

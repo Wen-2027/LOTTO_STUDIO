@@ -23,6 +23,7 @@ from . import local_data
 from .limits import DEFAULT_TICKETS, ticket_cap
 from .attribution import attribution_line
 from .main_stats_view import data_problem
+from .prize import rule_notes
 from .texts import (GAME_NAMES, MODE_NAMES, NO_DATA, NOT_ENABLED, condition_label,
                     format_condition, segment_name)
 from .widgets import corroborated_warning, init
@@ -148,12 +149,15 @@ def run(draws: Sequence[Draw], name: str, settings: dict[str, Any], warmup: int,
     return out
 
 
+_TIER_CHECK = re.compile(r"(.*) \(table from (\d+)\)")  # names made by backtest.compare
+
+
 def _check_name(game: str, name: str) -> str:
     if name == "first-zone hits":
         return "第一區總命中數"
     if name == "special or second hits":
         return "選中特別號的注期數" if game == "L" else "第二區命中的注期數"
-    if found := re.fullmatch(r"(.*) \(table from (\d+)\)", name):
+    if found := _TIER_CHECK.fullmatch(name):
         return f"{found[1]}（規則表起始期別 {found[2]}）"
     return name
 
@@ -219,6 +223,9 @@ def _show(name: str, outcome: dict[str, Any]) -> None:
     } for c in data["checks"]], hide_index=True)
     st.caption(f"p 值低於 {level:.5f} 才標示「是」。出現「是」表示應檢查實作或資料，"
                "不代表策略有效。")
+    if notes := rule_notes(game, (m[2] for c in data["checks"]
+                                  if (m := _TIER_CHECK.fullmatch(c["name"])))):
+        st.caption(f"獎級規則表：{notes}。")
 
     st.markdown("**第一區命中數分布（注期）**")
     pmf = cell_pmf(game).sum(axis=1)

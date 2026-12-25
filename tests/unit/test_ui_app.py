@@ -315,9 +315,13 @@ class AppTestCase(unittest.TestCase):
         app.text_input(key="w_prize_L_period").set_value("112000001").run()
         self.assertEqual(shown(), ("陸獎", [], []))  # three numbers plus the special number
         app.text_input(key="w_prize_L_period").set_value("113000001").run()
+        self.assertEqual(shown(), ("陸獎", [], []))
+        self.assertTrue(any("規則版本日期 2024-01-01" in i.value and "最後核對日 2026-12-25" in i.value
+                            and "變更以中信銀行公告為準" in i.value for i in app.info))
+        app.text_input(key="w_prize_L_period").set_value("112000117").run()  # in no table
         tier, warnings, errors = shown()
         self.assertEqual((tier, errors), ("獎級規則尚未驗證", []))
-        self.assertIn("113 年起", warnings[0])
+        self.assertIn("112000117 不在已核實範圍", warnings[0])
         app.text_input(key="w_prize_L_period").set_value("11x").run()
         tier, warnings, errors = shown()
         self.assertEqual(tier, "獎級規則尚未驗證")

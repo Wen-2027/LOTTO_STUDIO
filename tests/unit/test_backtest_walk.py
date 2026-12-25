@@ -20,7 +20,7 @@ from lotto_studio.domain.prizes import TABLES, prize_table
 from lotto_studio.engine import api
 
 # tier tables borrowed for abstract periods, so that no real-looking period is needed
-LATEST = {"L": TABLES[1], "P": TABLES[3]}
+LATEST = {game: [t for t in TABLES if t.game == game][-1] for game in ("L", "P")}
 
 
 def use_latest(game: str, period: str):
@@ -181,7 +181,7 @@ class GradingTest(unittest.TestCase):
         self.assertEqual(period.ranks, (2, 7, 8))
         self.assertEqual(result.hit_counts(), [0, 0, 1, 1, 0, 1, 0])
         counts = result.tier_counts()
-        self.assertEqual([counts["103000081", name] for name in ("貳獎", "柒獎", "普獎")], [1, 1, 1])
+        self.assertEqual([counts[LATEST["L"].first_period, name] for name in ("貳獎", "柒獎", "普獎")], [1, 1, 1])
 
     def test_unverified_rules_give_hit_counts_only(self) -> None:
         history = segment("P", 4)
@@ -190,6 +190,27 @@ class GradingTest(unittest.TestCase):
         self.assertEqual(result.tier_counts(), {})
         self.assertTrue(all(p.ranks is None and p.extra_hits is not None for p in result.periods))
         self.assertIs(prize_table("P", history[1].period), None)
+
+    def test_each_period_uses_its_own_table_and_every_tier_is_counted_as_a_test(self) -> None:
+        # abstract draws under period ids that only select a rule table
+        for game, ids in (("L", ("112000115", "112000116", "112000117", "113000001", "115000050")),
+                          ("P", ("112000103", "112000104", "112000105", "113000001", "115000050"))):
+            with self.subTest(game=game):
+                history = tuple(Draw(period, d.date, d.main, d.extra)
+                                for period, d in zip(ids, segment(game, 5)))
+                result = walk_forward(game, history, random_strategy(game, 1, 1), warmup=1)
+                self.assertEqual([p.table and p.table.first_period for p in result.periods],
+                                 [prize_table(game, ids[1]).first_period, None,
+                                  "113000001", "113000001"])
+                self.assertEqual(result.unverified_periods, [ids[2]])
+                old, new = prize_table(game, ids[1]), prize_table(game, ids[3])
+                sim = simulate(result)
+                checks = compare(result, sim)
+                self.assertEqual(len(checks), 2 + len(old.tiers) + len(new.tiers))
+                self.assertEqual(report(result, sim, checks, {})["tests_counted"], len(checks))
+                expected = {c.name: c.expected for c in checks}
+                for name, chance in tier_probabilities(game, new).items():
+                    self.assertAlmostEqual(expected[f"{name} (table from 113000001)"], 2 * chance)
 
     def test_a_missing_extra_is_left_out(self) -> None:
         history = parse_request({"game": "L", "m": 1,

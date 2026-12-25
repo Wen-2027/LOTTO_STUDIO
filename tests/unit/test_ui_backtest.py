@@ -107,6 +107,8 @@ class BacktestPageTest(PageBase):
         tiers = checks[checks["項目"].str.contains("規則表起始期別 103000081")]
         self.assertEqual(len(tiers), 8)
         self.assertEqual(set(tiers["方法"]), {"二項精確檢定"})
+        self.assertTrue(any("規則版本日期 2014-07-22" in c.value and "最後核對日 2026-12-24" in c.value
+                            for c in app.caption))
 
         app.radio(key="w_bt_strategy").set_value("engine").run()
         app.radio(key="w_bt_source").set_value("selection").run()
