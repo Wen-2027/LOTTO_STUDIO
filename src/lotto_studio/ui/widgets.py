@@ -5,18 +5,24 @@ Keys starting with "w_" keep their value across page and game switches
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Sequence
 
 import streamlit as st
 
 from ..domain.conditions import S06_MAX_W, S06_MIN_W
-from .texts import CUSTOM_WINDOW, WINDOW_CHOICES, window_name
+from .texts import CUSTOM_WINDOW, WINDOW_CHOICES, corroborated_notice, window_name
 
 
 def init(key: str, value: Any) -> str:
     if key not in st.session_state:
         st.session_state[key] = value
     return key
+
+
+def corroborated_warning(subject: str, years: Sequence[int]) -> None:
+    """Nothing when the history crosses no such boundary (D-052)."""
+    if years:
+        st.warning(corroborated_notice(subject, years))
 
 
 def window_input(label: str, prefix: str, default: int, disabled: bool = False) -> int:
