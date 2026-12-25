@@ -54,7 +54,8 @@ class FakeNas(install.Nas):
             return self.answer_docker(command, text)
         if "restore" in command and "--to" in command:
             seed, work = (v.split(":")[0] for v in command if v.endswith((":/seed:ro", ":/restore")))
-            shutil.copytree(seed, str(Path(work) / "data"))
+            # Like the real restore: contents only, not the seed's read-only mode.
+            shutil.copytree(seed, str(Path(work) / "data"), copy_function=shutil.copyfile)
         if "snapshot" in command:
             return json.dumps({"path": "/data/releases/x", "sums_sha256": "0" * 64})
         if "status" in command:
