@@ -50,6 +50,12 @@ def _listing(title: str, column: str, values: Sequence[str]) -> None:
                  height=360 if len(values) > 10 else "content")
 
 
+def _whole(title: str, value: str) -> None:
+    """A long value without spaces: a table cell would cut it off without a sign."""
+    st.markdown(f"**{title}**")
+    st.code(value, language=None, wrap_lines=True)
+
+
 def _missing_text(entry: str) -> str:
     return f"民國 {entry.split(':')[0]} 年整年" if entry.endswith(": whole year") else entry
 
@@ -159,8 +165,8 @@ def _summary(health: local_data.Health) -> None:
         ("使用者手動提供之期別數（owner_supplied）", f"{health.owner_supplied_rows:,}"),
         ("缺特別號／第二區的期別數", f"{health.missing_extra:,}"),
         ("開獎日程版本", health.calendar_version),
-        ("資料檔 SHA-256（與 NAS 監看輸出核對）", health.digest),
     )], hide_index=True)
+    _whole("資料檔 SHA-256（與 NAS 監看輸出核對）", health.digest)
 
 
 def _bundle(health: local_data.Health) -> None:
@@ -171,10 +177,10 @@ def _bundle(health: local_data.Health) -> None:
     st.markdown("**遠端資料包**")
     st.table([{"項目": name, "值": _plain(value)} for name, value in (
         ("建立時間（UTC）", health.packed_at),
-        ("打包程式版本", health.packed_by),
         ("固定最低時間（UTC）", floor),
         ("資料截止日期", health.latest or "無可用期別"),
     )], hide_index=True)
+    _whole("打包程式版本", health.packed_by)
     st.markdown("防回放限制：APP 重新啟動後（閒置休眠也算），只剩固定最低時間擋下舊資料包；能寫入資料庫的人"
                 "可以放回在該時間之後建立的較舊資料包。請核對建立時間與資料截止日期。")
 

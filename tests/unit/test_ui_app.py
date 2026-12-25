@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from lotto_studio.domain import CONDITION_IDS, DEFAULT_RELAX_ORDER  # noqa: E402
 from lotto_studio.engine import count_passes, generate as engine_generate  # noqa: E402
 from lotto_studio.ui.messages import shortfall  # noqa: E402
-from lotto_studio.ui.texts import BETA_NOTICE, BUSY_NOTE, FOOTER, NOT_ENABLED  # noqa: E402
+from lotto_studio.ui.texts import BUSY_NOTE, FOOTER, NO_DATA_NOTICE, NOT_ENABLED  # noqa: E402
 
 ABSTRACT_PREVIOUS = [1, 2, 3, 4, 5, 6]  # abstract input, not a draw record
 NEEDS_DATA = ["S01", "S06", "S07", "S13", "S14"]  # suspended while there is no data
@@ -358,7 +358,7 @@ class AppTestCase(unittest.TestCase):
                 app.radio(key="w_page").set_value(page).run()
                 self.assert_clean(app)
                 self.assert_footer(app)
-                info = [i.value for i in app.info if i.value != BETA_NOTICE]
+                info = [i.value for i in app.info if i.value != NO_DATA_NOTICE]
                 self.assertTrue(info)
                 self.assertTrue(all(x.startswith(NOT_ENABLED) for x in info))
                 self.assertEqual(ticket_lines(app), [])

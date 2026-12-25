@@ -77,6 +77,10 @@ class HealthPageTest(PageBase):
         self.assertIn("**已驗證連續區段：3 段**", text)
         tables = [t.value for t in app.table]
         self.assertTrue(any(list(t.columns) == ["缺少的期別"] and len(t) == 2 for t in tables))
+        # a table cell would cut the 64 characters off without a sign
+        digest = local_data.load_health(str(self.root), "L").digest
+        self.assertTrue(next(c for c in app.code if c.value == digest).proto.wrap_lines)
+        self.assertFalse(any(digest in t.to_string() for t in tables))
         # a source outside dataset 72921 gets neither its attribution nor its licence
         self.assertFalse(any(PROVIDER in x for x in text))
 

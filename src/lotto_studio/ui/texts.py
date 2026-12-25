@@ -6,16 +6,16 @@ from typing import Any, Mapping, Sequence
 FOOTER = "本工具供統計與娛樂，不保證中獎、不提高單注中獎率，請理性投注。"
 NO_DATA = "尚無通過品質檢查的資料"
 NOT_ENABLED = "尚未啟用：缺開獎資料"
-BETA_NOTICE = ("**Beta 測試版**\n\n"
-               "- 可用：選號（條件與參數可調）、手動輸入上期號碼、通過比例、對獎（自行輸入號碼）。\n"
-               "- 尚未啟用（缺開獎資料）：統計、回測、批次對獎、資料健康，以及 S06、S07、S13。")
+NO_DATA_NOTICE = ("**未設定開獎資料來源**\n\n"
+                  "- 可用：選號（條件與參數可調）、手動輸入上期號碼、通過比例、對獎（自行輸入號碼）。\n"
+                  "- 尚未啟用（缺開獎資料）：統計、回測、批次對獎、資料健康，以及 S06、S07、S13。")
 # shown instead when the user has named a private data directory
-LOCAL_DATA_NOTICE = ("**Beta 測試版（已指定本機資料目錄）**\n\n"
+LOCAL_DATA_NOTICE = ("**已指定本機資料目錄**\n\n"
                      "- 可用：選號、手動輸入上期號碼、通過比例、對獎（自行輸入號碼）。\n"
                      "- S06、S07、S13 依各彩種實際載入情形使用，狀態見選號頁。\n"
                      "- 統計、回測、批次對獎、資料健康依各彩種實際載入情形使用。")
 # shown instead when the data comes from an encrypted bundle (owner only)
-REMOTE_DATA_NOTICE = ("**Beta 測試版（遠端資料僅限擁有者）**\n\n"
+REMOTE_DATA_NOTICE = ("**已設定遠端資料，僅限擁有者**\n\n"
                       "- 可用：選號、手動輸入上期號碼、通過比例、對獎（自行輸入號碼）。\n"
                       "- 擁有者登入且資料包通過檢查後，S06、S07、S13、統計、回測、批次對獎、"
                       "資料健康依各彩種實際載入情形使用。")
