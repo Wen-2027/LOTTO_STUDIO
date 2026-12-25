@@ -58,6 +58,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -93,14 +94,14 @@ def probe() -> int:
             ("metadata", lambda: f"{len(fetcher.get(METADATA_URL))} bytes"),
             ("agency year index", lambda: f"{year} " + (
                 "listed" if ask_agency(fetcher, year)[0] else "not listed"))):
+        start = time.monotonic()
         try:
-            print(f"{name}: OK, {ask()}")
+            text = f"OK, {ask()}"
         except AccessDenied as exc:
-            print(f"{name}: DENIED, {exc}")
-            code = 2
+            text, code = f"DENIED, {exc}", 2
         except (FetchError, ValueError) as exc:
-            print(f"{name}: FAILED, {exc}")
-            code = code or 1
+            text, code = f"FAILED, {exc}", code or 1
+        print(f"{name}: {text} ({time.monotonic() - start:.0f} s)")
     return code
 
 

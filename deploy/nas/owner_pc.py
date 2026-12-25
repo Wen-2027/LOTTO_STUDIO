@@ -8,6 +8,11 @@
         Without --key ssh asks for the password; with it nothing is asked
   owner_pc.py backup-key --ssh USER@NAS --port N --key FILE
         make a key that can do nothing on the NAS but send the newest snapshot
+  owner_pc.py check-store --repo OWNER/NAME [--save FILE]
+        before anything real is sent: do the private repository, the two tokens and the
+        key give just the access D-068 allows? Asks for them without showing them, prints
+        verdicts only and sends no draw data. --save then fetches the published bundle
+        with the read token
 
 Standard library and the ssh that comes with Windows. It prints no draw numbers and
 never deletes or overwrites a backup that was kept.
@@ -15,6 +20,9 @@ never deletes or overwrites a backup that was kept.
 from __future__ import annotations
 
 import argparse
+import base64
+import getpass
+import http.client
 import json
 import os
 import re
@@ -23,6 +31,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from email.message import Message
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,6 +57,14 @@ SEND = ("cd {share}/data/releases && r=$(ls -d 2???????T??????Z* | LC_ALL=C sort
 # The key goes to the account's own list; no DSM setting and no permission is changed.
 ALLOW = ("test -d ~/ && umask 077 && mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys"
          " && cat >> ~/.ssh/authorized_keys")
+
+GITHUB = "https://api.github.com"  # tests patch it
+CODE_REPO = "wen-2027/lotto_studio"  # public: a data token must not reach it
+REPO = re.compile(r"[A-Za-z0-9-]{1,39}/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}")
+BUNDLE = "draws.lsbundle"
+MAX_BUNDLE = 12 * 1024 * 1024
+MAX_DAYS = 90  # life of a token
+PASS, FAIL, LOOK = "通過", "未通過", "需人工確認"
 
 
 class Stop(Exception):
@@ -231,6 +251,122 @@ def backup_key(login: str, port: int, share: str, key: Path) -> None:
     print("[2/2] 金鑰可用；它在 NAS 上只能送出最新快照")
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: object) -> None:
+        return None  # a token reaches no other host
+
+
+def github(token: str, path: str, body: dict[str, str] | None = None,
+           accept: str = "application/vnd.github+json") -> tuple[int, Message, bytes]:
+    """One request to the one fixed host. Status 0: no answer."""
+    request = urllib.request.Request(
+        GITHUB + path, None if body is None else json.dumps(body).encode(),
+        {"Accept": accept, "User-Agent": "bundle-client/1", "Content-Type": "application/json",
+         "X-GitHub-Api-Version": "2022-11-28"})
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as answer:
+            return answer.status, answer.headers, answer.read(MAX_BUNDLE + 1)
+    except urllib.error.HTTPError as exc:
+        with exc:
+            return exc.code, exc.headers, b""
+    except (OSError, http.client.HTTPException):
+        return 0, Message(), b""
+
+
+def fetched(token: str, path: str) -> object:
+    status, _, data = github(token, path)
+    try:
+        return json.loads(data) if status == 200 else None
+    except ValueError:
+        return None
+
+
+def verdict(good: bool, known: bool = True) -> str:
+    return PASS if known and good else FAIL if known else LOOK
+
+
+def may_write(token: str, repo: str) -> bool | None:
+    """Tried with a fixed text that no branch or file refers to. None: cannot tell."""
+    status = github(token, f"/repos/{repo}/git/blobs",
+                    {"content": "permission test", "encoding": "utf-8"})[0]
+    return True if status == 201 else False if status in (403, 404) else None
+
+
+def only_sees(token: str, repo: str) -> str:
+    seen = fetched(token, "/user/repos?visibility=private&per_page=100")
+    if not isinstance(seen, list):
+        return LOOK
+    return verdict([str(r.get("full_name", "")).lower() for r in seen] == [repo.lower()])
+
+
+def expires_in_time(token: str, repo: str) -> str:
+    status, headers, _ = github(token, f"/repos/{repo}")
+    text = headers.get("github-authentication-token-expiration", "").replace("UTC", "+0000")
+    try:
+        end = datetime.strptime(text, "%Y-%m-%d %H:%M:%S %z")
+    except ValueError:  # no such header: the token never ends, or GitHub changed the form
+        return LOOK
+    return verdict(status == 200
+                   and end <= datetime.now(timezone.utc) + timedelta(days=MAX_DAYS + 1))
+
+
+def check_store(repo: str, save: Path | None) -> int:
+    if not REPO.fullmatch(repo):
+        raise Stop("--repo 的格式是 擁有者/庫名。")
+    print("以下三項貼上時不會顯示（用滑鼠右鍵貼上，再按 Enter）。", flush=True)
+    write, read, key = (getpass.getpass(f"{name}：").strip()
+                        for name in ("寫入權杖", "讀取權杖", "金鑰"))
+    if not all(re.fullmatch(r"[A-Za-z0-9_]{20,255}", token) for token in (write, read)):
+        raise Stop("權杖格式不符：請重跑並重新貼上。")
+    try:
+        key_good = len(base64.b64decode(key, validate=True)) == 32
+    except ValueError:
+        key_good = False
+    about = fetched(read, f"/repos/{repo}")
+    known = isinstance(about, dict)
+    about = about if known else {}
+    people = fetched(read, f"/repos/{repo}/collaborators?per_page=100")
+    branch = github(read, f"/repos/{repo}/branches/main")[0]
+    reader, writer = may_write(read, repo), may_write(write, repo)
+    public = may_write(write, CODE_REPO)
+    results = [
+        ("兩把權杖不同", verdict(write != read)),
+        ("金鑰為 32 位元組", verdict(key_good)),
+        ("讀取權杖看得到指定的庫", verdict(
+            known and str(about.get("full_name", "")).lower() == repo.lower())),
+        ("該庫為私人", verdict(about.get("private") is True)),
+        ("不是公開程式庫", verdict(repo.lower() != CODE_REPO)),
+        ("沒有發布成網站", verdict(about.get("has_pages") is False, "has_pages" in about)),
+        ("預設分支為 main 且已有內容", verdict(
+            about.get("default_branch") == "main" and branch == 200)),
+        ("協作者只有本人", verdict(isinstance(people, list) and len(people) == 1,
+                                isinstance(people, list))),
+        ("讀取權杖不能寫入", verdict(reader is False, reader is not None)),
+        ("寫入權杖可以寫入", verdict(writer is True, writer is not None)),
+        ("寫入權杖不能寫公開程式庫", verdict(public is False, public is not None)),
+        ("讀取權杖只看得到這一個私人庫", only_sees(read, repo)),
+        ("寫入權杖只看得到這一個私人庫", only_sees(write, repo)),
+        (f"讀取權杖 {MAX_DAYS} 天內到期", expires_in_time(read, repo)),
+        (f"寫入權杖 {MAX_DAYS} 天內到期", expires_in_time(write, repo)),
+    ]
+    for name, result in results:
+        print(f"{result}｜{name}")
+    good = sum(result == PASS for _, result in results)
+    print(f"{good}/{len(results)} 項通過；沒有傳送任何開獎資料。")
+    if good < len(results):
+        return 1
+    if save:
+        status, _, blob = github(read, f"/repos/{repo}/contents/{BUNDLE}?ref=main",
+                                 accept="application/vnd.github.raw+json")
+        if status != 200 or not 0 < len(blob) <= MAX_BUNDLE:
+            raise Stop("庫中還沒有資料包，或取回失敗。")
+        with save.open("xb") as out:  # an existing file is never replaced
+            out.write(blob)
+        print("已用讀取權杖取回加密資料包")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):  # there is no console under pythonw
@@ -238,7 +374,10 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    pre, bak, new = (sub.add_parser(n) for n in ("prepare", "backup", "backup-key"))
+    pre, bak, new, chk = (sub.add_parser(n) for n in (
+        "prepare", "backup", "backup-key", "check-store"))
+    chk.add_argument("--repo", required=True)
+    chk.add_argument("--save", type=Path)
     pre.add_argument("--nas", type=Path, required=True)
     pre.add_argument("--sha", required=True)
     pre.add_argument("--digest", required=True)
@@ -255,6 +394,8 @@ def main(argv: list[str]) -> int:
             prepare(args.nas, args.sha, args.digest, args.data)
         elif args.command == "backup":
             backup(args.ssh, args.port, args.share, args.key, args.to)
+        elif args.command == "check-store":
+            return check_store(args.repo, args.save)
         else:
             backup_key(args.ssh, args.port, args.share, args.key)
     except (Stop, OSError, ValueError, subprocess.SubprocessError) as exc:

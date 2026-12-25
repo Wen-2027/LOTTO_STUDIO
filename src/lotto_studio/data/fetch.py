@@ -173,4 +173,5 @@ class Fetcher:
                 error, status, wait = f"{type(exc).__name__}: {exc}", None, None
             if attempt + 1 < self.attempts:
                 self._sleep(delay)
-        raise FetchError(f"{self.attempts} attempts failed, last: {error}", status, wait)
+        where = urllib.parse.urlsplit(url).path
+        raise FetchError(f"{self.attempts} attempts failed at {where}, last: {error}", status, wait)

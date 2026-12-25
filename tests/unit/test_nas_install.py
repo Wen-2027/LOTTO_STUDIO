@@ -435,17 +435,77 @@ class CommandTest(unittest.TestCase):
                 with self.subTest(environ=environ), \
                         mock.patch.dict(install.os.environ, environ, clear=True):
                     self.assertEqual(nas.run([nas.compose_bin]).strip(), "found")
+            nas.docker = ""  # not found: the current folder must not be searched instead
+            with mock.patch.dict(install.os.environ, {"PATH": "/usr/bin"}, clear=True):
+                shown = nas.run([sys.executable, "-c", "import os; print(os.environ['PATH'])"])
+            self.assertEqual(shown.strip(), "/usr/bin")
 
     def test_unknown_command(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()):
             for argv in ([], ["remove"], ["install"], ["install", "x"], ["check"], ["verify", "x"],
-                         ["cli", "status"], ["install", "0" * 64, "x"]):
+                         ["cli", "status"], ["install", "0" * 64, "x"], ["publish"],
+                         ["publish-on", "x"], ["publish_on"]):
                 self.assertEqual(install.main(argv), 2)
 
     def test_syntax_of_dsm_python(self) -> None:
         for name in ("install.py", "nas_run.py"):
             text = (ROOT / "deploy" / "nas" / name).read_text("utf-8")
             ast.parse(text, feature_version=(3, 8))
+
+
+class PublishingTest(Base):
+    # Test values only.
+    TOKEN, STORE = "github_pat_" + "w" * 30, "made-up-owner/made-up-data"
+
+    def answer(self, repo: str, *hidden: str, tty: bool = True):
+        stack = contextlib.ExitStack()
+        for patch in (mock.patch.object(install.sys.stdin, "isatty", lambda: tty, create=True),
+                      mock.patch("builtins.input", side_effect=[repo]),
+                      mock.patch.object(install.getpass, "getpass", side_effect=hidden)):
+            stack.enter_context(patch)
+        return stack
+
+    def test_publishing_on_and_off(self) -> None:
+        key = "A" * 43 + "="
+        self.stops("尚未安裝", self.nas.publish_on)
+        self.quiet(self.nas.install)
+        plain = self.nas.settings(self.nas.config)
+        self.hand_over("b" * 40, "new")
+        self.nas.digest = self.digest
+        self.quiet(self.nas.install)
+        newer = self.nas.settings(self.nas.config)
+        self.nas.calls.clear()
+        with self.answer(self.STORE, self.TOKEN, key):
+            out = self.quiet(self.nas.publish_on)
+        for secret in (self.TOKEN, key, self.STORE):
+            self.assertNotIn(secret, out)
+            self.assertNotIn(secret, str(self.nas.calls))  # not on any command line
+        asked = dict(zip(install.PUBLISHING, (self.STORE, self.TOKEN, key)))
+        self.assertEqual(self.nas.settings(self.nas.config), {**newer, **asked})
+        self.assertEqual(self.nas.settings(self.nas.previous), {**plain, **asked})
+        self.assertEqual(self.nas.config.stat().st_mode & 0o777, 0o600)
+        self.assertEqual([c[-4:] for c in self.nas.calls], [["up", "-d", "--no-deps", "updater"]])
+        self.quiet(self.nas.install)  # an upgrade keeps them
+        self.assertEqual(self.nas.settings(self.nas.config), {**newer, **asked})
+        self.quiet(self.nas.publish_off)
+        self.assertEqual(self.nas.settings(self.nas.config), newer)
+        self.assertEqual(self.nas.settings(self.nas.previous), plain)  # a rollback stays off
+
+    def test_a_mistyped_publish_setting_changes_nothing(self) -> None:
+        self.quiet(self.nas.install)
+        before, key = self.nas.config.read_bytes(), "A" * 43 + "="
+        self.nas.calls.clear()
+        for answers in (("name", self.TOKEN, key), (self.STORE, "a b", key),
+                        (self.STORE, self.TOKEN + "$X", key), (self.STORE, self.TOKEN, "A" * 44),
+                        (self.STORE + "\nLOTTO_UID=0", self.TOKEN, key)):
+            with self.subTest(answers=answers), self.answer(*answers):
+                self.stops("格式不符", self.nas.publish_on)
+        with self.answer(self.STORE, self.TOKEN, key, tty=False):
+            self.stops("ssh -t", self.nas.publish_on)
+        with mock.patch.object(install, "guard_time", side_effect=install.Stop("busy")), \
+                self.answer(self.STORE, self.TOKEN, key):
+            self.stops("busy", self.nas.publish_on)
+        self.assertEqual((self.nas.config.read_bytes(), self.nas.calls), (before, []))
 
 
 if __name__ == "__main__":
