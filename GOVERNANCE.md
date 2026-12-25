@@ -119,7 +119,7 @@ L-A04 每個里程碑彙整一次記於 Issue #1。「工程問題」指屬 D1 �
 | G-PR（進 `next`） | CI 全過＋L-A07 對**指定 head SHA** 判 PASS（僅快照 PR 依第 3 節） |
 | G-REL（進 `main`） | G-PR 全部＋發布清單（資料權利、秘密掃描、回復方式）＋L-A07 發布稽核＋L-A00 核准（D-054）；里程碑另需 L-A00 驗收 |
 
-判定：`PASS`／`FAIL`／`BLOCKED`／`NOT VERIFIED`。head 變動後原 PASS 失效；base 前進且觸及相同檔案須複核。有略過項不得判 PASS。
+判定：`PASS`／`FAIL`／`BLOCKED`／`NOT VERIFIED`。head 變動後原 PASS 失效；base 前進且觸及相同檔案須複核。有略過項不得判 PASS。純文件 PR 依 CI 規則未執行單元測試者不算略過項，惟稽核須註明單元測試未於該 head 執行。
 
 併入 `next`：含既有連結提交（3e30a74、c6a8c57）的分支，以單一壓縮提交併入，其檔案樹須與受審 head 完全相同（`git rev-parse <sha>^{tree}`），PR 註記後關閉。之後的短期分支一律由 `next` 開出。
 

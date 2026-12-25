@@ -15,6 +15,8 @@ DATASET_URL = "https://data.gov.tw/dataset/72921"
 LICENCE_NAME = "政府資料開放授權條款第1版"
 LICENCE_URL = "https://data.gov.tw/license"
 VERIFIED_ON = "2026-12-24"
+# publishedDate and modifiedDate of the dataset 72921 metadata
+PUBLISHED, MODIFIED, LISTING_CHECKED = "2017-12-21", "2025-06-13", "2026-12-25"
 # fixed sentences of the licence attachment; the licence is void without them
 STATEMENT = ("此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，"
              "使用者於遵守本條款各項規定之前提下，得利用之。")
@@ -35,7 +37,7 @@ def _span(times: Sequence[str]) -> str:
 def attribution_lines(health: local_data.Health) -> list[str]:
     """Markdown lines; call only when health.dataset_72921. File values are pre-validated."""
     years = "、".join(str(y) for y in health.years) or "期別格式不符，無法判定"
-    version = "資料版本與釋出年份：本機資料未記錄"
+    version = f"資料集版本號：平臺未提供；詮釋資料上架 {PUBLISHED}、更新 {MODIFIED}（{LISTING_CHECKED} 查核）"
     if health.index_file is not None:
         version += f"；下載連結清單取得時間（UTC）{health.index_file.time}"
     times = f"匯入時間（寫入本機資料檔，UTC）：{_span(health.imported)}"

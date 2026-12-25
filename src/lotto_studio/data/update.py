@@ -15,7 +15,7 @@ A file that cannot be imported is recorded per year and game and the others go
 on. Such a year is listed in ``import_failures.json`` and is not fetched again
 just because its rows are missing (``years --refresh`` does that by hand).
 
-After an HTTP 403 (or an unreadable Retry-After) nothing is requested until the
+After an HTTP 401, 403 or 451 (or an unreadable Retry-After) nothing is requested until the
 next draw falls due; a readable Retry-After is waited out in full. Both are kept
 in ``request_hold.json``, so later runs and restarts wait too.
 """
@@ -44,6 +44,7 @@ from .schedule import CALENDARS
 from .store import now_utc, recorded, save_raw, write_atomic
 
 HOLD_FILE = "request_hold.json"
+REFUSALS = (401, 403, 451)  # the source says no: wait for the next period
 
 
 @dataclass(frozen=True)
@@ -237,7 +238,7 @@ def _next_period(data_dir: Path, now: datetime) -> datetime:
 
 def _record_hold(data_dir: Path, exc: FetchError) -> None:
     cause = exc.__cause__
-    refused = isinstance(cause, urllib.error.HTTPError) and cause.code == 403
+    refused = isinstance(cause, urllib.error.HTTPError) and cause.code in REFUSALS
     wait = (parse_retry_after((cause.headers or {}).get("Retry-After")) if refused
             else exc.retry_after)
     now = _now()
