@@ -10,7 +10,7 @@
 |---|---|
 | engine、domain | v1.2 範圍已實作；v1.3 為 engine-3；精修定界修正後 `rng_version` 為 engine-4（T-71） |
 | ui | 選號頁等 v1.2 範圍已實作；v1.3 項目見 [UI_UX](UI_UX.md) |
-| data（含 `scripts/data_cli.py`） | 含 `single_source`、衝突隔離、版本化開獎日程（登記表空白）與區段切分（SPEC 第 8 節）；索引已解析，未以真實開獎檔驗證 |
+| data（含 `scripts/data_cli.py`） | 含 `single_source`、衝突隔離、版本化開獎日程（登記表空白）與區段切分（SPEC 第 8 節）；真實開獎檔驗收 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501) |
 | stats | 主號統計與特別號／第二區統計（SPEC 4.1）純函式已實作；主號統計未接 UI |
 | backtest | 走步與隨機對照純函式已實作，真實資料驗收 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501)；頁面見 UI_UX |
 
