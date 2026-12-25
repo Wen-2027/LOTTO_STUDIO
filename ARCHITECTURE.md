@@ -6,7 +6,7 @@
 依賴單向：`ui → engine / backtest / stats → data → domain`；另 `backtest → engine`。UI 不含業務邏輯。
 套件根 `src/lotto_studio/`；`data/` 不入庫。
 
-| 模組 | `next` 現況（2026-12-24）與 v1.3 差額 |
+| 模組 | `next` 現況（2026-12-24 快照，即時狀態見 [CHECKPOINT](CHECKPOINT.md)） |
 |---|---|
 | engine、domain | v1.2 範圍已實作；v1.3 為 engine-3；精修定界修正後 `rng_version` 為 engine-4（T-71） |
 | ui | 選號頁等 v1.2 範圍已實作；v1.3 項目見 [UI_UX](UI_UX.md) |
@@ -53,12 +53,12 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 設計規則：
 - 依賴檔為根目錄 `requirements.txt` 並鎖版本；只放 `pyproject.toml` 會被當 Poetry 處理。
-- Beta 為內部里程碑，不公開部署（D-041，取代 D-034 之部署時點）；正式版通過發布 Gate 後才由 Owner 部署。
+- Beta 為內部里程碑，不公開部署（D-041）；正式版通過發布 Gate 後才由 Owner 部署。
 - 本機私人資料：僅在設定 `LOTTO_STUDIO_DATA_DIR` 且伺服器位址為本機時讀取（D-042；擋不住反向代理或通訊埠轉發）。
-- 正式版優先候選：Streamlit 私人 APP＋NAS 永久儲存，保留手機與外出使用（D-044）；第三方雲端處理權利未確認前不傳輸任何歷史資料。
+- 正式版為 Streamlit Community Cloud，不做 NAS 私人完整版分軌；NAS 作私人儲存、自動更新與內部驗收（D-051）。保留手機與外出使用（D-044）；第三方雲端處理權利未確認前不傳輸任何歷史資料。
 - Tailscale 僅為備用研究方案，未經裁示不得安裝或啟用（D-044）。
 - 工程容器不保存真實開獎資料；真實資料匯入與驗收在 Owner 私人電腦或 NAS 執行（D-044）。
-- 正式版部署自 `main`。預覽版部署自 `next`（不同子網域）**文件上可行、尚未實測**，列 S5 驗收項。
+- 正式版部署自 `main`。
 - 本機檔案與 SQLite 一律視為暫存，不承諾保存。
 - 個人選號只放 `st.session_state`，以下載／匯入保存；不得進 `st.cache_data`（預設跨使用者共用）、不寫伺服器檔案、不寫 GitHub。
 - 不依賴 APP 內常駐排程。
@@ -74,14 +74,14 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - 國庫署回覆：[建議案 136623](https://data.gov.tw/suggests/136623)（2022-12-05）指明開獎資料可由 72921 下載；[建議案 38702](https://data.gov.tw/suggests/38702)（2016-11-11）指開兌獎屬發行機構業務。
 - 資料集本身的開放授權與外部連結檔案的授權分開認定。連結檔為 20 個年度 ZIP（民國 96～115）；授權條款未提及外部檔案，不能由 72921 授權推定。**未確認**：台彩網站使用條款、再散布權利、ZIP 內容與格式、更新是否及時。
 - 2026-12-24 連 `gaze.nta.gov.tw`：本雲端環境 TLS 交握被重置、GitHub runner 連線逾時，原因未核實。不繞過。
-- 本檔撰寫時真實資料 0 筆（最新狀態見 [CHECKPOINT](CHECKPOINT.md)）。外部檔案權利確認前不入庫。台彩歷史頁曾回 403，不繞過。
-- 取得途徑（D-027）：L-A02 查證平台搜尋入口、AI-Ready Data 資源、API／M2M 與資料集清單下載、其他官方資料集與合法端點；檔案授權及可達性確認後自動下載、驗證、保存。Owner 手動下載不是唯一解除條件；不新增付費服務。連結主機經 Owner 放行（[D-028](DECISION_LOG.md)）。本機下載、保存、分析之權利為 L-A04 依國庫署「可供下載應用」回覆所作**推定**（D-029），經 L-A00 有條件接受（[D-031](DECISION_LOG.md)）：限私人下載、保存、驗證、分析，授權未完全核實。再散布另須書面依據（[詢問稿](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8019868453)未寄）。
+- 資料筆數只見 [CHECKPOINT](CHECKPOINT.md)。外部檔案權利確認前不入庫。台彩歷史頁曾回 403，不繞過。
+- 取得途徑（D-027）：L-A02 查證平台搜尋入口、AI-Ready Data 資源、API／M2M 與資料集清單下載、其他官方資料集與合法端點；檔案授權及可達性確認後自動下載、驗證、保存。Owner 手動下載不是唯一解除條件；不新增付費服務。連結主機經 Owner 放行（[D-028](DECISION_LOG.md)）。本機下載、保存、分析之權利為 L-A04 依國庫署「可供下載應用」回覆所作**推定**（D-029），經 L-A00 有條件接受（[D-031](DECISION_LOG.md)）：限私人下載、保存、驗證、分析，授權未完全核實。再散布另須書面依據（詢問稿與寄送狀態見 CHECKPOINT T-43）。
 
 匯入流程：索引解析與主機分類 → 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
 
 更新排程（D-035、D-049，SPEC 8.5；NAS 版已實作、未實機驗收，雲端版未實作）：優先 GitHub Actions，`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/main/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-24 實讀），另加 `workflow_dispatch` 供手動更新與補抓。
-- 雲端啟用前置：①資料保存位置與第三方雲端處理權利 ②來源更新及時性實測 ③workflow 併入 `main`。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
-- 保存位置（正式版前裁示）：公開庫不得保存開獎資料（D-031）。候選（私有庫方案涉第三方雲端與部署，現行 D-031 紀錄不涵蓋，須 L-A00 裁示，見 [#39](https://github.com/Wen-2027/LOTTO_STUDIO/issues/39)）：私有庫保存並執行（GitHub Free 每月含 $12 額度，約 2,000 分鐘 Linux；無付款方式時用盡即停，不扣款）；或取得再散布書面同意後公開保存；或只在本機執行。
+- 雲端啟用前置：①保存端選型、帳號、金鑰、傳輸授權與第三方雲端處理權利 ②來源更新及時性實測 ③workflow 併入 `main`。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
+- 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端**待 L-A00 裁示**（PENDING；L-A04 推薦只存密文的私有 GitHub 庫，[D-055](DECISION_LOG.md)，[#39](https://github.com/Wen-2027/LOTTO_STUDIO/issues/39)）；真實資料傳輸須 Owner 授權（[GOVERNANCE](GOVERNANCE.md) 第 1 節）。
 - 公開 APP 顯示開獎號碼屬散布，未取得同意前不得顯示，即使資料已自動更新。以下出自 GitHub 官方文件原始碼（L-A08 於 2026-12-24 實讀）：
 - 公開庫標準 runner 免費（[billing](https://github.com/github/docs/blob/4810584f/content/billing/concepts/product-billing/github-actions.md)）。
 - 排程只跑預設分支（目前 `main`）；公開庫 60 天無活動自動停用（[events](https://github.com/github/docs/blob/4810584f/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md)）。
@@ -89,6 +89,6 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - `GITHUB_TOKEN` 產生的事件原則上不觸發其他 workflow，有例外（[do-not-trigger](https://github.com/github/docs/blob/4810584f/data/reusables/actions/actions-do-not-trigger-workflows.md)）。
 
 ## 5. 未驗證
-- 部署：Snowflake 隱私聲明、`next` 預覽 APP、喚醒耗時、手機實機表現、stlite 相容性。
+- 部署：Snowflake 隱私聲明、喚醒耗時、手機實機表現、stlite 相容性。
 - 引擎：雲端實機時間與記憶體（含整次請求 30 秒預算是否足夠）、以真實歷史執行 S06／S07／S13、真實高緊度條件下回溯最壞時間。
 - 資料：第 4 節未確認項、真實開獎檔解析、真實下載成功路徑、`gaze.nta.gov.tw` 連線失敗原因、停開／延期之官方明示紀錄、113 年起獎級規則原文。
