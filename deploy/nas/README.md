@@ -35,7 +35,7 @@ $probe = "cd $share && { id; ls -ld .; /usr/syno/bin/synoacltool -get $share; " 
 ssh -p $port $me $probe
 ```
 
-最後一行須是 `WRITE-OK`（建立、改名、刪除一個暫存資料夾皆成功），且 ACL 清單中除自己與管理者群組外沒有其他可寫入者；否則先回報，不要繼續。
+最後一行須是 `WRITE-OK`（建立、改名、刪除一個暫存資料夾皆成功），且 ACL 清單中除自己與管理者群組外沒有其他可寫入者；否則先回報，不要繼續。出現 `Linux mode` 而 `ls -ld` 顯示其他人可寫時也一樣。
 
 **2. 電腦端準備**：下載稽核版本、對驗收過的資料做快照、複製到電腦上的 `C:\ls-nas\send` 並逐檔核對。不重新下載開獎檔、不重新分析；原資料不變，只在資料目錄的 `releases` 內新增一份快照。
 
@@ -62,7 +62,7 @@ $put = "cd $share && echo '$hash  send.tar' | sha256sum -c && " + 'n=$(mktemp -d
 ssh -p $port $me $put
 ```
 
-印出 `TRANSFER-OK` 才繼續。
+印出 `TRANSFER-OK` 才繼續。傳送失敗時 NAS 上可能留下 `incoming-new.*` 與 `send.tar`，電腦上則一直保留 `C:\ls-nas\send` 與 `send.tar`；都含資料快照副本，部署驗證完成後可自行移除。
 
 **4. 前置檢查**（只讀取，不變更任何東西）。前三行準備 NAS 端指令：先用電腦上已核對過的檔案比對 NAS 上的安裝程式，不符就不執行。
 
