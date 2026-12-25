@@ -1,9 +1,12 @@
 """SPEC 8.4 attribution, shown by every page that shows figures from the data file."""
 from __future__ import annotations
 
+from typing import Sequence
+
 import streamlit as st
 
 from . import local_data
+from .texts import GAME_NAMES
 
 # SPEC 8.4 attribution; title and licence read from the data.gov.tw metadata of dataset 72921
 PROVIDER = "財政部國庫署"
@@ -12,6 +15,47 @@ DATASET_URL = "https://data.gov.tw/dataset/72921"
 LICENCE_NAME = "政府資料開放授權條款第1版"
 LICENCE_URL = "https://data.gov.tw/license"
 VERIFIED_ON = "2026-12-24"
+# fixed sentences of the licence attachment; the licence is void without them
+STATEMENT = ("此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，"
+             "使用者於遵守本條款各項規定之前提下，得利用之。")
+LICENCE_LINE = f"政府資料開放授權條款：{LICENCE_URL}"
+ISSUER = "中國信託商業銀行"  # issuer column of the dataset's link list
+PROCESSED = "本工具已解析、整理並計算衍生統計。"
+NOT_AFFILIATED = ("本工具與財政部國庫署、中國信託商業銀行及台灣彩券無隸屬關係，"
+                  "未獲其推薦、認可或背書。")
+COVERAGE = ("授權指資料集本身，年度開獎檔授權另行認定"
+            "（年度開獎檔是否在開放授權範圍尚未完全核實）。")
+
+
+def _span(times: Sequence[str]) -> str:
+    return "未記錄" if not times else "～".join(dict.fromkeys((min(times), max(times))))
+
+
+def attribution_lines(health: local_data.Health) -> list[str]:
+    """Markdown lines; call only when health.dataset_72921. File values are pre-validated."""
+    years = "、".join(str(y) for y in health.years) or "期別格式不符，無法判定"
+    version = "資料版本與釋出年份：本機資料未記錄"
+    if health.index_file is not None:
+        version += f"；下載連結清單取得時間（UTC）{health.index_file.time}"
+    times = f"匯入時間（寫入本機資料檔，UTC）：{_span(health.imported)}"
+    if health.downloaded:
+        direct = [f.time for f in health.files if not f.owner_supplied]
+        times = f"年度檔取得時間（UTC）：{_span(direct)}；{times}"
+    lines = [
+        f"提供機關：{PROVIDER}；資料年份（民國）：{years}",
+        f"資料集名稱：[{DATASET_NAME}]({DATASET_URL})（政府資料開放平臺資料集 72921）",
+        STATEMENT,
+        LICENCE_LINE,
+        f"授權名稱與網址：[{LICENCE_NAME}]({LICENCE_URL})",
+        f"年度開獎檔來源（資料集清單所載發行機構）：{ISSUER}",
+        version,
+        times,
+        PROCESSED + NOT_AFFILIATED,
+        COVERAGE,
+    ]
+    if health.other_rows:
+        lines.append(f"資料檔另有 {health.other_rows:,} 列觀測來自其他來源，不適用上述顯名與授權。")
+    return lines
 
 
 def attribution_line(game: str) -> None:
@@ -19,6 +63,5 @@ def attribution_line(game: str) -> None:
     health = local_data.current_health(game)
     if health is None or health.problem or not health.dataset_72921:
         return
-    years = "、".join(str(y) for y in health.years) or "期別格式不符，無法判定"
-    st.caption(f"資料來源：{PROVIDER}；年份（民國）{years}；[{DATASET_NAME}]({DATASET_URL})；"
-               f"[{LICENCE_NAME}]({LICENCE_URL})。授權指資料集本身，年度開獎檔授權另行認定。")
+    st.caption("  \n".join([f"**資料來源顯名（{GAME_NAMES[game]}）**", *attribution_lines(health),
+                           "來源檔網址與 SHA-256 見「資料健康」頁。"]))

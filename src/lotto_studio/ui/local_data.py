@@ -9,7 +9,9 @@ The reason never contains the directory path or file contents.
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -22,6 +24,18 @@ ENV_VAR = "LOTTO_STUDIO_DATA_DIR"
 LOOPBACK = ("localhost", "127.0.0.1", "::1")
 NOT_LOOPBACK = ("只在伺服器限定本機位址時載入（server.address 須為 localhost、127.0.0.1 或 ::1）。"
                 "請用 `streamlit run streamlit_app.py --server.address localhost` 啟動。")
+_UTC_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+_INDEX_SOURCE = "data.gov.tw:72921:index"  # manifest id of the saved link list (data.update)
+
+
+@dataclass(frozen=True)
+class SourceFile:
+    """One manifest.jsonl record that passed the format checks."""
+    sha256: str
+    url: str
+    time: str  # UTC; import time when handed over by hand, else retrieval time
+    owner_supplied: bool = False  # the url is then only claimed
 
 
 @dataclass(frozen=True)
@@ -46,6 +60,12 @@ class Health:
     integrity_errors: tuple[str, ...] = ()
     sources: tuple[tuple[str, int], ...] = ()  # (source id, observation rows)
     dataset_72921: bool = False   # some rows come from the files linked by dataset 72921
+    other_rows: int = 0           # observation rows from any other source
+    imported: tuple[str, ...] = ()  # import times (UTC) of the dataset 72921 rows, ascending
+    downloaded: bool = False      # some of those rows come from a direct download
+    files: tuple[SourceFile, ...] = ()  # their yearly files, as recorded in manifest.jsonl
+    index_file: SourceFile | None = None  # latest saved link list of dataset 72921
+    manifest_skipped: bool = False  # manifest.jsonl or some records of it could not be used
     calendar_version: str = ""
     notes: tuple[str, ...] = ()
     problem: str = ""
@@ -146,6 +166,47 @@ def _assess(root: Path, game: str) -> tuple[Any, Any, dict[str, Any]]:
     return observations, resolved, report
 
 
+def _read_manifest(root: Path) -> tuple[tuple[SourceFile, ...], SourceFile | None, bool]:
+    """(yearly files, latest link list, something skipped). Records are not trusted."""
+    from ..data import fetch, quality
+
+    try:
+        lines = (root / "manifest.jsonl").read_text("utf-8").splitlines()
+    except FileNotFoundError:
+        return (), None, False
+    except (OSError, UnicodeError):
+        return (), None, True
+    files: dict[tuple[str, bool], SourceFile] = {}
+    index, skipped = None, False
+    for line in filter(None, lines):
+        try:
+            entry = json.loads(line)
+            source_id, url = entry["source_id"], entry["origin"]
+            digest, time = entry["sha256"], entry["retrieved_at"]
+            source = quality.SOURCES.get(source_id)
+            yearly = getattr(source, "origin", "") == "tlc:72921"
+            if not yearly and source_id != _INDEX_SOURCE:
+                continue
+            owner = yearly and source.claimed_origin
+            if "!" in url and url.partition("!")[0].isalnum():
+                continue  # a file unpacked from a yearly ZIP, not a source file
+            url = url.removeprefix("owner_supplied:") if owner else url
+            host = fetch.CDN_HOST if yearly else "data.gov.tw"
+            if not (url.startswith(f"https://{host}/") and len(url) <= 300 and url.isprintable()
+                    and " " not in url and _SHA256.fullmatch(digest)
+                    and _UTC_TIME.fullmatch(time)):
+                raise ValueError("record not in the expected format")
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            skipped = True
+            continue
+        record = SourceFile(digest, url, time, owner)
+        if yearly:
+            files.setdefault((digest, owner), record)
+        elif index is None or time >= index.time:
+            index = record
+    return tuple(sorted(files.values(), key=lambda f: (f.url, f.time))), index, skipped
+
+
 def _read_health(root: Path, game: str) -> Health:
     from ..data import quality
 
@@ -154,6 +215,12 @@ def _read_health(root: Path, game: str) -> Health:
     years = {int(p[:-6]) for p in observations["period"].astype("string").fillna("")
              if len(p) == 9 and p.isascii() and p.isdigit()}
     missing, boundaries = report["missing"], report["unverified_boundaries"]
+    linked = [k for k in sources.index
+              if getattr(quality.SOURCES.get(str(k)), "origin", "") == "tlc:72921"]
+    rows_72921 = observations[observations["source_id"].isin(linked)]
+    imported = sorted(t for t in rows_72921["retrieved_at"].astype("string").fillna("")
+                      if _UTC_TIME.fullmatch(t))
+    files, index_file, skipped = _read_manifest(root) if linked else ((), None, False)
     return Health(
         status=tuple(report["status"]), rows=int(report["rows"]),
         verified_rows=int(report["verified_rows"]),
@@ -169,8 +236,10 @@ def _read_health(root: Path, game: str) -> Health:
         quarantined_periods=tuple(report["quarantined_periods"]),
         integrity_errors=tuple(report["integrity_errors"]),
         sources=tuple(sorted((str(k), int(v)) for k, v in sources.items())),
-        dataset_72921=any(getattr(quality.SOURCES.get(str(k)), "origin", "") == "tlc:72921"
-                          for k in sources.index),
+        dataset_72921=bool(linked), other_rows=len(observations) - len(rows_72921),
+        imported=tuple(imported),
+        downloaded=any(not quality.SOURCES[str(k)].claimed_origin for k in linked),
+        files=files, index_file=index_file, manifest_skipped=skipped,
         calendar_version=str(report["calendar_version"]), notes=tuple(report["notes"]))
 
 

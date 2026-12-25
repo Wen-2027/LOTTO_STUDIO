@@ -9,6 +9,7 @@ from ..domain.games import GAMES
 from ..domain.models import Draw
 from ..stats import DEFAULT_EXTRA_PARAMS, ExtraStats, extra_statistics
 from . import local_data
+from .attribution import attribution_line
 from .messages import translate
 from .texts import NO_DATA, NOT_ENABLED
 from .widgets import init, window_input
@@ -64,6 +65,7 @@ def _panel(game: str) -> None:
     stats = extra_statistics(draws, game, {"W": window, **params})
     if stats.error is None:
         _show(stats)
+        attribution_line(game)
     elif stats.error.value == "DATA_UNAVAILABLE":
         reasons = "".join(translate(m) for m in stats.messages)
         st.info(f"{NO_DATA}。{reasons}")
