@@ -164,6 +164,84 @@ class GateTest(unittest.TestCase):
         self.assertEqual(self.check("empty.md", b""), [])
 
 
+class TaskRecordTest(unittest.TestCase):
+    """Abstract tasks: only the form of the record is under test."""
+
+    BLOCKED = "依賴：無。原因：甲。解除：乙。方案：丙。下一步：丁。"
+
+    def record(self, *tasks: tuple[str, str, str], done: str = "T-01、T-02",
+               leases: tuple[str, ...] = (), extra: str = "") -> str:
+        rows = "\n".join(f"| {t} | M1 | P1 | D0 | 名稱 | L-A02 | {state} | {needs} | 路徑 | 驗收 | 否 |"
+                         for t, state, needs in tasks)
+        held = "\n".join(f"| {t} | g1 | 時間 | 心跳 | 0 |" for t in leases)
+        text = (f"## 任務池\n{check_repo.STATS}\n{extra}\n\n| ID | M |\n|---|---|\n{rows}\n"
+                f"## 施工中紀錄\n| ID | 鎖 |\n|---|---|\n{held}\n"
+                f"## 已完成\n| M | 任務 |\n|---|---|\n| M0 | {done} |\n| 併入或取消 | T-03 |\n")
+        return text.replace(check_repo.STATS, check_repo.check_tasks(text)[1])
+
+    def errors(self, *tasks: tuple[str, str, str], **more: object) -> str:
+        return "\n".join(check_repo.check_tasks(self.record(*tasks, **more))[0])
+
+    def test_a_consistent_record_passes_and_is_counted(self) -> None:
+        text = self.record(("T-04", "BLOCKED", self.BLOCKED), ("T-05", "WAIT", "依賴：T-01、T-04。"),
+                           ("T-06", "LEASED", "依賴：T-02。"), ("T-07", "WAIT", "依賴：無。條件：來源。"),
+                           ("T-08", "REVIEW", "依賴：無。"), leases=("T-06", "T-05"))
+        errors, stats = check_repo.check_tasks(text)
+        self.assertEqual(errors, [])
+        for part in ("DONE 2、LEASED 1、REWORK 0、REVIEW 1、READY 0、WAIT 2、BLOCKED 1",
+                     "有效 7（另併入或取消 1）", "28.6%", "先清審查"):
+            self.assertIn(part, stats)
+
+    def test_every_inconsistency_is_found(self) -> None:
+        ready = ("T-04", "READY", "依賴：無。")
+        for message, tasks, more in (
+                ("more than once", (ready, ready), {}),
+                ("more than once", (("T-02", "READY", "依賴：無。"),), {}),
+                ("more than once", (ready,), {"done": "T-01、T-02、T-01"}),
+                ("not allowed here", (("T-04", "OPEN", "依賴：無。"),), {}),
+                ("not allowed here", (("T-04", "DONE", "依賴：無。"),), {}),
+                ("does not start with", (("T-04", "WAIT", "T-01"),), {}),
+                ("T-09, which is not", (("T-04", "WAIT", "依賴：T-09。"),), {}),
+                ("T-03, which is not", (("T-04", "WAIT", "依賴：T-03。"),), {}),
+                ("T-05 is not DONE", (("T-04", "READY", "依賴：T-05。"),
+                                      ("T-05", "READY", "依賴：無。")), {}),
+                ("depends on itself", (("T-04", "WAIT", "依賴：T-05。"),
+                                       ("T-05", "WAIT", "依賴：T-04。")), {}),
+                ("WAIT for nothing", (("T-04", "WAIT", "依賴：T-01。"),), {}),
+                ("T-04: missing", (("T-05", "READY", "依賴：無。"),), {}),
+                ("LEASED without a lease", (("T-04", "LEASED", "依賴：無。"),), {}),
+                ("REVIEW holds no lease", (("T-04", "REVIEW", "依賴：無。"),), {"leases": ("T-04",)}),
+                ("leased but not open", (ready,), {"leases": ("T-01",)}),
+                ("one task twice", (ready,), {"leases": ("T-04", "T-04")}),
+                ("typed task count", (ready,), {"extra": "目前 DONE 2、READY 1"}),
+                *((f"BLOCKED without {name}", (("T-04", "BLOCKED", self.BLOCKED.replace(cut, "")),), {})
+                  for name, cut in (("原因", "原因：甲。"), ("解除", "解除：乙。"),
+                                    ("方案", "丙"), ("下一步", "下一步：丁。")))):
+            with self.subTest(message=message, tasks=tasks):
+                self.assertIn(message, self.errors(*tasks, **more))
+
+    def test_wrong_row_shape_and_nobody_responsible(self) -> None:
+        text = self.record(("T-04", "READY", "依賴：無。"))
+        for old, new, message in (("| 否 |", "|", "10 columns"), ("L-A02", "待定", "nobody")):
+            with self.subTest(message=message):
+                self.assertIn(message, "\n".join(check_repo.check_tasks(text.replace(old, new))[0]))
+
+    def test_counts_are_written_by_the_tool_only(self) -> None:
+        text = self.record(("T-04", "READY", "依賴：無。"))
+        stale = text.replace("| READY |", "| WAIT |").replace("依賴：無。", "依賴：無。條件：甲。")
+        self.assertIn("counts do not match", "\n".join(check_repo.check_tasks(stale)[0]))
+        self.assertIn("counts do not match", "\n".join(check_repo.check_tasks("")[0]))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "c.md"
+            path.write_text(stale, encoding="utf-8")
+            check_repo.write_stats(path)
+            self.assertEqual(check_repo.check_tasks(path.read_text(encoding="utf-8"))[0], [])
+
+    def test_the_real_record_is_consistent(self) -> None:
+        text = (ROOT / "CHECKPOINT.md").read_text(encoding="utf-8")
+        self.assertEqual(check_repo.check_tasks(text)[0], [])
+
+
 class CiWorkflowTest(unittest.TestCase):
     text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
