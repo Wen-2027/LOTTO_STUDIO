@@ -3,23 +3,28 @@
 Every imported row is kept as an *observation*; everything else is derived from
 the observations, so a conflict can never be lost or silently resolved.
 
-Year boundaries are joined only as far as the draw calendar (schedule.py)
-and the D-033 count check allow.
+Year boundaries are joined as far as the draw calendar (schedule.py) and the
+D-033 count check allow, or by the weaker, non-official D-052 data-consistency
+check. The latter never clears GAP_UNVERIFIED, and everything is derived again on
+every run, so a later official calendar re-checks and overrides it.
 """
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 
 from .draws import CANONICAL, KEY, DataError, missing_periods
-from .schedule import CALENDARS, DrawCalendar, ScheduleRule
+from .schedule import (CALENDARS, CORROBORATION, CorroborationRule, DrawCalendar,
+                       ScheduleRule)
 
 STALE_DAYS = 7
 CLAIMED_ORIGIN_NOTE = "來源網址為宣稱值、非平台直接下載"
 RIGHTS_NOTE = "授權未完全核實（D-031：僅私人下載、保存、驗證、分析，不得公開散布）"
+CORROBORATION_GRADE = "資料一致性佐證（非官方核實）"
 
 
 @dataclass(frozen=True)
@@ -138,21 +143,91 @@ def _follows(previous: tuple[str, str], current: tuple[str, str],
             and calendar.adjacent(first, second) is True)
 
 
-def segments(clean: pd.DataFrame, calendar: DrawCalendar) -> list[dict[str, object]]:
-    """Maximal runs of eligible, proven-consecutive draws. O(n)."""
+def segments(clean: pd.DataFrame, calendar: DrawCalendar,
+             corroborated: Collection[int] = ()) -> list[dict[str, object]]:
+    """Maximal runs of eligible, proven-consecutive draws. O(n).
+
+    ``corroborated`` (from ``corroborated_boundaries``) are ROC years also joined
+    to the next; a run holding such a join lists them under the same key.
+    """
     broken = set(integrity_errors(clean))
     runs: list[list[tuple[str, str]]] = []
+    joins: list[list[int]] = []  # per run
     previous: tuple[str, str] | None = None
     for period, day, eligible in zip(clean["period"], clean["draw_date"], clean["eligible"]):
         if not eligible or period in broken or not re.fullmatch(r"[0-9]{9}", period):
             previous = None
             continue
-        if previous is None or not _follows(previous, (period, day), calendar):
-            runs.append([])
-        previous = (period, day)
-        runs[-1].append(previous)
+        current = (period, day)
+        if previous is not None and _follows(previous, current, calendar):
+            runs[-1].append(current)
+        elif (previous is not None and int(previous[0][:3]) in corroborated
+                and int(period) // 1_000_000 == int(previous[0][:3]) + 1
+                and int(period) % 1_000_000 == 1):
+            joins[-1].append(int(previous[0][:3]))
+            runs[-1].append(current)
+        else:
+            runs.append([current])
+            joins.append([])
+        previous = current
     return [{"first_period": r[0][0], "last_period": r[-1][0], "first_date": r[0][1],
-             "last_date": r[-1][1], "rows": len(r)} for r in runs]
+             "last_date": r[-1][1], "rows": len(r)}
+            | ({"corroborated_boundaries": j} if j else {}) for r, j in zip(runs, joins)]
+
+
+def _expected_days(year: int, calendar: DrawCalendar, rule: CorroborationRule) -> list[date]:
+    """Draw days of a Gregorian year; an official verdict on a day always wins."""
+    first = date(year, 1, 1)
+    out = []
+    for offset in range((date(year, 12, 31) - first).days + 1):
+        day = first + timedelta(offset)
+        official = calendar.is_draw_day(day)
+        if day.weekday() in rule.weekdays if official is None else official:
+            out.append(day)
+    return out
+
+
+def _corroborates(year: int, clean: pd.DataFrame, calendar: DrawCalendar,
+                  rule: CorroborationRule, broken: set[str]) -> bool:
+    """D-052: does the data agree with itself across ROC ``year`` -> ``year + 1``?
+
+    The earlier year must be complete, the later one a prefix (sequences from 1 on
+    the expected days, in order), every row eligible and without integrity errors,
+    and at least one announced anchor in the two years, none contradicted.
+    """
+    anchors = [a for a in rule.anchors if int(a[0]) // 1_000_000 in (year, year + 1)]
+    if not anchors:
+        return False
+    days: dict[int, list[str]] = {}
+    have: dict[str, str] = {}
+    for y in (year, year + 1):
+        part = clean[clean["period"].str[:3].astype(int) == y].sort_values("period")
+        if part.empty or not part["eligible"].all() or part["period"].isin(broken).any():
+            return False
+        days[y] = [d.isoformat() for d in _expected_days(y + 1911, calendar, rule)]
+        expected = days[y] if y == year else days[y][:len(part)]
+        rows = list(zip(part["period"], part["draw_date"]))
+        if rows != [(f"{y * 1_000_000 + s}", d) for s, d in enumerate(expected, 1)]:
+            return False
+        have.update(rows)
+    for period, day, _ in anchors:
+        y, seq = divmod(int(period), 1_000_000)
+        found = have.get(period)
+        if found is None and 0 < seq <= len(days[y]):
+            found = days[y][seq - 1]
+        if found != day.isoformat():
+            return False
+    return True
+
+
+def corroborated_boundaries(clean: pd.DataFrame, calendar: DrawCalendar,
+                            rule: CorroborationRule | None) -> list[int]:
+    """The ``unverified_boundaries`` that pass the D-052 data-consistency check."""
+    unverified = unverified_boundaries(clean, calendar)
+    if rule is None or not unverified:
+        return []
+    broken = set(integrity_errors(clean))
+    return [y for y in unverified if _corroborates(y, clean, calendar, rule, broken)]
 
 
 def unverified_boundaries(clean: pd.DataFrame, calendar: DrawCalendar) -> list[int] | None:
@@ -178,14 +253,16 @@ def assess(
     """Health report for one game. ``verified_rows`` is the real-data count."""
     if observations.empty:
         raise DataError("no observations")
-    calendar = calendar or CALENDARS[str(observations["game"].iloc[0])]
+    game = str(observations["game"].iloc[0])
+    calendar = calendar or CALENDARS[game]
     resolved = resolve(observations, sources)
     clean = resolved.clean
     today = today or datetime.now(timezone.utc).date()
     latest = clean["draw_date"].max() if not clean.empty else None
     gaps = missing_periods(clean["period"], first_period) if not clean.empty else None
     boundaries = unverified_boundaries(clean, calendar)
-    runs = segments(clean, calendar)
+    corroborated = corroborated_boundaries(clean, calendar, CORROBORATION.get(game))
+    runs = segments(clean, calendar, corroborated)
     verified = sum(int(r["rows"]) for r in runs)
     errors = integrity_errors(clean)
     flags = {
@@ -206,6 +283,10 @@ def assess(
     notes = [CLAIMED_ORIGIN_NOTE] if claimed else []
     if unverified.any():
         notes.append(RIGHTS_NOTE)
+    if corroborated:
+        years = "、".join(str(y) for y in corroborated)
+        notes.append(f"民國 {years} 年底與次年之間的跨年邊界以{CORROBORATION_GRADE}接合；"
+                     "未取得官方完整開獎日程驗證，取得官方公告後重新核對。")
     return resolved, {
         "rows": len(clean),
         "rights_fully_verified": not bool(unverified.any()),
@@ -217,6 +298,7 @@ def assess(
         "latest": latest,
         "missing": gaps,
         "unverified_boundaries": boundaries,
+        "corroborated_boundaries": corroborated,
         "calendar_version": calendar.version,
         "segments": runs,
         "quarantined_periods": sorted(resolved.quarantine["period"].unique().tolist()),
