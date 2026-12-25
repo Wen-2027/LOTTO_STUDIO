@@ -1,0 +1,51 @@
+name: ci
+on:
+  pull_request:
+    branches: [main, next]
+  push:
+    branches: [main, next]
+permissions:
+  contents: read
+  checks: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  repo-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install --require-hashes -r requirements.txt
+      - run: python3 tools/check_repo.py
+      - name: Decide whether the unit tests must run
+        id: need
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          run=true
+          # A pull request that changes Markdown only: the code is the base's, already tested.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            changed=$(git diff --name-only --no-renames "$BASE...HEAD")
+            if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qv '\.md$'; then run=false; fi
+          fi
+          # A push to next whose tree is exactly an audited head that already passed.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/next ]; then
+            head=$(git log -1 --format=%B | sed -n 's/^Audited head: \([0-9a-f]\{40\}\).*/\1/p' | head -n 1)
+            if [ -n "$head" ] && tree=$(git rev-parse -q --verify "$head^{tree}") &&
+               [ "$tree" = "$(git rev-parse 'HEAD^{tree}')" ] &&
+               [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs" \
+                     --jq '[.check_runs[]|select(.name=="repo-gate" and .conclusion=="success")]|length')" -ge 1 ]
+            then run=false; fi
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.need.outputs.run != 'false'
+        run: python3 tools/run_tests.py

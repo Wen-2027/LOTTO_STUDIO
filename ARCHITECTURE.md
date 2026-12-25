@@ -1,0 +1,98 @@
+# ARCHITECTURE｜架構、選型與部署
+
+> 狀態：工程草案，介面契約見 [SPEC](SPEC.md) v1.3。
+
+## 1. 模組
+依賴單向：`ui → engine / backtest / stats → data → domain`；另 `backtest → engine`。UI 不含業務邏輯。
+套件根 `src/lotto_studio/`；`data/` 不入庫。
+
+| 模組 | `next` 現況（2026-12-24 快照，即時狀態見 [CHECKPOINT](CHECKPOINT.md)） |
+|---|---|
+| engine、domain | v1.2 範圍已實作；v1.3 為 engine-3；精修定界修正後 `rng_version` 為 engine-4（T-71） |
+| ui | 選號頁等 v1.2 範圍已實作；v1.3 項目見 [UI_UX](UI_UX.md) |
+| data（含 `scripts/data_cli.py`） | 含 `single_source`、衝突隔離、版本化開獎日程（登記表空白）與區段切分（SPEC 第 8 節）；索引已解析，未以真實開獎檔驗證 |
+| stats | 主號統計與特別號／第二區統計（SPEC 4.1）純函式已實作；主號統計未接 UI |
+| backtest | 走步與隨機對照純函式已實作；未以真實資料回測、未接 UI |
+
+目前鎖定相依見 [requirements.txt](requirements.txt)。
+
+### engine-3 設計要點（SPEC 第 5 節）
+- 節點與時間預算整次請求共用，含全部放寬步與部分解搜尋。
+- 單次請求內按條件快取通過位元圖（`np.packbits`），放寬一步只重算變動的條件；快取隨請求結束釋放（回測策略另持有僅含與歷史無關條件的通過遮罩，隨策略實例釋放，T-64），記憶體有界。大樂透每條件約 ⌈13,983,816／8⌉=1,747,977 位元組，13 項篩選約 22.7 MB（算術估計，未實測）。
+- S01 依鄰號數與原號數兩類分桶加權。
+- 驗證器獨立實作，自行判定暫停條件是否確實缺資料。
+
+## 2. 技術選型（免費開源，加入依賴前覆核授權）
+Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic／pandera、httpx＋tenacity、pytest＋hypothesis、ruff、pyright。
+求解先用 NumPy 分塊窮舉＋回溯，不足時評估 OR-Tools CP-SAT。
+空間大小：C(49,6)=13,983,816；C(38,6)=2,760,681（第二區另乘 8）。
+雲端記憶體下限僅 690MB，大樂透窮舉（uint8 約 84MB，另加遮罩）須分塊並實測。
+
+## 3. 雲端部署：Streamlit Community Cloud
+官方文件實讀（[streamlit/docs](https://github.com/streamlit/docs) commit c370087，限制值標示為 2024-02，隨時可能變動）：
+
+| 項目 | 內容 |
+|---|---|
+| 資源 | CPU 0.078–2 核；記憶體 690MB–2.7GB；儲存上限 50GB |
+| 休眠 | 12 小時無流量即休眠，訪客可喚醒；喚醒耗時未驗證 |
+| 存取 | 公開庫部署的 APP 預設公開，可改為指定檢視者；同時僅能有 1 個私人 APP |
+| 多 APP | 同一 repo 可部署多個 APP，部署時選分支、入口檔、子網域 |
+| Python | 預設 3.12，可選仍受安全維護的版本 |
+| 權限 | 部署者需具 repo 管理權限 |
+| 資料位置 | 美國 |
+
+服務條款（[Terms of Use](https://streamlit.io/terms-of-use) 2025-11 版、[Community Guidelines](https://streamlit.io/community-guidelines)，2026-12-24 實讀；非法律意見）：兩頁未見賭博、樂透條款。部署限制：
+- 帳號持有人須滿 18 歲。
+- 上傳內容授權平台廣泛使用（含再授權，6.2），且使用者須擁有授權所需權利（6.3） → 開獎資料不得入公開庫或隨程式部署；私人雲端處理依第 4 節，這兩條是主要殘餘風險（待 L-A07 核證）。
+- 禁以自動化程式存取服務 → 不做防休眠定時請求。
+- 平台得以任何理由移除內容（法律、安全、聲譽風險並得終止帳號）→ 保留備援。
+- 不處理金融、健康、生物辨識等資料（不加投注金額或花費紀錄）；處理個資時限個人及非商業用途。公開 APP 任何人可看。
+- 守則禁違法或誤導、詐欺內容 → 不得有預測或提高中獎率的宣稱。
+- 未讀：條款指向的 Snowflake 隱私聲明。
+免費備援（未實測）：stlite＋GitHub Pages，或 stlite＋Hugging Face Static Space。
+
+設計規則：
+- 依賴檔為根目錄 `requirements.txt` 並鎖版本；只放 `pyproject.toml` 會被當 Poetry 處理。
+- Beta 為內部里程碑，不公開部署（D-041）；正式版通過發布 Gate 後才由 Owner 部署。
+- 本機私人資料：僅在設定 `LOTTO_STUDIO_DATA_DIR` 且伺服器位址為本機時讀取（D-042；擋不住反向代理或通訊埠轉發）。
+- 正式版為 Streamlit Community Cloud，不做 NAS 私人完整版分軌；NAS 作私人儲存、自動更新與內部驗收（D-051）。保留手機與外出使用（D-044）；第 4 節雲端條件未達成前不傳輸任何歷史資料。
+- Tailscale 僅為備用研究方案，未經裁示不得安裝或啟用（D-044）。
+- 工程容器不保存真實開獎資料；真實資料匯入與驗收在 Owner 私人電腦或 NAS 執行（D-044）。
+- 正式版部署自 `main`。
+- 本機檔案與 SQLite 一律視為暫存，不承諾保存。
+- 個人選號只放 `st.session_state`，以下載／匯入保存；不得進 `st.cache_data`（預設跨使用者共用）、不寫伺服器檔案、不寫 GitHub。
+- 不依賴 APP 內常駐排程。
+
+## 4. 資料來源與權利
+| 來源 | 讀取 | 保存 | 分析 | 公開再散布 |
+|---|---|---|---|---|
+| [data.gov.tw 72921](https://data.gov.tw/dataset/72921) 資料集（財政部國庫署） | 可 | 可 | 可 | 可，須顯名（[政府資料開放授權條款第1版](https://data.gov.tw/license)） |
+| 資料集連結的年度開獎檔（`cdn.taiwanlottery.com.tw`） | 私人下載：D-031 有條件接受（須遵守 `robots.txt`，讀不到即停止） | 僅私人（D-031） | 僅私人（D-031） | 禁止（無法確認） |
+| [台彩官網](https://www.taiwanlottery.com)網頁、素材與標誌 | 人工瀏覽 | 不取用 | 不取用 | 禁止 |
+
+依據：資料集頁、授權頁、台彩隱私權政策頁已實讀（2026-12-23）；72921 標示政府資料開放授權條款第1版、免費（[D-027](DECISION_LOG.md)）。[D-058](DECISION_LOG.md) 查證（2026-12-25，整體評等「部分」，**待 L-A07 核證**，非法律意見）：
+- 適用條款第1版的資料無須另向機關取得書面授權；不以個別書面回函作為發布前置。
+- 資料集檔案只含年度下載連結清單，不含號碼。連結的 20 個年度 ZIP（民國 96～115）是否在條款內評等「部分」：支持者為國庫署 2026-05-25 回覆稱開獎資料「可供下載應用」、資料集作用即提供連結；反對者為檔案在發行機構網域、查無機關擁有權利或取得再授權的證據、條款未提外部連結、回覆未提授權。
+- 逐期事實（期別、日期、號碼）的私人利用，著作權面評等充分（推論）。公開顯示、公開庫保存、再散布無法確認，維持禁止；如要開放須另有書面依據並上呈（D2）。
+- 私人第三方雲端處理為有條件建議（條件見 SPEC 8.4）；L-A07 核證通過且 Owner 授權前不傳輸。
+- 國庫署另有回覆：[建議案 136623](https://data.gov.tw/suggests/136623)（指明可由 72921 下載）、[建議案 38702](https://data.gov.tw/suggests/38702)（開兌獎屬發行機構業務）。
+- 自動存取與授權分開認定：年度 ZIP 的程式私人下載依 D-031 有條件接受（先讀 `robots.txt`，拒絕或讀不到即停止，遵守 Crawl-delay）；台彩主站未表示許可，不自動讀取。開獎後 4 小時能否取得最新期**未驗**（CDN `robots.txt` 於工程環境持續 503，年度檔更新時效未知）。人工下載後 `import` 一律可用。2026-12-24 連 `gaze.nta.gov.tw` 失敗，原因未核實；台彩歷史頁曾回 403。一律不繞過。
+- 取得途徑研究（D-027）：平台搜尋入口、API／M2M、資料集清單下載與其他合法端點；不新增付費服務。連結主機經 Owner 放行（[D-028](DECISION_LOG.md)），不等於網站許可自動讀取。
+- 資料筆數只見 [CHECKPOINT](CHECKPOINT.md)。
+
+匯入流程：索引解析與主機分類 → 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
+
+更新排程（D-035、D-049，SPEC 8.5；NAS 版已實作、未實機驗收，雲端版未實作）：優先 GitHub Actions，`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/4810584f/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-25 重讀），另加 `workflow_dispatch` 供手動更新與補抓。
+- 雲端啟用前置：①保存端選型、帳號、金鑰、傳輸授權與第三方雲端處理權利 ②來源自動存取依據與更新及時性實測 ③workflow 併入 `main`。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
+- 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端**待 L-A00 裁示**（PENDING；L-A04 推薦只存密文的私有 GitHub 庫，[D-055](DECISION_LOG.md)，[#39](https://github.com/Wen-2027/LOTTO_STUDIO/issues/39)）；真實資料傳輸須 Owner 授權（[GOVERNANCE](GOVERNANCE.md) 第 1 節）。
+- 雲端讀取（T-81 儲存端無關部分）：`LOTTO_STUDIO_BUNDLE_DIR`、`LOTTO_BUNDLE_KEY`、`LOTTO_STUDIO_BUNDLE_FLOOR`（時間下限檔，須先由 Owner 建立）；設定後只走資料包模式，任一步失敗即不顯示資料。下限須持久且不可與資料包一同回滾；Community Cloud 本機磁碟預期不持久（推論），位置併 E-2 裁示。
+- 公開 APP 顯示開獎號碼屬散布，維持禁止（D-031、D-058），即使資料已自動更新。以下出自 GitHub 官方文件原始碼 commit 4810584（L-A04 於 2026-12-25 依 `add_repo` 允許途徑重讀確認；初讀經過見 [G-1](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8056447529)）：
+- 公開庫標準 runner 免費（[billing](https://github.com/github/docs/blob/4810584f/content/billing/concepts/product-billing/github-actions.md)）。
+- 排程只跑預設分支（目前 `main`）；公開庫 60 天無活動自動停用（[events](https://github.com/github/docs/blob/4810584f/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md)）。
+- 高負載時可能延遲或丟棄（[schedule-delay](https://github.com/github/docs/blob/4810584f/data/reusables/actions/schedule-delay.md)）。
+- `GITHUB_TOKEN` 產生的事件原則上不觸發其他 workflow，有例外（[do-not-trigger](https://github.com/github/docs/blob/4810584f/data/reusables/actions/actions-do-not-trigger-workflows.md)）。
+
+## 5. 未驗證
+- 部署：Snowflake 隱私聲明、喚醒耗時、手機實機表現、stlite 相容性。
+- 引擎：雲端實機時間與記憶體（含整次請求 30 秒預算是否足夠）、以真實歷史執行 S06／S07／S13、真實高緊度條件下回溯最壞時間。
+- 資料：第 4 節未確認項、真實開獎檔解析、真實下載成功路徑、`gaze.nta.gov.tw` 連線失敗原因、停開／延期之官方明示紀錄、113 年起獎級規則原文。
