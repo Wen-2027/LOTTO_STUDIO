@@ -39,6 +39,7 @@ REFUSALS = {
     "StaleBundle": "資料包早於已接受的版本，拒絕載入。",
     "FutureBundle": "資料包建立時間超前目前時間，拒絕載入。",
 }
+FLOOR_IN_STORE = "時間下限檔不可放在資料包目錄內，拒絕載入。"
 LOOPBACK = ("localhost", "127.0.0.1", "::1")
 NOT_LOOPBACK = ("只在伺服器限定本機位址時載入（server.address 須為 localhost、127.0.0.1 或 ::1）。"
                 "請用 `streamlit run streamlit_app.py --server.address localhost` 啟動。")
@@ -185,8 +186,12 @@ def _from_bundle(read: Callable[[Any], Any]) -> tuple[Any, str]:
 def _open_bundle() -> Any:
     from ..data import blobstore, bundle, reader
 
-    store = blobstore.DirectoryStore(Path(os.environ[BUNDLE_ENV_VAR].strip()).expanduser())
-    floor = reader.FloorFile(Path(os.environ.get(FLOOR_ENV_VAR, "").strip()).expanduser())
+    root = Path(os.environ[BUNDLE_ENV_VAR].strip()).expanduser()
+    floor_path = Path(os.environ.get(FLOOR_ENV_VAR, "").strip()).expanduser()
+    if floor_path.resolve().is_relative_to(root.resolve()):
+        raise _Unusable(FLOOR_IN_STORE)  # restoring the store would roll back both
+    store = blobstore.DirectoryStore(root)
+    floor = reader.FloorFile(floor_path)
     try:
         return reader.open_bundle(store, os.environ.get(KEY_ENV_VAR, ""), floor)
     except bundle.BundleError as exc:
@@ -199,6 +204,7 @@ def _forget() -> None:
     if last and "history" in last[0]:
         del st.session_state["last_result"]
     st.session_state.pop("backtest_result", None)
+    st.session_state.pop("pass_cache", None)
 
 
 def _guarded(work: Callable[[], Any]) -> tuple[Any, str]:

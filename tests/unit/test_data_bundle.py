@@ -15,6 +15,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
@@ -362,6 +363,33 @@ class ReaderTest(Temp):
                 reader.open_bundle(self.store, text, self.floor)
 
 
+class FloorLockTest(Temp):
+    def test_an_older_time_never_lands_after_a_newer_one(self) -> None:
+        path = self.root / "floor"
+        path.write_text("2001-01-01T00:00:00Z\n", "ascii")
+        floor = reader.FloorFile(path)
+        writing, release = threading.Event(), threading.Event()
+        real = reader.write_atomic
+
+        def slow(target: Path, content: bytes) -> None:
+            if content.startswith(b"2002"):
+                writing.set()
+                release.wait(5)  # the older write stalls here, inside the lock
+            real(target, content)
+
+        with mock.patch.object(reader, "write_atomic", slow):
+            old = threading.Thread(target=floor.advance, args=("2002-01-01T00:00:00Z",))
+            new = threading.Thread(target=floor.advance, args=("2003-01-01T00:00:00Z",))
+            old.start()
+            self.assertTrue(writing.wait(5))
+            new.start()
+            new.join(0.5)  # without the lock it would finish here, then be overwritten
+            release.set()
+            old.join(5)
+            new.join(5)
+        self.assertEqual(floor.read(), "2003-01-01T00:00:00Z")
+
+
 class PublishTest(Temp):
     def denied(self, reason: str) -> None:
         store = mock.Mock()
@@ -433,15 +461,18 @@ class PublishTest(Temp):
                          {n: (self.data / n).read_bytes() for n in bundle.MEMBERS})
 
     def test_source_facts_of_the_manifest_go_along(self) -> None:
-        self.write_both()
+        self.write_both((FACT.source_id,))
         record = {"source_id": FACT.source_id, "origin": FACT.url, "sha256": FACT.sha256,
                   "retrieved_at": FACT.time}
         link = {"source_id": INDEX_FACT.source_id, "origin": INDEX_FACT.url,
                 "sha256": INDEX_FACT.sha256, "retrieved_at": INDEX_FACT.time}
+        unsent = next(i for i in quality.SOURCES
+                      if provenance.is_yearly(i) and i != FACT.source_id)
+        other = record | {"source_id": unsent, "sha256": "e" * 64}
         self.write("manifest.jsonl", "\n".join(
-            [json.dumps(record), json.dumps(link), "not json"]).encode())
+            [*map(json.dumps, (record, link, other)), "not json"]).encode())
         with mock.patch.object(publish, "CLOUD_TRANSFER_ALLOWED",
-                               frozenset({"abstract-test"})):
+                               frozenset({FACT.source_id})):
             publish.publish(self.data, self.store, KEY_TEXT, SHA)
         opened = bundle.unpack(self.store.get(), KEY, FLOOR)
         self.assertEqual((opened.sources, opened.sources_skipped), ((FACT, INDEX_FACT), True))
