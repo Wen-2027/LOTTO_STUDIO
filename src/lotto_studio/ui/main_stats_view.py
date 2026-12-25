@@ -15,7 +15,7 @@ from ..stats.main import ZONE_STARTS
 from . import local_data
 from .attribution import attribution_line
 from .texts import GAME_NAMES, NO_DATA, NOT_ENABLED
-from .widgets import init
+from .widgets import corroborated_warning, init
 
 TOP_PAIRS = 10
 
@@ -92,7 +92,11 @@ def _show(data: local_data.LocalData, game: str) -> None:
         return
     st.info(f"樣本 {stats.periods:,} 期（期別 {stats.first_period}～{stats.last_period}，"
             f"開獎日期 {stats.first_date}～{stats.last_date}）；資料截止 {stats.last_date}。")
-    st.caption("只計最新已驗證的連續區段，不跨缺期或未確認的邊界合併。")
+    if data.corroborated_boundaries:
+        st.caption("只計最新的連續區段，不跨缺期或未接合的邊界合併。")
+        corroborated_warning("本段歷史", data.corroborated_boundaries)
+    else:
+        st.caption("只計最新已驗證的連續區段，不跨缺期或未確認的邊界合併。")
     if data.newer_unverified:
         st.warning("資料檔另有較新但未通過驗證的期別，未納入。")
     if data.stale:

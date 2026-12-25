@@ -9,6 +9,10 @@ written weekday rule for ROC 113 on (Lotto: the announced period numbers of
 announced before the year began, so later changes to it may exist. D-033
 guards these: a year joins the next only if its draw count and last draw date
 match this calendar.
+
+CORROBORATION (D-052) is separate and is NOT an official calendar: it serves only
+the boundary grade 「資料一致性佐證（非官方核實）」 (quality.py) on days no official rule
+covers. A later official rule added to CALENDARS takes precedence day by day.
 """
 from __future__ import annotations
 
@@ -70,6 +74,15 @@ class DrawCalendar:
         return (len(days), days[-1]) if days else None
 
 
+@dataclass(frozen=True)
+class CorroborationRule:
+    """Unofficial weekday rule, checked against announced (period, date) anchors."""
+
+    weekdays: frozenset[int]  # Monday=0
+    basis: str
+    anchors: tuple[tuple[str, date, str], ...]  # (period, date, source URL)
+
+
 # Lunar New Year added Lotto draws: ROC year -> (announcement, "MMDD:sequence").
 LOTTO_ADDED: dict[int, tuple[str, str]] = {
     102: ("news1011129",
@@ -126,4 +139,14 @@ CALENDARS: dict[str, DrawCalendar] = {
         _rule("2008-01-22", "2013-12-31", {0, 3}, "news970116_1"),
         _rule("2014-01-01", "2023-12-31", {0, 3}, "news1021227-2"),
     ), launch=date(2008, 1, 22)),
+}
+
+
+CORROBORATION: dict[str, CorroborationRule] = {
+    "P": CorroborationRule(
+        frozenset({0, 3}),
+        "D-052 裁示；週一、四取自 D-049 固定排程設定，非官方出處核實",
+        (("113000011", date(2024, 2, 5), f"{BASE_URL}news1130116.htm"),
+         ("115000103", date(2026, 12, 24), f"{BASE_URL}result_all.htm")),
+    ),
 }

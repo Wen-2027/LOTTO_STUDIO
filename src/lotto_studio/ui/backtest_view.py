@@ -24,8 +24,8 @@ from .limits import DEFAULT_TICKETS, ticket_cap
 from .attribution import attribution_line
 from .main_stats_view import data_problem
 from .texts import (GAME_NAMES, MODE_NAMES, NO_DATA, NOT_ENABLED, condition_label,
-                    format_condition)
-from .widgets import init
+                    format_condition, segment_name)
+from .widgets import corroborated_warning, init
 
 STRATEGY_NAMES = {"engine": "本工具引擎", "random": "隨機選號（對照）"}
 SOURCE_NAMES = {"default": "預設條件", "selection": "選號頁上次產生號碼時的設定"}
@@ -257,8 +257,9 @@ def render() -> None:
 
 
 def _body(game: str, data: local_data.LocalData) -> None:
-    st.caption(f"最新已驗證連續區段 {len(data.draws):,} 期"
+    st.caption(f"最新{segment_name(data.corroborated_boundaries)} {len(data.draws):,} 期"
                f"（期別 {data.first_period}～{data.last_period}），資料截止 {data.last_date}。")
+    corroborated_warning("本段歷史", data.corroborated_boundaries)
     for note in data.notes:
         st.caption(note)
     name = st.radio("策略", list(STRATEGY_NAMES), format_func=STRATEGY_NAMES.__getitem__,

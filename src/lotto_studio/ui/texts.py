@@ -1,7 +1,7 @@
 """User-facing wording (Traditional Chinese, Taiwan). No Streamlit, no engine calls."""
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 FOOTER = "本工具供統計與娛樂，不保證中獎、不提高單注中獎率，請理性投注。"
 NO_DATA = "尚無通過品質檢查的資料"
@@ -17,6 +17,24 @@ LOCAL_DATA_NOTICE = ("**Beta 測試版（已指定本機資料目錄）**\n\n"
 BUSY_NOTE = ("多人同時使用時，時間上限內可能只取得部分結果，或完全取不到號碼；"
              "回傳的號碼仍遵守全部硬性與鎖定條件，可稍後再試。")
 USER_INPUT = "使用者輸入"
+
+# D-052: year boundaries joined on the data's own consistency, never an official check
+CORROBORATED = "資料一致性佐證（非官方核實）"
+
+
+def boundary_name(year: int) -> str:
+    return f"民國 {year} 年底與次年之間"
+
+
+def corroborated_notice(subject: str, years: Sequence[int]) -> str:
+    return (f"{subject}含以「{CORROBORATED}」接合的跨年邊界："
+            f"{'、'.join(boundary_name(y) for y in years)}。"
+            "這些邊界未經官方開獎日程核實，GAP_UNVERIFIED 標記保留。")
+
+
+def segment_name(years: Sequence[int]) -> str:
+    """A segment with such a boundary is not called verified."""
+    return "連續區段（含非官方核實的跨年接合）" if years else "已驗證連續區段"
 
 GAME_NAMES = {"L": "大樂透", "P": "威力彩"}
 MODE_NAMES = {"auto_relax": "自動放寬", "strict": "嚴格"}
