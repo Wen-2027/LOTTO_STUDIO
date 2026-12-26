@@ -12,7 +12,7 @@
 | ui | 五頁 UI V2 已實作（[UI_UX](UI_UX.md)），本機驗收 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/pull/120#issuecomment-8070432379)；雲端與實體手機未驗 |
 | data（含 `scripts/data_cli.py`） | 含 `single_source`、衝突隔離、版本化開獎日程（登記表空白）與區段切分（SPEC 第 8 節）；真實開獎檔驗收 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501) |
 | stats | 主號統計與特別號／第二區統計（SPEC 4.1）純函式已實作，並已接上歷史統計頁 |
-| backtest | 走步與隨機對照純函式已實作，真實資料驗收 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501)；頁面見 UI_UX |
+| backtest | 走步與隨機對照純函式已實作，真實資料驗收 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501)（D-089 前）；隨機對照現行抽樣模擬開獎位置，不合 D-089，改為精確組合計算並核證前為發布阻塞（SPEC 6.2）；頁面見 UI_UX |
 
 目前鎖定相依見 [requirements.txt](requirements.txt)。
 
@@ -57,7 +57,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - 本機私人資料：僅在設定 `LOTTO_STUDIO_DATA_DIR` 且伺服器位址為本機時讀取（D-042；擋不住反向代理或通訊埠轉發）。
 - 正式版為 Streamlit Community Cloud，不做 NAS 私人完整版分軌；NAS 作私人儲存、自動更新與內部驗收（D-051）。保留手機與外出使用（D-044）；第 4 節雲端條件（D-068）未達成前不傳輸任何歷史資料。
 - Tailscale 僅為備用研究方案，未經裁示不得安裝或啟用（D-044）。
-- 工程容器不保存真實開獎資料；真實資料匯入與驗收在 Owner 私人電腦或 NAS 執行（D-044）。容器內只做空資料狀態、不涉及虛構開獎紀錄的邏輯測試，以及符合 D-088 五條件的隔離抽象輸入安全與邏輯測試（SPEC「資料真實性」），均不替代真實資料驗收（[D-086](DECISION_LOG.md)、[D-088](DECISION_LOG.md)）。
+- 工程容器不保存真實開獎資料；真實資料匯入與驗收在 Owner 私人電腦或 NAS 執行（D-044）。容器內只做空資料狀態檢查與不需任何假資料、模擬資料的核證，不替代真實資料驗收；含虛構輸入的既有測試原樣保存、停止執行、列「未驗」（SPEC「資料真實性」；[D-086](DECISION_LOG.md)、[D-089](DECISION_LOG.md)）。
 - 正式版部署自 `main`。
 - 本機檔案與 SQLite 一律視為暫存，不承諾保存。
 - 個人選號只放 `st.session_state`，以下載／匯入保存；不得進 `st.cache_data`（預設跨使用者共用）、不寫伺服器檔案、不寫 GitHub。
@@ -103,7 +103,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - `GITHUB_TOKEN` 產生的事件原則上不觸發其他 workflow，有例外（[do-not-trigger](https://github.com/github/docs/blob/4810584f/data/reusables/actions/actions-do-not-trigger-workflows.md)）。
 
 ## 5. 未驗證
-- 雲端接線（既有測試只用虛構資料與本機假伺服器，屬工程紀錄、不是驗收；[D-086](DECISION_LOG.md) 起不再以虛構開獎資料測試，抽象輸入僅限 [D-088](DECISION_LOG.md) 例外）：真實 GitHub API 的 ETag、409／422 與大檔上傳，Community Cloud 根層 secrets 轉環境變數、內容安全政策是否允許瀏覽器連 `api.github.com`、私人 APP 登入與登出、Safari 與實體手機的瀏覽器儲存。
+- 雲端接線（既有測試只用虛構資料與本機假伺服器，屬工程紀錄、不是驗收；[D-089](DECISION_LOG.md) 起停止執行、列「未驗」）：真實 GitHub API 的 ETag、409／422 與大檔上傳，Community Cloud 根層 secrets 轉環境變數、內容安全政策是否允許瀏覽器連 `api.github.com`、私人 APP 登入與登出、Safari 與實體手機的瀏覽器儲存。
 - 部署：Snowflake 隱私聲明、喚醒耗時、手機實機表現、stlite 相容性。
 - 引擎：雲端實機時間與記憶體（含整次請求 30 秒預算是否足夠）、真實高緊度條件下回溯最壞時間。
 - 資料：第 4 節未確認項、真實下載成功路徑、`gaze.nta.gov.tw` 於 NAS 能否連線（`data_cli.py probe`）、停開／延期之官方明示紀錄、113 年 1 月 1 日規則說明之後有無獎級變更公告。
