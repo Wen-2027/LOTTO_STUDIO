@@ -101,10 +101,14 @@ def _conditions(request: Request, applied: Mapping[str, Condition],
                 suspended: Sequence[Suspension]) -> list[str]:
     """Check that only permitted changes were made to the requested conditions."""
     errors: list[str] = []
+    free = request.game.n - len(request.exclude)
+    each = request.include_scope == "each" and request.m > 1
     over_capacity = bool(
-        (request.h4_disjoint and request.m > request.game.n // 6)
+        (request.h4_disjoint and request.m > free // 6)
         or (request.game.second_n and request.h6_second_disjoint
-            and request.m > request.game.second_n))
+            and request.m > request.game.second_n - len(request.exclude_second))
+        or (each and request.include and request.h4_disjoint)
+        or (each and request.include_second and request.h6_second_disjoint))
     fixed_all = request.mode == "strict" or over_capacity
     paused = [s.condition for s in suspended]
     if len(set(paused)) != len(paused) or set(paused) - set(request.conditions):
@@ -129,6 +133,22 @@ def _conditions(request: Request, applied: Mapping[str, Condition],
             errors.append(f"{cid}: enabled by the engine")
         elif final.locked != original.locked:
             errors.append(f"{cid}: lock changed")
+    return errors
+
+
+def _chosen(request: Request, tickets: Sequence[Ticket]) -> list[str]:
+    """Included and excluded numbers (SPEC 11); they bind a PARTIAL result too."""
+    errors = [f"ticket {i}: excluded number used" for i, t in enumerate(tickets)
+              if set(t.main) & set(request.exclude) or t.second in request.exclude_second]
+    include, second = set(request.include), set(request.include_second)
+    if request.include_scope == "each":
+        errors += [f"ticket {i}: included number missing" for i, t in enumerate(tickets)
+                   if not include <= set(t.main) or (second and {t.second} != second)]
+    elif tickets:
+        if not include <= {x for t in tickets for x in t.main}:
+            errors.append("an included number is in no ticket")
+        if not second <= {t.second for t in tickets}:
+            errors.append("an included second-zone number is in no ticket")
     return errors
 
 
@@ -168,4 +188,5 @@ def verify_tickets(request: Request, tickets: Sequence[Ticket],
     if game.second_n and request.h6_second_disjoint:
         if len({t.second for t in tickets}) != len(tickets):
             errors.append("H6 violated")
+    errors += _chosen(request, tickets)
     return errors

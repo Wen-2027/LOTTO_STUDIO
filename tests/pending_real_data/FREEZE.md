@@ -42,17 +42,17 @@
 | src/lotto_studio/domain/__init__.py | 0b3912fa125d442df6b3b5cba9b95f4a6abdf947ca59f7f5f23a44c949929718 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
 | src/lotto_studio/domain/conditions.py | 95eb66e66c8c4ae9f37e9a5b88ce63a3925dce549c4b490d89cc8a27c0440dab | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
 | src/lotto_studio/domain/games.py | e8454157f208e7ff7969cdb75378fe27a215ce85d332362f3b0a76afcea8ccba | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
-| src/lotto_studio/domain/models.py | ca0f98b4b79010808ec88cf434676064a0b6331aedc623dd34f400c2d26aa98e | 凍結於 D-089：backtest_walk 等 8 組檢查待驗 |
+| src/lotto_studio/domain/models.py | af6c3b3c0a6704cacebd9c0caa73f980b62d6040943d15c0ef659cea3c625a63 | 凍結於 D-089：backtest_walk 等 8 組檢查待驗；T-84：請求新增必選／排除號五欄與驗證 |
 | src/lotto_studio/domain/prizes.py | 2878433ad416004d00aed2af96bcc88407212d858d525aeaf8e39ba0d7663027 | 凍結於 D-089：backtest_walk 等 4 組檢查待驗 |
 | src/lotto_studio/engine/__init__.py | ddd5a6ecfb0af44b7af7f15b4bfa79c9d323afddfea7879231e750d49f56be00 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
-| src/lotto_studio/engine/api.py | 4c70eacc6fe30323f4ca4425cfcbfb7638a59213be7e4e68e7481ee961c84e1e | 凍結於 D-089：backtest_walk 等 8 組檢查待驗 |
+| src/lotto_studio/engine/api.py | d709bceb0547b99029c7131ee00e25359c328a3a368a9ffa35d67d22ccdfe796 | 凍結於 D-089：backtest_walk 等 8 組檢查待驗；T-84：必選／排除號、第二區、engine-5、通過數套用 |
 | src/lotto_studio/engine/combos.py | 5effdbaa5cc12ae7d5d32351185c600ce4bf35ceeafcb96cb7a6593b6203d157 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
 | src/lotto_studio/engine/context.py | cb637dfad498eb7330160a14c61f28fea95a1fd4ebd2b312f54a58dd19342d88 | 凍結於 D-089：engine_concurrency 等 8 組檢查待驗 |
 | src/lotto_studio/engine/filters.py | 016a752e606d9fabf26f5a74f58d7475eb002bc4ee21d54ba3ed85a2ea1808b7 | 凍結於 D-089：engine_concurrency 等 8 組檢查待驗 |
-| src/lotto_studio/engine/proofs.py | ab671d906e1277063fb09067e82ac33941e383d19021e930ca8445d37afda931 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
+| src/lotto_studio/engine/proofs.py | 8e3d1c564e7d4807dd1b7574b7eff2bbf5346b54d679401ab1041299a86a8c42 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗；T-84：容量與計數證明計入必選／排除號 |
 | src/lotto_studio/engine/relax.py | 58b27a89b6947bf730396ae5e6b18f7ad034b38a0f580e51d77a73c40e94ea67 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
-| src/lotto_studio/engine/sampler.py | 6fc81a2f3a52c43574c6e0f317bbc82aefa977efe36abaf5bd761ace1fa6e0ad | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
-| src/lotto_studio/engine/verify.py | 9764dff30c2cbe0959ef9ec7601700ad509c2fae06aef3962ba8e19163503c37 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
+| src/lotto_studio/engine/sampler.py | 2af3800035d2f4411d1850bbef9d54d783ad6913e4900b7e5f206fabf9a40c98 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗；T-84：候選遮罩與覆蓋搜尋；未指定時路徑不變 |
+| src/lotto_studio/engine/verify.py | f8bfb869868e593887a1d87389a7c143233a918cd3b47831ef038bde215c10a8 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗；T-84：獨立複核必選／排除號 |
 | src/lotto_studio/stats/__init__.py | 4f4022dc33885db7e5d2f9e4eec1bfa5a82467a07bed374b424acda7abfc6cb6 | 凍結於 D-089：stats_extra 等 2 組檢查待驗 |
 | src/lotto_studio/stats/extra.py | d4df9d75f9fa52a0b29137b075f4fa71ab825ea9a172bbc839d329a7c4c3d8f2 | 凍結於 D-089：stats_extra檢查待驗 |
 | src/lotto_studio/stats/main.py | 81c8714e0d848b58564c632ab317c4cffae76fa59f25e7c2f31fb98f6eb92f9b | 凍結於 D-089：data_acceptance 等 2 組檢查待驗 |
