@@ -62,7 +62,9 @@ WAITING = "正在等待瀏覽器讀取並解密。"
 EXPIRED = "已載入超過 12 小時，等待瀏覽器重新讀取。"
 GONE = {  # why the browser has nothing to send; also why remote.js did not save
     "setup": "此裝置尚未設定唯讀權杖與金鑰。",
-    "logout": "此裝置已登出，保存的權杖、金鑰與密文已清除。",
+    "logout": "此裝置已登出，本次連線的資料已清除。",
+    "kept": "此裝置已登出，但保存的權杖、金鑰與密文未能清除；不會再自動載入。",
+    "unmarked": "此裝置已登出，但保存的權杖、金鑰與密文未能清除，也無法記下已登出。",
     "token": "GitHub 不接受讀取權杖（錯誤、過期或已撤銷）。",
     "denied": "讀取權杖的權限不足。",
     "missing": "找不到資料包（尚未發布，或權杖看不到該資料庫）。",
@@ -78,6 +80,10 @@ NEXT = {  # shown by the component: what it means in a word, and what to do. The
     # the reason (GONE, REFUSALS), so neither repeats the other.
     "setup": ("此裝置尚未設定。", ""),
     "logout": ("此裝置已登出。", "要再使用，請重新貼上權杖與金鑰。"),
+    "kept": ("登出後仍有內容留在此裝置。", "請按「管理」中的「登出並清除此裝置」再清除一次；仍失敗時，"
+             "請用瀏覽器清除本網站的資料。"),
+    "unmarked": ("登出未完成。", "權杖與金鑰還在此瀏覽器，重新整理後可能再次載入。請現在就用瀏覽器清除"
+                 "本網站的資料。"),
     "token": ("權杖無效。", "請到 GitHub 產生新的唯讀權杖，連同金鑰貼在下方並保存。"),
     "denied": ("權杖權限不足。", "請到 GitHub 確認這把權杖選了存放資料包的私人庫，且 Contents 權限為"
                " Read-only；或在下方改貼新的唯讀權杖與金鑰。"),
@@ -321,5 +327,6 @@ def panel() -> None:
         key=_COMPONENT, on_message_change=_receive,
         data={"repo": repo, "file": BUNDLE_NAME, "max": MAX_BUNDLE, "texts": GONE,
               "next": NEXT, "saveDown": SAVE_DOWN, "refused": _refused(why),
+              "stale": why == REFUSALS["StaleBundle"],
               "held": opened is not None, "late": minutes > 0, "seen": state.get(_SEEN, ""),
               "gone": state.get(_GONE, ""), "floor": opened.created_at if opened else ""})

@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
+import hmac
 import io
 import json
 import os
@@ -335,6 +336,18 @@ class SignatureTest(unittest.TestCase):
         self.assertEqual(bundle.open_plain(plain, self.PUBLIC, FLOOR),
                          bundle.unpack(blob, KEY, FLOOR))
         self.assertEqual(bundle.open_plain(plain, self.PUBLIC, WHEN, WHEN).members, FAKE)
+
+    def test_the_signing_seed_is_derived_for_signing_alone(self) -> None:
+        """A changed info string would silently change every deployment's public key."""
+        prk = hmac.digest(bytes(32), KEY, "sha256")  # RFC 5869, no salt
+        seed = hmac.digest(prk, b"lotto-studio bundle signature v1\x01", "sha256")
+        self.assertEqual(bundle._signing_key(KEY).private_bytes_raw(), seed)
+        self.assertNotEqual(seed, KEY)
+        source = Path(bundle.__file__).read_text("utf-8")
+        self.assertEqual((source.count("HKDF("), source.count("SIGNING_INFO")), (1, 2))
+        blob = bundle.pack(FAKE, SHA, KEY, WHEN)
+        for part in (seed, KEY):  # neither travels with the bundle
+            self.assertNotIn(part, blob + opened_by_a_browser(blob))
 
     def test_any_changed_byte_truncation_or_extension(self) -> None:
         plain = opened_by_a_browser(bundle.pack(FAKE, SHA, KEY, WHEN))

@@ -8,6 +8,8 @@ const RECHECK = 600e3;  // ciphertext this young is used without asking again (m
 const KEEP = 24 * 3600e3;  // ... and this old while GitHub cannot be reached
 const HOLD = 60e3;  // no request this soon after a failed one
 const TIMEOUT = 60e3, RESEND = 30e3;
+// GitHub's documented words for a token with too few rights ("Troubleshooting the REST API")
+const NO_RIGHT = "Resource not accessible by personal access token";
 
 class Stop extends Error {
   constructor(code) { super(code); this.code = code; }
@@ -39,11 +41,15 @@ const keep = (name, value) => store("readwrite", kv => {
   kv.getKey("auth").onsuccess = event => { if (event.target.result) kv.put(value, name); };
 });
 
+function messageOf(text) {
+  try { return JSON.parse(text).message; } catch { return ""; }
+}
+
 async function ask(path, token, {etag, probe} = {}) {
   const headers = {Authorization: `Bearer ${token}`, Accept: "application/vnd.github.raw+json"};
   if (etag) headers["If-None-Match"] = etag;
   if (probe) headers["Content-Type"] = "application/json";
-  let answer, limited = false;
+  let answer, text = "";
   try {
     answer = await fetch(API + path, {
       method: probe ? "POST" : "GET", body: probe, headers, redirect: "manual", cache: "no-store",
@@ -51,13 +57,17 @@ async function ask(path, token, {etag, probe} = {}) {
     if (answer.status === 200)
       return {code: "ok", etag: answer.headers.get("ETag") || "",
               blob: new Uint8Array(await answer.arrayBuffer())};
-    if (answer.status === 403)
-      limited = answer.headers.get("x-ratelimit-remaining") === "0"
-        || /rate limit/i.test(await answer.text());
+    if (answer.status === 403) text = await answer.text();
   } catch { return {code: "down"}; }
-  const status = answer.status;
+  const status = answer.status, limited = status === 403 && (
+    answer.headers.get("x-ratelimit-remaining") === "0" || /rate limit/i.test(text));
   if (answer.type === "opaqueredirect") return {code: "redirect"};
   if (status === 429 || status >= 500 || limited) return {code: "down"};
+  if (probe) {  // a limit, too, is a 403: only what says "no right to" counts as that
+    if (status === 201 || status === 422) return {code: "writes"};
+    return {code: status === 404 || (status === 403 && messageOf(text) === NO_RIGHT)
+      ? "reads" : "unclear"};
+  }
   return {code: {304: "same", 401: "token", 403: "denied", 404: "missing"}[status] || "odd"};
 }
 
@@ -85,7 +95,9 @@ function createdAt(plain) {
 
 let page = null;  // what the last run of the script handed over
 let busy = false, again = false, epoch = 0, timer = 0;
-let failed = {code: "", at: 0}, sent = {id: "", at: 0};
+let failed = {code: "", at: 0}, sent = {id: "", at: 0}, reread = "";
+let stopped = "";  // after a logout, how it went: nothing is read or sent until a new set-up
+const LOGOUTS = ["logout", "kept", "unmarked"];
 const others = "BroadcastChannel" in globalThis ? new BroadcastChannel("lotto-remote") : null;
 
 const find = id => page.parentElement.querySelector(id);
@@ -104,23 +116,29 @@ function say(text, state, step = "") {
 const send = message => page.setTriggerValue("message", message);
 
 function gone(code) {
-  if (code === "setup" && page.data.gone === "logout") code = "logout";
   const [title, step] = page.data.next[code], fresh = code === "setup" || code === "logout";
   say(title, fresh ? "setup" : "bad", step);
-  find("#setup").hidden = !fresh && !["token", "denied", "missing", "key"].includes(code);
+  find("#setup").hidden = !fresh
+    && !["token", "denied", "missing", "key", "kept", "unmarked"].includes(code);
+  if (LOGOUTS.includes(code)) find("#ready").hidden = fresh;  // not cleared: log out again
   if (page.data.held || page.data.gone !== code) send({gone: code});
 }
 
 async function read(force) {
   const mine = epoch, path = `/repos/${page.data.repo}/contents/${page.data.file}?ref=main`;
+  if (await get("out")) throw new Stop("kept");
   const auth = await get("auth");
+  if (mine !== epoch) return;
   find("#ready").hidden = !auth;
   if (!auth) throw new Stop("setup");
   if (page.data.floor > (await get("floor") || "")) await keep("floor", page.data.floor);
   let cache = await get("cache"), late = 0;
   const now = Date.now(), age = cache ? now - cache.at : NaN;  // a clock set back: negative
-  if (force || !(age >= 0 && age < RECHECK)) {
+  // the server knows a newer one than this copy: ask GitHub at once, but once per copy
+  const stale = page.data.stale && cache?.id === page.data.seen && cache.id !== reread;
+  if (force || stale || !(age >= 0 && age < RECHECK)) {
     const wait = !force && failed.code && now >= failed.at && now - failed.at < HOLD;
+    if (stale && !wait) reread = cache.id;
     const answer = wait ? failed : await ask(path, auth.token, {etag: cache?.etag});
     if (mine !== epoch) return;
     if (answer.code === "ok") cache = {etag: answer.etag, blob: answer.blob, at: now, id: ""};
@@ -135,6 +153,7 @@ async function read(force) {
     }
     if (!late) { failed = {code: "", at: 0}; await keep("cache", cache); }
   }
+  if (mine !== epoch) return;
   find("#setup").hidden = true;
   if (force || !cache.id || cache.id !== page.data.seen) {
     if (cache.blob.length > page.data.max) throw new Stop("odd");
@@ -160,6 +179,7 @@ async function read(force) {
 }
 
 async function sync(force = false) {
+  if (stopped) return gone(stopped);
   if (busy) { again = true; return; }
   busy = true;
   const mine = epoch;
@@ -189,18 +209,25 @@ async function save() {
     const answer = await ask(`/repos/${repo}/contents/${file}?ref=main`, token);
     if (answer.code !== "ok") throw new Stop(answer.code);
     // A write that can never succeed: no object has this id. A read-only token is turned
-    // away before that is looked at; any other answer means it may write, or is unclear.
+    // away before that is looked at. Not found is a refusal as well: the GET just worked.
     const probe = await ask(`/repos/${repo}/git/refs`, token, {
       probe: JSON.stringify({ref: "refs/heads/permission-check", sha: "0".repeat(40)})});
     if (probe.code === "down") throw new Stop("down");
-    if (probe.code !== "denied" && probe.code !== "missing")
-      return tell("未保存：無法確認這把權杖只能讀取。請勿使用 NAS 的寫入權杖，改貼唯讀權杖。");
+    if (probe.code === "writes")
+      return tell("未保存：這把權杖可以寫入。它已進過瀏覽器頁面，建議到 GitHub 撤銷並更換"
+        + "（NAS 若在使用，也要換成新的），再到這裡貼唯讀權杖。");
+    if (probe.code !== "reads")
+      return tell("未保存：無法確認這把權杖只能讀取。請稍後再貼一次唯讀權杖；若剛才貼的是 NAS 的"
+        + "寫入權杖，它已進過瀏覽器頁面，建議到 GitHub 撤銷並更換。");
     await decrypt(answer.blob, key);
     if (mine !== epoch) return;
     await store("readwrite", kv => {
       kv.put({token, key}, "auth");
       kv.put({etag: answer.etag, blob: answer.blob, at: Date.now(), id: ""}, "cache");
+      kv.delete("out");
     });
+    if (mine !== epoch) return;
+    stopped = "";
     failed = {code: "", at: 0};
     tell("");
     navigator.storage?.persist?.();  // asks the browser not to evict it; may be refused
@@ -216,20 +243,28 @@ async function save() {
 
 async function logout() {
   epoch += 1;
+  stopped = "logout";
   send({gone: "logout"});  // first: the server forgets even if the browser cannot
   sent = {id: "", at: 0};
-  try {
-    await store("readwrite", kv => { kv.clear(); });
-    find("#ready").hidden = true;
-    find("#setup").hidden = false;
-    say(page.data.next.logout[0], "setup", page.data.next.logout[1]);
-  } catch { say("無法清除此裝置的保存內容。", "bad", "請改由瀏覽器清除本網站的資料。"); }
-  others?.postMessage("logout");  // last: another tab must not find the token still there
+  let code = "logout", marked = true;
+  // The mark comes first: should the clearing fail, it still stops the next page load.
+  try { await store("readwrite", kv => { kv.put(true, "out"); }); } catch { marked = false; }
+  try { await store("readwrite", kv => { kv.clear(); }); } catch {
+    code = marked ? "kept" : "unmarked";
+  }
+  stopped = code;
+  gone(code);
+  others?.postMessage(code);  // last: another tab must not find the token still there
 }
-if (others) others.onmessage = () => { epoch += 1; if (page) gone("logout"); };
+if (others) others.onmessage = event => {
+  epoch += 1;
+  stopped = LOGOUTS.includes(event.data) ? event.data : "logout";
+  if (page) gone(stopped);
+};
 const wake = () => { if (page && !document.hidden) sync(); };
 
 export default function (component) {
+  if (!page && LOGOUTS.includes(component.data.gone)) stopped = component.data.gone;
   page = component;
   if (page.data.seen && page.data.seen === sent.id) sent = {id: "", at: 0};
   find("#save").onclick = save;

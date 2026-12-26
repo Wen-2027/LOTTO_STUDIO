@@ -407,7 +407,26 @@ class ScriptTest(unittest.TestCase):
         codes = set(re.findall(r'new Stop\("(\w+)"\)|code: "(\w+)"|: "(\w+)"\}\[status\]',
                                self.SOURCE))
         used = {c for group in codes for c in group if c} | {"token", "denied"}
-        self.assertEqual(used - {"ok", "same"}, set(remote.GONE) - {"logout"})
+        probed = {"writes", "reads", "unclear"}
+        self.assertLessEqual(probed, set(re.findall(r'"(\w+)"', self.SOURCE)))
+        self.assertEqual(used - {"ok", "same"} - probed,
+                         set(remote.GONE) - {"logout", "unmarked"})
+        self.assertIn('LOGOUTS = ["logout", "kept", "unmarked"];', self.SOURCE)
+
+    def test_the_key_is_kept_only_as_one_that_decrypts_and_cannot_be_exported(self) -> None:
+        self.assertEqual(re.findall(r"crypto\.subtle\.(\w+)", self.SOURCE), ["decrypt", "importKey"])
+        self.assertIn('importKey("raw", raw, "AES-GCM", false, ["decrypt"])', self.SOURCE)
+        self.assertEqual(sorted(re.findall(r"kv\.put\((.+), (?:\"(\w+)\"|name)\)", self.SOURCE)),
+                         [("true", "out"), ("value", ""), ("{etag: answer.etag, blob: answer.blob, "
+                          'at: Date.now(), id: ""}', "cache"), ("{token, key}", "auth")])
+        self.assertEqual(re.findall(r'\bkeep\("(\w+)", ([\w.]+)\)', self.SOURCE), [
+            ("floor", "page.data.floor"), ("cache", "cache"), ("cache", "cache")])
+
+    def test_a_token_is_kept_only_on_githubs_own_words_for_no_right(self) -> None:
+        """github/docs 4810584, content/rest/using-the-rest-api/troubleshooting-the-rest-api.md
+        line 102, with pat_generic from data/variables/product.yml line 128."""
+        self.assertIn('NO_RIGHT = "Resource not accessible by personal access token";', self.SOURCE)
+        self.assertIn('if (probe.code !== "reads")', self.SOURCE)
 
     def test_ids_the_script_looks_for_are_in_the_page(self) -> None:
         ids = re.findall(r'\bid="([\w-]+)"', remote._HTML)
