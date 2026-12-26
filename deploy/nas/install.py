@@ -510,7 +510,12 @@ class Nas:
     def stage(self, name: str, work) -> None:
         print(f"== {name}", flush=True)
         self.facts["steps"][name] = "fail"
-        self.facts["steps"][name] = work() or "ok"
+        try:
+            self.facts["steps"][name] = work() or "ok"
+        except (Stop, OSError):
+            raise
+        except Exception as exc:  # an answer that is no JSON or lacks a field: not verified
+            raise Stop(f"回應不符預期（{type(exc).__name__}）") from exc
 
     def auto(self, drill: str = "") -> None:
         """The first failure ends it; the version in use then is a verified one, or none."""
@@ -541,7 +546,7 @@ class Nas:
             try:
                 self.verify()
                 return "skip"
-            except (Stop, OSError):  # an earlier run was cut off: repair before going back
+            except Exception:  # an earlier run was cut off: repair before going back
                 print("已是這一版但驗證未通過，重新安裝", flush=True)
         self.install()
         self.facts["now"] = self.code(self.config).name
@@ -559,13 +564,13 @@ class Nas:
             else:
                 raise Stop("沒有前一版可以回復。")
             self.facts["now"] = self.code(self.config).name
-        except (Stop, OSError) as exc:
-            print(f"回復未通過：{exc}", flush=True)
+        except Exception as exc:  # whatever it is: the version in use is not verified
+            print(f"回復未通過：{type(exc).__name__} {exc}", flush=True)
             self.facts["service"] = "unknown"
             try:
                 self.compose(self.config, "stop", "updater")
                 self.facts["service"] = "stopped"
-            except (Stop, OSError):
+            except Exception:
                 raise Stop("升級與自動回復都沒有完成，也無法確認更新服務已停止。資料原封不動；"
                            "請不要再重貼，並立即回報。") from None
             raise Stop("升級與自動回復都沒有完成：更新服務已停止，不再更新也不再發布。資料原封不動；"

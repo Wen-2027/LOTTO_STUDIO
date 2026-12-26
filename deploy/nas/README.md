@@ -21,7 +21,7 @@
 | `seed-…` | 首次匯入的驗收資料原樣副本 | root，唯讀 |
 
 ## 一鍵執行（安裝以後的 NAS 作業，D-083）
-升級、重新發布、取回比對與定時執行的證據收集都用這一段；**只使用 L-A04 通知已核證的版本**，三個 `<…>` 由 L-A04 填好後交付，不必自己改。避開 19:15～20:15 與 00:15～04:30（台北），時段內不會開始。
+**目前還沒有已核證可用的版本，不可使用**：本段只能部署含它自己的版本，那些版本會把資料包換成第 4 版，核證前 NAS 只能用 `aa02f2c`，請照下面各節的區塊。核證後由 L-A04 填好三個 `<…>` 交付，之後升級、重新發布、取回比對與定時執行的證據收集都用這一段。避開 19:15～20:15 與 00:15～04:30（台北），時段內不會開始；19:15 前請留一小時，拖過 19:45 時 NAS 端會停止動作，連自動回復也要等 20:15 後重貼。
 
 ```powershell
 & {
@@ -45,7 +45,7 @@
 - **要輸入的**（都不顯示、不儲存）：NAS 密碼兩次（`sudo` 一次、登入一次）、讀取權杖與金鑰各一次。登入與 `sudo` 是 NAS 分開的兩道驗證，且 Windows 的 SSH 不能代填；備份專用金鑰刻意只能取快照，不擴大它的權限。寫入權杖已在 NAS，不再詢問。同一版已比對過而 NAS 資料沒變時，重貼只問兩次 NAS 密碼。第一次另問 NAS 位址、埠、私人庫名，只存在電腦的 `C:\ls-nas\owner.json`。
 - **依序**：前置與核對 → 傳送 → 升級（`$more = @('--drill')` 時加做一次退回再裝回）→ 重新發布 → 收集狀態 → 取回、解開並與 NAS 比對 SHA-256（解開的檔案隨即刪除）→ 報告。已完成的自動略過，可重貼。發布未啟用時不傳送；收到啟用通知才用 `$more = @('--publish-on')`，另依畫面輸入登入與 `sudo` 密碼、庫名、寫入權杖、金鑰，再登入一次。
 - **失敗**：任一步失敗就停止。升級或驗證失敗時，NAS 自動回到執行前的版本並驗證；連回復也失敗時停止更新服務（不更新、不發布，資料不動），畫面與報告的「服務」寫明 `stopped`（或 `unknown`＝無法確認），此時不要重貼，直接回報。連線中斷時 NAS 端會自行做完，之後重貼即可。
-- **報告**：存檔、複製到剪貼簿，並開啟已填好的 GitHub 新 Issue；看過後**按一次送出**，程式不會自動送出。報告只由固定欄位組成（步驟、結果、結束碼、版本、期數、最新期別日期、兩檔 SHA-256、時間），不含密碼、位址、帳號、路徑、庫名、號碼與其他容器或任務。其餘畫面文字只供自己看，不要貼到 GitHub。
+- **報告**：存檔、複製到剪貼簿，並開啟已填好的 GitHub 新 Issue；看過後**按一次送出**，程式不會自動送出。**該 Issue 任何人都看得到。**報告只由固定欄位組成（步驟、結果、結束碼、版本、期數、最新期別日期、兩檔 SHA-256、時間），不含密碼、位址、帳號、路徑、庫名、號碼與其他容器或任務。其餘畫面文字只供自己看，不要貼到 GitHub。
 - **定時執行的證據**：`更新` 是 NAS 最近四次更新、`監看` 是 DSM 任務 `LOTTO_STUDIO_monitor` 的上次執行與結束碼、`備份工作` 與 `備份` 是電腦排程與備份紀錄；`-` 表示讀不到，請到 DSM「任務排程表」或「工作排程器」查看；時間末尾有 `Z` 的是 UTC，沒有的是當地時間。來源落後時監看的結束碼如實為 1。欄位齊全不等於驗收通過。
 
 ## 安裝（Owner 操作）
@@ -192,12 +192,12 @@
 
 預期「完成。」與 `ROLLBACK-OK`；雜湊不符或回復失敗即停止。
 
-- **升級**：用「一鍵執行」；下節的區塊是備援，不必逐步重做。
+- **升級**：用下節的「升級」區塊，不必逐步重做；「一鍵執行」核證後改用它。
 - **失敗時**：程式停在失敗的步驟，不刪除資料；排除後重跑同一指令（已傳送的資料與已下載的映像會沿用；上次中斷留下、屬於本專案且已停止的一次性容器會自動移除）。需要協助時只回傳畫面上從 `停止：` 起的文字；不要回傳 `nas.env`、資料檔或密碼。
 - **`a0283d9` 的已知缺失**：停在 [6/10] 且顯示 ``Couldn't find `docker` binary`` 時，把步驟 4～6 各區塊的 `sudo python3` 換成 `sudo env PATH=/var/packages/Docker/target/usr/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin python3` 再重跑步驟 5。後續版本已修正；升級到後續版本時用的是新版安裝程式（回復到 `a0283d9` 也是），不需替換。
 - 首次安裝後的 `status` 會列 `never_ran` 與 `stale_…`，直到第一次更新成功。
 
-### 升級（一次貼上；備援）
+### 升級（一次貼上）
 等同步驟 2（`$data = ''`）、3、5（已含步驟 4 的檢查），既有資料不動。`$drill = $true` 時接著實測回復：退回前一版並驗證，再裝回新版並驗證；實測過一次後改成 `$false`。更新服務會重新啟動，進行中的更新會中斷：請避開 19:15～20:15 與 00:15～04:30（自動更新與重試）。
 
 ```powershell
@@ -281,7 +281,33 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 `cli snapshot` 會印出 `sums_sha256`；另外記下它，驗證時加 `--expect <值>` 才能發現清單連同檔案一起被改。首次更新時，Owner 已交付的年度不會重新下載，只抓索引、`robots.txt` 與當年度檔。跨年後平台索引尚未列出新年度時，另向國庫署查一次該年度連結；查不到只在紀錄的 `new_year` 註明，既有年度照常更新。
 
 ## 每日監看
-`status` 在最近一次更新不是 `ok`、或有逾期超過一天的期別時回結束碼 1，不對外發送任何訊息。更新服務沒在執行時指令同樣失敗。以 DSM「任務排程表」用 root 每天 08:00 執行上表的 `cli status`（完整前綴，不加 `sudo`；程式只在容器內執行）；2026-12-25 實機建立並執行過一次，結束碼如實為 1。不使用電子郵件通知（Owner 取消，D-073）：請由 DSM 的執行結果或自行執行 `cli status` 查看。`docker exec` 本身失敗也回 1，要看輸出才能分辨。定時執行的證據由「一鍵執行」收集。輸出的 `observations_sha256` 與資料健康頁的「資料檔 SHA-256」相同，即表示頁面的期別與號碼和 NAS 一致。
+`status` 在最近一次更新不是 `ok`、或有逾期超過一天的期別時回結束碼 1，不對外發送任何訊息。更新服務沒在執行時指令同樣失敗。以 DSM「任務排程表」用 root 每天 08:00 執行上表的 `cli status`（完整前綴，不加 `sudo`；程式只在容器內執行）；2026-12-25 實機建立並執行過一次，結束碼如實為 1。不使用電子郵件通知（Owner 取消，D-073）：請由 DSM 的執行結果或自行執行 `cli status` 查看。`docker exec` 本身失敗也回 1，要看輸出才能分辨。輸出的 `observations_sha256` 與資料健康頁的「資料檔 SHA-256」相同，即表示頁面的期別與號碼和 NAS 一致。
+
+### 一次收集定時執行的證據
+唯讀：不更新、不備份、不改設定。在電腦的 PowerShell 執行，避開 19:15～20:15；備份排程跑完後再做。NAS 部分會詢問 SSH 與 `sudo` 密碼。
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $to = 'C:\LOTTO_BACKUP'; $name = 'LOTTO_STUDIO_backup'
+    $exec = 'sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1'
+    $cli = "$exec /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data"
+    $dsm = "sudo /usr/syno/bin/synoschedtask --get | sed -n '/LOTTO_STUDIO_monitor/,/Status/p' | head -n 15"
+    $nas = "$exec true || exit 3; echo == status; $cli status; echo exit=`$?; echo == update_log; $exec tail -n 4 /data/update_log.jsonl; echo == dsm; $dsm; echo == end"
+    try {
+        if ("$me $port" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        '== windows'
+        Get-ScheduledTask $name -ErrorAction Stop | Get-ScheduledTaskInfo -ErrorAction Stop | Format-List LastRunTime, LastTaskResult, NextRunTime | Out-Host
+        Get-Content "$to\backup_task.log" -Encoding UTF8 -Tail 20
+        Get-Content "$to\backup_log.jsonl" -Encoding UTF8 -Tail 20
+        ssh -t -p $port $me $nas
+        if ($LASTEXITCODE) { throw "NAS 部分沒有完成（結束碼 $LASTEXITCODE）" }
+        "COLLECT-OK 已收集，尚未判定 $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)) UTC"
+    } catch { "停止：$_" }
+}
+```
+
+`COLLECT-OK` 只表示收集完成，不是驗收通過；把全部輸出回傳到對話，不貼到 GitHub（備份日誌的失敗行可能含 NAS 位址）。`sudo` 或容器失敗時停在結束碼 3；`== status` 之下須有含 `problems` 的 JSON 才算監看輸出。各段依序為：電腦備份排程與兩份日誌（各最後 20 行）、NAS 監看輸出與結束碼（來源落後時為 1）、最近四次更新紀錄（含期數與最新日期，不含號碼）、DSM 監看任務的指令碼與上次執行時間、結果。`synoschedtask` 不是官方文件記載的指令；DSM 任務名稱不是 `LOTTO_STUDIO_monitor` 時 `== dsm` 之後也是空白；空白時，改在 DSM「任務排程表」查看該任務的上次執行結果。
 
 ## 發布加密資料包到私人庫（D-063）
 
@@ -360,15 +386,33 @@ py -3.12 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
 }
 ```
 
-預期「已實測只有 root 可讀」、「完成。」、一行含 `bytes` 的結果與 `PUBLISH-ON-OK`；雜湊或輸入格式不符即停止。已出現「發布設定已存入」而發布失敗時：貼錯庫名、權杖或金鑰就重貼本區塊，網路問題則在電腦重貼「一鍵執行」（連不上時最久約 6 分鐘才會停止，不是當機）。
+預期「已實測只有 root 可讀」、「完成。」、一行含 `bytes` 的結果與 `PUBLISH-ON-OK`；雜湊或輸入格式不符即停止。已出現「發布設定已存入」而發布失敗時：貼錯庫名、權杖或金鑰就重貼本區塊，網路問題則用下面的重送區塊（連不上時最久約 6 分鐘才會停止，不是當機）。
 
 依序輸入庫名、寫入權杖、金鑰（後兩項不顯示）。三項寫入 `config/nas.env`（只有 root 可讀），更新服務隨即以新設定重新啟動；升級與回復都會保留。NAS 管理員可由容器設定看到這些值。格式不符時不變更任何設定。
 
 接著在電腦執行「[從資料包還原](#從資料包還原災難復原與演練)」，以讀取權杖取回並比對。
 
+只重送、不重設時用本區塊（資料未變也要重送時，在 `--github` 後加 `--force`）：
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'
+    $cli = "sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data"
+    try {
+        if ("$me $port" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        ssh -t -p $port $me "$cli publish --github"
+        if ($LASTEXITCODE) { throw "發布失敗（結束碼 $LASTEXITCODE）" }
+        'PUBLISH-OK'
+    } catch { "停止：$_" }
+}
+```
+
+預期一行含 `bytes`（或 `unchanged`）的結果與 `PUBLISH-OK`；失敗即停止。
+
 - 更新與快照成功後自動發布；更新失敗時也發布該次結果與原有資料，供 APP 警示。兩個觀測檔、更新紀錄、金鑰與程式版本都沒變就不重送（紀錄在 `data/publish_state.json`）。
 - 每次寫入前都確認該庫回報 `private=true`，否則不送；一律拒絕公開程式庫。
-- 失敗（權杖、網路、庫非私人等）時，該次執行結束碼非 0，`status` 列 `publish_failed`。隔日 00:30 自動再送，或重貼「一鍵執行」；資料未變也要重送時執行 `cli publish --github --force`。
+- 失敗（權杖、網路、庫非私人等）時，該次執行結束碼非 0，`status` 列 `publish_failed`。隔日 00:30 自動再送，或用上面的重送區塊。
 - 回復到尚無發布功能的 `a0283d9` 時不會傳送，`status` 也不會提示；裝回新版即恢復。
 
 ### 停止傳輸

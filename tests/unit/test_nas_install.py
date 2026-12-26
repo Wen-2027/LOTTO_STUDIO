@@ -604,12 +604,15 @@ class AutoTest(PublishingTest):
             (canonical / f"draws_{game}.csv").write_text(
                 "game,period,draw_date,m1\n%s,2,2000-01-06,7\n%s,1,2000-01-03,7\n" % (game, game),
                 "utf-8")
+        self.garbles, self.garbage = None, ""
         real, self.breaks, self.sent = self.nas.run, None, '{"bytes": 9, "verify_key": "ed25519:x"}'
 
         def run(command, *args, **kwargs):
             answer = real(command, *args, **kwargs)
             if self.breaks and self.breaks(command):
                 raise install.Stop("pretended failure")
+            if self.garbles and self.garbles(command):
+                return self.garbage
             if "publish" in command:
                 return self.sent
             if command[0] == install.SCHEDULER:
@@ -718,6 +721,20 @@ class AutoTest(PublishingTest):
                     self.assertIn(f"/code/{SHA}/", last)  # the old one was started last
         self.breaks = None
         self.assertEqual(self.auto()["steps"]["upgrade"], "ok")
+
+    def test_an_answer_nobody_expected_is_a_failure_too(self) -> None:
+        for words in ("snapshot", "status"):
+            for garbage in ("", "Warning: x", "[]", "{}", '{"release": null}'):
+                with self.subTest(words=words, garbage=garbage):
+                    self.garbage = garbage
+                    self.garbles = lambda command: words in command and (
+                        f"/code/{self.NEW}/" in " ".join(command))
+                    found = self.auto(stops="已自動回到原版本並驗證通過")
+                    self.assertEqual((found["steps"]["rollback"], self.version()), ("ok", SHA))
+        self.garbage, self.garbles = "Warning: x", lambda command: "snapshot" in command
+        found = self.auto(stops="更新服務已停止")  # the old version answers like that as well
+        self.assertEqual((found["steps"]["rollback"], found["service"]), ("fail", "stopped"))
+        self.assertEqual(self.nas.calls[-1][-2:], ["stop", "updater"])
 
     def test_failed_drill_ends_on_the_old_version(self) -> None:
         seen = []
