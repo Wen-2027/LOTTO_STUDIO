@@ -2,7 +2,7 @@
 
 **狀態：未啟用。** 訪客只需登入，不輸入權杖或金鑰。**GitHub 上不存放資料包金鑰或簽章秘密**，APP 也不持有它們。
 
-## 方案 A：沿用現有帳號（建議；待 Owner 確認，D-101）
+## 方案 A：沿用現有帳號（不採：須每 90 天人工換權杖，D-101）
 NAS（`a2e71a7` 起，不必再升級）把「公鑰＋簽章後的整理資料」寫入 Owner 帳號下**第二個私人庫**的 `private_data/draws.signed`；現有私人 APP（部署自公開庫 `main`）用**只能讀那一個庫**的權杖取回、驗簽、顯示，只在該連線記憶體留 10 分鐘。
 
 - 部署授權與資料讀取分開：Streamlit 只連公開庫時用預設授權，不需要能讀私人庫的 `repo` 權限（[官方說明](https://docs.streamlit.io/deploy/streamlit-community-cloud/status)）；讀資料靠 Secrets 裡的專庫唯讀權杖。
@@ -41,10 +41,10 @@ LOTTO_STUDIO_APP_TOKEN = "APP 唯讀權杖"
 }
 ```
 
-## 方案 C：隔離帳號（備案；零密鑰、免定期維護）
+## 方案 C：隔離帳號（零密鑰、免定期維護；2026-12-26 起 L-A04 建議）
 NAS 同樣寫入私人部署庫，但該庫屬另一個只放部署庫的帳號，APP 就部署自它，資料隨部署提供，Secrets 留空。程式碼由庫內的 [`sync-app.yml`](sync-app.yml) 每日自本公開庫鏡像。
 
-1. 建立隔離帳號（另一個 email、兩步驟驗證；GitHub 條款允許每人一個免費 machine account，`github/site-policy` `b9578b5`），其下建私人部署庫，加入 `.github/workflows/sync-app.yml` 執行一次。
+1. 建立隔離帳號（另一個 email、兩步驟驗證；GitHub 服務條款 B.3〔2026-04-27 版〕：每人另可有一個免費 machine account，且該帳號「used exclusively for performing automated tasks」。本方案日常只有自動化寫入、鏡像與部署，檢視 APP 用您自己的身分；但以它登入做一次性設定是否符合，條款未明說，屬解讀、非法律意見），其下建私人部署庫，加入 `.github/workflows/sync-app.yml` 執行一次。
 2. 以該帳號建 fine-grained 權杖（只選此庫、Contents 讀寫、不到期），用下方同一個區塊啟用 NAS 寫入。
 3. 以該帳號建新的 Streamlit 帳號，部署該庫 `main`、`streamlit_app.py`、Python 3.12，Secrets 留空，Share 只加 Owner。授權時瀏覽器只能登入隔離帳號。
 
