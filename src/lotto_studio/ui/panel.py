@@ -154,7 +154,7 @@ def _previous_notes(game: GameSpec, latest: local_data.LocalData | None,
     if overdue:
         st.warning(f"缺期：{GAME_NAMES[game.code]}有 {len(overdue):,} 期應入庫而未入庫"
                    f"（最近一個缺的開獎日 {overdue[-1]}）。")
-    if numbers:
+    if len(numbers) == PICK:  # fewer is not used: the message below asks for six
         st.caption(f"本次上期使用手動輸入的號碼（{USER_INPUT}；在「設定」頁修改或清空）。")
     if daily:
         st.caption(f"本次上期使用每日來源較新一期（期別 {newer['period']}，{newer['date']}）。")
