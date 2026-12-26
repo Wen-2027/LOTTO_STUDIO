@@ -66,6 +66,84 @@ def calls(node: ast.AST) -> list[str]:
     return [ast.unparse(n.func) for n in sorted(found, key=lambda n: (n.lineno, n.col_offset))]
 
 
+def session_uses(source: str) -> tuple[set[str], list[str]]:
+    """(keys written to the session state, writes or uses this cannot name) of one file.
+
+    Sees st.session_state itself and every name bound to it, by item, attribute,
+    setdefault, pop and update. Widget keys given as key= are not collected."""
+    module = ast.parse(source)
+    parents = {child: node for node in ast.walk(module) for child in ast.iter_child_nodes(node)}
+    constants = {}
+    aliases = {a.asname or a.name for n in ast.walk(module) if isinstance(n, ast.ImportFrom)
+               and n.module == "streamlit" for a in n.names if a.name == "session_state"}
+
+    def pairs(node: ast.Assign) -> list[tuple[ast.expr, ast.expr]]:
+        found = []
+        for target in node.targets:
+            if isinstance(target, ast.Tuple) and isinstance(node.value, ast.Tuple):
+                found += zip(target.elts, node.value.elts)
+            else:
+                found.append((target, node.value))
+        return found
+
+    def is_state(node: ast.AST) -> bool:
+        return (isinstance(node, ast.Name) and node.id in aliases
+                or isinstance(node, ast.Attribute) and node.attr == "session_state")
+
+    assigns = [n for n in ast.walk(module) if isinstance(n, ast.Assign)]
+    for node in module.body:
+        if isinstance(node, ast.Assign):
+            constants |= {t.id: v.value for t, v in pairs(node)
+                          if isinstance(t, ast.Name) and isinstance(v, ast.Constant)}
+    for _ in assigns:  # an alias of an alias
+        aliases |= {t.id for n in assigns for t, v in pairs(n)
+                    if isinstance(t, ast.Name) and is_state(v)}
+    keys, unnamed = set(), []
+
+    def write(key: ast.expr | str) -> None:
+        if isinstance(key, ast.Constant):
+            keys.add(key.value)
+        elif isinstance(key, ast.Name) and key.id in constants:
+            keys.add(constants[key.id])
+        elif isinstance(key, str):
+            keys.add(key)
+        else:
+            unnamed.append(ast.unparse(key))
+
+    for node in ast.walk(module):
+        if not is_state(node) or not isinstance(node.ctx, ast.Load):
+            continue
+        parent = parents[node]
+        holder = parents[parent] if isinstance(parent, ast.Tuple) else parent
+        if isinstance(parent, ast.Subscript) and parent.value is node:
+            if not isinstance(parent.ctx, ast.Load):
+                write(parent.slice)
+        elif isinstance(parent, ast.Attribute):
+            call = parents[parent]
+            if not isinstance(call, ast.Call) or call.func is not parent:
+                if not isinstance(parent.ctx, ast.Load):
+                    write(parent.attr)
+            elif parent.attr in ("setdefault", "pop"):
+                write(call.args[0])
+            elif parent.attr == "update":
+                for arg in call.args:
+                    if isinstance(arg, ast.Dict) and None not in arg.keys:
+                        for key in arg.keys:
+                            write(key)
+                    else:
+                        unnamed.append(ast.unparse(call))
+                for keyword in call.keywords:
+                    unnamed.append(ast.unparse(call)) if keyword.arg is None else write(keyword.arg)
+            elif parent.attr != "get":
+                unnamed.append(ast.unparse(call))
+        elif isinstance(parent, ast.Compare) or isinstance(holder, ast.Assign) and all(
+                isinstance(t, ast.Name) for t, v in pairs(holder) if v is node):
+            pass  # "in", or an alias
+        elif not (isinstance(parent, ast.Call) and ast.unparse(parent.func) == "list"):
+            unnamed.append(ast.unparse(parent))  # handed to something else
+    return keys, unnamed
+
+
 def shipped() -> list[Path]:
     return [p for folder in ("src", "scripts", "deploy")
             for p in sorted((ROOT / folder).rglob("*.py"))]
@@ -214,8 +292,10 @@ class SettingsRefusalTest(unittest.TestCase):
                      local_data.ENV_VAR, *remote.SECRET_NAMES):
             os.environ.pop(name, None)
 
-    def pages(self, why: str, *hidden: str) -> None:
-        app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180).run()
+    def pages(self, why: str, *hidden: str, secrets: dict[str, object] | None = None) -> None:
+        app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180)
+        app.secrets.update(secrets or {})
+        app.run()
         for page in app_module.PAGES:
             app.segmented_control(key="w_page").set_value(page).run()
             with self.subTest(page=page):
@@ -253,6 +333,57 @@ class SettingsRefusalTest(unittest.TestCase):
                            "LOTTO_BUNDLE_KEY": text})
         self.pages(remote.SECRETS_PRESENT, text)
 
+    def in_secrets(self, secrets: dict[str, object], why: str, *hidden: str) -> None:
+        os.environ.update({remote.REPO_ENV_VAR: githubstore.CODE_REPO,
+                           remote.MIN_TIME_ENV_VAR: bundle.now_utc(),
+                           remote.VERIFY_KEY_ENV_VAR: bundle.verify_key(new_key())})
+        self.pages(why, *hidden, secrets=secrets)
+
+    def test_a_real_key_inside_a_section_of_the_secrets_stops_it(self) -> None:
+        text, section = base64.b64encode(new_key()).decode(), remote.REPO_ENV_VAR
+        self.in_secrets({section: {remote.SECRET_NAMES[0]: text}}, remote.SECRETS_PRESENT, text)
+
+    def test_a_section_without_a_secret_does_not(self) -> None:
+        section = remote.REPO_ENV_VAR
+        self.in_secrets({section: {remote.MIN_TIME_ENV_VAR: bundle.now_utc()}},
+                        remote.BAD_SETTINGS["BadRepoName"])
+
+
+class NestedSecretTest(unittest.TestCase):
+    """Secrets in sections. Names are the module's own constants and the key is a real one.
+    No token is written: the prefix rule is read from the source only."""
+
+    def test_a_secret_name_is_found_however_deep(self) -> None:
+        section, key = remote.REPO_ENV_VAR, base64.b64encode(new_key()).decode()
+        for name in (*remote.SECRET_NAMES, "auth"):
+            held = {name: key}
+            for secrets in (held, {section: held}, {section: {section: held}},
+                            {section: [held]}):
+                with self.subTest(name=name, secrets=list(secrets)):
+                    self.assertTrue(remote._holds_secret(secrets))
+
+    def test_sections_without_one_pass(self) -> None:
+        section, now = remote.REPO_ENV_VAR, bundle.now_utc()
+        self.assertFalse(remote._holds_secret(
+            {section: {remote.MIN_TIME_ENV_VAR: now, section: [now, {}]}}))
+
+    def test_token_prefixes_and_nothing_found_is_told(self) -> None:
+        """Static."""
+        self.assertEqual(remote.TOKEN_PREFIXES, ("github_pat_", "ghp_"))
+        holds = function(SRC / "ui" / "remote.py", "_holds_secret")
+        self.assertIn("if isinstance(value, str):\n"
+                      "        return value.strip().startswith(TOKEN_PREFIXES)",
+                      ast.unparse(holds))
+        self.assertEqual(set(calls(holds)), {"isinstance", "value.strip().startswith",
+                                             "value.strip", "value.items", "any",
+                                             "_holds_secret", "map"})
+        self.assertFalse([n for n in ast.walk(holds)
+                          if isinstance(n, (ast.JoinedStr, ast.Raise))])
+        present = ast.unparse(function(SRC / "ui" / "remote.py", "_secrets_present"))
+        self.assertIn("st.secrets.load_if_toml_exists() and _holds_secret(st.secrets)", present)
+        self.assertIn("raise _Refused(SECRETS_PRESENT)",
+                      ast.unparse(function(SRC / "ui" / "remote.py", "_settings")))
+
 
 class AccessEndsTest(unittest.TestCase):
     """Static: the paths that must clear a session's data. None of them is run here."""
@@ -286,23 +417,47 @@ class AccessEndsTest(unittest.TestCase):
 
     def test_what_is_dropped_and_no_session_entry_goes_unclassified(self) -> None:
         drop = ast.unparse(function(self.REMOTE, "_drop"))
-        for part in ("state.pop(_HELD, None)", "del state['last_result']",
-                     "state.pop('backtest_result', None)", "state.get('pass_cache', {})",
-                     "if not k.endswith('}')"):
+        for part in ("state.pop(_HELD, None)", "state[_SEEN], state[_GONE], state[_WHY] = ",
+                     "del state['last_result']", "state.pop('backtest_result', None)",
+                     "state.get('pass_cache', {})", "if not k.endswith('}')"):
             self.assertIn(part, drop)
-        written = set()
-        for path in (SRC / "ui").glob("*.py"):
-            for node in ast.walk(tree(path)):
-                if isinstance(node, ast.Subscript) and not isinstance(node.ctx, ast.Load) \
-                        and ast.unparse(node.value) == "st.session_state":
-                    written.add(getattr(node.slice, "value", "w_"))
-                elif isinstance(node, ast.Call) and ast.unparse(node.func) in (
-                        "st.session_state.setdefault", "st.session_state.pop"):
-                    written.add(getattr(node.args[0], "value", "w_"))
-        dropped = {"last_result", "backtest_result", "pass_cache"}
+        written, unnamed = set(), []
+        for path in [ROOT / "streamlit_app.py", *SRC.rglob("*.py")]:
+            keys, others = session_uses(path.read_text("utf-8"))
+            written |= keys
+            unnamed += [f"{path.name}: {other}" for other in others]
+        dropped = {"last_result", "backtest_result", "pass_cache", remote._HELD}
+        reset = {remote._SEEN, remote._GONE, remote._WHY}  # a signature, a code, a message
         kept = {"records", "import_report", "saved_result", "relax_order", "profile_report",
                 "backtest_runs"}  # settings and period ids stay, with no drawn number
-        self.assertEqual({k for k in written if not k.startswith("w_")}, dropped | kept)
+        self.assertEqual({k for k in written if not k.startswith("w_")},
+                         dropped | reset | kept)
+        # keys made at run time, one line per write: widgets' own "w_" keys, read in the source
+        self.assertEqual(sorted(unnamed), sorted([
+            "app.py: key", "backtest_view.py: end_key", "backtest_view.py: key",
+            "panel.py: key", "widgets.py: key", "widgets.py: key",
+            "profile_view.py: prefix + 'enabled'", "profile_view.py: prefix + 'locked'",
+            "profile_view.py: prefix + 'Wsel'", "profile_view.py: prefix + 'Wcustom'",
+            "profile_view.py: prefix + name", "profile_view.py: prefix + name",
+            "profile_view.py: prefix + name"]))
+
+    def test_the_write_collector_sees_every_way_of_writing(self) -> None:
+        """On small source texts, so that the check above cannot go blind unnoticed."""
+        for source in ("st.session_state['held'] = x", "st.session_state.held = x",
+                       "s = st.session_state\ns['held'] = x", "s = st.session_state\ns.held = x",
+                       "a = st.session_state\nb = a\nb['held'] = x",
+                       "s, n = st.session_state, 1\ns['held'] = x",
+                       "from streamlit import session_state as s\ns['held'] = x",
+                       "HELD = 'held'\nst.session_state[HELD] = x",
+                       "st.session_state.setdefault('held', x)", "st.session_state['held'] += x",
+                       "st.session_state.update({'held': x})", "st.session_state.update(held=x)"):
+            with self.subTest(source=source):
+                self.assertEqual(session_uses(source), ({"held"}, []))
+        for source in ("st.session_state.update(x)", "st.session_state.update(**x)",
+                       "st.session_state[x] = 1", "keep(st.session_state)",
+                       "self.s = st.session_state", "def f():\n    return st.session_state"):
+            with self.subTest(source=source):
+                self.assertEqual(len(session_uses(source)[1]), 1)
 
     def test_counts_made_with_history_are_told_apart(self) -> None:
         render = ast.unparse(function(SRC / "ui" / "pass_ratio.py", "render"))
