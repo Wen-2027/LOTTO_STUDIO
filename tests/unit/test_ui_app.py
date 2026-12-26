@@ -374,6 +374,31 @@ class AppTestCase(unittest.TestCase):
         app.multiselect(key="w_P_exclude").set_value([3]).run()
         self.assertTrue(any("不能同時必選與排除" in w.value for w in app.warning))
 
+    def test_one_ticket_is_explained_at_a_time(self) -> None:
+        app = start("P")
+        app.multiselect(key="w_P_include").set_value([3, 17]).run()
+        app.toggle(key="w_P_S09_enabled").set_value(False).run()
+        generate(app)
+        response = app.session_state["last_result"][1]
+        def chosen():
+            return next(x for x in app.selectbox if x.label == "查看哪一注")
+
+        for index in (0, len(response.tickets) - 1):
+            chosen().set_value(index).run()
+            self.assert_clean(app)
+            lines = next(m.value for m in app.markdown if m.value.startswith("- S01 ")).split("\n")
+            self.assertEqual([x.split()[1] for x in lines],  # the switched-off one is left out
+                             [cid for cid in CONDITION_IDS if cid != "S09"])
+            total = sum(response.tickets[index].main)
+            self.assertIn(f"本注 {total}　✓", lines[2])
+            held = [x for x in response.tickets[index].main if x in (3, 17)]
+            expected = "必選號 " + "、".join(map(str, held)) if held else "沒有必選號"
+            self.assertIn(f"本注含：{expected}", [m.value for m in app.markdown])
+        app.number_input(key="w_m").set_value(2).run()  # fewer tickets than the one looked at
+        generate(app)
+        self.assert_clean(app)
+        self.assertEqual(chosen().value, 0)
+
     def test_untouched_settings_are_the_engine_defaults(self) -> None:
         with mock.patch("lotto_studio.ui.selection.generate",
                         wraps=engine_generate) as engine:
