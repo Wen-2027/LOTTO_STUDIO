@@ -32,11 +32,38 @@ FILTER_BLOCK = 1 << 16             # rows per step, caps temporary memory
 HISTORY_FREE = frozenset({"S02", "S03", "S04", "S05", "S08", "S09", "S10", "S11", "S12"})
 # one fixed set of settings and its relax steps needs at most 31 (about 1.75 MB each, C(49,6))
 SHARED_MAX_ENTRIES = 32
+# What the process keeps for later requests: the default filters of both games take
+# about 19 MB, on a host whose lowest memory is 690 MB.
+PROCESS_MAX_BYTES = 24 * 2**20
 
 # (condition, per-block pass bitmaps, rows passing)
 _Entry = tuple[Condition, list[np.ndarray], int]
 # owned by a caller that makes many requests; see CandidateBuilder
 SharedBitmaps = dict[tuple[object, ...], _Entry]
+
+
+class RecentBitmaps(SharedBitmaps):
+    """Shared bitmaps for the life of the process: the least recently used go first.
+
+    Bounded by PROCESS_MAX_BYTES and kept below SHARED_MAX_ENTRIES, so that there is
+    always room for the newest settings. Only used while holding the engine lock.
+    """
+
+    def get(self, key, default=None):
+        entry = self.pop(key, None)
+        if entry is None:
+            return default
+        super().__setitem__(key, entry)      # now the most recently used
+        return entry
+
+    def __setitem__(self, key, entry) -> None:
+        super().__setitem__(key, entry)
+        held = sum(block.nbytes for kept in self.values() for block in kept[1])
+        while self and (held > PROCESS_MAX_BYTES or len(self) >= SHARED_MAX_ENTRIES):
+            held -= sum(block.nbytes for block in self.pop(next(iter(self)))[1])
+
+
+PROCESS_BITMAPS = RecentBitmaps()
 
 
 class LimitHit(Exception):
@@ -166,10 +193,12 @@ class CandidateBuilder:
             if len(weights) == 1:
                 parts[0].append(selected)
                 continue
-            bucket = lookup[np.bitwise_count(selected & near) * np.uint8(PICK + 1)
-                            + np.bitwise_count(selected & repeat)]
+            bucket = lookup.take(np.bitwise_count(selected & near) * np.uint8(PICK + 1)
+                                 + np.bitwise_count(selected & repeat), mode="clip")
+            filled = np.bincount(bucket, minlength=len(weights))
             for k in range(len(weights)):
-                parts[k].append(selected[bucket == k])
+                if filled[k]:           # most high-weight buckets are empty in a block
+                    parts[k].append(selected.compress(bucket == k))
         for cid, condition in stale.items():
             entry = known[cid] = (condition, fresh[cid], passed_rows[cid])
             if self._first.setdefault(cid, entry) is not entry:

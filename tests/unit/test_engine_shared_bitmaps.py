@@ -54,7 +54,7 @@ class SameResponseTest(unittest.TestCase):
         with mock.patch.object(api, "REFINE_TIME_LIMIT_S", 120.0):
             for name, payload in CASES.items():
                 with self.subTest(case=name):
-                    plain = generate(payload).to_dict()
+                    plain = generate(payload, shared_bitmaps={}).to_dict()   # nothing kept
                     for _ in range(2):
                         cached = generate(payload, shared_bitmaps=shared).to_dict()
                         self.assertEqual(cached, plain)
@@ -112,6 +112,41 @@ class SharedCacheTest(unittest.TestCase):
         with mock.patch.object(sampler, "SHARED_MAX_ENTRIES", 2):
             self._build(_payload(), shared)
         self.assertEqual(len(shared), 2)
+
+
+class ProcessCacheTest(unittest.TestCase):
+    def test_a_later_request_reuses_history_free_filters_and_answers_the_same(self) -> None:
+        payload = _payload(m=5)
+        plain = generate(payload, shared_bitmaps={}).to_dict()
+        with mock.patch.object(api, "PROCESS_BITMAPS", sampler.RecentBitmaps()) as kept:
+            self.assertEqual(generate(payload).to_dict(), plain)
+            self.assertTrue(kept)
+            self.assertLessEqual({key[1] for key in kept}, sampler.HISTORY_FREE)
+            with mock.patch.object(sampler, "build_predicate",
+                                   wraps=sampler.build_predicate) as spy:
+                self.assertEqual(generate(payload).to_dict(), plain)
+            self.assertFalse({call.args[0] for call in spy.call_args_list} & sampler.HISTORY_FREE)
+
+    def test_least_recently_used_entries_leave_first(self) -> None:
+        def entry(size: int) -> tuple:
+            return None, [np.zeros(size, dtype=np.uint8)], 0
+
+        with mock.patch.object(sampler, "PROCESS_MAX_BYTES", 100):
+            kept = sampler.RecentBitmaps()
+            kept[("a",)], kept[("b",)] = entry(40), entry(40)
+            self.assertIsNotNone(kept.get(("a",)))           # "b" is now the oldest
+            self.assertIsNone(kept.get(("missing",)))
+            kept[("c",)] = entry(40)
+            self.assertEqual(list(kept), [("a",), ("c",)])
+            kept[("too big",)] = entry(101)
+            self.assertEqual(list(kept), [])
+
+    def test_there_is_always_room_for_a_new_entry(self) -> None:
+        kept = sampler.RecentBitmaps()
+        for i in range(sampler.SHARED_MAX_ENTRIES + 5):
+            kept[(i,)] = None, [], 0
+        self.assertLess(len(kept), sampler.SHARED_MAX_ENTRIES)
+        self.assertIn((sampler.SHARED_MAX_ENTRIES + 4,), kept)
 
 
 if __name__ == "__main__":
