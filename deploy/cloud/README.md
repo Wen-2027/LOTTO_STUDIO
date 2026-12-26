@@ -25,6 +25,7 @@ GitHub 條款允許每人一個免費 machine account，「used exclusively for 
 - 建置拒絕比現行部署舊的資料包（只進不退），也拒絕公開的部署庫與程式中的符號連結。啟用時 SPEC 8.5 要同步。
 - **APP 與部署庫必須維持私人**：內容是解密後的開獎事實與出處，不含原始年度檔。
 - Streamlit 的 `repo` 授權只涵蓋隔離帳號（[官方說明](https://docs.streamlit.io/deploy/streamlit-community-cloud/status)）。
+- 更換解密金鑰時，先清空部署庫：現行版本是舊金鑰簽的，建置會拒絕。
 - 部署庫以一般提交累積歷史（不強制推送，避免 Streamlit 拉取失敗）；停用或權利人主張時：刪整個部署庫、密鑰與該 APP。
 - 首次啟用要看到**第二次**自動更新成功，才算「NAS 更新後自動同步」。
 - 公開庫 `main` 的程式會自動帶入部署；解密程式固定版本。
