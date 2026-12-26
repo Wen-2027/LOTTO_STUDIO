@@ -34,7 +34,7 @@
 | src/lotto_studio/data/reader.py | d1ad9a61da8f88e15a33db0f5c734d5fd18853894fa07c636ce376fa66c0fb28 | 凍結於 D-089：data_github_store 等 2 組檢查待驗 |
 | src/lotto_studio/data/robots.py | ce04d27ea86639725597b0f3668929aff8db7d4b9c176ccb0060d20e224757b5 | 凍結於 D-089：data_daily檢查待驗 |
 | src/lotto_studio/data/routine.py | 383b24e69bbc82c74beeff8bc359bda6dd8ba0e4c3f224817212c91786c76d30 | 凍結於 D-089：data_daily 等 2 組檢查待驗 |
-| src/lotto_studio/data/runs.py | 72f96cacf3cca83fc071a9a7617f0c89fe169f4f21d58fe66a44d9badafd7d61 | 凍結於 D-089：data_due 等 2 組檢查待驗 |
+| src/lotto_studio/data/runs.py | c4ea6180a26b9fc6ff5e3a40b2c9bd6abd8bebe7df93163eec0b3a948361a303 | T-31：每日來源停止狀態隨資料包帶到健康頁（只在停止時寫入）。原理由：凍結於 D-089：data_due 等 2 組檢查待驗 |
 | src/lotto_studio/data/schedule.py | 55a0c768de298fc70e56dce008dabf08e45ad133b86751c9099441709490fd31 | 凍結於 D-089：data_corroboration 等 3 組檢查待驗 |
 | src/lotto_studio/data/snapshot.py | 151d04cdd34f1314a23e5622fc9c1d172a69f876e6ea32a06111e854baec4cd7 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
 | src/lotto_studio/data/store.py | 2f46574ac564380724516061238b568d660ae347572ae8d37052310d254c6ce0 | 凍結於 D-089：data_nas 等 3 組檢查待驗 |
@@ -65,7 +65,7 @@
 | src/lotto_studio/ui/charts.py | fd43dae4e950369a649ed3b80ceb1ba1cb5d0b790111ab0fb4b4d6cc6042bcab | 凍結於 D-089：ui_analysis檢查待驗 |
 | src/lotto_studio/ui/health_view.py | ba11ec61cb3377d62bfbb18a34842febeedd14c6609f44020f6573cdfd6a82a6 | D-094：私人部署的說明文字。原理由：T-59：雲端模式加已知缺陷 F4 提示，不改判定。原理由：凍結於 D-089：data_daily 等 4 組檢查待驗；D-101：說明與讀取方式文字 |
 | src/lotto_studio/ui/limits.py | 09079db44f632f323039589be496cc0e9dd8fedf29f9b84a8c1c6359c6a75cc6 | 凍結於 D-089：ui_app檢查待驗 |
-| src/lotto_studio/ui/local_data.py | a0719203b45f877874608bd5b948454d1fea8a1e55e007fbac3a9c7229374b3f | D-094：加私人部署資料來源（不持有憑證）。原理由：凍結於 D-089：data_daily 等 10 組檢查待驗；D-101：註解 |
+| src/lotto_studio/ui/local_data.py | 97a45d8f24c5dddf9a249ed6a0814383cca8fe33855406310c85a16d015eff7d | T-31：每日來源停止狀態隨資料包帶到健康頁（只在停止時寫入）。原理由：D-094：加私人部署資料來源（不持有憑證）。原理由：凍結於 D-089：data_daily 等 10 組檢查待驗；D-101：註解 |
 | src/lotto_studio/ui/main_stats_view.py | 788b399bc74168609b3da8cc67c1958e5f3cb1dd8c78ec5643ef35e0d206b778 | 凍結於 D-089：ui_stats_page檢查待驗 |
 | src/lotto_studio/ui/messages.py | 4e36f09498512b462feb7fb8b8d45fa945b3d0b73814fc5fcb0b7ed1d723db8f | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/pages.py | e0ac63599c4138bf6ed1a25985c4929001e3f49ec1488cdc532095e5c0cd1e8c | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
