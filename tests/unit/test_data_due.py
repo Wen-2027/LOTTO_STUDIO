@@ -1,6 +1,8 @@
 """Official layout in ``update``, due draws and bounded retries (T-74).
 
-Every row and calendar here is MADE UP for the test (ROC years 998/999).
+No draw record is built (D-086): a yearly archive here holds the official header and no
+row, and a stand-in accepts it after the real header check. Calendars are made up (ROC
+years 998/999); what the imported rows then yield is not tested here.
 """
 from __future__ import annotations
 
@@ -27,7 +29,7 @@ import nas_run  # noqa: E402
 import owner_acceptance  # noqa: E402
 
 from lotto_studio.data import (  # noqa: E402
-    due, fetch, index, layout, quality, routine, schedule, update)
+    draws, due, fetch, index, layout, quality, routine, schedule, update)
 from lotto_studio.data.schedule import DrawCalendar, ScheduleRule  # noqa: E402
 
 BASE = f"https://{fetch.CDN_HOST}/app/FilesForDownload/Download/LottoResult/"
@@ -35,9 +37,21 @@ BASE = f"https://{fetch.CDN_HOST}/app/FilesForDownload/Download/LottoResult/"
 
 def setUpModule() -> None:
     """These tests are about the yearly files; the daily page has test_data_daily."""
-    patch = mock.patch.dict(quality.SOURCES, {"ctbc:result-page": quality.Source(True, True)})
-    patch.start()
-    unittest.addModuleCleanup(patch.stop)
+    for patch in (mock.patch.dict(quality.SOURCES, {"ctbc:result-page": quality.Source(True, True)}),
+                  mock.patch.object(update, "import_csv", accept_header)):
+        patch.start()
+        unittest.addModuleCleanup(patch.stop)
+
+
+def accept_header(data_dir: Path, game: str, raw: bytes, source_id: str, origin: str,
+                  mapping: dict, date_format: str, first_period: str | None) -> tuple[dict, int]:
+    """Stands in for update.import_csv: the real header check, then "one file added"."""
+    try:
+        draws.normalise(draws.read_csv(raw), game, mapping, date_format, source_id, "x")
+    except draws.DataError as exc:
+        if str(exc) != "no rows":
+            raise
+    return {}, 1
 
 
 def at(day: str, clock: str = "12:00") -> datetime:
@@ -51,20 +65,16 @@ def quiet(*argv: str) -> tuple[int, str]:
     return code, out.getvalue()
 
 
-def official_zip(year: str, *days: str, games: str = "LP", broken: bool = False) -> bytes:
-    """Made-up rows under the official headers; ``broken`` renames the period column."""
+def official_zip(year: str, games: str = "LP", broken: bool = False) -> bytes:
+    """The official headers and no row; ``broken`` renames the period column."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         for game in games:
             member, columns = layout.LAYOUT[game]
             header = ",".join(columns.values())
-            lines = [header.replace("期別", "abstract") if broken else header]
-            for seq, day in enumerate(days, 1):
-                cells = {"period": f"{year}{seq:06d}", "draw_date": day.replace("-", "/"),
-                         "extra": "7", **{f"m{i}": str(i) for i in range(1, 7)}}
-                lines.append(",".join(cells[name] for name in columns))
             archive.writestr(member.replace("*", "").replace(".csv", f"{year}.csv"),
-                             "\ufeff" + "\n".join(lines) + "\n")
+                             "\ufeff" + (header.replace("期別", "abstract") if broken else header)
+                             + "\n")
     return buffer.getvalue()
 
 
@@ -116,16 +126,18 @@ class OfficialLayoutTest(unittest.TestCase):
         self.assertNotEqual(layout.LAYOUT["L"][1]["extra"], "changed")
 
     def test_update_imports_without_a_plan_file(self) -> None:
-        site = Site({"998": official_zip("998", "2000-01-03"),
-                     "999": official_zip("999", "2000-01-10", "2000-01-17")})
-        with tempfile.TemporaryDirectory() as tmp:
+        site = Site({"998": official_zip("998"), "999": official_zip("999")})
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(update, "import_csv", wraps=accept_header) as imported:
             code, out, err = run_update(Path(tmp), site)
             self.assertEqual(code, 0, err)
             result = json.loads(out)["import"]
             self.assertEqual(result["imported"], ["999:L", "999:P", "998:L", "998:P"])
             self.assertEqual((result["no_member"], result["failures"]), ([], []))
-            self.assertEqual(due.stored_dates(Path(tmp), "L"),
-                             [date(2000, 1, 3), date(2000, 1, 10), date(2000, 1, 17)])
+            for call in imported.call_args_list:
+                game, mapping, date_format = call.args[1], call.args[5], call.args[6]
+                self.assertEqual((mapping, date_format),
+                                 (layout.LAYOUT[game][1], layout.DATE_FORMAT))
 
     def test_rate_limit_is_not_retried(self) -> None:
         for status, code, logged in ((429, 2, "rate_limited"), (503, 1, "failed")):
@@ -136,9 +148,9 @@ class OfficialLayoutTest(unittest.TestCase):
 
 
 class PartialImportTest(unittest.TestCase):
-    FILES = {"997": official_zip("997", "2000-01-03"),
-             "998": official_zip("998", "2000-01-10", broken=True),
-             "999": official_zip("999", "2000-01-17")}
+    FILES = {"997": official_zip("997"),
+             "998": official_zip("998", broken=True),
+             "999": official_zip("999")}
 
     def site(self) -> Site:
         return Site(self.FILES, years=("997", "998", "999"))
@@ -154,11 +166,10 @@ class PartialImportTest(unittest.TestCase):
                              [("998", "L", "DataError"), ("998", "P", "DataError")])
             self.assertIn("import failed: 998 L DataError", err)
             self.assertEqual(log_entries(data)[-1]["status"], "partial")
-            self.assertEqual(len(due.stored_dates(data, "L")), 2)
-            # The year is now an inner gap, but the same bad file is not fetched daily.
-            self.assertEqual(update.years_with_gaps(data, 999), {998})
+            # Even when the year shows as a gap, the same bad file is not fetched daily.
             again = self.site()
-            self.assertEqual(run_update(data, again)[0], 4)
+            with mock.patch.object(update, "years_with_gaps", return_value={998}):
+                self.assertEqual(run_update(data, again)[0], 4)
             self.assertEqual(again.zips(), ["2999.zip"])
 
     def test_failure_record_clears_once_the_year_imports(self) -> None:
@@ -292,9 +303,9 @@ class NewYearTest(unittest.TestCase):
         return json.loads(out)
 
     def site(self, answer: bytes | Exception, robots: Exception | None = None) -> Site:
-        site = Site({"998": official_zip("998", "2000-01-03"),
-                     "999": official_zip("999", "2000-01-10"),
-                     "000": official_zip("1000", "2000-01-17")})
+        site = Site({"998": official_zip("998"),
+                     "999": official_zip("999"),
+                     "000": official_zip("1000")})
         plain = site.get
 
         def get(url: str) -> bytes:
@@ -440,8 +451,8 @@ class Server:
     def __init__(self, status: int = 200, retry_after: str | None = None,
                  fail_on: str = "") -> None:
         self.status, self.retry_after, self.fail_on = status, retry_after, fail_on
-        self.site = Site({"998": official_zip("998", "2000-01-03"),
-                          "999": official_zip("999", "2000-01-10")})
+        self.site = Site({"998": official_zip("998"),
+                          "999": official_zip("999")})
         self.calls: list[str] = []
 
     def open(self, url: str, timeout: float) -> Reply:

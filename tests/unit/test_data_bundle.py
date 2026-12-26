@@ -1,9 +1,8 @@
 """Encrypted bundle, directory store and the deny-by-default publish step (T-75).
 
-Every input is MADE UP: period years 999, invented source ids ("abstract-..."),
-formula-generated numbers, fixed fake keys and commit ids. None of it is a draw
-record, and files exist only in temporary directories. Registered source ids appear
-only as labels on these made-up rows, to prove that they are refused.
+No draw record is built (D-086): bundle members are opaque bytes, keys and commit ids are
+fixed fakes. Where publish() reads the source id of each row, the reader is stood in for by
+one that yields source ids and nothing else. Files exist only in temporary directories.
 """
 from __future__ import annotations
 
@@ -17,7 +16,6 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -38,6 +36,7 @@ SHA = "0123456789" * 4
 WHEN = "2001-01-01T00:00:00Z"
 FLOOR = "2000-01-01T00:00:00Z"
 YEARLY = "tlc:72921-linked-zip"  # label only; every file fact below is made up
+HEADER_ONLY = (",".join(draws.CANONICAL) + "\n").encode()  # a table without any row
 FACT = provenance.SourceFact(YEARLY, "https://cdn.taiwanlottery.com.tw/abstract/a.zip",
                              "a" * 64, WHEN)
 INDEX_FACT = provenance.SourceFact(provenance.INDEX_SOURCE,
@@ -48,17 +47,13 @@ RESULT_PAGE = "ctbc:result-page"  # label only, as above
 FAKE = {L_NAME: b"made-up L\n", P_NAME: b"made-up P\n"}
 
 
-def made_up_csv(game: str, sources: tuple[str, ...] = ("abstract-test",)) -> bytes:
-    """One canonical row per source id."""
-    rows = []
-    for seq, _ in enumerate(sources, start=1):
-        rows.append((f"999{seq:06d}", (date(2001, 1, 1) + timedelta(days=seq)).isoformat(),
-                     *(str(seq + k) for k in range(6)), "8"))
-    columns = ["period", "draw_date", *draws.MAIN, "extra"]
-    table = pd.DataFrame(rows, columns=columns, dtype="string")
-    frame = draws.normalise(table, game, {c: c for c in columns}, "%Y-%m-%d", "x", WHEN)
-    frame["source_id"] = list(sources)
-    return frame.to_csv(index=False).encode()
+def ids_only(content: bytes) -> pd.DataFrame:
+    """Stands in for the row reader: a line is a source id, and there is nothing else."""
+    return pd.DataFrame({"source_id": content.decode().splitlines()}, dtype="string")
+
+
+def ids_only_daily(content: bytes, game: str) -> tuple[pd.DataFrame | None, str]:
+    return (None, "unreadable") if content == b"damaged" else (ids_only(content), "")
 
 
 def cleared(blob: bytes) -> publish.ClearedBundle:
@@ -257,6 +252,10 @@ class BundleTest(unittest.TestCase):
                 self.refused(seal(plain), "manifest")
 
 
+def ids(*sources: str) -> bytes:
+    return "".join(f"{source}\n" for source in sources).encode()
+
+
 class Temp(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
@@ -271,8 +270,8 @@ class Temp(unittest.TestCase):
         path.write_bytes(content)
 
     def write_both(self, sources: tuple[str, ...] = ("abstract-test",)) -> None:
-        self.write(L_NAME, made_up_csv("L", sources))
-        self.write(P_NAME, made_up_csv("P", sources))
+        self.write(L_NAME, ids(*sources))
+        self.write(P_NAME, ids(*sources))
 
 
 class StoreTest(Temp):
@@ -490,6 +489,14 @@ class VersionThreeTest(unittest.TestCase):
 
 
 class PublishTest(Temp):
+    def stand_in(self, daily: bool = True) -> None:
+        """From here on, files hold source ids only (see ids_only)."""
+        readers = {"load_canonical": ids_only} | ({"check_rows": ids_only_daily} if daily else {})
+        for name, reader in readers.items():
+            patch = mock.patch.object(publish, name, reader)
+            patch.start()
+            self.addCleanup(patch.stop)
+
     def denied(self, reason: str) -> None:
         store = mock.Mock()
         with self.assertRaisesRegex(publish.TransferDenied, reason):
@@ -520,6 +527,7 @@ class PublishTest(Temp):
         self.assertFalse(self.remote.exists())
 
     def test_every_other_source_is_refused(self) -> None:
+        self.stand_in()
         for source in ("data.gov.tw:72921:index", "abstract-test", "", "tlc:72921",
                        "tlc:72921-linked-zip "):
             with self.subTest(source=source):
@@ -529,19 +537,19 @@ class PublishTest(Temp):
     def test_one_refused_row_in_either_file_stops_everything(self) -> None:
         allowed = mock.patch.object(publish, "CLOUD_TRANSFER_ALLOWED",
                                     frozenset({"abstract-test"}))
+        self.stand_in()
         for bad in bundle.MEMBERS:
             with self.subTest(bad=bad), allowed:
                 self.write_both()
-                self.write(bad, made_up_csv(bad[-5], ("abstract-test", "abstract-other")))
+                self.write(bad, ids("abstract-test", "abstract-other"))
                 self.denied("abstract-other")
 
     def test_empty_missing_or_damaged_files_send_nothing(self) -> None:
-        self.write_both()
-        header = made_up_csv("L").split(b"\n")[0] + b"\n"
-        self.write(L_NAME, header)
+        for name in bundle.MEMBERS:
+            self.write(name, HEADER_ONLY)
         self.denied("no rows")
         store = mock.Mock()
-        self.write(L_NAME, made_up_csv("L").replace(b"2001-01-02", b"2001-01-03"))
+        self.write(L_NAME, b"abstract")
         with self.assertRaises(draws.DataError):
             publish.publish(self.data, store, KEY_TEXT, SHA)
         (self.data / L_NAME).unlink()
@@ -549,8 +557,9 @@ class PublishTest(Temp):
             publish.publish(self.data, store, KEY_TEXT, SHA)
         store.put.assert_not_called()
 
-    def test_allowed_made_up_source_round_trips(self) -> None:
+    def test_an_allowed_source_round_trips(self) -> None:
         # The list is patched only here: this is the path a future ruling would open.
+        self.stand_in()
         self.write_both()
         with mock.patch.object(publish, "CLOUD_TRANSFER_ALLOWED",
                                frozenset({"abstract-test"})):
@@ -565,11 +574,12 @@ class PublishTest(Temp):
                          {n: (self.data / n).read_bytes() for n in bundle.MEMBERS})
 
     def test_each_file_has_its_own_sources(self) -> None:
+        self.stand_in()
         self.write_both((RESULT_PAGE,))  # not in the yearly files
         self.denied("not confirmed")
         self.write_both((YEARLY,))
-        self.write(DAILY_L, made_up_csv("L", (YEARLY,)))  # nor the other way round
-        self.write(DAILY_P, made_up_csv("P", (RESULT_PAGE, "abstract-test")))
+        self.write(DAILY_L, ids(YEARLY))  # nor the other way round
+        self.write(DAILY_P, ids(RESULT_PAGE, "abstract-test"))
         result = publish.publish(self.data, self.store, KEY_TEXT, SHA)
         self.assertEqual((result["members"], result["daily_skipped"]),
                          (2, {DAILY_L: "source", DAILY_P: "source"}))
@@ -577,23 +587,21 @@ class PublishTest(Temp):
                          result["daily_skipped"])
 
     def test_a_bad_daily_file_is_left_out_with_its_reason(self) -> None:
+        self.stand_in(daily=False)  # the daily files are read by the real reader
         self.write_both((YEARLY,))
-        good = made_up_csv("L", (RESULT_PAGE,))
-        self.write(DAILY_P, made_up_csv("P", (RESULT_PAGE,)))
-        for content, why in ((good.replace(b"2001-01-02", b"2001-01-03"), "unreadable"),
-                             (made_up_csv("P", (RESULT_PAGE,)), "unreadable"), (b"", "unreadable"),
-                             (good + good.split(b"\n")[1] + b"\n", "unreadable"),
+        for content, why in ((b"abstract", "unreadable"), (b"", "unreadable"),
                              (bytes(store.MAX_DAILY + 1), "size")):
             with self.subTest(why=why, start=content[:20]):
                 self.write(DAILY_L, content)
                 publish.publish(self.data, self.store, KEY_TEXT, SHA)
                 opened = bundle.unpack(self.store.get(), KEY, FLOOR)
                 self.assertEqual((set(opened.members), opened.daily_skipped),
-                                 ({*bundle.MEMBERS, DAILY_P}, {DAILY_L: why}))
-        self.write(DAILY_L, good.split(b"\n")[0] + b"\n")  # no rows: nothing to say
+                                 (set(bundle.MEMBERS), {DAILY_L: why}))
+        self.write(DAILY_L, HEADER_ONLY)  # no rows: nothing to say
         self.assertNotIn("daily_skipped", publish.publish(self.data, self.store, KEY_TEXT, SHA))
 
     def test_a_new_daily_row_is_sent_and_nothing_else_of_that_source(self) -> None:
+        self.stand_in()
         self.write_both((YEARLY,))
         state = self.data / "state.json"
 
@@ -608,7 +616,7 @@ class PublishTest(Temp):
         self.write("daily_log.jsonl", b'{"status": "stopped", "detail": "private reason"}\n')
         self.write("daily_stop.json", b'{"reason": "private reason"}')
         self.assertEqual(send()["unchanged"], 1)  # none of these is sent
-        self.write(DAILY_L, made_up_csv("L", (RESULT_PAGE,)))
+        self.write(DAILY_L, ids(RESULT_PAGE))
         self.assertEqual(send()["members"], 3)
         self.assertEqual(send()["unchanged"], 1)
         plain = opened_by_a_browser(self.store.get())
@@ -621,8 +629,9 @@ class PublishTest(Temp):
         self.assertEqual(send()["unchanged"], 1)
 
     def test_a_source_switched_off_or_not_allowed_is_not_sent(self) -> None:
+        self.stand_in()
         self.write_both((YEARLY,))
-        self.write(DAILY_L, made_up_csv("L", (RESULT_PAGE,)))
+        self.write(DAILY_L, ids(RESULT_PAGE))
         off = {RESULT_PAGE: quality.Source(True, True)}
         for patch, skipped in (
                 (mock.patch.dict(quality.SOURCES, off), {}),
@@ -635,12 +644,14 @@ class PublishTest(Temp):
                              (set(bundle.MEMBERS), skipped))
 
     def test_the_mark_of_the_version_before_sends_again(self) -> None:
+        self.stand_in()
         self.write_both((YEARLY,))
         state = self.data / "state.json"
         self.write("state.json", b'{"ok": true, "sent": "' + b"0" * 64 + b'"}')
         self.assertEqual(publish.publish(self.data, self.store, KEY_TEXT, SHA, state)["members"], 2)
 
     def test_source_facts_of_the_manifest_go_along(self) -> None:
+        self.stand_in()
         self.write_both((FACT.source_id,))
         record = {"source_id": FACT.source_id, "origin": FACT.url, "sha256": FACT.sha256,
                   "retrieved_at": FACT.time}
@@ -666,6 +677,7 @@ class PublishTest(Temp):
         return code, errors.getvalue()
 
     def test_command_line_refuses_with_exit_2(self) -> None:
+        self.stand_in()
         self.write_both()  # a source nobody permitted
         code, errors = self.cli()
         self.assertEqual(code, 2)

@@ -1,4 +1,4 @@
-"""Record export / import. All numbers here are abstract test input, not draws."""
+"""Record export / import. The numbers here are candidate tickets; no draw record is built."""
 from __future__ import annotations
 
 import json
@@ -18,8 +18,7 @@ GOOD_ROW = "P,1,2,3,4,5,6,7,,,,,"
 
 def sample() -> list[dict]:
     request = {"game": "P", "m": 2, "mode": "strict", "h4_disjoint": True,
-               "h6_second_disjoint": True, "seed": 3,
-               "previous_draw": {"main": [1, 2, 3, 4, 5, 6]}}
+               "h6_second_disjoint": True, "seed": 3}
     response = generate(request)
     assert response.tickets
     return from_result(request, response)

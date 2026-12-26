@@ -2,7 +2,7 @@
 
 The remote command really runs here, in sh, up to sudo; sudo is a stand-in that takes the
 password as sudo -S does. Windows, DSM and GitHub themselves are not verified. Names,
-tokens, addresses and draws are made up.
+tokens and addresses are made up; the files hold no draw record.
 """
 from __future__ import annotations
 
@@ -27,18 +27,18 @@ import install  # noqa: E402
 import nas_run  # noqa: E402
 import owner_pc  # noqa: E402
 import owner_report  # noqa: E402
-from test_data_bundle import KEY, L_NAME, P_NAME, made_up_csv  # noqa: E402
+from test_data_bundle import HEADER_ONLY, KEY, L_NAME, P_NAME  # noqa: E402
 
 from lotto_studio.data import bundle, fetch  # noqa: E402
 from lotto_studio.data.store import now_utc  # noqa: E402
 
 SHA, OLD = "a" * 40, "b" * 40
-FAKE = {L_NAME: made_up_csv("L"), P_NAME: made_up_csv("P")}
+FAKE = {L_NAME: HEADER_ONLY, P_NAME: HEADER_ONLY}
 PASSWORD, READ = "made-up pass" + "word", "github_pat_" + "r" * 30
 LOGIN, PORT, REPO = "made-up-user@made-up-host", "2299", "made-up-owner/made-up-data"
 KEY_TEXT = base64.b64encode(KEY).decode()
 SECRETS = (PASSWORD, READ, KEY_TEXT, "made-up", PORT, "192.0.2.7", "/volume1", "container-x",
-           "7 11 13 17 19 23", "C:\\")
+           "C:\\")
 
 FAKE_SSH = """#!{python} -I
 import os, subprocess, sys
@@ -315,7 +315,7 @@ class ReportTest(unittest.TestCase):
               "problems", "updates", "daily", "held", "monitor", "watch", "task",
               "backups")
     PLANTED = (PASSWORD, READ, KEY_TEXT, REPO, LOGIN, "192.0.2.7", "192.0.2.7:2299", "/volume1/x",
-               "C:\\Users\\made-up", "container-x", "07,11,13,17,19,23,29", "07 11 13 17 19 23",
+               "C:\\Users\\made-up", "container-x", "planted,cells", "planted cells",
                "2000-01-01T00:00:00Z container-x", "OK container-x", "stale_L container-x",
                "a" * 39 + "\n", "a" * 40 + "\n", "0" * 64 + "x", -1, 3.5, True, None, 1 << 40,
                [[1, 2, 3]], {"x": "container-x"})

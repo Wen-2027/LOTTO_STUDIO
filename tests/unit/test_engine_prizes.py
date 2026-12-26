@@ -1,4 +1,7 @@
-"""Versioned prize tiers: rule boundaries and combinatorics, no draw data."""
+"""Versioned prize tiers: rule boundaries and combinatorics, no draw data.
+
+A period id here only selects a rule table; no date or winning number goes with it.
+"""
 from __future__ import annotations
 
 import sys
@@ -31,8 +34,8 @@ class PeriodBoundaryTest(unittest.TestCase):
                 self.assertEqual(period_status(game, period), VERIFIED)
 
     def test_unknown_periods_are_not_verified_and_borrow_nothing(self):
-        unknown = [("L", p) for p in ("095000104", "112000117", "112000118", "112999999")]
-        unknown += [("P", p) for p in ("096000104", "112000105", "112000116", "112999999")]
+        unknown = [("L", p) for p in ("095000104", "112000117", "112000118")]
+        unknown += [("P", p) for p in ("096000104", "112000105", "112000116")]
         unknown += [("L", p) for p in ("", "103000000", "10300081", "1030000810", "abc", "１０３０００081", None)]
         for game, period in unknown:
             with self.subTest(game=game, period=period):

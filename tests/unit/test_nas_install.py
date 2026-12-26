@@ -689,9 +689,8 @@ class AutoTest(PublishingTest):
         self.quiet(self.nas.install)
         canonical = self.root / "data" / "canonical"
         for game in "LP":
-            (canonical / f"draws_{game}.csv").write_text(
-                "game,period,draw_date,m1\n%s,2,2000-01-06,7\n%s,1,2000-01-03,7\n" % (game, game),
-                "utf-8")
+            # letters, not dates: only the line count and the largest cell are read
+            (canonical / f"draws_{game}.csv").write_text("draw_date\ny\nx\n", "utf-8")
         self.garbles, self.garbage = None, ""
         real, self.breaks, self.sent = self.nas.run, None, '{"bytes": 9, "verify_key": "ed25519:x"}'
 
@@ -749,16 +748,15 @@ class AutoTest(PublishingTest):
         daily = self.root / "data" / "daily"
         daily.mkdir()
         (daily / "draws_L.csv").write_text(
-            "game,period,draw_date,m1,retrieved_at\nL,4,2000-01-13,7,2000-01-13T16:30:05Z\n"
-            "L,3,2000-01-10,7,2000-01-10T17:45:05Z\n", "utf-8")
+            "draw_date,retrieved_at\nb,2000-01-13T16:30:05Z\na,2000-01-10T17:45:05Z\n", "utf-8")
         (daily / "draws_P.csv").write_bytes(b"\xffprivate")
         found = self.auto("drill")
-        self.assertEqual(found["held"], {"L": [2, "2000-01-13", "2000-01-13T16:30:05Z"], "P": None})
+        self.assertEqual(found["held"], {"L": [2, "b", "2000-01-13T16:30:05Z"], "P": None})
         self.assertEqual(found["daily"], ["2000-01-13T16:30:05Z", "stopped", 403])
         self.assertEqual(found["steps"], dict.fromkeys(
             ("check", "upgrade", "drill", "publish", "collect"), "ok"))
         self.assertEqual((found["old"], found["now"], self.version()), (SHA, self.NEW, self.NEW))
-        self.assertEqual(found["games"]["L"], {"rows": 2, "date": "2000-01-06", "sha256": "1" * 64})
+        self.assertEqual(found["games"]["L"], {"rows": 2, "date": "y", "sha256": "1" * 64})
         self.assertEqual([at[:10] for at, *_ in found["updates"]],
                          [f"2000-01-0{n}" for n in range(3, 7)])
         self.assertEqual(found["monitor"], ["2000-01-01T08:00:01", 1])

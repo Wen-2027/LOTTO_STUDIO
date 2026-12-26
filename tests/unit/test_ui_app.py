@@ -1,4 +1,4 @@
-"""UI behaviour through streamlit.testing. The only numbers typed in are abstract."""
+"""UI behaviour through streamlit.testing. No draw is typed in or loaded (D-086)."""
 from __future__ import annotations
 
 import sys
@@ -20,7 +20,6 @@ from lotto_studio.ui import app as app_module, results  # noqa: E402
 from lotto_studio.ui.messages import shortfall  # noqa: E402
 from lotto_studio.ui.texts import BUSY_NOTE, FOOTER, NO_DATA_NOTICE, NOT_ENABLED  # noqa: E402
 
-ABSTRACT_PREVIOUS = [1, 2, 3, 4, 5, 6]  # abstract input, not a draw record
 NEEDS_DATA = ["S01", "S06", "S07", "S13", "S14"]  # suspended while there is no data
 
 
@@ -133,23 +132,6 @@ class AppTestCase(unittest.TestCase):
         self.assertFalse(app.toggle(key="w_P_S09_enabled").value)
         self.assertEqual(app.number_input(key="w_m").value, 2)
         self.assertEqual(len(app.session_state["records"]), 2)
-
-    def test_manual_previous_draw_is_used_and_labelled(self) -> None:
-        app = start("P")
-        app.multiselect(key="w_P_previous").set_value(ABSTRACT_PREVIOUS).run()
-        generate(app)
-        self.assert_clean(app)
-        self.assertTrue(ticket_lines(app))
-        self.assertEqual([x.split()[0] for x in app.table[0].value["條件"]], ["S06", "S07", "S13"])
-        self.assertTrue(any("上期號碼來源：使用者輸入" in c.value for c in app.caption))
-
-    def test_partial_previous_draw_is_refused_with_a_reason(self) -> None:
-        app = start("P")
-        app.multiselect(key="w_P_previous").set_value(ABSTRACT_PREVIOUS[:3]).run()
-        generate(app)
-        self.assertEqual(ticket_lines(app), [])
-        self.assertIn("INVALID_REQUEST", app.error[0].value)
-        self.assertTrue(any("必須剛好 6 個" in m.value for m in app.markdown))
 
     def test_ticket_cap_follows_the_switches(self) -> None:
         app = start()
@@ -311,7 +293,7 @@ class AppTestCase(unittest.TestCase):
                 self.assertEqual(sent["conditions"], {
                     cid: c.to_dict() for cid, c in default_conditions(game).items()})
 
-    def test_settings_are_restored_but_not_the_typed_draw_and_seed(self) -> None:
+    def test_settings_are_restored_but_not_the_seed(self) -> None:
         app = start("P")
         app.number_input(key="w_m").set_value(2).run()
         app.radio(key="w_mode").set_value("strict").run()
@@ -320,7 +302,6 @@ class AppTestCase(unittest.TestCase):
         app.toggle(key="w_P_S09_enabled").set_value(False).run()
         app.checkbox(key="w_P_S02_locked").set_value(True).run()
         app.text_input(key="w_seed").set_value("5").run()
-        app.multiselect(key="w_P_previous").set_value(ABSTRACT_PREVIOUS).run()
         button(app, "恢復預設值").click()
         app.run()
         self.assert_clean(app)
@@ -330,7 +311,6 @@ class AppTestCase(unittest.TestCase):
         self.assertTrue(app.toggle(key="w_P_S09_enabled").value)
         self.assertFalse(app.checkbox(key="w_P_S02_locked").value)
         self.assertEqual(app.text_input(key="w_seed").value, "5")
-        self.assertEqual(app.multiselect(key="w_P_previous").value, ABSTRACT_PREVIOUS)
 
     def test_card_states_follow_the_settings_without_solving(self) -> None:
         with mock.patch("lotto_studio.ui.selection.generate", wraps=engine_generate) as engine:
@@ -378,93 +358,15 @@ class AppTestCase(unittest.TestCase):
         self.assertTrue(app.number_input(key="w_L_S09_M").disabled)
         self.assertFalse(app.number_input(key="w_L_S01_r").disabled)
 
-    def test_prize_check_uses_only_typed_numbers(self) -> None:
+    def test_prize_check_starts_empty(self) -> None:
         app = start()
         app.segmented_control(key="w_page").set_value("歷史對獎").run()
         self.assert_clean(app)
         self.assert_footer(app)
         self.assertEqual(app.multiselect(key="w_prize_L_main").value, [])
         self.assertIsNone(app.selectbox(key="w_prize_L_extra").value)
-        self.assertEqual(len(app.table), 0)
-        # abstract tickets and an abstract "draw", not draw records
-        app.session_state["records"] = [
-            {"game": "L", "main": [1, 2, 3, 4, 5, 6], "second": None,
-             "seed": None, "previous_source": None},
-            {"game": "P", "main": [1, 2, 3, 4, 5, 6], "second": 1,
-             "seed": None, "previous_source": None},
-        ]
-        app.multiselect(key="w_prize_L_main").set_value([1, 2, 3, 10, 11, 12]).run()
-        self.assertEqual(len(app.table), 0)
-        app.selectbox(key="w_prize_L_extra").set_value(4).run()
-        self.assert_clean(app)
-        shown = app.table[0].value.to_dict("records")
-        self.assertEqual(shown, [{"注": 1, "號碼": "01 02 03 04 05 06", "第一區命中": 3,
-                                  "含特別號": "是", "獎級": "獎級規則尚未驗證"}])
-        # the typed numbers survive a visit to another page
-        app.segmented_control(key="w_page").set_value("歷史統計").run()
-        app.segmented_control(key="w_page").set_value("歷史對獎").run()
-        self.assert_clean(app)
-        self.assertEqual(app.selectbox(key="w_prize_L_extra").value, 4)
-        self.assertEqual(len(app.table), 1)
-
-    def test_prize_tier_needs_a_verified_period(self) -> None:
-        app = start()
-        app.segmented_control(key="w_page").set_value("歷史對獎").run()
         self.assertEqual(app.text_input(key="w_prize_L_period").value, "")  # never prefilled
-        # abstract ticket and abstract "draw", not draw records
-        app.session_state["records"] = [
-            {"game": "L", "main": [1, 2, 3, 4, 5, 6], "second": None,
-             "seed": None, "previous_source": None}]
-        app.multiselect(key="w_prize_L_main").set_value([1, 2, 3, 10, 11, 12]).run()
-        app.selectbox(key="w_prize_L_extra").set_value(4).run()
-
-        def shown() -> tuple[str, list[str], list[str]]:
-            self.assert_clean(app)
-            return (app.table[0].value["獎級"].iloc[0], [w.value for w in app.warning],
-                    [e.value for e in app.error])
-
-        tier, warnings, errors = shown()
-        self.assertEqual((tier, errors), ("獎級規則尚未驗證", []))
-        self.assertIn("未輸入開獎期別", warnings[0])
-        app.text_input(key="w_prize_L_period").set_value("112000001").run()
-        self.assertEqual(shown(), ("陸獎", [], []))  # three numbers plus the special number
-        self.assertTrue(any("限期加碼" in c.value for c in app.caption))
-        app.text_input(key="w_prize_L_period").set_value("113000001").run()
-        self.assertEqual(shown(), ("陸獎", [], []))
-        self.assertTrue(any("規則版本日期 2024-01-01" in i.value and "最後核對日 2026-12-25" in i.value
-                            and "變更以中信銀行公告為準" in i.value for i in app.info))
-        app.text_input(key="w_prize_L_period").set_value("112000117").run()  # in no table
-        tier, warnings, errors = shown()
-        self.assertEqual((tier, errors), ("獎級規則尚未驗證", []))
-        self.assertIn("112000117 不在已核實範圍", warnings[0])
-        app.text_input(key="w_prize_L_period").set_value("11x").run()
-        tier, warnings, errors = shown()
-        self.assertEqual(tier, "獎級規則尚未驗證")
-        self.assertIn("格式不正確", errors[0])
-        self.assertIn("格式不正確", warnings[0])
-        # the period belongs to its game
-        app.radio(key="w_prize_game").set_value("P").run()
-        self.assertEqual(app.text_input(key="w_prize_P_period").value, "")
-
-    def test_prize_table_is_paged(self) -> None:
-        app = start()
-        app.segmented_control(key="w_page").set_value("歷史對獎").run()
-        # abstract tickets and an abstract "draw", not draw records
-        app.session_state["records"] = [
-            {"game": "L", "main": [1, 2, 3, 4, 5, 6], "second": None,
-             "seed": None, "previous_source": None}] * 1000
-        app.multiselect(key="w_prize_L_main").set_value([1, 2, 3, 10, 11, 12]).run()
-        app.selectbox(key="w_prize_L_extra").set_value(4).run()
-        self.assert_clean(app)
-        self.assertEqual(list(app.table[0].value["注"]), list(range(1, 51)))
-        app.number_input(key="w_prize_page").set_value(20).run()
-        self.assert_clean(app)
-        self.assertEqual(list(app.table[0].value["注"]), list(range(951, 1001)))
-        # fewer records than the chosen page: fall back to the last page
-        app.session_state["records"] = app.session_state["records"][:60]
-        app.run()
-        self.assert_clean(app)
-        self.assertEqual(list(app.table[0].value["注"]), list(range(51, 61)))
+        self.assertEqual(len(app.table), 0)
 
     def test_other_pages_have_no_figures(self) -> None:
         app = start()

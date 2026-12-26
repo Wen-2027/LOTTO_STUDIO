@@ -1,6 +1,7 @@
 """Measured values shown beside the settings, held to the engine's own predicates.
 
-All draws are abstract: made by a seeded generator, not draw records.
+No history and no previous draw (D-086): only the conditions that need neither are compared,
+on candidate tickets from a seeded generator.
 """
 from __future__ import annotations
 
@@ -16,19 +17,14 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from lotto_studio.domain.conditions import CONDITION_IDS, param_bounds  # noqa: E402
+from lotto_studio.domain.conditions import param_bounds  # noqa: E402
 from lotto_studio.domain.games import GAMES, PICK  # noqa: E402
 from lotto_studio.domain.models import Ticket, parse_request  # noqa: E402
 from lotto_studio.engine import generate  # noqa: E402
 from lotto_studio.engine.context import build_context  # noqa: E402
 from lotto_studio.engine.filters import build_predicate, mask_of  # noqa: E402
+from lotto_studio.engine.sampler import HISTORY_FREE  # noqa: E402
 from lotto_studio.ui import analysis, charts  # noqa: E402
-
-
-def draws(rng: np.random.Generator, n: int, periods: int) -> list[dict[str, Any]]:
-    return [{"period": f"{t:09d}", "date": "2000-01-01", "extra": None,
-             "main": sorted((rng.choice(n, PICK, replace=False) + 1).tolist())}
-            for t in range(1, periods + 1)]
 
 
 def allowed(cid: str, p: Mapping[str, Any], value: tuple[int, ...]) -> bool:
@@ -67,15 +63,13 @@ def random_params(rng: np.random.Generator, game: Any, cid: str) -> dict[str, An
 
 
 class MeasureTest(unittest.TestCase):
-    def test_values_agree_with_the_engine_on_every_condition(self) -> None:
+    def test_values_agree_with_the_engine_without_history(self) -> None:
         rng = np.random.default_rng(20261225)
         for code, game in GAMES.items():
-            history = draws(rng, game.n, 200)
-            seen: dict[str, set[bool]] = {cid: set() for cid in CONDITION_IDS if cid != "S01"}
+            seen: dict[str, set[bool]] = {cid: set() for cid in sorted(HISTORY_FREE)}
             for _ in range(25):
                 conditions = {cid: {"params": random_params(rng, game, cid)} for cid in seen}
-                request = parse_request({"game": code, "m": 1, "history": history,
-                                         "conditions": conditions})
+                request = parse_request({"game": code, "m": 1, "conditions": conditions})
                 ctx = build_context(request)
                 # clustered tickets as well, so that runs, tails and small spans occur
                 mains = [tuple(sorted((rng.choice(span, PICK, replace=False) + 1).tolist()))
@@ -91,13 +85,6 @@ class MeasureTest(unittest.TestCase):
                     seen[cid] |= set(engine)
             for cid, outcomes in seen.items():
                 self.assertEqual(outcomes, {True, False}, cid)  # both sides were exercised
-
-    def test_weighted_numbers_are_counted_apart(self) -> None:
-        request = parse_request({"game": "L", "m": 1, "previous_draw": {"main": [10, 20, 30, 40, 41, 49]},
-                                 "conditions": {"S01": {"params": {"r": 1}}}})
-        ctx = build_context(request)
-        self.assertEqual(analysis.measure("S01", {}, (9, 10, 11, 20, 25, 42), ctx), (3, 2))
-
 
 class BoardTest(unittest.TestCase):
     def test_every_row_keeps_its_height_after_the_padding_streamlit_adds(self) -> None:
