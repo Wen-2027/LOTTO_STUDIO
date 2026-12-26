@@ -70,14 +70,14 @@ SOURCES: dict[str, Source] = {
             "唯一例外：加密的開獎事實傳至 Owner 私人庫（D-068，有條件）。"
         ),
     ),
-    # Daily result page (daily.py). download_confirmed is its switch: off until the
-    # code audit; cloud transfer is a separate decision (publish.CLOUD_TRANSFER_ALLOWED).
+    # Daily result page (daily.py). download_confirmed is its switch; cloud transfer
+    # is a separate decision (publish.CLOUD_TRANSFER_ALLOWED).
     "ctbc:result-page": Source(
         origin="ctbc",
         official=True,
         analysis_confirmed=True,
         redistribution_confirmed=False,
-        download_confirmed=False,
+        download_confirmed=True,
         basis=(
             "發行機構中國信託商業銀行的開獎結果頁（lotto.ctbcbank.com）。L-A07 附條件核證"
             "（#96 留言 8084552090）：只取期別、日期、號碼，限私人保存與分析；沒有明示授權，"
@@ -95,6 +95,18 @@ def union(existing: pd.DataFrame | None, incoming: pd.DataFrame) -> pd.DataFrame
     joined = pd.concat(frames, ignore_index=True)
     return joined.drop_duplicates([*KEY, "content_sha256", "source_id"], keep="first"
                                   ).sort_values([*KEY, "source_id"], ignore_index=True)
+
+
+def compare(rows: pd.DataFrame, observations: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Daily rows (daily.py) against the yearly data: (not there yet, contradicted).
+
+    Contradicted: the yearly data hold that period or that date with other content.
+    The rest are confirmed. The yearly data are never changed by this.
+    """
+    touched = rows["period"].isin(observations["period"]) | rows["draw_date"].isin(
+        observations["draw_date"])
+    same = rows["content_sha256"].isin(observations["content_sha256"])
+    return rows[~touched], rows[touched & ~same]
 
 
 @dataclass(frozen=True)

@@ -120,7 +120,8 @@ class PageTest(Base):
                          ("089000002", "2000-01-07", [1, 2, 3, 4, 5, 6], 7, daily.SOURCE_ID))
         # the yearly files stay as they were
         self.assertEqual(len(due.stored_dates(self.data, "L")), 1)
-        self.assertEqual(len(due.stored_dates(self.data, "L", "observations")), 1)
+        self.assertNotIn(daily.SOURCE_ID.encode(),
+                         (self.data / "observations" / "draws_L.csv").read_bytes())
 
     def test_anything_unexpected_rejects_the_whole_page_and_stops(self) -> None:
         good = panel("L", 2, "01-07")
@@ -259,43 +260,63 @@ class AccessTest(Base):
 
 
 class ReleaseTest(unittest.TestCase):
-    def test_off_and_not_transferred_until_each_is_approved(self) -> None:
+    def test_read_and_analysed_but_not_transferred_until_approved(self) -> None:
         source = quality.SOURCES[daily.SOURCE_ID]
-        self.assertFalse(source.download_confirmed)
+        self.assertTrue(source.download_confirmed)
         self.assertFalse(source.redistribution_confirmed)
         self.assertNotIn(daily.SOURCE_ID, publish.CLOUD_TRANSFER_ALLOWED)
 
 
 class ReconcileTest(Base):
+    def files(self) -> dict[str, bytes]:
+        return {folder: (self.data / folder / "draws_L.csv").read_bytes()
+                for folder in ("observations", "canonical", "quarantine")}
+
     def test_equal_rows_are_confirmed(self) -> None:
         self.read(Site())
         self.yearly("L", (1, "2000-01-04"), (2, "2000-01-07"))
-        self.assertEqual(daily.reconcile(self.data), [])
         report = due.report(self.data, self.now, "20:30", 4)
         self.assertEqual((report["L"]["awaiting_yearly"], report["P"]["awaiting_yearly"]),
                          ([], ["2000-01-06"]))
-        self.assertFalse(daily.mismatched(self.data, "L"))
+        self.assertEqual(daily.mismatched(self.data, "L"), [])
 
-    def test_a_contradiction_quarantines_both(self) -> None:
-        self.read(Site())
-        self.yearly("L", (1, "2000-01-04"), (2, "2000-01-07"), extra=8)
-        self.yearly("L", (1, "2000-01-04"))
-        observations = self.data / "observations" / "draws_L.csv"
-        # keep only the yearly rows that agree with the first import, plus the wrong one
-        frame = draws.load_canonical(observations.read_bytes())
-        update.store_observations(self.data, "L", frame[(frame["period"] == "089000002")
-                                                        | (frame["extra"] == 7)])
-        self.assertEqual(daily.reconcile(self.data), ["L"])
-        self.assertEqual(daily.reconcile(self.data), [])
-        self.assertTrue(daily.mismatched(self.data, "L"))
-        self.assertEqual([d.isoformat() for d in due.stored_dates(self.data, "L")], ["2000-01-04"])
-        quarantine = draws.load_canonical((self.data / "quarantine" / "draws_L.csv").read_bytes())
-        self.assertEqual(set(quarantine["source_id"]), {daily.SOURCE_ID, download.SOURCE_ID})
+    def test_only_the_daily_row_is_set_aside(self) -> None:
+        """Other numbers; the same period on another date; the same date, another period."""
+        cases = (((2, "2000-01-07"), 8, []), ((2, "2000-01-08"), 7, ["2000-01-07"]),
+                 ((3, "2000-01-07"), 7, []))
+        for row, extra, late in cases:
+            with self.subTest(row=row), tempfile.TemporaryDirectory() as tmp:
+                self.data = Path(tmp)
+                self.yearly("L", (1, "2000-01-04"))
+                self.yearly("P", (1, "2000-01-03"))
+                self.read(Site())
+                self.yearly("L", row, extra=extra)
+                files, period = self.files(), f"089{row[0]:06d}"
+                self.assertEqual(daily.mismatched(self.data, "L"), ["089000002"])
+                self.assertNotIn(daily.SOURCE_ID.encode(), b"".join(files.values()))
+                self.assertIn(period.encode(), files["canonical"])  # the yearly row is in use
+                self.assertEqual(len(files["quarantine"].splitlines()), 1)
+                report = due.report(self.data, self.now, "20:30", 4)["L"]
+                self.assertEqual((report["awaiting_yearly"], report["overdue"]), ([], late))
+                with mock.patch.object(local_data, "_now", lambda: self.now):
+                    health = local_data.load_health(str(self.data), "L")
+                self.assertEqual((health.daily_mismatch, health.daily_draw, health.rows,
+                                  health.latest_draw["period"]), (("089000002",), {}, 2, period))
+                self.assertEqual(health.overdue, tuple(late))
+                self.assertNotIn("待年度檔核對", str(local_data.load(str(self.data), "L").notes))
+                publish._checked(self.data, "observations/draws_L.csv")  # may still be sent
+                self.assertEqual(self.files(), files)
 
-    def test_another_period_on_the_same_date_is_a_contradiction(self) -> None:
+    def test_a_set_aside_row_is_no_basis_for_the_next_period(self) -> None:
         self.read(Site())
-        self.yearly("L", (3, "2000-01-07"))
-        self.assertEqual(daily.reconcile(self.data), ["L"])
+        self.yearly("L", (3, "2000-01-07"))  # so the 11th is period 4, not 3
+        self.now = datetime.fromisoformat("2000-01-12T00:31:00+08:00")
+        power = panel("P", 3, "01-10")
+        self.assertEqual(self.read(Site(page(panel("L", 4, "01-11"), power)))["stored"], ["L", "P"])
+        self.assertEqual(local_data.load(str(self.data), "L").last_period, "089000004")
+        (self.data / "daily" / "draws_L.csv").unlink()
+        (self.data / daily.LOG_FILE).unlink()
+        self.assertEqual(self.read(Site(page(panel("L", 3, "01-11"), power)))["status"], "stopped")
 
     def test_the_snapshot_holds_the_daily_rows(self) -> None:
         self.read(Site())

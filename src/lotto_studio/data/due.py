@@ -13,7 +13,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from functools import partial
 from pathlib import Path
 
-from . import draws, routine
+from . import draws, quality, routine
 from .schedule import CALENDARS, DrawCalendar
 
 TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
@@ -106,10 +106,21 @@ def run_missing(overdue_days: Iterable[date], attempt: datetime | None, now: dat
         attempt is None or attempt < slot)
 
 
-def stored_dates(data_dir: Path, game: str, folder: str = "canonical") -> list[date]:
-    """Draw dates in the canonical file (quarantined periods are not in it), or in the
-    ``daily`` or ``observations`` one."""
-    path = data_dir / folder / f"draws_{game}.csv"
+def awaiting_dates(data_dir: Path, game: str) -> set[date]:
+    """Dates held from the daily result page only: the yearly data have neither the date
+    nor the period. A row they contradict does not count as held."""
+    daily, yearly = (data_dir / folder / f"draws_{game}.csv" for folder in ("daily", "observations"))
+    if not daily.is_file():
+        return set()
+    rows = draws.load_canonical(daily.read_bytes())
+    if yearly.is_file():
+        rows = quality.compare(rows, draws.load_canonical(yearly.read_bytes()))[0]
+    return {date.fromisoformat(d) for d in rows["draw_date"]}
+
+
+def stored_dates(data_dir: Path, game: str) -> list[date]:
+    """Draw dates in the canonical file (quarantined periods are not in it)."""
+    path = data_dir / "canonical" / f"draws_{game}.csv"
     if not path.is_file():
         return []
     return [date.fromisoformat(d) for d in draws.load_canonical(path.read_bytes())["draw_date"]]
@@ -122,9 +133,8 @@ def report(
     out: dict[str, dict[str, object]] = {}
     changes = routine.load_exceptions(data_dir)
     for game, calendar in CALENDARS.items():
-        daily = set(stored_dates(data_dir, game, "daily"))
-        waiting = daily - set(stored_dates(data_dir, game, "observations"))
-        due = overdue(calendar, daily.union(stored_dates(data_dir, game)), now, draw_time,
+        waiting = awaiting_dates(data_dir, game)
+        due = overdue(calendar, waiting.union(stored_dates(data_dir, game)), now, draw_time,
                       delay_hours,
                       expects=partial(routine.expects_draw, game, calendar,
                                       changes=changes[game]))

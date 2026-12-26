@@ -12,8 +12,8 @@ the delay plus every command's timeout still ends before the next scheduled run.
 Not retried: a refusal (403, robots.txt, rate limit) and a server asking to wait
 longer than the retry delay. Where the daily result page is in use, only that page is
 asked again; the yearly files are requested once per scheduled day. A snapshot is
-taken even if some files failed to import; the exit code then stays non-zero. A publish refused because cloud
-transfer is not authorised is reported and does not fail the run; any other publish
+taken even if some files failed to import; the exit code then stays non-zero. A
+publish refused because cloud transfer is not authorised is reported and does not fail the run; any other publish
 failure does. Publishing also runs after a failed update, to report that failure with
 the last good data, and on a day with nothing due, to repeat a transfer that failed.
 

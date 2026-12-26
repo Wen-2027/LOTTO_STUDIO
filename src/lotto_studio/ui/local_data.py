@@ -79,6 +79,7 @@ class Health:
     digest: str = ""              # SHA-256 of the observation file; `status` prints the same
     daily_draw: dict[str, Any] = field(default_factory=dict)  # newest one no yearly file has
     daily_used: bool = False      # it continues the yearly data, so it is calculated with
+    daily_mismatch: tuple[str, ...] = ()  # periods of daily rows the yearly file contradicts
     attempt_at: str = ""          # last automatic update (UTC), "" if none was logged ...
     attempt: str = ""             # ... how it ended (data.runs.WORDS) ...
     download_at: str = ""         # ... the last one whose files arrived ...
@@ -326,7 +327,8 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
     from ..data import quality
 
     observations, resolved, report, waiting = _assess(content, game, daily_rows)
-    held = {*resolved.clean["draw_date"], *(() if daily_rows is None else daily_rows["draw_date"])}
+    held = {*resolved.clean["draw_date"], *(() if waiting is None else waiting["draw_date"])}
+    wrong = () if daily_rows is None else quality.compare(daily_rows, observations)[1]["period"]
     newest = None if waiting is None or waiting.empty else waiting.iloc[-1]
     sources = observations["source_id"].astype("string").fillna("").value_counts()
     years = {int(p[:-6]) for p in observations["period"].astype("string").fillna("")
@@ -362,6 +364,7 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
         calendar_version=str(report["calendar_version"]), notes=tuple(report["notes"]),
         digest=hashlib.sha256(content).hexdigest(), **_latest(observations, resolved.clean),
         daily_draw={} if newest is None else _draw(newest),
+        daily_mismatch=tuple(map(str, wrong)),
         daily_used=newest is not None and newest["period"] in set(observations["period"]),
         **_update_facts([date.fromisoformat(d) for d in held], game, run))
 

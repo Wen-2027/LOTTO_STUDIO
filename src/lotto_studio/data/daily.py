@@ -3,7 +3,7 @@
 The page holds only the latest period, so it never replaces the yearly files: rows
 are kept in ``daily/`` and wait there for the yearly file to confirm them. Only rows
 that directly continue the yearly data may be calculated with (``extend``); a row the
-yearly file contradicts joins the observations, where both are quarantined.
+yearly file contradicts is set aside and reported (``mismatched``), the yearly data stay.
 
 Conditions of use (L-A07, https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8084552090):
 one read per draw, after it is due, with at most MAX_RETRIES repeats MIN_WAIT apart;
@@ -29,11 +29,10 @@ import pandas as pd
 
 from . import draws, quality, routine
 from .download import MAX_CRAWL_DELAY, robots_rules
-from .due import FRESH, TAIPEI, due_at, overdue, stored_dates
+from .due import FRESH, awaiting_dates, due_at, overdue, stored_dates
 from .fetch import DAILY_HOST, DAILY_URL, AccessDenied, FetchError, Fetcher
 from .schedule import CALENDARS
 from .store import now_utc, recorded, save_raw, write_atomic
-from .update import store_observations
 
 SOURCE_ID = "ctbc:result-page"
 LOG_FILE = "daily_log.jsonl"
@@ -109,9 +108,14 @@ def load(data_dir: Path, game: str) -> pd.DataFrame | None:
 
 
 def _known(data_dir: Path, game: str) -> pd.DataFrame:
-    path = data_dir / "canonical" / f"draws_{game}.csv"
-    yearly = draws.load_canonical(path.read_bytes()) if path.is_file() else None
-    rows = [f for f in (yearly, load(data_dir, game)) if f is not None and not f.empty]
+    """Yearly rows, and the daily rows they do not contradict."""
+    path, rows = data_dir / "canonical" / f"draws_{game}.csv", []
+    if path.is_file():
+        rows.append(draws.load_canonical(path.read_bytes()))
+    daily = load(data_dir, game)
+    if daily is not None:
+        rows.append(daily[~daily["period"].isin(mismatched(data_dir, game))])
+    rows = [f for f in rows if not f.empty]
     if not rows:
         raise ValueError(f"{game}: no yearly data yet to check the page against")
     return pd.concat(rows, ignore_index=True)
@@ -176,7 +180,7 @@ def wanted(data_dir: Path, now: datetime, draw_time: str, delay_hours: float) ->
     """Games whose newest draw fell due within the last day and is held nowhere yet."""
     changes, out = routine.load_exceptions(data_dir), {}
     for game, calendar in CALENDARS.items():
-        have = {*stored_dates(data_dir, game), *stored_dates(data_dir, game, "daily")}
+        have = {*stored_dates(data_dir, game), *awaiting_dates(data_dir, game)}
         due = overdue(calendar, have, now, draw_time, delay_hours, expects=partial(
             routine.expects_draw, game, calendar, changes=changes[game]))
         if have and due.overdue and due_at(due.overdue[-1], draw_time, delay_hours) > now - FRESH:
@@ -267,40 +271,18 @@ def run(fetcher: Fetcher, data_dir: Path, now: datetime, draw_time: str = routin
     return {"status": status, "stored": stored}
 
 
-def _yearly(observations: pd.DataFrame) -> pd.DataFrame:
-    return observations[observations["source_id"] != SOURCE_ID]
-
-
-def reconcile(data_dir: Path) -> list[str]:
-    """Compare every daily row with the yearly file. Games with a new contradiction."""
-    out = []
-    for game in NAMES:
-        path = data_dir / "observations" / f"draws_{game}.csv"
-        rows = load(data_dir, game)
-        if rows is None or not path.is_file():
-            continue
-        observations = draws.load_canonical(path.read_bytes())
-        yearly = _yearly(observations)
-        touched = rows["period"].isin(yearly["period"]) | rows["draw_date"].isin(yearly["draw_date"])
-        bad = rows[touched & ~rows["content_sha256"].isin(yearly["content_sha256"])]
-        merged = quality.union(observations, bad)
-        if len(merged) > len(observations):
-            store_observations(data_dir, game, merged)
-            out.append(game)
-    return out
-
-
-def mismatched(data_dir: Path, game: str) -> bool:
-    """Daily rows enter the observations only when the yearly file contradicts them."""
-    path = data_dir / "observations" / f"draws_{game}.csv"
-    return path.is_file() and bool((draws.load_canonical(path.read_bytes())["source_id"]
-                                    == SOURCE_ID).any())
+def mismatched(data_dir: Path, game: str) -> list[str]:
+    """Periods of the daily rows the yearly data contradict. Those rows are set aside:
+    they stay in ``daily/`` and nothing uses them; the yearly data are used as before."""
+    path, rows = data_dir / "observations" / f"draws_{game}.csv", load(data_dir, game)
+    if rows is None or not path.is_file():
+        return []
+    return list(quality.compare(rows, draws.load_canonical(path.read_bytes()))[1]["period"])
 
 
 def extend(observations: pd.DataFrame, rows: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(observations plus the rows that directly continue them, all unconfirmed rows)."""
-    waiting = rows[~rows["period"].isin(observations["period"])
-                   & ~rows["draw_date"].isin(observations["draw_date"])].sort_values("period")
+    waiting = quality.compare(rows, observations)[0].sort_values("period")
     if waiting.empty:
         return observations, waiting
     game = str(observations["game"].iloc[0])

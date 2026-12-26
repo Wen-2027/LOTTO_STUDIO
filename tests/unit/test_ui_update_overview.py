@@ -199,6 +199,19 @@ class LocalOverviewTest(OverviewBase, PageBase):
         self.assertEqual([text[:3] for text in table["每日來源是否納入統計與回測"]], ["已納入", "未納入"])
         self.assertEqual(table["累計入庫期數"], ("61", "60"))
 
+    def test_a_contradicted_daily_draw_is_named_and_not_used(self) -> None:
+        self.clock("2001-03-03T12:00")
+        (self.root / "daily").mkdir()
+        fixtures.abstract_frame([60], start=fixtures.START + timedelta(days=1),
+                                source="ctbc:result-page").to_csv(
+            self.root / "daily" / "draws_L.csv", index=False)
+        app = self.open("資料健康")
+        table, _ = self.shown(app)
+        self.assertEqual([e.value.split("：")[0] for e in app.error], ["來源不符"])
+        self.assertIn("999000060", app.error[0].value)
+        self.assertEqual((table["最新期別"][0], table["累計入庫期數"][0]), ("999000060", "60"))
+        self.assertNotIn("每日來源號碼", table)
+
     def test_one_unreadable_game_is_not_normal(self) -> None:
         self.clock("2001-03-03T12:00")
         fixtures.write(self.root, b"broken", "P")

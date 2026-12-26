@@ -198,8 +198,8 @@ def update(args: argparse.Namespace) -> int:
     try:
         result = daily.run(Fetcher(attempts=1, min_interval=MIN_INTERVAL), args.data_dir,
                            datetime.now(timezone.utc), *timing())
-        print(json.dumps({"daily": result}, ensure_ascii=False))
         if result["status"] != "idle":
+            print("daily page: " + json.dumps(result, ensure_ascii=False), file=sys.stderr)
             codes.append({"failed": 1, "stopped": 2}.get(str(result["status"]), 0))
     except (OSError, ValueError) as exc:
         daily.log(args.data_dir, "failed", detail=str(exc))
@@ -209,7 +209,6 @@ def update(args: argparse.Namespace) -> int:
             codes.append(_update_yearly(args))
         except (FetchError, OSError, ValueError) as exc:
             codes.append(_failed(exc))
-    daily.reconcile(args.data_dir)
     if len(set(codes)) < 2:
         return codes[0] if codes else 0
     return 4 if {0, 4} & set(codes) else 1

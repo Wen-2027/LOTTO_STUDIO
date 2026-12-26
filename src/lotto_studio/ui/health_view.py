@@ -87,6 +87,11 @@ def _verdicts(reports: Mapping[str, local_data.Health]) -> list[tuple[str, str]]
         if h.quarantined_periods or h.integrity_errors or "BLOCKED" in h.status:
             out.append(("error", f"驗證失敗：{GAME_NAMES[game]}有期別被隔離或未通過檢查，"
                                  "列於下方明細。"))
+        if h.daily_mismatch:
+            out.append(("error", f"來源不符：{GAME_NAMES[game]}的每日來源與年度檔有 "
+                                 f"{len(h.daily_mismatch):,} 期不同"
+                                 f"（{'、'.join(map(_plain, h.daily_mismatch[-3:]))}）。"
+                                 "每日來源的那幾列已隔離、不進統計與回測；年度檔資料照常使用。"))
         if h.missing is None or h.missing:
             out.append(("error", f"驗證失敗：{GAME_NAMES[game]}有缺期，或無法判定有無缺期，"
                                  "列於下方明細。"))

@@ -26,10 +26,18 @@ import data_cli  # noqa: E402
 import nas_run  # noqa: E402
 import owner_acceptance  # noqa: E402
 
-from lotto_studio.data import due, fetch, index, layout, routine, schedule, update  # noqa: E402
+from lotto_studio.data import (  # noqa: E402
+    due, fetch, index, layout, quality, routine, schedule, update)
 from lotto_studio.data.schedule import DrawCalendar, ScheduleRule  # noqa: E402
 
 BASE = f"https://{fetch.CDN_HOST}/app/FilesForDownload/Download/LottoResult/"
+
+
+def setUpModule() -> None:
+    """These tests are about the yearly files; the daily page has test_data_daily."""
+    patch = mock.patch.dict(quality.SOURCES, {"ctbc:result-page": quality.Source(True, True)})
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
 
 
 def at(day: str, clock: str = "12:00") -> datetime:
