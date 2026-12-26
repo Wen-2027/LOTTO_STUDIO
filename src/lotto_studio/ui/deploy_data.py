@@ -1,30 +1,86 @@
-"""Draw data that sits beside the app in its private deployment (D-094, D-097).
+"""Signed draw data the app gets without the visitor typing anything (D-094, D-097, D-101).
 
-The deployment is a private repository of an isolated account: the public app code, and
-one data file that the NAS writes there, signed but not encrypted. The app therefore
-holds no token and no key, and a visitor types nothing: who may see the data is decided
-by the platform's private viewer list alone, so this deployment must never be made
-public. The public repository never carries private_data/.
+The NAS writes one file, signed but not encrypted, into a private repository. Either
+that file is part of the deployment itself, or the app reads it with a token that may
+only read that repository, set in the platform's secrets. Either way a visitor types
+nothing, and who may see the data is decided by the platform's private viewer list
+alone, so the app must never be made public. The public repository never carries
+private_data/. The app never holds the bundle key: it cannot sign or decrypt anything.
 
 The signature and every content check run here (bundle.open_deploy). The public key is
 in the same file, so they find damage; who may write the file decides where it is from.
-It is read again on every call and kept nowhere else.
+A fetched file is kept for this session only, for TTL_SECONDS, in memory: a withdrawn
+token stops the data within that time, and nothing old is shown after a failed read.
 """
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+import streamlit as st
 
 if TYPE_CHECKING:
     from ..data.bundle import Bundle
 
 FILE = Path(__file__).resolve().parents[3] / "private_data" / "draws.signed"
 FLOOR = "2026-12-01T00:00:00Z"  # no bundle of an authorised transfer is older
+# the two settings, by name: owner/name of the private repository, and a read-only token
+# that may see that repository only
+SETTINGS = ("LOTTO_STUDIO_APP_REPO", "LOTTO_STUDIO_APP_TOKEN")
+TTL_SECONDS = 600
+KEPT = "deploy_bundle"
 UNREADABLE = "部署內的資料讀取或驗證失敗，未載入。"
+BAD_SETTINGS = "APP 的私人資料設定不完整或格式不符，未載入。"
+REFUSED = "讀取權杖被拒（到期、撤銷或沒有權限），未載入。請更換權杖。"
+UNREACHABLE = "目前讀不到私人資料庫，稍後再試。"
+MISSING = "私人資料庫裡讀不到資料檔（尚未寫入，或權杖看不到這個庫）。"
+
+
+def _secret(name: str) -> str:
+    try:
+        value = st.secrets[name] if st.secrets.load_if_toml_exists() else ""
+    except Exception:  # absent, or a secrets file that cannot be parsed
+        return ""
+    return value.strip() if isinstance(value, str) else ""
 
 
 def configured() -> bool:
-    return FILE.is_file()
+    """Half a setting counts, so that it is reported instead of silently ignored."""
+    return FILE.is_file() or any(map(_secret, SETTINGS))
+
+
+def _read() -> tuple[Bundle | None, str]:
+    from ..data import bundle, githubstore
+
+    try:
+        data = githubstore.GitHubReader(*map(_secret, SETTINGS)).get()
+        if data is None:
+            return None, MISSING
+        return bundle.open_deploy(data, FLOOR), ""
+    except (githubstore.BadRepoName, githubstore.BadCredential):
+        return None, BAD_SETTINGS
+    except githubstore.StoreRefused:
+        return None, REFUSED
+    except githubstore.StoreError:
+        return None, UNREACHABLE
+    except Exception:  # a damaged or foreign file
+        return None, UNREADABLE
+
+
+def _fetched() -> tuple[Bundle | None, str]:
+    from . import remote
+
+    kept = st.session_state.get(KEPT)
+    if kept is not None and time.monotonic() - kept[0] < TTL_SECONDS:
+        return kept[1], ""
+    opened, problem = _read()
+    if opened is None:
+        if st.session_state.pop(KEPT, None) is not None:  # access ended: results go too
+            remote._drop()
+        return None, problem
+    st.session_state[KEPT] = (time.monotonic(), opened)
+    return opened, ""
 
 
 def current() -> tuple[Bundle | None, str]:
@@ -32,6 +88,8 @@ def current() -> tuple[Bundle | None, str]:
     from ..data import bundle
 
     try:
+        if not FILE.is_file():
+            return _fetched()
         if FILE.stat().st_size > bundle.MAX_BUNDLE:
             return None, UNREADABLE
         return bundle.open_deploy(FILE.read_bytes(), FLOOR), ""

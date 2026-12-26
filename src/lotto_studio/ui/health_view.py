@@ -176,7 +176,7 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
     if local_data.remote():
         facts += [("雲端：最近同步時間（資料包建立）", _taipei(one.packed_at)),
                   ("雲端：同步是否過期", "過期" if missing else "未過期"),
-                  ("雲端：讀取狀態（瀏覽器回報）", "失敗，沿用最後有效資料" if one.unconfirmed else "成功")]
+                  ("雲端：讀取狀態" + ("" if deploy_data.configured() else "（瀏覽器回報）"), "失敗，沿用最後有效資料" if one.unconfirmed else "成功")]
     right.table([{"更新狀態": name, "內容": value} for name, value in facts], hide_index=True)
     st.caption("時間為台灣時間。號碼取自未隔離的最新一期；缺期與來源標示見下方明細。"
                "下載成功不代表有新期別：是否入庫以最新期別為準。"
@@ -286,7 +286,7 @@ def _attribution(health: local_data.Health) -> None:
 
 def render() -> None:
     """Call only when local_data.configured()."""
-    st.caption("資料隨私人部署提供，伺服器驗證簽章與內容；APP 不持有權杖或金鑰。" if deploy_data.configured()
+    st.caption("資料由私人來源自動載入，伺服器驗證簽章與內容；APP 不持有資料包金鑰。" if deploy_data.configured()
                else "瀏覽器讀取並解密資料包，伺服器驗證簽章與內容；解密內容只留在本次連線的記憶體，不落地。" if local_data.remote()
                else "只讀取本機私人資料檔並即時檢查，不寫入、不下載、不上傳。")
     if local_data.remote():

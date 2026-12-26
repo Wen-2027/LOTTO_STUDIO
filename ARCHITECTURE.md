@@ -91,7 +91,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 更新排程（D-035、D-049，SPEC 8.5；NAS 版已實機安裝，定時取得新期別未驗，T-31）：資料取得、加密與發布由 NAS 負責（D-063）。下列 GitHub Actions 事實保留備查：`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/4810584f/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-25 重讀）。
 - 雲端啟用前置：①私人資料庫、權杖、金鑰，以及 L-A07 對權限、資料範圍、來源使用條件與安全的核證（Owner 授權見 D-068） ②來源自動存取依據與更新及時性實測。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
 - 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端為只存密文的獨立私人 GitHub 庫（D-063，[#90](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90)）；放行清單依檔案分開：年度觀測檔只准官方年度檔的兩個來源 ID（D-068），每日資料檔只准 `ctbc:result-page`，L-A07 核證完成前不傳輸。
-- 免憑證部署（[D-097](DECISION_LOG.md)；未啟用）：`publish` 在寫完加密資料包後，把同一批已檢查資料以「公鑰＋簽章明文」寫入隔離帳號的私人部署庫（`deploy/cloud/`）；APP 由 `ui/deploy_data.py` 讀部署內檔案，零秘密。啟用後取代下列瀏覽器直讀。
+- 免憑證部署（[D-097](DECISION_LOG.md)；未啟用）：`publish` 在寫完加密資料包後，把同一批已檢查資料以「公鑰＋簽章明文」寫入隔離帳號的私人部署庫（`deploy/cloud/`）；APP 由 `ui/deploy_data.py` 讀部署內檔案（零秘密），或以 Secrets 內只能讀該庫的權杖取回同一檔（D-101，不持有金鑰）。啟用後取代下列瀏覽器直讀。
 - 雲端讀取（T-81、[D-081](DECISION_LOG.md)，SPEC 8.5；未啟用）：APP 設定只有非秘密值：`LOTTO_STUDIO_BUNDLE_REPO`、`LOTTO_STUDIO_BUNDLE_MIN_TIME`、`LOTTO_STUDIO_BUNDLE_VERIFY_KEY`（公鑰）；環境中若出現讀取權杖或金鑰即拒絕啟用。
   - 瀏覽器（自訂元件，不載入第三方指令碼）：唯讀權杖與不可匯出、只能解密的 AES 金鑰存於該裝置；只向 `api.github.com` 取密文、不跟隨轉址，約 10 分鐘以 ETag 重驗；儲存區只放密文，斷線沿用至多 24 小時。設定時先讀取成功，再送一個必定失敗的建立分支請求（不存在的提交）；探測證明可寫入（201 或 422）就不保存；明確的權限不足（403 指定訊息或 404）視為唯讀；其他結果（含連線錯誤）仍保存，畫面註明「唯讀未能由探測確認」（[D-082](DECISION_LOG.md)）；讀取失敗不保存；真實 GitHub 未驗。登出先記標記再清除，清除失敗也不再自動載入。
   - 伺服器：只收「簽章＋明文」。先限大小，再以公鑰驗 Ed25519 簽章，通過才解析、推進行程內最低時間並放進該工作階段；瀏覽器回報的時間與狀態只供顯示。簽章私鑰由資料包金鑰以 HKDF 衍生，NAS 不多存秘密，故只證明「金鑰持有者產生」而非「來自 NAS」；原始金鑰與種子在 APP 端不保存，瀏覽器匯入金鑰後無法再推出。APP 只收簽章的第 4 版資料包；第 3 版只供持有金鑰的工具還原，只含兩個年度觀測檔。

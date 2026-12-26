@@ -1,10 +1,11 @@
 """The draw files in private GitHub repositories (T-81, D-063, D-097).
 
 Ciphertext in the data repository, and the signed plaintext of the same checked rows in
-the private repository the app is deployed from, through the contents API of one fixed host. GitHubWriter is the
-NAS's: BlobStore.put gives it only what publish() produced, and it writes only to a
-repository that reports itself private. The app has no part here: there the browser
-reads (ui/remote.js), so that no credential reaches its server (D-081).
+a second private repository, through the contents API of one fixed host. GitHubWriter is
+the NAS's: BlobStore.put gives it only what publish() produced, and it writes only to a
+repository that reports itself private. GitHubReader is the app's, for that second
+repository only (D-101): GET, no write, a token that may read that one repository. The
+data repository is still read in the browser (ui/remote.js, D-081).
 A redirect is never followed, so the token reaches no other host. No error message
 holds the token, the repository name or a URL.
 """
@@ -34,6 +35,7 @@ BACKOFF = 1.0  # seconds, doubled each time
 HOLD_SECONDS = 60  # no request after a failure that gave no time of its own
 MAX_HOLD = 3600
 OBJECT = "application/vnd.github.object+json"
+RAW = "application/vnd.github.raw+json"  # the file itself, not a JSON envelope
 _REPO = re.compile(r"[A-Za-z0-9-]{1,39}/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}")
 _TOKEN = re.compile(r"[\x21-\x7e]{1,255}")  # no space or control character in a header
 _HOLD: dict[tuple[str, ...], tuple[float, type["StoreError"]]] = {}  # (until, why)
@@ -202,3 +204,23 @@ class GitHubWriter(_GitHubStore):
             if status not in (409, 422):
                 break
         raise StoreUnavailable(f"the bundle was not stored, HTTP {status}")
+
+
+class GitHubReader(_GitHubStore):
+    """For the app. It reads the one deploy file, nothing else (D-101)."""
+
+    def __init__(self, repo: str, token: str) -> None:
+        super().__init__(repo, token)
+        check_repo_name(self.repo)
+        self._path = f"/repos/{self.repo}/contents/{DEPLOY_NAME}"
+
+    def _read(self, limit: int) -> bytes | None:
+        status, _, data = self._call("GET", f"{self._path}?ref={BRANCH}", RAW, limit)
+        if status == 404:  # not written yet, or the token cannot see the repository
+            return None
+        if status != 200:
+            raise StoreUnavailable(f"unexpected answer, HTTP {status}")
+        return data
+
+    def _write(self, blob: bytes) -> None:
+        raise StoreError("this store is read only")
