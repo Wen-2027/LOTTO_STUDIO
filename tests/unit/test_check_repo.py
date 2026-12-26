@@ -191,8 +191,17 @@ class TaskRecordTest(unittest.TestCase):
         errors, stats = check_repo.check_tasks(text)
         self.assertEqual(errors, [])
         for part in ("DONE 2、LEASED 1、REWORK 0、REVIEW 1、READY 0、WAIT 2、BLOCKED 1",
-                     "有效 7（另併入或取消 1）", "28.6%", "先清審查"):
+                     "有效 7（另併入或取消 1）", "28.6%", "待審（任務與 PR 去重）1、MERGE_READY 0"):
             self.assertIn(part, stats)
+
+    def test_pull_requests_count_as_review_once_per_task(self) -> None:
+        text = self.record(("T-04", "REVIEW", "依賴：無。"), ("T-05", "BLOCKED", self.BLOCKED))
+        rows = "".join(f"| PR {n} | {task} | 核心 | {state} | 時間 | 0 |\n" for n, task, state in (
+            (1, "T-04", "REVIEW"), (2, "T-05", "REVIEW"), (3, "—", "REVIEW"),
+            (4, "T-05", "MERGE_READY"), (5, "T-05", "REWORK")))
+        stats = check_repo.check_tasks(text.replace("## 已完成", rows + "## 已完成"))[1]
+        self.assertIn("待審（任務與 PR 去重）3、MERGE_READY 1", stats)
+        self.assertIn("REVIEW 1、", stats)  # the tasks themselves are counted as before
 
     def test_every_inconsistency_is_found(self) -> None:
         ready = ("T-04", "READY", "依賴：無。")

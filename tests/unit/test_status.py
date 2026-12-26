@@ -1,0 +1,216 @@
+"""tools/status.py: what counts as reviewed, and what may reach next without a pull request."""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+
+import status  # noqa: E402
+
+HEAD = "ab12cd3" + "0" * 33
+
+
+def said(line: str, number: int = 1, by: str = "OWNER") -> dict[str, object]:
+    return {"id": number, "created_at": "2026-12-26T00:00:00Z", "author_association": by,
+            "body": line + "\n內文 **PASS**"}
+
+
+class RiskTest(unittest.TestCase):
+    def test_the_highest_level_wins_and_what_is_not_named_is_core(self) -> None:
+        for level, *paths in (
+                (status.LOW, "README.md", "BLUEPRINT.md"),
+                (status.GENERAL, "README.md", "src/lotto_studio/ui/charts.py"),
+                (status.GENERAL, "tests/unit/test_ui_app.py"), (status.GENERAL, "UI_UX.md"),
+                *((status.CORE, "README.md", path) for path in (
+                    "src/lotto_studio/engine/api.py", "src/lotto_studio/domain/prizes.py",
+                    "src/lotto_studio/backtest/walk.py", "src/lotto_studio/data/bundle.py",
+                    "src/lotto_studio/ui/remote.js", "src/lotto_studio/ui/local_data.py",
+                    "src/lotto_studio/stats/main.py", "scripts/data_cli.py", "requirements.txt",
+                    "deploy/nas/README.md", "tools/status.py", ".github/workflows/ci.yml",
+                    "GOVERNANCE.md", "SPEC.md", "DECISION_LOG.md", "new/README.md", "x")),
+                (status.CORE,)):
+            with self.subTest(paths=paths):
+                self.assertEqual(status.risk(paths), level)
+
+    def test_every_program_file_that_decides_numbers_or_moves_data_is_core(self) -> None:
+        for folder in ("engine", "domain", "stats", "backtest", "data"):
+            for path in (ROOT / "src/lotto_studio" / folder).rglob("*.py"):
+                self.assertEqual(status.risk([path.relative_to(ROOT).as_posix()]), status.CORE)
+
+
+class VerdictTest(unittest.TestCase):
+    def test_only_the_auditors_word_on_this_head_counts(self) -> None:
+        good = f"[L-A07][稽核] PR #1｜head `{HEAD}`｜**PASS（僅本機）**｜P3 1"
+        for comments, expected in (
+                ([said(good)], ("PASS", 0)),
+                ([said(good.replace(HEAD, HEAD[:7]))], ("PASS", 0)),
+                ([said(good, by="NONE")], ("", 0)),
+                ([said(good.replace("L-A07", "L-A04"))], ("", 0)),
+                ([said("附和 " + good)], ("", 0)),
+                ([said(good.replace(HEAD, "f" * 40))], ("", 0)),  # an earlier head
+                ([said(good.replace("**PASS", "PASS"))], ("", 0)),
+                ([said(good), said(good.replace("PASS", "FAIL"), 2)], ("FAIL", 1)),
+                ([said(good.replace("PASS", "NOT VERIFIED")), said(good, 2)], ("PASS", 1)),
+                ([said(good, 2), said(good.replace("PASS", "BLOCKED"), 1)], ("PASS", 1))):
+            with self.subTest(comments=comments):
+                self.assertEqual(status.verdicts(comments, HEAD), expected)
+
+    def test_ready_needs_the_checks_and_above_low_the_auditor(self) -> None:
+        ok, running = ["success"], [None]
+        for level, checks, word, expected in (
+                (status.CORE, ok, "PASS", "MERGE_READY"), (status.GENERAL, ok, "PASS", "MERGE_READY"),
+                (status.CORE, ok, "", "REVIEW"), (status.GENERAL, ok, "", "REVIEW"),
+                (status.LOW, ok, "", "MERGE_READY"), (status.LOW, running, "", "REVIEW"),
+                (status.LOW, [], "", "REVIEW"), (status.CORE, running, "PASS", "REVIEW"),
+                (status.CORE, [], "PASS", "REVIEW"), (status.LOW, ok, "FAIL", "REWORK"),
+                (status.CORE, ok, "NOT VERIFIED", "REWORK"), (status.CORE, ["failure"], "PASS", "REWORK"),
+                (status.CORE, ["success", "cancelled"], "PASS", "REWORK"),
+                (status.CORE, ["success", None], "PASS", "REVIEW")):
+            with self.subTest(level=level, checks=checks, word=word):
+                self.assertEqual(status.state(level, checks, word), expected)
+
+    def test_a_second_auditor_is_called_for_three_or_for_an_hour(self) -> None:
+        now = datetime(2026, 12, 26, 2, 0)
+        def row(state: str, minute: str) -> list[str]:
+            return ["PR 1", "—", "一般", state, f"2026-12-26T{minute}:00Z", "0"]
+        fresh = row("REVIEW", "01:30")
+        self.assertEqual(status.second_auditor([fresh, fresh, row("MERGE_READY", "00:00")], now), "")
+        self.assertIn("第二稽核者", status.second_auditor([fresh] * 3, now))
+        self.assertIn("第二稽核者", status.second_auditor([row("REVIEW", "00:59")], now))
+
+
+class GitTest(unittest.TestCase):
+    """Against a throw-away remote."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name) / "work"
+        self.git("init", "-q", "--bare", "-b", "next", str(Path(folder.name) / "far"), at=Path(folder.name))
+        self.git("clone", "-q", str(Path(folder.name) / "far"), str(self.root), at=Path(folder.name))
+        for name, value in (("user.name", "t"), ("user.email", "t@example.test"),
+                            ("commit.gpgsign", "false")):
+            self.git("config", name, value)
+        (self.root / "tools").mkdir()
+        (self.root / "tools/check_repo.py").write_text("", encoding="utf-8")
+        self.write("CHECKPOINT.md", "一\n")
+        self.commit("甲\n\nCo-Authored-By: A <a@example.test>")
+        self.git("push", "-q", "origin", "HEAD:next")
+        for patch in (mock.patch.object(status, "ROOT", self.root),
+                      mock.patch.dict("os.environ", {f"GIT_{who}_{what}": "t" for who in (
+                          "AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def git(self, *command: str, at: Path | None = None) -> str:
+        return subprocess.run(["git", *command], cwd=at or self.root, check=True,
+                              capture_output=True, encoding="utf-8").stdout.strip()
+
+    def write(self, name: str, text: str) -> None:
+        (self.root / name).write_text(text, encoding="utf-8")
+
+    def commit(self, message: str) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-qm", message)
+        return self.git("rev-parse", "HEAD")
+
+    def next(self, what: str = "") -> str:
+        self.git("fetch", "-q", "origin", "next")
+        return self.git("show", f"origin/next:{what}") if what else self.git("rev-parse", "origin/next")
+
+    def test_a_status_change_travels_alone(self) -> None:
+        before = self.next()
+        self.assertEqual(status.push(), 0)  # nothing to send
+        self.write("CHECKPOINT.md", "二\n")
+        self.write("app.py", "x = 1\n")
+        self.assertEqual(status.push(), 1)  # not even an untracked program file beside it
+        self.assertEqual(self.next(), before)
+        (self.root / "app.py").unlink()
+        self.assertEqual(status.push(), 0)
+        self.assertEqual(self.next("CHECKPOINT.md"), "二")
+        self.assertEqual(self.git("diff", "--name-only", before, "origin/next"), "CHECKPOINT.md")
+        self.assertIn("Co-Authored-By: A", self.git("log", "-1", "--format=%B", "origin/next"))
+
+    def test_a_record_that_fails_the_checks_is_not_sent(self) -> None:
+        self.write("tools/check_repo.py", "raise SystemExit(1)\n")
+        self.commit("乙")
+        self.git("push", "-q", "origin", "HEAD:next")
+        before = self.next()
+        self.write("CHECKPOINT.md", "二\n")
+        self.assertEqual(status.push(), 1)
+        self.assertEqual(self.next(), before)
+
+    def merge(self, head: str, state: str = "MERGE_READY", level: str = status.CORE) -> int:
+        pull = {"number": 7, "state": "open", "title": "題", "base": {"ref": "next"},
+                "head": {"sha": head}}
+        real = status.run
+
+        def run(*command: str, **more: object) -> str:
+            if command[0] == "gh":
+                self.asked.append(command)
+                return json.dumps(pull)
+            return real(*command, **more)
+        self.asked: list[tuple[str, ...]] = []
+        with mock.patch.object(status, "run", run), mock.patch.object(
+                status, "pull_row", return_value=["PR 7", "—", level, state, "", "0"]):
+            return status.merge("repos/a/b", "7")
+
+    def test_a_merge_is_the_audited_tree_on_top_of_status_changes_only(self) -> None:
+        start = self.next()
+        self.write("app.py", "x = 1\n")
+        head = self.commit("丙\n\nCo-Authored-By: B <b@example.test>")
+        self.git("push", "-q", "origin", "HEAD:claude/t01-x")
+        for state in ("REVIEW", "REWORK"):
+            self.assertEqual(self.merge(head, state), 1)
+        self.assertEqual(self.next(), start)
+
+        self.git("checkout", "-q", "--detach", start)  # a status change meanwhile
+        self.write("CHECKPOINT.md", "二\n")
+        self.assertEqual(status.push(), 0)
+        self.assertEqual(self.merge(head), 0)
+        self.assertEqual((self.next("app.py"), self.next("CHECKPOINT.md")), ("x = 1", "二"))
+        message = self.git("log", "-1", "--format=%B", "origin/next")
+        for part in (f"Audited head: {head} (L-A07 PASS)", "題 (#7)", "Co-Authored-By: B"):
+            self.assertIn(part, message)
+        self.assertEqual(self.asked[-1][-1], "state=closed")
+
+        self.assertEqual(self.merge(head), 1)  # now next has a program change of its own
+
+    def test_a_pull_request_that_edits_the_record_does_not_undo_a_newer_one(self) -> None:
+        start = self.next()
+        self.write("CHECKPOINT.md", "丁\n")
+        head = self.commit("丁")
+        self.git("push", "-q", "origin", "HEAD:claude/t01-y")
+        self.git("checkout", "-q", "--detach", start)
+        self.write("CHECKPOINT.md", "二\n")
+        self.assertEqual(status.push(), 0)
+        self.assertEqual(self.merge(head), 1)
+        self.assertEqual(self.next("CHECKPOINT.md"), "二")
+
+
+class TextTest(unittest.TestCase):
+    def test_only_the_marked_part_is_replaced(self) -> None:
+        block = status.table([["T-81", "g1", "時", "L-A02"]], [["PR 1", "T-81", "核心", "REVIEW", "時", "0"]])
+        text = f"前\n{status.START}\n舊\n{status.END}\n後\n"
+        self.assertEqual(status.replaced(text, block), f"前\n{block}\n後\n")
+        self.assertIn("| T-81 | g1 | 時 | L-A02 |", block)
+        self.assertNotIn("a|b", status.table([["a|b", "", "", ""]], []))
+        for bad in ("前", text + status.START, f"{status.END}{status.START}"):
+            with self.assertRaises(ValueError):
+                status.replaced(bad, block)
+
+    def test_the_real_record_has_the_part(self) -> None:
+        text = (ROOT / status.NAME).read_text(encoding="utf-8")
+        self.assertNotIn(status.START, status.replaced(text, ""))  # raises unless marked once
+
+
+if __name__ == "__main__":
+    unittest.main()
