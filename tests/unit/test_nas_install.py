@@ -811,6 +811,14 @@ class AutoTest(PublishingTest):
         self.assertEqual(self.auto()["steps"]["publish"], "off")
         self.assertFalse([c for c in self.nas.calls if "publish" in c])
 
+    def test_labels_that_begin_with_task(self) -> None:
+        self.tasks = ("Task ID: [7]\nTask name: [LOTTO_STUDIO_monitor]\n"
+                      "Last Run Time: Sat Jan  1 08:00:01 2000\nStatus: [Error(1)]\n"
+                      "Task ID: [8]\nTask name: [private two]\nStatus: [Success]\n")
+        task = self.nas.task()
+        self.assertEqual(self.nas.monitored(task), ["2000-01-01T08:00:01", 1])
+        self.assertNotIn("private two", task)  # nothing of the next task is read
+
     def test_other_answers_of_dsm(self) -> None:
         def read() -> object:
             task = self.nas.task()
