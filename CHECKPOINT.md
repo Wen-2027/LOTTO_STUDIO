@@ -3,7 +3,7 @@
 更新：2026-12-26 UTC。**入庫期數 4,159／回測期數 200（兩款各最近 100 期）／部署狀態：NAS 已升級 `befb076`、第 4 版加密發布與取回比對實機通過並經 [L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8087843199)（每日資料列尚未實傳）、Windows 備份通過，正式雲端未部署**（回報格式 D-065）。階段：**M6 雲端接線與 NAS 實機**，暫停新增功能。
 
 - **已通過**：真實資料驗收、G-DATA、回測（[L-A07](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501)）、NAS 安裝與匯入（T-41）、Windows 定時備份與異地還原（T-42）、NAS 更新排程與有限重試（T-31；新期自動入庫尚未驗收）、獎級規則（T-52）。NAS 補驗與回復演練、第一階段發布（第 3 版資料包、`aa02f2c`）、取回還原：[實機通過](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8085807715)，[L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90#issuecomment-8085856336)（依轉述）。皆不重做。第 4 版：升級、回復演練、發布、取回比對[實機回報 `OK 0`](https://github.com/Wen-2027/LOTTO_STUDIO/issues/139)，[L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8087843199)（T-81／D-068⑨；每日資料列尚未實傳）。
-- **真實資料原則（[D-089](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8088518139)，撤銷 D-088 例外）**：假資料、模擬資料、虛構開獎形狀測試輸入全面禁止（含單元、整合、安全、效能測試與 ABSTRACT 改名）；較 `CONSTITUTION` 第 4 條嚴，依 D-089。假回應、假權杖與金鑰、虛構紀錄、模擬系統輸出、編造時間亦禁止（[L-A00 適用範圍裁定](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8088961538)）。既有檢查不刪除：違規者原樣移至 [`tests/pending_real_data/`](tests/pending_real_data/README.md)、不執行；清冊 765 項中 113 項照跑、**652 項未驗**（107 項僅有未核證的縮減版、545 項未執行），84 個產品檔以雜湊凍結（改動須附理由並經稽核；凍結不等於防護）。分組核證需求見 [`GROUPS.md`](tests/pending_real_data/GROUPS.md)。替代核證（真實資料、精確組合計算、靜態不變量）由 L-A04 安排、L-A07 核證。**發布阻塞**：上述未驗項；回測隨機基準改精確組合計算（T-59；有資料時的結果表與走步接線待真實資料核證，完成前仍列阻塞）。CI 綠燈只代表可執行部分通過，不是完整驗收。以虛構資料取得的結果（含 [#140](https://github.com/Wen-2027/LOTTO_STUDIO/pull/140)）不作驗收，既有真實資料驗收不重做。
+- **真實資料原則（[D-089](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8088518139)，撤銷 D-088 例外）**：假資料、模擬資料、虛構開獎形狀測試輸入全面禁止（含單元、整合、安全、效能測試與 ABSTRACT 改名）；較 `CONSTITUTION` 第 4 條嚴，依 D-089。假回應、假權杖與金鑰、虛構紀錄、模擬系統輸出、編造時間亦禁止（[L-A00 適用範圍裁定](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8088961538)）。既有檢查不刪除：違規者原樣移至 [`tests/pending_real_data/`](tests/pending_real_data/README.md)、不執行；清冊 765 項中 113 項照跑、**652 項未驗**（107 項僅有未核證的縮減版、545 項未執行），84 個產品檔以雜湊凍結（改動須附理由並經稽核；凍結不等於防護）。分組核證需求見 [`GROUPS.md`](tests/pending_real_data/GROUPS.md)。替代核證（真實資料、精確組合計算、靜態不變量）由 L-A04 安排、L-A07 核證。**發布條件（[D-091](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8089568577)）**：核心防護須充分核證、自動入庫與正式雲端及手機須實機通過；非核心且無法自然觸發的故障分支，經 L-A07 分級後可靜態核證加明列限制有條件放行。[第一批分級](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8089640714)完成、尚未放行：核心 414、非核心須實跑 167、可合規補回 25、有條件放行候選 46；核證前仍全部阻塞；回測精確基準的接線待真實資料核證。CI 綠燈只代表可執行部分通過，不是完整驗收。以虛構資料取得的結果（含 [#140](https://github.com/Wen-2027/LOTTO_STUDIO/pull/140)）不作驗收，既有真實資料驗收不重做。
 - **現行順序**（[D-085](DECISION_LOG.md)，運作模式依 [D-083](DECISION_LOG.md)）：一線 T-31 新期自動入庫（T-57 監看已完成）；二線正式 Streamlit 接線、安全核證與完整 UI V2（T-29、T-35 提前子工作）；三線 SPEC 簽核、稽核與發布準備（T-08、T-59）。不受阻的工作並行。
 - **真實資料傳輸：第一階段（NAS → 私人庫）已於 2026-12-26 [啟用並取回比對相同](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8085807715)；第二階段（Streamlit）禁止。** 每日來源與第 4 版資料包已依 D-068 第 9 點[核證](https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8087281669)（限 `befb076` 與現有權杖），NAS 已升級。範圍只限期別、日期、號碼與必要來源紀錄，在 NAS 加密後傳到私人 GitHub 庫；原始 ZIP、CSV 留在 NAS。來源使用條件兩階段皆已 PASS，不再詢問官方（[D-070](DECISION_LOG.md)）。Streamlit 讀取在正式 APP 建立後另行核證啟用（T-29、T-35）。
 - 不公開部署（[D-041](DECISION_LOG.md)；不另交付預覽版或 Beta，[D-085](DECISION_LOG.md)）。Owner 事項集中於 [#77](https://github.com/Wen-2027/LOTTO_STUDIO/issues/77) 開頭。目標日 2027-01-08（非期限，D-051）。
@@ -22,7 +22,7 @@
 已驗證的歷史區段內，缺期、隔離、完整性錯誤皆 0；區段之後已到期而未取得的 15 期另計，見本段末。**G-DATA（SPEC 8.3）逐區段 PASS**（大樂透一段、威力彩四段及佐證接合段），合計 4,159 期；不含公開、散布、雲端傳輸。兩款皆 `STALE`（資料止於 11 月底）與 `GAP_UNVERIFIED`（大樂透 096 年以前無資料；驗收工具與 App 也未傳入 `first_period`（T-37）；威力彩年界為佐證接合）。**12 月應到期未取得 15 期**（至 12-25：大樂透 8、威力彩 7），不屬上述歷史區段；每日來源只有最新一期、補不了，待年度檔或其他已核證的合法來源補齊。年度檔更新：資料集 72921 標示不定期；「每月 5 日更新至前一個月」為搜尋摘錄與資料佐證，未直接核實。下載主機 `robots.txt` 於工程環境仍 503（2026-12-26），NAS 的 503 端點待其紀錄確認。
 
 ## 任務池（唯一）
-統計（自動產生）：DONE 64、LEASED 0、REWORK 0、REVIEW 0、READY 0、WAIT 11、BLOCKED 4；有效 79（另併入或取消 3）；完成率 81.0%，不代表產品可用程度。待審（任務與 PR 去重）0、MERGE_READY 0。
+統計（自動產生）：DONE 64、LEASED 0、REWORK 0、REVIEW 0、READY 0、WAIT 11、BLOCKED 4；有效 79（另併入或取消 3）；完成率 81.0%，不代表產品可用程度。待審（任務與 PR 去重）2、MERGE_READY 1。
 任務編號：T-01～T-82（只增不減，任務不得刪列；新增任務時一併更新）。任務狀態、依賴、負責人、租約、阻塞只以本檔為準（[D-078](DECISION_LOG.md)）；改任務後執行 `python3 tools/status.py --push`，統計不得手填。T-05、T-68 併入，T-49 依 D-043 取消；T-73、T-74 為 D-048 新增，T-75 依 D-051，T-76 依 D-052，T-77 依 D-055 拆出，T-78～T-82 依 D-057 准入條件新增。管理欄位定義見 [GOVERNANCE](GOVERNANCE.md) 6.1。問題與決策登錄：[#77](https://github.com/Wen-2027/LOTTO_STUDIO/issues/77)。
 
 發布順序：T-31（T-41、T-42、T-57、T-81 已完成）→ T-08 → T-59 → T-60（進 `main`）→ T-29 → T-35、T-50、T-58 → T-79 → T-80。下表依此排列，末段五項不擋發布。「程式完成」不等於「實機驗收」，兩者分開寫。
@@ -54,14 +54,18 @@
 由 [`tools/status.py`](tools/status.py) 依 GitHub 上的 `CLAIM`／`RELEASE`、鎖、開啟中 PR、CI 與稽核留言產生（[D-083](DECISION_LOG.md)）；未列者無有效租約。`WAIT`、`BLOCKED` 任務的租約只做不受阻的提前子工作，完成不等於父任務 `DONE`。`MERGE_READY`＝已可併入，不計待審。
 
 <!-- 以下由 tools/status.py 產生，不手改 -->
-產生時的 `next`：`5734af3f0906bdaddb79e11e696282c15ab57e25`。
+產生時的 `next`：`4789b7212283e5e5d5498ea5ad016d677fd650b5`。
 
 | ID | 代次 | 租約到期（UTC） | 施工者 |
 |---|---|---|---|
-| T-59 | g10 | 2026-12-26T11:07Z | L-A02（L-A04 代理派工，獨立子代理） |
+| T-50 | g3 | 2026-12-26T11:31Z | L-A05（L-A04 代理派工，獨立子代理） |
+| T-59 | g11 | 2026-12-26T11:32Z | L-A03（L-A04 代理派工，獨立子代理） |
 
 | 待審與待整合 | 任務 | 稽核分級 | 狀態 | 送審（UTC） | 退修 |
 |---|---|---|---|---|---|
+| PR 155 | T-35 | 核心 | REVIEW | 2026-12-26T09:37:22Z | 0 |
+| PR 154 | T-59 | 核心 | REVIEW | 2026-12-26T09:36:33Z | 0 |
+| PR 153 | T-50 | 一般 | MERGE_READY | 2026-12-26T09:30:58Z | 0 |
 <!-- 產生結束 -->
 
 ## 已完成（保留證據，不重做）
