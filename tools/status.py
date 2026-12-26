@@ -33,13 +33,14 @@ LOW, GENERAL, CORE = "低風險", "一般", "核心"
 # What no rule names is core. Order: the first match decides.
 RISKS: tuple[tuple[str, str], ...] = (
     (r"README\.md|BLUEPRINT\.md", LOW),
-    (r"src/lotto_studio/ui/(charts|health_view|main_stats_view|messages|stats_view|texts"
-     r"|widgets)\.py", GENERAL),  # display only; the other pages check, compute or hold data
+    (r"src/lotto_studio/ui/(charts|health_view|messages|texts|widgets)"
+     r"\.py", GENERAL),  # display only; the other pages check, compute or hold data
     (r"tests/.*|ARCHITECTURE\.md|UI_UX\.md|AGENTS\.md", GENERAL),
 )
 AUDITOR = re.compile(r"\[L-A07\]")
 VERDICT = re.compile(r"\*\*(PASS|FAIL|BLOCKED|NOT VERIFIED)")
 SHA = re.compile(r"(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])")
+MADE_ON = re.compile(r"(?m)^產生時的 `next`：`([0-9a-f]{40})`。$")
 PART = re.compile(r"(原因|解除|方案|下一步|條件)：[^。]*(?:。|$)")
 FULL, WAITED = 3, timedelta(minutes=60)  # then a second auditor is called
 
@@ -76,11 +77,11 @@ def state(level: str, checks: Sequence[str | None], word: str) -> str:
     return "MERGE_READY" if done and (word == "PASS" or level == LOW) else "REVIEW"
 
 
-def table(leases: Sequence[Sequence[str]], pulls: Sequence[Sequence[str]]) -> str:
+def table(leases: Sequence[Sequence[str]], pulls: Sequence[Sequence[str]], base: str) -> str:
     def rows(head: str, lines: Sequence[Sequence[str]]) -> list[str]:
         return [head, "|" + "---|" * (head.count("|") - 1),
                 *(f"| {' | '.join(cell.replace('|', '／') for cell in line)} |" for line in lines)]
-    return "\n".join([START, *rows("| ID | 代次 | 租約到期（UTC） | 施工者 |", leases), "",
+    return "\n".join([START, f"產生時的 `next`：`{base}`。", "", *rows("| ID | 代次 | 租約到期（UTC） | 施工者 |", leases), "",
                       *rows("| 待審與待整合 | 任務 | 稽核分級 | 狀態 | 送審（UTC） | 退修 |", pulls), END])
 
 
@@ -108,6 +109,9 @@ def beyond_status(old: str, new: str) -> str:
         if one != two:
             rows = [check_repo.cells(line) for line in (one, two)]
             if not all(len(row) == 11 and check_repo.TASK.match(row[0]) for row in rows):
+                return two
+            names = [part[1] for part in PART.finditer(rows[1][7])]
+            if len(names) != len(set(names)):  # a second 解除 beside the first
                 return two
             parts = [dict((p[1], p[0]) for p in PART.finditer(row[7])) for row in rows]
             kept = all(parts[0][k] == parts[1][k] for k in ("解除", "方案", "條件")
@@ -190,9 +194,14 @@ def second_auditor(rows: Sequence[Sequence[str]], now: datetime) -> str:
 def rewrite(repo: str) -> None:
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     rows, path = pulls(repo), ROOT / NAME
-    text = path.read_text(encoding="utf-8")
-    path.write_text(replaced(text, table(leases(repo, now), rows)), encoding="utf-8")
-    check_repo.write_stats(path)
+    text, base = path.read_text(encoding="utf-8"), run("git", "rev-parse", "origin/next")
+    sent = run("git", "show", f"{base}:{NAME}") + "\n"
+    held = leases(repo, now)
+    for made_on in (*MADE_ON.findall(sent), base):  # nothing new: the same text as before
+        path.write_text(replaced(text, table(held, rows, made_on)), encoding="utf-8")
+        check_repo.write_stats(path)
+        if path.read_text(encoding="utf-8") == sent:
+            break
     print(second_auditor(rows, now) or "待審未達加派條件。")
 
 
@@ -218,11 +227,16 @@ def trailers(commit: str) -> str:
 
 
 def newest() -> bool:
-    """Whether HEAD is next as it is now: an older copy would undo what others wrote."""
+    """Whether HEAD is next as it is now and the text was made from it: an older copy would
+    undo what others wrote. A pull request that changed the record leaves its mark as it is."""
     run("git", "fetch", "-q", "origin", "next")
-    if run("git", "rev-parse", "HEAD") == run("git", "rev-parse", "origin/next"):
+    base = run("git", "rev-parse", "origin/next")
+    known = {*MADE_ON.findall(run("git", "show", f"{base}:{NAME}")), base}
+    mine = set(MADE_ON.findall((ROOT / NAME).read_text(encoding="utf-8")))
+    if run("git", "rev-parse", "HEAD") == base and mine <= known:
         return True
-    print("not sent: HEAD is not the newest next: git checkout --detach origin/next")
+    print("not sent: an older copy. Never git reset. Drop it and edit again: "
+          f"git checkout -- {NAME} && git checkout --detach origin/next")
     return False
 
 
