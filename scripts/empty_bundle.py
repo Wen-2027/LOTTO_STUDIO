@@ -1,9 +1,13 @@
 """Zero-row test bundles for the connection and safety check of the app (D-087 item 1).
 
-    python scripts/empty_bundle.py --out DIR     (DIR: new or empty, outside any repository)
+    python scripts/empty_bundle.py --out DIR --code-ref SHA
 
+DIR is new or empty and outside any repository; SHA is the full commit of this code.
 There is no draw record in them: both games' observation files are the canonical header
-alone. A fresh random test key is made on every run. The production key is never read,
+alone. Every time in them is the machine's clock when they were packed (D-089): two are
+packed seconds apart, and the rest are bytes of the later one altered. No time is made
+up, so there is no file dated ahead: that refusal is not measured.
+A fresh random test key is made on every run. The production key is never read,
 no data directory is opened, and nothing is sent: the files are uploaded by hand to a
 separate test private repository. publish() and its seal are not used; it still refuses
 a file without rows. This is not product acceptance. Steps: deploy/nas/README.md.
@@ -14,7 +18,7 @@ import argparse
 import base64
 import os
 import sys
-from datetime import datetime, timedelta, timezone
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,37 +28,32 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: E402
 
 from lotto_studio.data import bundle  # noqa: E402
 from lotto_studio.data.draws import CANONICAL  # noqa: E402
+from lotto_studio.data.store import now_utc  # noqa: E402
 
 FILE_NAME = "draws.lsbundle"  # the one file the app reads (blobstore.BUNDLE_NAME)
-TEST_CODE_SHA = "0" * 40  # no commit: a test bundle says so
 MEMBER = (",".join(CANONICAL) + "\n").encode()
+GAP_SECONDS = 2  # created_at counts whole seconds: the two packs differ in it
 
 
-def _stamp(moment: datetime) -> str:
-    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def build(key: bytes, now: datetime) -> tuple[str, dict[str, bytes]]:
+def build(key: bytes, code_sha: str) -> tuple[str, dict[str, bytes]]:
     """(minimum time for the app's settings, folder name -> bundle)."""
-    def packed(offset: timedelta) -> bytes:
-        return bundle.pack(dict.fromkeys(bundle.MEMBERS, MEMBER), TEST_CODE_SHA, key,
-                           _stamp(now + offset))
-
-    valid = packed(timedelta(minutes=-1))
+    members = dict.fromkeys(bundle.MEMBERS, MEMBER)
+    minimum = now_utc()  # read before the first pack, so both are at or after it
+    earlier = bundle.pack(members, code_sha, key)
+    time.sleep(GAP_SECONDS)
+    latest = bundle.pack(members, code_sha, key)
     head, start = len(bundle.HEADER), len(bundle.HEADER) + bundle.NONCE_BYTES
-    # signed wrongly, then encrypted as usual: only the server can tell
-    plain = bytearray(AESGCM(key).decrypt(valid[head:start], valid[start:], valid[:head]))
+    # one bit of the signature, then encrypted as usual: only the server can tell
+    plain = bytearray(AESGCM(key).decrypt(latest[head:start], latest[start:], latest[:head]))
     plain[0] ^= 1
     nonce = os.urandom(bundle.NONCE_BYTES)
-    return _stamp(now - timedelta(hours=2)), {
-        "1-valid": valid,
-        "2-tampered": valid[:-1] + bytes([valid[-1] ^ 1]),
-        "3-bad-signature": valid[:head] + nonce + AESGCM(key).encrypt(
-            nonce, bytes(plain), valid[:head]),
-        "4-older": packed(timedelta(hours=-1)),       # above the minimum: replay only
-        "5-expired": packed(timedelta(hours=-3)),     # below the minimum
-        "6-future": packed(timedelta(days=7)),
-        "7-wrong-version": valid[:head - 1] + b"\x05" + valid[head:],
+    return minimum, {
+        "1-earlier": earlier,
+        "2-latest": latest,
+        "3-tampered": latest[:-1] + bytes([latest[-1] ^ 1]),
+        "4-bad-signature": latest[:head] + nonce + AESGCM(key).encrypt(
+            nonce, bytes(plain), latest[:head]),
+        "5-wrong-version": latest[:head - 1] + bytes([latest[head - 1] ^ 1]) + latest[head:],
     }
 
 
@@ -82,21 +81,27 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="產生零列測試資料包（只驗連線與安全）")
     parser.add_argument("--out", required=True, type=Path,
                         help="新的或空的輸出目錄，不可在 git 儲存庫內")
-    out = parser.parse_args(argv).out.expanduser().resolve()
+    parser.add_argument("--code-ref", required=True, help="本程式版本的完整 commit SHA")
+    args = parser.parse_args(argv)
+    out = args.out.expanduser().resolve()
     if why := _check_out(out):
         print(why)
         return 2
-    key, wrong = os.urandom(bundle.KEY_BYTES), os.urandom(bundle.KEY_BYTES)
-    minimum, files = build(key, datetime.now(timezone.utc))
+    key, other = os.urandom(bundle.KEY_BYTES), os.urandom(bundle.KEY_BYTES)
+    try:
+        minimum, files = build(key, args.code_ref)
+    except bundle.BundleError:
+        print("--code-ref 須為完整的 40 位 commit SHA。")
+        return 2
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     for folder, blob in files.items():
         (out / folder).mkdir()
         (out / folder / FILE_NAME).write_bytes(blob)
     _write_secret(out / "test-keys.txt",
                   "僅供零列測試，不是正式金鑰；只存在本機，勿上傳、勿貼到對話或 Issue。\n"
-                  f"測試金鑰：{_text(key)}\n錯誤金鑰（加密檢查用）：{_text(wrong)}\n")
+                  f"測試金鑰：{_text(key)}\n另一把金鑰（加密檢查用）：{_text(other)}\n")
     (out / "app-settings.toml").write_text(
-        'LOTTO_STUDIO_BUNDLE_REPO = "<擁有者>/<測試庫名>"\n'
+        'LOTTO_STUDIO_BUNDLE_REPO = "<擁有者>/<實際建立的測試庫名>"\n'
         f'LOTTO_STUDIO_BUNDLE_MIN_TIME = "{minimum}"\n'
         f'LOTTO_STUDIO_BUNDLE_VERIFY_KEY = "{bundle.verify_key(key)}"\n',
         encoding="utf-8", newline="\n")
