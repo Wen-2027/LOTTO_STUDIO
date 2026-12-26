@@ -12,7 +12,6 @@ import contextlib
 import hashlib
 import io
 import json
-import logging
 import os
 import subprocess
 import sys
@@ -25,8 +24,7 @@ from unittest import mock
 
 import test_ui_local_data as fixtures
 from test_ui_attribution import DIRECT, rows
-from test_ui_owner_gate import USER
-from test_ui_remote_data import FLOOR, KEY_TEXT, SHA, RemoteBase
+from test_ui_remote_data import FLOOR, KEY, KEY_TEXT, REPO, SHA, RemoteBase, decrypted
 
 sys.path.append(str(fixtures.ROOT / "scripts"))
 sys.path.append(str(fixtures.ROOT / "deploy" / "nas"))
@@ -35,11 +33,9 @@ import data_cli  # noqa: E402
 import nas_run  # noqa: E402
 from lotto_studio.data import (blobstore, bundle, githubstore, publish,  # noqa: E402
                                reader)
-from lotto_studio.ui import local_data, owner_gate  # noqa: E402
+from lotto_studio.ui import local_data  # noqa: E402
 
-REPO = "made-up-owner/made-up-data"
 READ, WRITE = "read-" + "r" * 30, "write-" + "w" * 30  # test values only
-KEY = base64.b64decode(KEY_TEXT)
 FILE = f"/repos/{REPO}/contents/{blobstore.BUNDLE_NAME}"
 ALLOWED = mock.patch.object(publish, "CLOUD_TRANSFER_ALLOWED", frozenset({DIRECT}))
 
@@ -97,11 +93,6 @@ class FakeGitHub:
         if method == "GET" and path == f"{FILE}?ref=main":
             if self.file is None:
                 return 404, {}, b"{}"
-            etag = f'"{self.sha()}"'
-            if headers.get("if-none-match") == etag:
-                return 304, {"ETag": etag}, b""
-            if headers["accept"] == githubstore.RAW:
-                return 200, {"ETag": etag}, self.file
             return 200, {}, json.dumps({"sha": self.sha(), "content": ""}).encode()
         if method == "PUT" and path == FILE:
             if token != WRITE:
@@ -126,10 +117,7 @@ def isolate(case: unittest.TestCase) -> tuple[FakeGitHub, list[float], list[floa
     for patch in (mock.patch.object(githubstore, "API", fake.url),
                   mock.patch.object(githubstore, "_clock", lambda: now[0]),
                   mock.patch.object(githubstore, "_sleep", slept.append),
-                  mock.patch.dict(githubstore._CACHE, clear=True),
                   mock.patch.dict(githubstore._HOLD, clear=True),
-                  mock.patch.object(reader.MemoryFloor, "newest", ""),
-                  mock.patch.object(reader, "EARLIEST_MINIMUM", FLOOR),  # made-up old dates
                   mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1",
                                                "NO_PROXY": "127.0.0.1"})):
         patch.start()
@@ -146,8 +134,8 @@ class StoreTest(unittest.TestCase):
     def setUp(self) -> None:
         self.fake, self.now, self.slept = isolate(self)
 
-    def reader(self, token: str = READ) -> githubstore.GitHubReader:
-        return githubstore.GitHubReader(REPO, token)
+    def put(self, token: str = WRITE) -> None:
+        githubstore.GitHubWriter(REPO, token).put(cleared(b"blob"))
 
     def test_host_is_fixed_and_settings_are_checked_before_any_request(self) -> None:
         source = Path(githubstore.__file__).read_text("utf-8")
@@ -156,73 +144,41 @@ class StoreTest(unittest.TestCase):
         for repo in ("", "name", "a/b/c", "owner/..", "owner/.", "o wner/x", "owner/x?y",
                      "https://example.invalid/x"):
             with self.subTest(repo=repo), self.assertRaises(githubstore.BadRepoName):
-                githubstore.GitHubReader(repo, READ)
+                githubstore.GitHubWriter(repo, WRITE)
         for token in ("", " ", "a b", "a\r\nX-Header: 1", "權杖"):
             with self.subTest(token=token), self.assertRaises(githubstore.BadCredential):
-                githubstore.GitHubReader(REPO, token)
+                githubstore.GitHubWriter(REPO, token)
         self.assertEqual(self.fake.requests, [])
 
-    def test_the_reader_cannot_write(self) -> None:
-        with self.assertRaises(publish.TransferDenied):
-            self.reader().put(cleared(b"blob"))
-        self.assertEqual(self.fake.requests, [])
-
-    def test_read_request_cache_and_etag(self) -> None:
-        store = self.reader()
-        self.assertIsNone(store.get())  # 404: no bundle
-        self.fake.file = b"one"
-        self.assertEqual((store.get(), store.get()), (b"one", b"one"))
-        self.assertEqual(len(self.fake.requests), 2)  # the second came from the cache
-        _, path, headers = self.fake.requests[-1]
-        self.assertEqual((path, headers["accept"], headers["authorization"],
-                          headers["user-agent"]),
-                         (f"{FILE}?ref=main", githubstore.RAW, f"Bearer {READ}",
-                          githubstore.USER_AGENT))
+    def test_request_headers(self) -> None:
+        self.put()
+        for _, _, headers in self.fake.requests:
+            self.assertEqual((headers["authorization"], headers["user-agent"]),
+                             (f"Bearer {WRITE}", githubstore.USER_AGENT))
         for word in ("lotto", "wen", REPO.split("/")[0]):
             self.assertNotIn(word, githubstore.USER_AGENT.lower())
-        self.now[0] += githubstore.CACHE_SECONDS
-        self.assertEqual(store.get(), b"one")  # asked again: 304
-        self.assertEqual(self.fake.requests[-1][2]["if-none-match"], f'"{self.fake.sha()}"')
-        self.fake.file = b"two"
-        self.assertEqual(store.get(), b"one")  # still within the ten minutes
-        self.now[0] += githubstore.CACHE_SECONDS
-        self.assertEqual(store.get(), b"two")
-        self.fake.file = None
-        self.now[0] += githubstore.CACHE_SECONDS
-        self.assertIsNone(store.get())
-        self.assertEqual(githubstore._CACHE, {})
-
-    def test_size_cap(self) -> None:
-        self.fake.file = b"12345"
-        with mock.patch.object(blobstore, "MAX_BUNDLE", 4), \
-                self.assertRaisesRegex(bundle.BundleError, "too large"):
-            self.reader().get()
 
     def test_bounded_retry_with_backoff_and_retry_after(self) -> None:
-        self.fake.file = b"one"
         self.fake.answers = [(503, {}, b""), (500, {}, b"")]
-        self.assertEqual(self.reader().get(), b"one")
-        self.assertEqual((len(self.fake.requests), self.slept), (3, [1.0, 2.0]))
-        githubstore._CACHE.clear()
+        self.put()
+        self.assertEqual((self.fake.calls()[:3], self.slept), ([f"GET /repos/{REPO}"] * 3,
+                                                               [1.0, 2.0]))
         self.slept.clear()
         self.fake.answers = [(429, {"Retry-After": "7"}, b"")]
-        self.assertEqual(self.reader().get(), b"one")
+        self.put()
         self.assertEqual(self.slept, [7.0])
-        githubstore._CACHE.clear()
         self.fake.requests.clear()
         self.fake.answers = [(502, {}, b"")] * 3
-        with self.assertRaises(githubstore.StoreUnavailable):
-            self.reader().get()
-        with self.assertRaises(githubstore.StoreUnavailable):  # held, not asked again
-            self.reader().get()
+        for _ in range(2):  # the second is held, not asked again
+            with self.assertRaises(githubstore.StoreUnavailable):
+                self.put()
         self.assertEqual(len(self.fake.requests), githubstore.ATTEMPTS)
         self.now[0] += githubstore.HOLD_SECONDS
-        self.assertEqual(self.reader().get(), b"one")
+        self.put()
 
     def test_a_long_wait_or_a_refusal_is_not_retried(self) -> None:
         cases = (
             (429, {"Retry-After": "900"}, githubstore.StoreBusy, 900),
-            (429, {}, githubstore.StoreBusy, 60),
             (503, {"Retry-After": "soon"}, githubstore.StoreUnavailable, 3600),
             (401, {}, githubstore.StoreRefused, 60),
             (403, {}, githubstore.StoreRefused, 60),
@@ -230,44 +186,35 @@ class StoreTest(unittest.TestCase):
             (403, {"X-RateLimit-Remaining": "0"}, githubstore.StoreBusy, 60),
             (451, {}, githubstore.StoreUnavailable, 60),
         )
-        self.fake.file = b"one"
         for status, headers, error, hold in cases:
             with self.subTest(status=status, headers=headers):
                 githubstore._HOLD.clear()
-                githubstore._CACHE.clear()
                 self.fake.requests.clear()
                 self.fake.answers = [(status, headers, b"")]
                 for wait in (0, hold - 1):  # honoured: nothing is asked in between
                     self.now[0] += wait
                     with self.assertRaises(error):
-                        self.reader().get()
+                        self.put()
                 self.assertEqual((len(self.fake.requests), self.slept), (1, []))
                 self.now[0] += 1
-                githubstore._CACHE.clear()
-                self.assertEqual(self.reader().get(), b"one")
+                self.put()
 
     def test_no_answer_and_half_an_answer(self) -> None:
-        self.fake.file = b"complete"
-        self.fake.answers = [(200, {"Content-Length": "99", "ETag": '"x"'}, b"half")]
-        self.assertEqual(self.reader().get(), b"complete")  # not cached, asked again
-        self.assertEqual(len(self.fake.requests), 2)
-        githubstore._CACHE.clear()
+        self.fake.answers = [(200, {"Content-Length": "99"}, b"half")]
+        self.put()  # asked again
+        self.assertEqual(self.fake.calls()[:2], [f"GET /repos/{REPO}"] * 2)
         with mock.patch.object(githubstore, "API", "http://127.0.0.1:1"), \
                 self.assertRaisesRegex(githubstore.StoreUnavailable, "^no answer"):
-            self.reader().get()
+            self.put()
 
     def test_a_redirect_is_never_followed(self) -> None:
         other = FakeGitHub(self)
-        other.file = b"elsewhere"
         for status in (301, 302, 303, 307, 308):
-            for store, act in ((self.reader(), lambda s: s.get()),
-                               (githubstore.GitHubWriter(REPO, WRITE),
-                                lambda s: s.put(cleared(b"blob")))):
-                with self.subTest(status=status, store=type(store).__name__):
-                    githubstore._HOLD.clear()
-                    self.fake.answers = [(status, {"Location": f"{other.url}{FILE}"}, b"")]
-                    with self.assertRaises(githubstore.StoreRedirected):
-                        act(store)
+            with self.subTest(status=status):
+                githubstore._HOLD.clear()
+                self.fake.answers = [(status, {"Location": f"{other.url}{FILE}"}, b"")]
+                with self.assertRaises(githubstore.StoreRedirected):
+                    self.put()
         self.assertEqual(other.requests, [])
 
     def test_writer_creates_then_updates_one_file(self) -> None:
@@ -330,8 +277,6 @@ class RepositoryBase(RemoteBase):
     def setUp(self) -> None:
         super().setUp()  # made-up rows in self.root
         self.fake, self.now, _ = isolate(self)
-        self.env = {local_data.REPO_ENV_VAR: REPO, local_data.TOKEN_ENV_VAR: READ,
-                    local_data.KEY_ENV_VAR: KEY_TEXT, local_data.MIN_TIME_ENV_VAR: FLOOR}
 
     def cli(self, *extra: str, key: str = KEY_TEXT, token: str = WRITE) -> tuple[int, str]:
         output = io.StringIO()
@@ -343,153 +288,47 @@ class RepositoryBase(RemoteBase):
                                   "--code-ref", SHA, *extra])
         return code, output.getvalue()
 
-    def put(self, created_at: str) -> None:
-        members = {n: (self.root / n).read_bytes() for n in bundle.MEMBERS}
-        self.fake.file = bundle.pack(members, SHA, KEY, created_at)
-        githubstore._CACHE.clear()  # as after the ten minutes or a restart
-
     def puts(self) -> int:
         return sum(method == "PUT" for method, _, _ in self.fake.requests)
 
 
 class EndToEndTest(RepositoryBase):
-    def test_publish_then_the_owner_reads_it(self) -> None:
+    def test_publish_then_a_browser_brings_it(self) -> None:
         with ALLOWED:
             code, output = self.cli()
         self.assertEqual(code, 0, output)
+        # the setting of the app is what the command printed
+        self.assertEqual(json.loads(output)["verify_key"], bundle.verify_key(KEY))
+        self.assertNotIn(KEY_TEXT, output)
         self.assertTrue(self.fake.file.startswith(bundle.HEADER))
         self.assertNotIn(b"999000001", self.fake.file)  # ciphertext only
         packed = bundle.unpack(self.fake.file, KEY, FLOOR)
         self.fake.requests.clear()
-        before = fixtures.snapshot(self.server)
-        app = self.remote("資料健康")
+        app = self.remote("資料健康", decrypted(self.fake.file))
         self.assert_clean(app)
-        shown = "\n".join(m.value for m in app.markdown)
-        for part in ("遠端資料包", "防回放限制", "重新啟動", "資料截止日期"):
-            self.assertIn(part, shown)
         facts = next(t.value for t in app.table if "建立時間（UTC）" in list(t.value.iloc[:, 0]))
         values = dict(zip(facts["項目"], (v.replace("\\", "") for v in facts["值"])))
         health = local_data.load_health(str(self.root), "L")
         self.assertEqual(values, {
             "建立時間（UTC）": packed.created_at,
             "固定最低時間（UTC）": FLOOR, "資料截止日期": health.latest})
-        self.assertIn("a" * 64, "\n".join(c.value for c in app.code))  # source hashes
-        self.assertIn("**打包程式版本**", [m.value for m in app.markdown])
         for value in (SHA, health.digest):  # whole, on a block that wraps
             block = next(c for c in app.code if c.value == value)
             self.assertTrue(block.proto.wrap_lines)
-        self.assertIn("STALE", shown)
-        stats = self.remote("歷史統計")
-        self.assert_clean(stats)
-        self.assertTrue(any("樣本 60 期" in i.value for i in stats.info))
-        self.assertEqual(before, fixtures.snapshot(self.server))  # nothing written
-        self.assertEqual({(m, p, h["authorization"]) for m, p, h in self.fake.requests},
-                         {("GET", f"{FILE}?ref=main", f"Bearer {READ}")})
-        self.assertEqual(len(self.fake.requests), 1)  # one fetch for both pages
+        self.assertEqual(self.fake.requests, [])  # the server itself asks GitHub nothing
 
-    def test_nothing_is_requested_without_the_owner(self) -> None:
-        self.put(FLOOR)
-        cases = (({"is_logged_in": False}, owner_gate.NOT_LOGGED_IN),
-                 (USER | {"email_verified": False}, owner_gate.UNVERIFIED),
-                 (USER | {"email": "other@example.test"}, owner_gate.NOT_OWNER),
-                 (USER | {"iat": 0}, owner_gate.STALE_LOGIN))
-        for user, reason in cases:
-            for page in ("策略選號", "歷史統計", "策略回測", "歷史對獎", "資料健康"):
-                with self.subTest(reason=reason, page=page):
-                    app = self.remote(page, user)
-                    self.assert_clean(app)
-                    self.assertIn(reason, [i.value for i in app.info])
-        with mock.patch.dict(os.environ, self.env):  # no secrets at all
-            self.assertEqual(local_data.current("L").problem, owner_gate.NOT_CONFIGURED)
-            self.assertEqual(local_data.current_health("L").problem, owner_gate.NOT_CONFIGURED)
-        self.assertEqual(self.fake.requests, [])
 
-    def test_fail_closed_and_nothing_secret_is_shown_or_logged(self) -> None:
-        self.put("2001-01-01T00:00:00Z")
-        good = self.fake.file
-        refusals = local_data.REFUSALS | local_data.REPO_REFUSALS
-        other_key = base64.b64encode(bytes(32)).decode()
-        other_token = "other-" + "o" * 30
-        # (name, stored file, settings changed, message, requests expected)
-        cases = (
-            ("bad token", good, {local_data.TOKEN_ENV_VAR: other_token},
-             refusals["StoreRefused"], 1),
-            ("no token", good, {local_data.TOKEN_ENV_VAR: ""}, refusals["BadCredential"], 0),
-            ("bad repo name", good, {local_data.REPO_ENV_VAR: "no-slash"},
-             refusals["BadRepoName"], 0),
-            ("no file", None, {}, refusals["NoBundle"], None),  # asked at every read
-            ("tampered", good[:-1] + bytes([good[-1] ^ 1]), {},
-             refusals["AuthenticationFailed"], 1),
-            ("other key", good, {local_data.KEY_ENV_VAR: other_key},
-             refusals["AuthenticationFailed"], 1),
-            ("no key", good, {local_data.KEY_ENV_VAR: ""}, refusals["BadKey"], 0),
-            ("no minimum", good, {local_data.MIN_TIME_ENV_VAR: ""}, refusals["BadMinTime"], 0),
-            ("bad minimum", good, {local_data.MIN_TIME_ENV_VAR: "2001-01-01"},
-             refusals["BadMinTime"], 0),
-            ("below minimum", good, {local_data.MIN_TIME_ENV_VAR: "2001-01-01T00:00:01Z"},
-             refusals["StaleBundle"], 1),
-            ("both sources", good, {local_data.BUNDLE_ENV_VAR: str(self.server / "store")},
-             local_data.BOTH_SOURCES, 0),
-        )
-        logged: list[str] = []
-        handle = logging.Logger.handle
+class FloorTest(unittest.TestCase):
+    def setUp(self) -> None:
+        patch = mock.patch.object(reader.MemoryFloor, "newest", "")
+        patch.start()
+        self.addCleanup(patch.stop)
 
-        def record(logger: logging.Logger, entry: logging.LogRecord) -> None:
-            logged.append(logging.Formatter().format(entry))
-            handle(logger, entry)
-
-        output, shown = io.StringIO(), []
-        with mock.patch.object(logging.Logger, "handle", record), \
-                contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            for name, stored, changes, message, requests in cases:
-                with self.subTest(name=name):
-                    self.fake.file = stored
-                    self.fake.requests.clear()
-                    githubstore._CACHE.clear()
-                    githubstore._HOLD.clear()
-                    reader.MemoryFloor.newest = ""
-                    app = self.remote("資料健康", env=self.env | changes)
-                    self.assert_no_data(app, message)
-                    if requests is None:
-                        self.assertTrue(self.fake.requests)
-                    else:
-                        self.assertEqual(len(self.fake.requests), requests)
-                    shown += [e.value for kind in (app.markdown, app.caption, app.info,
-                                                   app.warning, app.error) for e in kind]
-                    os.environ.pop(local_data.BUNDLE_ENV_VAR, None)
-        everything = "\n".join([*shown, *logged, output.getvalue()])
-        for secret in (READ, WRITE, other_token, KEY_TEXT, other_key, REPO,
-                       REPO.split("/")[1], self.fake.url, "/repos/"):
-            self.assertNotIn(secret, everything)
-
-    def test_replay_of_an_older_bundle(self) -> None:
-        def problem() -> str:
-            with mock.patch.dict(os.environ, self.env), \
-                    mock.patch.object(owner_gate, "reason", return_value=""):
-                return local_data.current("L").problem
-
-        stale = local_data.REPO_REFUSALS["StaleBundle"]
-        self.put("2001-01-01T00:00:00Z")
-        self.assertEqual(problem(), "")
-        self.put("2001-02-01T00:00:00Z")
-        self.assertEqual(problem(), "")
-        self.put("2001-01-01T00:00:00Z")
-        self.assertEqual(problem(), stale)
-        self.put("2001-02-01T00:00:00Z")
-        self.assertEqual(problem(), "")
-        reader.MemoryFloor.newest = ""  # a restart: the residual risk the page states
-        self.put("2001-01-01T00:00:00Z")
-        self.assertEqual(problem(), "")
-        reader.MemoryFloor.newest = ""
-        self.env[local_data.MIN_TIME_ENV_VAR] = "2001-02-01T00:00:00Z"  # raised
-        self.assertEqual(problem(), stale)
-        self.put("9999-12-31T23:59:59Z")
-        self.assertEqual(problem(), local_data.REFUSALS["FutureBundle"])
-        self.assertEqual(reader.MemoryFloor.newest, "")
-
-    def test_the_process_floor_only_moves_forward_across_threads(self) -> None:
-        floor = reader.MemoryFloor(FLOOR)
-        times = [f"2001-01-01T00:{n // 60:02d}:{n % 60:02d}Z" for n in range(400)]
+    def test_it_only_moves_forward_across_threads(self) -> None:
+        minimum = "2026-12-25T00:00:00Z"
+        floor = reader.MemoryFloor(minimum)
+        self.assertEqual(floor.read(), minimum)
+        times = [f"2027-01-01T00:{n // 60:02d}:{n % 60:02d}Z" for n in range(400)]
         threads = [threading.Thread(target=floor.advance, args=(t,))
                    for t in times[::2] + times[1::2][::-1]]
         for thread in threads:
@@ -498,16 +337,13 @@ class EndToEndTest(RepositoryBase):
             thread.join()
         self.assertEqual(floor.read(), times[-1])
         floor.advance(times[0])
-        self.assertEqual(reader.MemoryFloor(FLOOR).read(), times[-1])
+        self.assertEqual(reader.MemoryFloor(minimum).read(), times[-1])
 
-
-class MinimumTimeTest(unittest.TestCase):
     def test_a_minimum_before_any_bundle_is_refused(self) -> None:
-        for text in ("0115-12-25T00:00:00Z", "2026-11-30T23:59:59Z", "115-12-25T00:00:00Z"):
+        for text in ("", "2027-01-01", "0115-12-25T00:00:00Z", "2026-11-30T23:59:59Z",
+                     "115-12-25T00:00:00Z"):
             with self.subTest(text=text), self.assertRaises(reader.BadMinTime):
                 reader.MemoryFloor(text)
-        self.assertEqual(reader.MemoryFloor("2026-12-25T00:00:00Z").minimum,
-                         "2026-12-25T00:00:00Z")
 
 
 class PublishTest(RepositoryBase):
@@ -529,7 +365,8 @@ class PublishTest(RepositoryBase):
     def test_unchanged_data_is_not_sent_again(self) -> None:
         with ALLOWED:
             self.assertEqual(self.cli()[0], 0)
-            self.assertEqual(self.cli()[1].strip(), '{"unchanged": 1}')
+            self.assertEqual(json.loads(self.cli()[1]),
+                             {"unchanged": 1, "verify_key": bundle.verify_key(KEY)})
             self.assertEqual(self.puts(), 1)
             fixtures.write(self.root, rows(DIRECT, 61, "L"), "L")  # a new draw
             self.assertEqual(self.cli()[0], 0)

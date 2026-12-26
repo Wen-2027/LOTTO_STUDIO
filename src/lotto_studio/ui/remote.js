@@ -199,7 +199,6 @@ async function save() {
 async function logout() {
   epoch += 1;
   send({gone: "logout"});  // first: the server forgets even if the browser cannot
-  others?.postMessage("logout");
   sent = {id: "", at: 0};
   try {
     await store("readwrite", kv => { kv.clear(); });
@@ -207,8 +206,9 @@ async function logout() {
     find("#setup").hidden = false;
     say(page.data.texts.logout);
   } catch { say("無法清除此裝置的保存內容，請改由瀏覽器清除網站資料。"); }
+  others?.postMessage("logout");  // last: another tab must not find the token still there
 }
-if (others) others.onmessage = () => { epoch += 1; if (page) sync(); };
+if (others) others.onmessage = () => { epoch += 1; if (page) gone("logout"); };
 const wake = () => { if (page && !document.hidden) sync(); };
 
 export default function (component) {
