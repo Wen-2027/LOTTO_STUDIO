@@ -126,7 +126,7 @@ L-A04 每個里程碑彙整一次記於 Issue #1。「工程問題」指屬 D1 �
 
 併入 `next`：含既有連結提交（3e30a74、c6a8c57）的分支，以單一壓縮提交併入，其檔案樹須與受審 head 完全相同（`git rev-parse <sha>^{tree}`），PR 註記後關閉。之後的短期分支一律由 `next` 開出。
 
-**治理變更另需簽核**（回寫 Issue）：CONSTITUTION 須 Owner 確認後才可併入；GOVERNANCE、AGENT_ASSIGNMENT 的 L-A00 ACK 為進 `main` 的前置，不阻擋併入 `next`（[D-021](DECISION_LOG.md)）。`tools/`、`.github/`、`.claude/` 屬核心級。**D-093 適用（[L-A04 解讀](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8090781186)，Owner 原文未點名 L-A00，Owner／L-A00 可更正）**：僅限首次基本功能併入 `main`，依 Owner「取消重複審批」不另等 D2⑥、G-REL 的 L-A00 核准與本段 D-021 的 L-A00 ACK，以 L-A07 一次發布稽核為閘；T-08 簽核上線後補。其後的發布仍依原規定。
+**治理變更另需簽核**（回寫 Issue）：CONSTITUTION 須 Owner 確認後才可併入；GOVERNANCE、AGENT_ASSIGNMENT 的 L-A00 ACK 為進 `main` 的前置，不阻擋併入 `next`（[D-021](DECISION_LOG.md)）。`tools/`、`.github/`、`.claude/` 屬核心級。**D-093 適用（[L-A00 確認](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8090902889)）**：僅本次基本功能併入 `main` 與正式 APP 啟用，以附條件常設授權取代 D2⑥、G-REL 的 L-A00 核准與本段 D-021 的 L-A00 ACK；保留一次 L-A07 獨立發布稽核；T-08 全文簽核後補、不得標完成。其後的發布仍依原規定。
 
 **G-REL 發布清單**（寫在發布 PR 本文）：資料權利依據、秘密掃描結果、回復用的前一版 `main` SHA。
 

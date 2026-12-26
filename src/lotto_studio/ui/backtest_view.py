@@ -240,6 +240,7 @@ def _show(name: str, outcome: dict[str, Any]) -> None:
 
 def render() -> None:
     """Call only when a data directory is configured."""
+    st.info("本頁部分功能尚未完成核證：逐期結果的彙整、比較組數門檻與雲端耗時未驗，結果僅供檢查參考。")
     st.caption("走步法：逐期只用該期之前的資料產生號碼，再與該期開獎比對。"
                "回測用來檢查實作，不是預測能力的證明；開獎與過去無關，任何只看過去資料的"
                "策略，單注中獎機率都與隨機選號相同。不計獎金與報酬。")
