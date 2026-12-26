@@ -1,7 +1,8 @@
 """Mixed requests in parallel threads; every returned ticket is re-checked here.
 
 The checker is written from SPEC 1-2 in plain Python and uses neither the engine's
-filters nor its verifier. All inputs are abstract, never draw records.
+filters nor its verifier. No request carries history or a previous draw (D-086), so the
+checker knows only the conditions that need neither.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ from collections import Counter
 from itertools import combinations
 from unittest import mock
 
-from test_engine_support import abstract_random_history
+import test_engine_support  # noqa: F401  (puts src/ on the path)
 
 from lotto_studio.engine import api, count_passes, generate
 
@@ -26,16 +27,8 @@ def _plain(value: object) -> object:
     return list(value) if isinstance(value, tuple) else value
 
 
-def _last_seen(draws: list[set[int]]) -> dict[int, int]:
-    return {x: i for i, draw in enumerate(draws) for x in draw}
-
-
-def _passes(cid: str, p: dict, payload: dict):
+def _passes(cid: str, p: dict):
     """Predicate over one ascending ticket for condition `cid` with parameters `p`."""
-    n = POOL[payload["game"]]
-    draws = [set(d["main"]) for d in payload.get("history", [])]
-    previous = payload.get("previous_draw")
-    previous = set(previous["main"]) if previous else (draws[-1] if draws else None)
 
     def within(value: int, bounds) -> bool:
         return bounds[0] <= value <= bounds[1]
@@ -54,17 +47,6 @@ def _passes(cid: str, p: dict, payload: dict):
         return longest_run
     if cid == "S05":
         return lambda a: sum(x > p["tau"] for x in a) in p["big"]
-    if cid == "S06":
-        window = draws if p["W"] == 0 else draws[-p["W"]:]
-        count = Counter(x for draw in window for x in draw)
-        seen = _last_seen(draws)
-        order = sorted(range(1, n + 1), key=lambda x: (-count[x], -seen.get(x, -1), x))
-        hot, cold = set(order[:p["hot_n"]]), set(order[-p["cold_n"]:])
-        return lambda a: within(len(hot & set(a)), p["hot_range"]) and within(len(cold & set(a)), p["cold_range"])
-    if cid == "S07":
-        seen = _last_seen(draws)
-        gap = {x: len(draws) - 1 - seen[x] if x in seen else len(draws) for x in range(1, n + 1)}
-        return lambda a: within(sum(gap[x] >= p["theta"] for x in a), p["range"])
     if cid == "S08":
         return lambda a: within(len({high - low for low, high in combinations(a, 2)}) - 5, p["range"])
     if cid == "S09":
@@ -78,11 +60,6 @@ def _passes(cid: str, p: dict, payload: dict):
         return lambda a: within(a[-1] - a[0], p["range"])
     if cid == "S12":
         return lambda a: all(p["p"] <= high - low <= p["q"] for low, high in zip(a, a[1:]))
-    if cid == "S13":
-        pairs = Counter(pair for draw in draws[-p["W"]:] for pair in combinations(sorted(draw), 2))
-        return lambda a: all(pairs[pair] <= p["cmax"] for pair in combinations(a, 2))
-    if cid == "S14":
-        return lambda a: within(len(previous & set(a)), p["range"])
     raise KeyError(cid)
 
 
@@ -122,12 +99,12 @@ def violations(payload: dict, response, elapsed: float) -> list[str]:
                 or any(_plain(kept.params[k]) != _plain(v) for k, v in asked["params"].items()):
             bad.append(f"locked {cid} was changed")
         elif cid != "S01" and not all(map(_passes(cid, asked["params"] | {
-                k: v for k, v in kept.params.items() if k not in asked["params"]}, payload), mains)):
+                k: v for k, v in kept.params.items() if k not in asked["params"]}), mains)):
             bad.append(f"locked {cid} violated")
     if tickets:
         for cid, condition in applied.items():
             if condition.enabled and cid != "S01" \
-                    and not all(map(_passes(cid, dict(condition.params), payload), mains)):
+                    and not all(map(_passes(cid, dict(condition.params)), mains)):
                 bad.append(f"applied {cid} violated")
 
     reasons = {"PARTIAL": response.shortfall_reason, "UNKNOWN": diag.limit_hit or diag.messages,
@@ -176,23 +153,19 @@ def _locked(**params: dict) -> dict:
 
 def mixed_requests() -> tuple[dict, dict[str, dict]]:
     """(a long request, the others): default, hard, locked and disjoint cases."""
-    past_l, past_p = abstract_random_history(600, 49), abstract_random_history(600, 38, seed=2)
     slow = {"game": "L", "m": 8, "mode": "strict", "seed": 1, "time_limit_ms": 8_000,
             "conditions": _locked(S11={"range": [44, 48]}, S02={"range": [2, 4]})}
     others = {
         "default L": {"game": "L", "m": 5, "seed": 2},
-        "history L": {"game": "L", "m": 8, "seed": 3, "history": past_l},
-        "history P": {"game": "P", "m": 6, "seed": 4, "history": past_p},
-        "locked data": {"game": "L", "m": 8, "seed": 5, "history": past_l, "conditions": _locked(
-            S06={"W": 50, "hot_n": 9, "cold_n": 14, "hot_range": [0, 2], "cold_range": [0, 2]},
-            S07={"theta": 10, "range": [0, 2]}, S13={"W": 500, "cmax": 12}, S14={"range": [0, 1]})},
+        "more L": {"game": "L", "m": 8, "seed": 3},
+        "more P": {"game": "P", "m": 6, "seed": 4},
         "locked odd": {"game": "L", "m": 8, "seed": 6,
                        "conditions": _locked(S02={"range": [6, 6]})},
         "overlap allowed": {"game": "L", "m": 20, "seed": 7, "h4_disjoint": False, "conditions":
                             _locked(S02={"range": [3, 3]}, S03={"range": [140, 160]})},
         "over capacity": {"game": "P", "m": 8, "seed": 8},
         "second disjoint": {"game": "P", "m": 8, "seed": 9, "h4_disjoint": False,
-                            "history": past_p, "conditions": _locked(S09={"M": 1})},
+                            "conditions": _locked(S09={"M": 1})},
         "infeasible": {"game": "P", "m": 6, "mode": "strict", "seed": 10,
                        "conditions": _locked(S05={"tau": 19, "big": [6]})},
         "node bound": {"game": "L", "m": 8, "mode": "strict", "seed": 11, "node_limit": 3_000,
@@ -238,8 +211,7 @@ class CheckerTest(unittest.TestCase):
     """The checker above must reject what it is meant to catch."""
 
     def test_a_broken_answer_is_reported(self) -> None:
-        payload = {"game": "P", "m": 2, "seed": 1, "conditions": _locked(S03={"range": [85, 150]}),
-                   "history": abstract_random_history(600, 38)}
+        payload = {"game": "P", "m": 2, "seed": 1, "conditions": _locked(S03={"range": [85, 150]})}
         response = generate(payload)
         self.assertEqual(violations(payload, response, 1.0), [])
         response.tickets = [type(response.tickets[0])((1, 2, 3, 4, 5, 6), 3)] * 2

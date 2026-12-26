@@ -135,7 +135,7 @@ class Base(unittest.TestCase):
             names = ("manifest.jsonl", "canonical/draws_L.csv", "canonical/draws_P.csv")
             for name in names:
                 (snapshot / name).parent.mkdir(parents=True, exist_ok=True)
-                (snapshot / name).write_text("header\nabstract row\n", "utf-8")
+                (snapshot / name).write_text("opaque\n", "utf-8")
             (snapshot / "@eaDir").mkdir(exist_ok=True)  # what DSM may add
             (snapshot / "@eaDir" / "x").write_text("x", "utf-8")
             sums = "".join("%s  %s\n" % ("0" * 64, name) for name in names).encode()
@@ -687,11 +687,6 @@ class AutoTest(PublishingTest):
         patch.start()
         self.addCleanup(patch.stop)
         self.quiet(self.nas.install)
-        canonical = self.root / "data" / "canonical"
-        for game in "LP":
-            (canonical / f"draws_{game}.csv").write_text(
-                "game,period,draw_date,m1\n%s,2,2000-01-06,7\n%s,1,2000-01-03,7\n" % (game, game),
-                "utf-8")
         self.garbles, self.garbage = None, ""
         real, self.breaks, self.sent = self.nas.run, None, '{"bytes": 9, "verify_key": "ed25519:x"}'
 
@@ -706,8 +701,9 @@ class AutoTest(PublishingTest):
             if command[0] == install.SCHEDULER:
                 return self.tasks
             if "status" in command:
-                return json.dumps({"problems": ["stale_L"], "observations_sha256":
-                                   {"L": "1" * 64, "P": "2" * 64}, "games": "not passed on",
+                # no observations file is named, so no data file is read
+                return json.dumps({"problems": ["stale_L"], "observations_sha256": {},
+                                   "games": "not passed on",
                                    "daily": {"at": "2000-01-13T16:30:05Z", "status": "stopped", "detail":
                                              "HTTP 403 at lotto.ctbcbank.com/result_all.htm; private"}})
             return answer
@@ -748,17 +744,14 @@ class AutoTest(PublishingTest):
                                            "detail": "private"}) + "\n" for n in range(1, 7)))
         daily = self.root / "data" / "daily"
         daily.mkdir()
-        (daily / "draws_L.csv").write_text(
-            "game,period,draw_date,m1,retrieved_at\nL,4,2000-01-13,7,2000-01-13T16:30:05Z\n"
-            "L,3,2000-01-10,7,2000-01-10T17:45:05Z\n", "utf-8")
         (daily / "draws_P.csv").write_bytes(b"\xffprivate")
         found = self.auto("drill")
-        self.assertEqual(found["held"], {"L": [2, "2000-01-13", "2000-01-13T16:30:05Z"], "P": None})
+        self.assertEqual(found["held"], {"L": None, "P": None})
         self.assertEqual(found["daily"], ["2000-01-13T16:30:05Z", "stopped", 403])
         self.assertEqual(found["steps"], dict.fromkeys(
             ("check", "upgrade", "drill", "publish", "collect"), "ok"))
         self.assertEqual((found["old"], found["now"], self.version()), (SHA, self.NEW, self.NEW))
-        self.assertEqual(found["games"]["L"], {"rows": 2, "date": "2000-01-06", "sha256": "1" * 64})
+        self.assertEqual(found["games"], {})
         self.assertEqual([at[:10] for at, *_ in found["updates"]],
                          [f"2000-01-0{n}" for n in range(3, 7)])
         self.assertEqual(found["monitor"], ["2000-01-01T08:00:01", 1])

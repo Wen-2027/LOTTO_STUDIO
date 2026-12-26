@@ -1,7 +1,7 @@
 """Data pipeline tests.
 
-Every input here is an ABSTRACT TEST VALUE (periods 999..., sources
-"abstract-test"). None of it is a draw record; none is written to data/.
+No draw record is built (D-086): tables are empty, files are opaque bytes, and the step that
+reads rows out of a member is stood in for. Sources "abstract-test", years 998/999.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import tempfile
 import unittest
 import urllib.error
 import zipfile
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -43,72 +43,35 @@ def setUpModule() -> None:
     unittest.addModuleCleanup(patch.stop)
 
 
-def table(*rows: tuple[str, ...]) -> pd.DataFrame:
-    return pd.DataFrame(list(rows), columns=list(COLS), dtype="string")
+def table() -> pd.DataFrame:
+    """A table with the columns and no row."""
+    return pd.DataFrame(columns=list(COLS), dtype="string")
 
 
-def row(seq: int, numbers=("6", "5", "4", "3", "2", "1"), extra="7") -> tuple[str, ...]:
-    day = date(2000, 1, 1) + timedelta(days=seq - 1)  # one abstract date per period
-    return (f"999{seq:06d}", day.isoformat(), *numbers, extra)
-
-
-OK_SOURCES = {"abstract-test": quality.Source(official=True, analysis_confirmed=True),
-              "abstract-other": quality.Source(official=False, analysis_confirmed=True)}
-
-
-def report(frame: pd.DataFrame, **kwargs: object) -> dict[str, object]:
-    kwargs.setdefault("sources", OK_SOURCES)
-    return quality.assess(frame, **kwargs)[1]  # type: ignore[arg-type]
-
-
-def canonical(*rows: tuple[str, ...], game: str = "L") -> pd.DataFrame:
-    return draws.normalise(table(*rows), game, MAPPING, "%Y-%m-%d",
-                           "abstract-test", "2000-01-02T00:00:00Z")
+HEADER_ONLY = (",".join(draws.CANONICAL) + "\n").encode()
 
 
 class DrawTest(unittest.TestCase):
-    def test_sorted_and_hash_round_trip(self) -> None:
-        frame = canonical(row(1))
-        self.assertEqual(list(frame.loc[0, list(draws.MAIN)]), [1, 2, 3, 4, 5, 6])
-        back = draws.load_canonical(frame.to_csv(index=False).encode())
-        self.assertEqual(back.loc[0, "content_sha256"], frame.loc[0, "content_sha256"])
-
-    def test_invalid_rows_reject_whole_import(self) -> None:
-        bad = (
-            row(1, numbers=("1", "1", "2", "3", "4", "5")),
-            row(1, numbers=("", "2", "3", "4", "5", "6")),
-            row(1, numbers=("0", "2", "3", "4", "5", "6")),
-            row(1, numbers=("1.5", "2", "3", "4", "5", "6")),
-            row(1, numbers=("50", "2", "3", "4", "5", "6")),
-            row(1, extra="6"),
-            row(1, extra="x"),
-        )
-        for case in bad:
-            with self.subTest(case=case), self.assertRaises(draws.DataError):
-                canonical(row(2), case)
-
-    def test_second_zone_rules_and_missing_extra(self) -> None:
-        self.assertEqual(canonical(row(1, extra="6"), game="P").loc[0, "extra"], 6)
-        with self.assertRaises(draws.DataError):
-            canonical(row(1, extra="9"), game="P")
-        frame = canonical(row(1, extra=""))
-        self.assertTrue(pd.isna(frame.loc[0, "extra"]))  # never zero-filled
-        self.assertEqual(report(frame)["missing_extra"], 1)
+    def test_canonical_header_only(self) -> None:
+        self.assertTrue(draws.load_canonical(HEADER_ONLY).empty)
 
     def test_no_default_mapping(self) -> None:
         with self.assertRaises(draws.DataError):
-            draws.normalise(table(row(1)), "L", {}, "%Y-%m-%d", "abstract-test", "t")
+            draws.normalise(table(), "L", {}, "%Y-%m-%d", "abstract-test", "t")
 
-    def test_roc_date_and_health_status(self) -> None:
-        frame = draws.normalise(table(("abc", "089/01/01", *row(1)[2:])), "L", MAPPING,
-                                "ROC", "abstract-test", "t")
-        self.assertEqual(frame.loc[0, "draw_date"], "2000-01-01")
-        self.assertEqual(report(frame)["status"], ["STALE", "GAP_UNVERIFIED"])
+    def test_empty_data_is_refused(self) -> None:
+        with self.assertRaisesRegex(draws.DataError, "no rows"):
+            draws.normalise(table(), "L", MAPPING, "%Y-%m-%d", "abstract-test", "t")
+        with self.assertRaisesRegex(draws.DataError, "no observations"):
+            quality.assess(draws.load_canonical(HEADER_ONLY))
 
-    def test_gaps(self) -> None:
-        self.assertEqual(draws.missing_periods(canonical(row(1), row(3))["period"]),
-                         ["999000002"])
+    def test_gaps_are_unknown_without_periods(self) -> None:
+        empty = pd.Series([], dtype="string")
+        self.assertIsNone(draws.missing_periods(empty))
         self.assertIsNone(draws.missing_periods(pd.Series(["abc"])))
+        for value in ("", "999", "abc", "1111111111"):
+            with self.subTest(value=value), self.assertRaises(draws.DataError):
+                draws.missing_periods(empty, value)
 
 
 class IndexTest(unittest.TestCase):
@@ -220,29 +183,6 @@ class CompletenessTest(unittest.TestCase):
             self.assertEqual([p.name for p in Path(tmp).iterdir()], [".lock"])
 
 
-class GapTest(unittest.TestCase):
-    def test_leading_gap(self) -> None:
-        frame = canonical(row(3), row(4))
-        unknown = report(frame)
-        self.assertEqual(unknown["missing"], [])
-        self.assertIn("GAP_UNVERIFIED", unknown["status"])
-        known = report(frame, first_period="999000001")
-        self.assertEqual(known["missing"], ["999000001", "999000002"])
-        self.assertEqual(known["status"], ["STALE", "GAP"])
-
-    def test_launch_period_need_not_be_sequence_one(self) -> None:
-        frame = canonical(row(3), row(4))
-        self.assertEqual(draws.missing_periods(frame["period"], "999000003"), [])
-        self.assertEqual(draws.missing_periods(frame["period"], "998000002"),
-                         ["998: whole year", "999000001", "999000002"])
-
-    def test_bad_first_period_rejected(self) -> None:
-        frame = canonical(row(3))
-        for value in ("", "999", "999000000", "999000004"):
-            with self.subTest(value=value), self.assertRaises(draws.DataError):
-                draws.missing_periods(frame["period"], value)
-
-
 class TransferEncodingTest(unittest.TestCase):
     def get(self, headers: str, body: bytes) -> bytes:
         return fetch.Fetcher(opener=lambda url, timeout: wire(headers, body),
@@ -285,54 +225,7 @@ class DataDirTest(unittest.TestCase):
         self.assertFalse(target.exists())
 
 
-def dated(period: str, day: str, extra: str = "7", source: str = "abstract-test"
-          ) -> pd.DataFrame:
-    values = (period, day, "1", "2", "3", "4", "5", "6", extra)
-    return draws.normalise(table(values), "L", MAPPING, "%Y-%m-%d", source, "t")
-
-
-def observed(*frames: pd.DataFrame) -> pd.DataFrame:
-    log = None
-    for frame in frames:
-        log = quality.union(log, frame)
-    return log
-
-
-def calendar(end: date = date(2000, 12, 31), **kwargs: object) -> quality.DrawCalendar:
-    """Abstract calendar: draws on Mondays (not a real schedule)."""
-    rule = quality.ScheduleRule(date(1999, 1, 1), end, frozenset({0}),
-                                "abstract-test", date(2000, 1, 1))
-    return quality.DrawCalendar("abstract", (rule,), **kwargs)  # type: ignore[arg-type]
-
-
-class QuarantineTest(unittest.TestCase):
-    def test_reimport_is_idempotent(self) -> None:
-        a = dated("999000001", "2000-01-03")
-        self.assertEqual(len(observed(a, a)), 1)
-
-    def test_conflict_is_isolated_and_stays_isolated(self) -> None:
-        a, b = dated("999000001", "2000-01-03"), dated("999000002", "2000-01-10")
-        changed = dated("999000001", "2000-01-03", extra="8")
-        log = observed(a, b, changed, a)
-        resolved, result = quality.assess(log, sources=OK_SOURCES)
-        self.assertEqual(resolved.clean["period"].tolist(), ["999000002"])
-        self.assertEqual(len(resolved.quarantine), 2)
-        self.assertEqual(result["quarantined_periods"], ["999000001"])
-        self.assertIn("CONFLICT", result["status"])
-
-    def test_second_source_corroborates(self) -> None:
-        a = dated("999000001", "2000-01-03")
-        self.assertEqual(report(a)["single_source_rows"], 1)
-        both = observed(a, dated("999000001", "2000-01-03", source="abstract-other"))
-        self.assertEqual(report(both)["single_source_rows"], 0)
-
-    def test_unofficial_or_unregistered_alone_is_blocked(self) -> None:
-        for source in ("abstract-other", "abstract-unregistered"):
-            with self.subTest(source=source):
-                result = report(dated("999000001", "2000-01-03", source=source))
-                self.assertEqual((result["verified_rows"], result["segments"]), (0, []))
-                self.assertIn("BLOCKED", result["status"])
-
+class RegistryTest(unittest.TestCase):
     def test_real_registry(self) -> None:
         source = quality.SOURCES[download.SOURCE_ID]
         self.assertTrue(source.analysis_confirmed)
@@ -344,62 +237,6 @@ class QuarantineTest(unittest.TestCase):
             self.assertFalse(item.rights_fully_verified)
             self.assertIn("D-031", item.basis)
             self.assertIn("授權未完全核實", item.basis)
-        frame = dated("999000001", "2000-01-03", source="abstract-unregistered")
-        self.assertEqual(quality.assess(frame)[1]["verified_rows"], 0)
-
-    def test_two_periods_on_one_date(self) -> None:
-        log = observed(dated("999000001", "2000-01-03"), dated("999000002", "2000-01-03"))
-        result = report(log)
-        self.assertEqual(result["integrity_errors"], ["999000001", "999000002"])
-        self.assertEqual(result["verified_rows"], 0)
-
-
-class BoundaryTest(unittest.TestCase):
-    # 1999 has 52 Mondays, so the abstract year ends with sequence 52.
-    LAST, FIRST = ("998000052", "1999-12-27"), ("999000001", "2000-01-03")
-
-    def run_pair(self, cal: quality.DrawCalendar | None, last=None) -> dict[str, object]:
-        log = observed(dated(*(last or self.LAST)), dated(*self.FIRST))
-        return report(log, calendar=cal, today=date(2000, 1, 4), first_period=(last or self.LAST)[0])
-
-    def test_uncovered_calendar_is_unverified(self) -> None:
-        result = self.run_pair(quality.DrawCalendar("abstract-empty"))
-        self.assertEqual(result["unverified_boundaries"], [998])
-        self.assertEqual([s["rows"] for s in result["segments"]], [1, 1])
-        self.assertIn("GAP_UNVERIFIED", result["status"])
-
-    def test_verified_boundary_joins_segments(self) -> None:
-        result = self.run_pair(calendar())
-        self.assertEqual((result["unverified_boundaries"], result["status"]), ([], ["OK"]))
-        self.assertEqual([s["rows"] for s in result["segments"]], [2])
-
-    def test_scheduled_draw_in_between_or_uncovered_splits(self) -> None:
-        cases = (
-            (calendar(), ("998000051", "1999-12-20")),
-            (calendar(added=frozenset({date(1999, 12, 30)})), None),
-            (calendar(end=date(1999, 12, 31)), None),
-        )
-        for cal, last in cases:
-            with self.subTest(cal=cal, last=last):
-                self.assertEqual(self.run_pair(cal, last)["unverified_boundaries"], [998])
-
-    def test_cancelled_draw_is_not_expected(self) -> None:
-        cal = calendar(cancelled=frozenset({date(1999, 12, 27)}))
-        result = self.run_pair(cal, ("998000051", "1999-12-20"))
-        self.assertEqual(result["unverified_boundaries"], [])
-
-    def test_year_count_mismatch_is_unverified(self) -> None:
-        for seq in ("998000051", "998000053"):  # one too few, one too many (D-033)
-            with self.subTest(seq=seq):
-                log = observed(dated(seq, "1999-12-27"), dated(*self.FIRST))
-                result = report(log, calendar=calendar(), first_period=seq)
-                self.assertEqual(result["unverified_boundaries"], [998])
-
-    def test_inner_gap_splits_segments(self) -> None:
-        log = observed(dated("999000001", "2000-01-03"), dated("999000003", "2000-01-17"))
-        result = report(log)
-        self.assertEqual(result["missing"], ["999000002"])
-        self.assertEqual(len(result["segments"]), 2)
 
 
 def zipped(**members: bytes) -> bytes:
@@ -603,8 +440,9 @@ class HostAndArchiveBindingTest(unittest.TestCase):
                                   *extra])
 
     def test_official_id_needs_a_download_record(self) -> None:
-        content = table(row(1)).to_csv(index=False).encode()
-        with tempfile.TemporaryDirectory() as tmp:
+        content = b"abstract"
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(update, "import_csv", return_value=({}, 1)) as imported:
             loose = Path(tmp) / "a.csv"
             loose.write_bytes(content)
             self.assertEqual(self.cli(tmp, "--file", str(loose), "--source-id",
@@ -612,11 +450,14 @@ class HostAndArchiveBindingTest(unittest.TestCase):
             data = Path(tmp) / "d"
             unbound = store.save_raw(data, zipped(a=content), download.SOURCE_ID, "upload")
             self.assertEqual(self.cli(tmp, "--archive", unbound.stem, "--member", "a"), 1)
+            imported.assert_not_called()
             bound = store.save_raw(data, zipped(a=content, b=b"x"), download.SOURCE_ID,
                                    DownloadTest.BASE + "2999.zip")
             self.assertEqual(self.cli(tmp, "--archive", bound.stem, "--member", "a"), 0)
+            self.assertEqual(imported.call_args.args[2:4], (content, download.SOURCE_ID))
             bound.write_bytes(zipped(a=content))  # altered after download
             self.assertEqual(self.cli(tmp, "--archive", bound.stem, "--member", "a"), 1)
+            self.assertEqual(imported.call_count, 1)
 
     def test_years_refused_without_confirmation(self) -> None:
         closed = {download.SOURCE_ID: quality.Source(official=True, analysis_confirmed=True)}
@@ -643,10 +484,10 @@ class OwnerSuppliedTest(unittest.TestCase):
         fetcher.assert_not_called()  # registering and importing never go online
         return code
 
-    def test_register_then_import(self) -> None:
+    def test_register_then_hand_to_the_import(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             data, source = Path(tmp) / "d", Path(tmp) / "a.zip"
-            source.write_bytes(zipped(a=table(row(1)).to_csv(index=False).encode()))
+            source.write_bytes(zipped(a=b"abstract"))
             mapping = Path(tmp) / "m.json"
             mapping.write_text(json.dumps(MAPPING), "utf-8")
             self.assertEqual(self.run_cli(data, "register", "--zip", str(source), "--url",
@@ -658,11 +499,12 @@ class OwnerSuppliedTest(unittest.TestCase):
                  entry["platform_download"]),
                 (download.OWNER_SOURCE_ID, "Owner", self.URL, False))
             self.assertNotIn(self.URL, download.known_origins(data))  # not "downloaded"
-            self.assertEqual(self.run_cli(
-                data, "import", "--game", "L", "--archive", entry["sha256"], "--member", "a",
-                "--mapping", str(mapping), "--date-format", "%Y-%m-%d"), 0)
-            log = (data / "observations" / "draws_L.csv").read_text("utf-8")
-            self.assertIn(download.OWNER_SOURCE_ID, log)
+            with mock.patch.object(update, "import_csv", return_value=({}, 1)) as imported:
+                self.assertEqual(self.run_cli(
+                    data, "import", "--game", "L", "--archive", entry["sha256"], "--member", "a",
+                    "--mapping", str(mapping), "--date-format", "%Y-%m-%d"), 0)
+            self.assertEqual(imported.call_args.args[2:4],
+                             (b"abstract", download.OWNER_SOURCE_ID))
             self.assertEqual(entry["decision"], self.DECISION)
 
     def test_record_without_decision_is_not_bound(self) -> None:
@@ -674,17 +516,6 @@ class OwnerSuppliedTest(unittest.TestCase):
                                       **extra)
                 with self.subTest(extra=extra), self.assertRaises(ValueError):
                     download.read_recorded(data, path.stem)
-
-    def test_health_lists_owner_supplied_rows(self) -> None:
-        owner = dated("999000001", "2000-01-03", source=download.OWNER_SOURCE_ID)
-        result = quality.assess(owner)[1]
-        self.assertEqual((result["owner_supplied_rows"], result["notes"]),
-                         (1, [quality.CLAIMED_ORIGIN_NOTE, quality.RIGHTS_NOTE]))
-        both = observed(owner, dated("999000001", "2000-01-03", source=download.SOURCE_ID))
-        result = quality.assess(both)[1]
-        self.assertEqual((result["owner_supplied_rows"], result["notes"]),
-                         (0, [quality.RIGHTS_NOTE]))
-        self.assertFalse(result["rights_fully_verified"])
 
     def test_flag_url_and_content_are_required(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -710,15 +541,6 @@ class OwnerSuppliedTest(unittest.TestCase):
                         "--owner-supplied", "--decision", self.DECISION), 0)
             self.assertFalse((data / "manifest.jsonl").exists())
 
-    def test_same_origin_is_not_a_second_source(self) -> None:
-        both = observed(dated("999000001", "2000-01-03", source=download.SOURCE_ID),
-                        dated("999000001", "2000-01-03", source=download.OWNER_SOURCE_ID))
-        result = quality.assess(both)[1]
-        self.assertEqual((result["verified_rows"], result["single_source_rows"]), (1, 1))
-        for key in (download.SOURCE_ID, download.OWNER_SOURCE_ID):
-            self.assertFalse(quality.SOURCES[key].redistribution_confirmed)
-
-
 class RightsMarkerTest(unittest.TestCase):
     def test_manifest_marks_unverified_sources(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -731,14 +553,6 @@ class RightsMarkerTest(unittest.TestCase):
             self.assertEqual((entry["rights_fully_verified"], entry["rights_note"]),
                              (False, quality.RIGHTS_NOTE))
         self.assertNotIn("rights_note", entries[2])
-
-    def test_marker_survives_when_everything_is_quarantined(self) -> None:
-        log = observed(*(dated("999000001", "2000-01-03", extra=value,
-                               source=download.SOURCE_ID) for value in ("7", "8")))
-        result = quality.assess(log)[1]
-        self.assertEqual((result["rows"], result["rights_fully_verified"], result["notes"]),
-                         (0, False, [quality.RIGHTS_NOTE]))
-
 
 class OfficialCalendarTest(unittest.TestCase):
     """Announced schedule facts only; no draw results."""
@@ -777,7 +591,7 @@ class OfficialCalendarTest(unittest.TestCase):
 
 
 class UpdateTest(unittest.TestCase):
-    """Abstract years 998/999; nothing here is a draw record."""
+    """Abstract years 998/999; members are opaque and the row import is stood in for."""
 
     class Site:
         def __init__(self, files: dict[str, bytes], error: Exception | None = None) -> None:
@@ -800,43 +614,37 @@ class UpdateTest(unittest.TestCase):
     PLAN = json.dumps({"date_format": "%Y-%m-%d", "games": {
         "L": {"member": "l*.csv", "mapping": MAPPING}}}).encode()
 
-    def files(self, *older: int) -> dict[str, bytes]:
-        def archive_of(year: str, numbers: tuple[int, ...]) -> bytes:
-            rows = [(f"{year}{n:06d}", f"2000-{int(year) - 997:02d}-{n:02d}", *row(1)[2:])
-                    for n in numbers]
-            return zipped(**{"l.csv": table(*rows).to_csv(index=False).encode()})
-
-        return {"998": archive_of("998", older or (1, 2)), "999": archive_of("999", (1,))}
+    def files(self) -> dict[str, bytes]:
+        return {year: zipped(**{"l.csv": f"abstract {year}".encode()}) for year in ("998", "999")}
 
     def run_update(self, data: Path, site: "UpdateTest.Site", plan: bytes | None = PLAN):
         loaded = update.load_plan(plan) if plan else None
         return update.run_update(site, data, None, loaded)  # type: ignore[arg-type]
 
-    def test_incremental_and_idempotent(self) -> None:
+    def test_every_stored_file_is_imported_on_every_run(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             data, files = Path(tmp), self.files()
             pending = self.run_update(data, self.Site(files), plan=None)
             self.assertIn("pending", pending["import"])
             self.assertFalse((data / "observations").exists())
             site = self.Site(files)
-            first = self.run_update(data, site)  # already stored years are imported now
+            with mock.patch.object(update, "import_csv", return_value=({}, 1)) as imported:
+                first = self.run_update(data, site)  # already stored years are imported now
             self.assertEqual(site.zips(), ["2999.zip"])  # only the latest is fetched again
             self.assertEqual(first["import"]["imported"], ["999:L", "998:L"])
-            self.assertEqual(first["health"]["L"]["rows"], 3)
-            again = self.run_update(data, self.Site(files))
-            self.assertEqual(again["import"]["imported"], [])
-            self.assertEqual(again["health"]["L"]["rows"], 3)
+            with mock.patch.object(update, "import_csv", return_value=({}, 0)) as repeated:
+                again = self.run_update(data, self.Site(files))
+            self.assertEqual(again["import"]["imported"], [])  # nothing added this time
+            self.assertEqual((imported.call_count, repeated.call_count), (2, 2))
 
     def test_gap_year_is_fetched_again(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp)
-            self.run_update(data, self.Site(self.files(1, 3)))
-            self.assertEqual(update.years_with_gaps(data, 999), {998})
-            site = self.Site(self.files(1, 2, 3))
-            result = self.run_update(data, site)
+            self.run_update(data, self.Site(self.files()), plan=None)
+            site = self.Site(self.files())
+            with mock.patch.object(update, "years_with_gaps", return_value={998}):
+                self.run_update(data, site, plan=None)
             self.assertEqual(site.zips(), ["2999.zip", "2998.zip"])
-            self.assertEqual(result["health"]["L"]["missing"], [])
-            self.assertEqual(update.years_with_gaps(data, 999), set())
 
     def test_failed_import_is_retried(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -844,7 +652,8 @@ class UpdateTest(unittest.TestCase):
             with mock.patch.object(update, "import_csv", side_effect=draws.DataError("x")):
                 failed = self.run_update(data, self.Site(files))["import"]
             self.assertEqual([f["year"] for f in failed["failures"]], ["999", "998"])
-            result = self.run_update(data, self.Site(files))
+            with mock.patch.object(update, "import_csv", return_value=({}, 1)):
+                result = self.run_update(data, self.Site(files))
             self.assertEqual(result["import"]["imported"], ["999:L", "998:L"])
 
     def test_bad_plan_or_no_match(self) -> None:
@@ -862,21 +671,9 @@ class UpdateTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 update.load_plan(bad)
 
-    def test_deleted_observations_are_imported_again(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            data, files = Path(tmp), self.files()
-            self.run_update(data, self.Site(files))
-            manifest = (data / "manifest.jsonl").read_text("utf-8").count("!l.csv")
-            (data / "observations" / "draws_L.csv").unlink()
-            result = self.run_update(data, self.Site(files))
-            self.assertEqual(result["import"]["imported"], ["999:L", "998:L"])
-            self.assertEqual(result["health"]["L"]["rows"], 3)
-            self.assertEqual((data / "manifest.jsonl").read_text("utf-8").count("!l.csv"),
-                             manifest)  # re-importing does not grow the manifest
-
     def test_wrong_plan_types_are_logged_before_going_online(self) -> None:
         good = json.loads(self.PLAN)
-        for change in ({"first_period": 998000001}, {"first_period": ["998000001"]},
+        for change in ({"first_period": 1}, {"first_period": ["a"]},
                        {"mapping": MAPPING | {"m1": ["m1"]}}, {"member": 1}):
             plan = json.loads(self.PLAN)
             plan["games"]["L"] = good["games"]["L"] | change
