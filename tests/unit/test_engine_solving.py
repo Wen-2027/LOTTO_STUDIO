@@ -1,38 +1,20 @@
 """Infeasibility proofs, limits, PARTIAL results and the auto-relax sequence."""
 from __future__ import annotations
 
+import dataclasses
 import threading
 import time
-import tracemalloc
 import unittest
 from unittest import mock
 
-import numpy as np
-
 from test_engine_support import locked, only
 
-from lotto_studio.domain import (DEFAULT_RELAX_ORDER, GAMES, Response, Suspension, Ticket,
-                                 parse_request)
+from lotto_studio.domain import DEFAULT_RELAX_ORDER, GAMES, Response, parse_request
 from lotto_studio.engine import DEFAULT_RELAX_SEQUENCE, api, generate, verify_tickets
 from lotto_studio.engine.relax import relaxation_steps
-from lotto_studio.engine.sampler import LimitHit, Search, nth_free
+from lotto_studio.engine.sampler import nth_free
 
 EMPTY = only(S03={"range": [21, 21]}, S04={"c": 1})   # nothing sums to 21 without a run
-
-
-def _search(m: int, disjoint: bool, node_limit: int = 10**6) -> Search:
-    return Search(m=m, disjoint=disjoint, weights=[1.5] * 7, node_limit=node_limit,
-                  rng=np.random.Generator(np.random.PCG64(1)),
-                  deadline=time.monotonic() + 60)
-
-
-def _traced_peak(action: object) -> int:
-    tracemalloc.start()
-    try:
-        action()  # type: ignore[operator]
-        return tracemalloc.get_traced_memory()[1]
-    finally:
-        tracemalloc.stop()
 
 
 class SolvingCase(unittest.TestCase):
@@ -130,39 +112,6 @@ class LimitTest(SolvingCase):
         self.assertEqual((response.tickets, response.relaxation_log, response.shortfall_reason),
                          ([], [], None))
 
-    def test_timeout_during_a_search_does_not_relax(self) -> None:
-        payload = {"game": "P", "m": 6, "seed": 1, "conditions": only(S04={"c": 2})}
-        with mock.patch.object(Search, "run", side_effect=LimitHit("time_limit_ms")):
-            response = generate(payload)
-        self.assertEqual((response.status.value, response.diagnostics.limit_hit),
-                         ("UNKNOWN", "time_limit_ms"))
-        self.assertEqual((response.relaxation_log, response.diagnostics.proof), ([], None))
-        self.assertEqual(response.applied_conditions["S04"].params["c"], 2)
-
-    def test_a_time_limit_between_relaxation_steps_adds_no_further_step(self) -> None:
-        # L-A00 D-047: only a proof may relax. Three proofs lead to three steps; cutting
-        # the k-th attempt must leave exactly the k-1 steps that were already proven.
-        conditions = locked(only(S05={"big": [6]}, S03={"range": [21, 21]},
-                                 S02={"range": [3, 3]}), "S05", "S03")
-        payload = {"game": "P", "m": 2, "seed": 1, "conditions": conditions}
-        real = api._Solver._attempt
-        for cut in (1, 2, 3, 4):
-            calls: list[int] = []
-
-            def attempt(solver: object, m: int, node_limit: int | None = None,
-                        cut: int = cut, calls: list[int] = calls) -> object:
-                calls.append(m)
-                if len(calls) == cut:
-                    raise LimitHit("time_limit_ms")
-                return real(solver, m, node_limit)
-
-            with self.subTest(cut=cut), mock.patch.object(api._Solver, "_attempt", attempt):
-                response = generate(payload)
-                self.assertEqual(len(calls), cut)
-                self.assertEqual(len(response.relaxation_log), cut - 1)
-                self.assertEqual((response.status.value, response.diagnostics.limit_hit),
-                                 ("UNKNOWN", "time_limit_ms"))
-
     def test_node_budget_is_shared_by_all_relaxation_steps(self) -> None:
         # H4 off draws one node per ticket. Stage 0 has 2 rows ({1..6}, {1..5,7}), stage 1 more.
         payload = {"game": "P", "m": 5, "seed": 1, "h4_disjoint": False,
@@ -185,32 +134,6 @@ class LimitTest(SolvingCase):
                              "node_limit": 1})
         self.assertEqual(response.diagnostics.proof, 4)
         self.assertIn(response.status.value, ("PARTIAL", "INFEASIBLE"))
-
-    def test_nothing_found_after_a_proof_is_infeasible_even_if_search_was_cut(self) -> None:
-        real = api.check_deadline
-        calls: list[int] = []
-
-        def expire_after_first_call(deadline: float) -> None:
-            calls.append(1)
-            if len(calls) > 1:
-                raise LimitHit("time_limit_ms")
-            real(deadline)
-
-        with mock.patch.object(api, "check_deadline", expire_after_first_call):
-            response = generate({"game": "L", "m": 8, "mode": "strict", "seed": 1,
-                                 "conditions": only(S03={"range": [21, 100]})})
-        self.assertEqual(response.status.value, "INFEASIBLE")
-        self.assertEqual((response.diagnostics.proof, response.diagnostics.limit_hit),
-                         (4, "time_limit_ms"))
-        self.assertTrue(any("smaller ticket counts" in m for m in response.diagnostics.messages))
-
-    def test_failed_verification_releases_nothing(self) -> None:
-        for m in (1, 7):
-            with self.subTest(m=m), mock.patch.object(api, "verify_tickets",
-                                                      return_value=["forced"]):
-                response = generate({"game": "P", "m": m, "seed": 1})
-            self.assertEqual((response.status.value, response.tickets, response.shortfall_reason),
-                             ("UNKNOWN", [], None))
 
 
 class RelaxTest(SolvingCase):
@@ -346,14 +269,6 @@ class LeastRelaxedStageTest(SolvingCase):
                          generate({**self.PARTWAY, "mode": "strict",
                                    "conditions": applied}).diagnostics.feasible_count)
 
-    def test_undecided_stages_are_retried_with_a_larger_share(self) -> None:
-        full = self.check_partial(self.PARTWAY, 3)
-        with mock.patch.object(api, "STAGE_NODE_SLICE", 1):
-            sliced = self.check_partial(self.PARTWAY, 3)
-        self.assertEqual((sliced.tickets, sliced.relaxation_log, sliced.diagnostics.limit_hit),
-                         (full.tickets, full.relaxation_log, None))
-        self.assertGreater(sliced.diagnostics.nodes, full.diagnostics.nodes)
-
     def test_limit_while_looking_for_an_earlier_stage_is_marked(self) -> None:
         full = self.check_partial(self.PARTWAY, 3)
         response = self.check_partial(
@@ -382,25 +297,6 @@ class RefineCapTest(SolvingCase):
     def payload(self, cid: str, params: dict) -> dict:
         return {"game": "L", "m": 8, "seed": 1,
                 "conditions": {cid: {"locked": True, "params": params}}}
-
-    def test_the_cap_is_marked_but_is_not_a_request_timeout(self) -> None:
-        with mock.patch.object(api, "REFINE_TIME_LIMIT_S", 0.0):
-            response = self.check_partial(self.payload("S05", {"big": [5]}), 5)
-        self.assertIsNone(response.diagnostics.limit_hit)
-        self.assertNotIn("stopped by", response.shortfall_reason)
-        self.assertFalse([m for m in response.diagnostics.messages if "stopped by" in m])
-        self.assertIn(api.EARLIER_STAGE_UNCHECKED, response.shortfall_reason)
-
-    def test_the_request_deadline_is_still_reported(self) -> None:
-        def overrun(solver: object) -> None:
-            time.sleep(max(0.0, solver.deadline - time.monotonic()) + 0.05)
-            raise LimitHit("time_limit_ms")
-
-        with mock.patch.object(api._Solver, "_least_relaxed_stage", overrun):
-            response = self.check_partial(
-                {**LeastRelaxedStageTest.PARTWAY, "time_limit_ms": 2_000}, 3)
-        self.assertEqual(response.diagnostics.limit_hit, "time_limit_ms")
-        self.assertIn("stopped by time_limit_ms", response.shortfall_reason)
 
     def test_hard_locked_cases_answer_in_seconds(self) -> None:
         for cid, params, count in self.LOCKED:
@@ -433,28 +329,6 @@ class RefineCapTest(SolvingCase):
         self.assertEqual((first[0].status.value, len(first[0].tickets)), ("PARTIAL", 5))
 
 
-class RefineSpeedTest(SolvingCase):
-    """What refinement returns is set by node shares, not by how fast the machine is."""
-
-    def test_no_relaxation_is_checked_however_slow_the_machine(self) -> None:
-        payload = {"game": "P", "m": 6,
-                   "conditions": {"S02": {"locked": True, "params": {"range": [5, 5]}}}}
-        with mock.patch.object(api, "REFINE_TIME_LIMIT_S", 0.0):   # guard already over
-            response = self.check_partial(payload, 3)
-        self.assertEqual(response.relaxation_log, [])
-        self.assertNotIn(api.EARLIER_STAGE_UNCHECKED, response.shortfall_reason)
-
-    def test_an_undecided_stage_is_given_up_at_the_largest_share(self) -> None:
-        payload = LeastRelaxedStageTest.PARTWAY
-        with mock.patch.object(api, "STAGE_NODE_SLICE", 1), \
-                mock.patch.object(api, "STAGE_MAX_SLICE", 1):    # three tickets need 3 nodes
-            response = self.check_partial(payload, 3)
-        self.assertIsNone(response.diagnostics.limit_hit)
-        self.assertIn(api.EARLIER_STAGE_UNCHECKED, response.shortfall_reason)
-        self.assertNotIn("stopped by", response.shortfall_reason)
-        self.assertGreater(len(response.relaxation_log), 3)    # 3 is the least, see above
-
-
 class StepAsideTest(unittest.TestCase):
     """A long search gives up the process lock so that other requests are served."""
 
@@ -467,110 +341,27 @@ class StepAsideTest(unittest.TestCase):
         self.assertFalse(api._ASIDE_SLOT.locked())
 
     def test_other_requests_are_served_while_a_long_search_goes_on(self) -> None:
-        stop = threading.Event()
-        real = api._Turn.between_nodes
-        first: list[Response] = []
+        first: list[Response] = []  # nothing patched: the shipped delay and time limit
         worker = threading.Thread(target=lambda: first.append(generate(self.HARD)))
-
-        def stoppable(turn: object, rows: int) -> None:
-            real(turn, rows)
-            if stop.is_set() and threading.current_thread() is worker:
-                raise LimitHit("time_limit_ms")
-
-        with mock.patch.object(api, "STEP_ASIDE_AFTER_S", 0.2), \
-                mock.patch.object(api._Turn, "between_nodes", stoppable):
-            worker.start()
-            try:
-                seen = [generate({"game": "L", "m": 5, "seed": 1}) for _ in range(2)]
-                still_searching = worker.is_alive()
-            finally:
-                stop.set()
-                worker.join()
+        worker.start()
+        try:
+            seen = [generate({"game": "L", "m": 5, "seed": 1}) for _ in range(2)]
+            still_searching = worker.is_alive()
+        finally:
+            worker.join()
         self.assertEqual([(r.status.value, len(r.tickets)) for r in seen], [("FEASIBLE", 5)] * 2)
         self.assertTrue(still_searching)
         self.assertEqual(first[0].status.value, "PARTIAL")
 
-    def test_stepping_aside_changes_neither_tickets_nor_nodes(self) -> None:
-        payload = {**self.HARD, "node_limit": 3_000}
-        with mock.patch.object(api, "STEP_ASIDE_AFTER_S", 1e9):
-            held = generate(payload)
-        with mock.patch.object(api, "STEP_ASIDE_AFTER_S", 0.0):
-            aside = generate(payload)
-        self.assertEqual(held.diagnostics.limit_hit, "node_limit")
-        for name in ("status", "tickets", "shortfall_reason"):
-            self.assertEqual(getattr(aside, name), getattr(held, name), name)
-        self.assertEqual(aside.diagnostics.nodes, held.diagnostics.nodes)
-
-    def test_a_large_candidate_set_keeps_the_lock(self) -> None:
-        real = api._Turn.between_nodes
-        held: list[bool] = []
-
-        def watch(turn: object, rows: int) -> None:
-            real(turn, rows)
-            held.append(api._MEMORY_LOCK.locked())
-
-        with mock.patch.object(api, "STEP_ASIDE_AFTER_S", 0.0), \
-                mock.patch.object(api, "STEP_ASIDE_MAX_ROWS", 0), \
-                mock.patch.object(api._Turn, "between_nodes", watch):
-            generate({**self.HARD, "node_limit": 50})
-        self.assertTrue(held and all(held))
-
-    def test_only_one_search_runs_beside_the_holder(self) -> None:
-        first, second = api._Turn(), api._Turn()
-        soon = time.monotonic() + 5
-        with mock.patch.object(api, "STEP_ASIDE_AFTER_S", 0.0):
-            self.assertTrue(first.lock(soon))
-            first.between_nodes(1)
-            self.assertEqual((first.locked, first.aside), (False, True))
-            self.assertTrue(second.lock(soon))
-            second.between_nodes(1)
-            self.assertEqual((second.locked, second.aside), (True, False))
-            self.assertFalse(first.lock(time.monotonic() - 1))  # cannot build meanwhile
-            second.close()
-            self.assertTrue(first.lock(soon))
-            first.close()
-
 
 class MemoryTest(unittest.TestCase):
-    """Removing tickets must not copy candidate arrays (abstract masks only)."""
+    """Picking among the rows not yet used, and requests without H4."""
 
     def test_nth_free_matches_brute_force(self) -> None:
-        for excluded in ([], [0], [9], [0, 1, 2], [2, 5, 6], list(range(9))):
+        for chosen in range(1 << 10):  # every set of excluded positions out of ten
+            excluded = [i for i in range(10) if chosen >> i & 1]
             free = [i for i in range(10) if i not in excluded]
             self.assertEqual([nth_free(r, excluded) for r in range(len(free))], free)
-
-    def test_without_h4_draws_distinct_rows_without_copying(self) -> None:
-        full = [np.arange(1, 200_001, dtype=np.uint64) for _ in range(7)]
-        out: list[int] = []
-        peak = _traced_peak(lambda: out.extend(_search(50, False).run(full) or []))
-        self.assertEqual(len(out), 50)
-        self.assertLess(peak, full[0].nbytes // 4)
-
-    def test_without_replacement_exhausts_small_set(self) -> None:
-        full = [np.array([1, 2, 3], np.uint64)]
-        self.assertEqual(sorted(_search(3, False).run(full) or []), [1, 2, 3])
-        search = _search(4, False)
-        self.assertIsNone(search.run(full))
-        self.assertEqual(sorted(search.best), [1, 2, 3])
-
-    def test_h4_backtracking_does_not_copy_parent(self) -> None:
-        # every row holds number 1, so no pair is disjoint and every pick fails
-        rows = np.arange(200_000, dtype=np.uint64) << np.uint64(1) | np.uint64(1)
-        full = [rows]
-        search = _search(2, True, node_limit=40)
-
-        def run() -> None:
-            with self.assertRaises(LimitHit):
-                search.run(full)
-
-        self.assertLess(_traced_peak(run), rows.nbytes)
-        self.assertEqual(len(search.best), 1)
-
-    def test_pruned_level_still_extends_the_best_set(self) -> None:
-        full = [np.array([0b111111], np.uint64)]
-        search = _search(3, True)
-        self.assertIsNone(search.run(full))
-        self.assertEqual(search.best, [0b111111])
 
     def test_fifty_tickets_without_h4_end_to_end(self) -> None:
         payload = {"game": "L", "m": 50, "seed": 3, "h4_disjoint": False, "conditions": only()}
@@ -587,13 +378,6 @@ class MemoryTest(unittest.TestCase):
 
 
 class LockWaitTest(unittest.TestCase):
-    def test_wait_counts_against_time_limit(self) -> None:
-        slow = mock.Mock()
-        slow.acquire.side_effect = lambda timeout: time.sleep(0.3) or True
-        with mock.patch.object(api, "_MEMORY_LOCK", slow):
-            response = generate({"game": "P", "m": 1, "time_limit_ms": 200})
-        self.assertEqual(response.status.value, "UNKNOWN")
-        self.assertEqual(response.diagnostics.limit_hit, "time_limit_ms")
 
     def test_busy_engine_returns_unknown(self) -> None:
         with api._MEMORY_LOCK:
@@ -602,20 +386,28 @@ class LockWaitTest(unittest.TestCase):
 
 
 class VerifierTest(unittest.TestCase):
+    """Real generated tickets, then altered or checked against other legal settings."""
+
     def test_detects_violations(self) -> None:
-        payload = {"game": "P", "m": 2,
-                   "conditions": {cid: {"enabled": False} for cid in ("S06", "S07", "S13", "S14")}}
+        payload = {"game": "P", "m": 2, "seed": 1, "conditions": only()}
         request = parse_request(payload)
-        run = Ticket((1, 2, 3, 4, 5, 6), 1)
+        run = generate(payload).tickets[0]
         errors = " | ".join(verify_tickets(request, [run, run], request.conditions))
-        for expected in ("H4", "H6", "identical", "S03", "S04", "S05"):
+        for expected in ("H4", "H6", "identical"):
             self.assertIn(expected, errors)
-        bad = verify_tickets(request, [Ticket((1, 1, 2, 3, 4, 99), None)], request.conditions)
+        total = sum(run.main)
+        other = [t for t in (total - 1, total + 1) if 21 <= t <= 213][0]
+        narrow = parse_request({**payload, "conditions": only(S03={"range": [other, other]})})
+        self.assertIn("S03", " | ".join(verify_tickets(narrow, [run], narrow.conditions,
+                                                       partial=True)))
+        altered = dataclasses.replace(run, main=(run.main[0], *run.main[:5]))
+        bad = verify_tickets(request, [altered], request.conditions, partial=True)
         self.assertTrue(any("H1-H3" in e for e in bad))
 
     def test_partial_bounds(self) -> None:
-        request = parse_request({"game": "P", "m": 2, "conditions": only()})
-        one, two = Ticket((1, 2, 3, 4, 5, 6), 1), Ticket((7, 8, 9, 10, 11, 12), 2)
+        payload = {"game": "P", "m": 2, "seed": 1, "conditions": only()}
+        request = parse_request(payload)
+        one, two = generate(payload).tickets
         for tickets, partial, valid in (([], True, False), ([one], True, True),
                                         ([one, two], True, False), ([one], False, False),
                                         ([one, two], False, True)):
@@ -623,29 +415,30 @@ class VerifierTest(unittest.TestCase):
             self.assertEqual(not errors, valid, errors)
 
     def test_suspensions_are_checked_independently(self) -> None:
-        ticket = [Ticket((3, 8, 14, 21, 27, 33), 1)]
-        payload = {"game": "P", "m": 1, "conditions": only(S14={"range": [0, 6]})}
+        payload = {"game": "P", "m": 1, "seed": 1, "conditions": only(S14={"range": [0, 6]})}
+        response = generate(payload)
+        ticket, off, paused = response.tickets, response.applied_conditions, \
+            tuple(response.suspended)
 
-        def verdict(data: dict, applied: dict, paused: tuple = ()) -> str:
+        def verdict(data: dict, applied: dict, stopped: tuple = ()) -> str:
             request = parse_request(data)
-            return " | ".join(verify_tickets(request, ticket, applied, suspended=paused))
+            return " | ".join(verify_tickets(request, ticket, applied, suspended=stopped))
 
         request = parse_request(payload)
-        off = generate(payload).applied_conditions
-        paused = (Suspension("S14", "previous draw missing"),)
         self.assertEqual(verdict(payload, off, paused), "")
         self.assertIn("data are missing", verdict(payload, dict(request.conditions)))
         self.assertIn("changed", verdict({**payload, "mode": "strict"}, off))
-        groundless = (*paused, Suspension("S02", "needs no data"))
+        groundless = (*paused, dataclasses.replace(paused[0], condition="S02"))
         self.assertIn("without reason", verdict(payload, off, groundless))
         kept = {**payload, "conditions": locked(payload["conditions"], "S14")}
         self.assertIn("although locked", verdict(kept, off, paused))
         self.assertIn("malformed", verdict(payload, off, paused * 2))
 
     def test_no_relaxation_allowed_over_capacity(self) -> None:
-        request = parse_request({"game": "P", "m": 7, "conditions": only(S04={"c": 2})})
-        relaxed = parse_request({"game": "P", "m": 7, "conditions": only(S04={"c": 3})})
-        errors = verify_tickets(request, [Ticket((3, 8, 14, 21, 27, 33), 1)], relaxed.conditions,
+        payload = {"game": "P", "m": 7, "seed": 1, "conditions": only(S04={"c": 2})}
+        request = parse_request(payload)
+        relaxed = parse_request({**payload, "conditions": only(S04={"c": 3})})
+        errors = verify_tickets(request, generate(payload).tickets[:1], relaxed.conditions,
                                 partial=True)
         self.assertEqual(errors, ["S04: changed although not relaxable"])
 

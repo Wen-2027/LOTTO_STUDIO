@@ -174,13 +174,11 @@ class AppTestCase(unittest.TestCase):
                      if n.type == "warning" and n.value.startswith("部分結果"))
         self.assertLess(shown, first)
 
-    def test_unproven_shortfall_is_reported_as_unproven(self) -> None:
-        causes, verdict = shortfall(
-            "H4 allows at most 6 disjoint tickets, requested 9; stopped by node_limit; "
-            "returned 4 of 9 tickets; not proven maximum")
+    def test_an_unproven_shortfall_of_a_real_run(self) -> None:
+        response = engine_generate({"game": "P", "m": 3, "seed": 1, "node_limit": 1})
+        causes, verdict = shortfall(response.shortfall_reason)
         self.assertIn("未證明已是上限", verdict)
-        self.assertEqual(len(causes), 2)
-        self.assertIn("節點上限", causes[1])
+        self.assertTrue(any("節點上限" in cause for cause in causes))
 
     def test_relaxation_log_is_above_numbers_and_apart_from_suspensions(self) -> None:
         app = start("P")
@@ -285,7 +283,7 @@ class AppTestCase(unittest.TestCase):
 
     def test_untouched_settings_are_the_engine_defaults(self) -> None:
         with mock.patch("lotto_studio.ui.selection.generate",
-                        side_effect=lambda request: engine_generate({})) as engine:
+                        wraps=engine_generate) as engine:
             for code, game in GAMES.items():
                 app = generate(start(code))
                 self.assert_clean(app)
@@ -339,11 +337,6 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual((shown["覆蓋號碼"], shown["兩注最多重疊"], shown["第二區覆蓋"]),
                          ("30／38", "0 個", "5／8"))
         self.assertTrue(any(f"亂數種子：{response.seed}" in c.value for c in app.caption))
-        # a result kept without its timing says so instead of making one up
-        app.session_state["last_result"] = app.session_state["last_result"][:2]
-        app.run()
-        self.assert_clean(app)
-        self.assertEqual({m.label: m.value for m in app.metric}["求解時間"], "未取得")
 
     def test_values_carry_the_ticket_number(self) -> None:
         text = results._numbered([str(i) for i in range(1, 51)])

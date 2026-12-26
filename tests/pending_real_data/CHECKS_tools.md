@@ -1,0 +1,69 @@
+# 待驗檢查清單（tools）
+
+說明與規則見 [README](README.md)，分組與所需真實資料見 [GROUPS](GROUPS.md)。本檔列出的「未驗」全部未通過，不得寫成已驗證。
+
+## frozen_test_check_repo.py
+防護：儲存庫閘門：禁止的檔案與秘密、連結與大小、提交訊息、任務紀錄一致性、租約與 pre-commit、待驗清冊本身
+產品檔：tools/check_repo.py
+替代方式（擬，未執行）：以真實的 CHECKPOINT、Issue 留言、提交紀錄與本庫檔案實際執行；改壞真實副本做竄改測試；租約分支用實際 CLAIM／RELEASE
+### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
+- TaskRecordTest.test_the_real_record_is_consistent_and_no_task_can_vanish
+- PendingChecksTest.test_this_repository_is_consistent_and_the_runner_finds_no_original
+- CiWorkflowTest.test_checkout_keeps_full_history_of_the_reviewed_head
+- CiWorkflowTest.test_install_verifies_hashes
+- CiWorkflowTest.test_actions_are_pinned_to_full_commit_sha
+- LockTest.test_every_requirement_is_an_exact_pin
+- LockTest.test_every_requirement_has_only_sha256_hashes
+- LockTest.test_lock_covers_installed_dependency_closure
+### 未驗：未執行；發布阻擋
+- GateTest.test_rejects_disallowed_files
+- GateTest.test_rejects_secret_shapes
+- GateTest.test_unquoted_config_and_url_secrets
+- GateTest.test_unquoted_prefixes_still_match
+- GateTest.test_long_lines_are_checked_in_linear_time
+- GateTest.test_url_credentials
+- GateTest.test_bare_session_id_and_case_variants
+- GateTest.test_commit_history_is_scanned_below_head
+- GateTest.test_main_reports_commit_messages
+- GateTest.test_quoted_key_and_session_link
+- GateTest.test_settings
+- GateTest.test_links
+- GateTest.test_limits_and_encoding
+- TaskRecordTest.test_a_consistent_record_passes_and_is_counted
+- TaskRecordTest.test_pull_requests_count_as_review_once_per_task
+- TaskRecordTest.test_every_inconsistency_is_found
+- TaskRecordTest.test_wrong_row_shape_and_nobody_responsible
+- TaskRecordTest.test_counts_are_written_by_the_tool_only
+- LeaseTest.test_only_an_open_claim_with_a_lock_counts
+- LeaseTest.test_every_way_a_release_was_written_ends_the_lease
+- LeaseTest.test_what_cannot_be_confirmed_is_not_a_lease
+- LeaseTest.test_the_hook_stops_a_commit_and_replaces_no_other
+- PendingChecksTest.test_a_complete_register_passes
+- PendingChecksTest.test_a_changed_or_missing_frozen_file_is_unverified
+- PendingChecksTest.test_the_table_needs_a_reason_and_every_named_file
+- PendingChecksTest.test_every_preserved_check_is_listed_once_and_claims_are_checked
+- PendingChecksTest.test_nothing_may_run_or_use_the_originals
+
+## frozen_test_status.py
+防護：稽核結論只認目前 head、MERGE_READY 條件、狀態推送不得改到非狀態內容
+產品檔：tools/status.py, tools/check_repo.py
+替代方式（擬，未執行）：以本庫實際的 PR、留言、CI 結果（gh 取得並保存原回應）與實際分支操作核對
+### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
+- RiskTest.test_every_program_file_that_decides_numbers_or_moves_data_is_core
+- TextTest.test_the_real_record_has_the_part
+### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- RiskTest.test_the_highest_level_wins_and_what_is_not_named_is_core
+### 未驗：未執行；發布阻擋
+- VerdictTest.test_only_the_auditors_word_on_this_head_counts
+- VerdictTest.test_ready_needs_the_checks_and_above_low_the_auditor
+- VerdictTest.test_a_second_auditor_is_called_for_three_or_for_an_hour
+- GitTest.test_a_status_change_travels_alone
+- GitTest.test_an_older_copy_cannot_undo_what_another_one_wrote
+- GitTest.test_a_reset_does_not_make_an_older_text_newer
+- GitTest.test_nothing_new_sends_nothing
+- GitTest.test_a_condition_is_not_sent_without_an_audit
+- GitTest.test_a_record_that_fails_the_checks_is_not_sent
+- GitTest.test_a_merge_is_the_audited_tree_on_top_of_status_changes_only
+- GitTest.test_a_pull_request_that_edits_the_record_does_not_undo_a_newer_one
+- TextTest.test_only_the_marked_part_is_replaced
+- TextTest.test_only_status_travels_without_an_audit

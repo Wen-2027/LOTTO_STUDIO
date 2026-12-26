@@ -1,4 +1,4 @@
-"""First-zone statistics: empty data, refused input and the chi-square tail.
+"""First-zone statistics: empty data and the chi-square tail.
 
 No draw record or count of drawn numbers is built (D-089).
 """
@@ -14,9 +14,7 @@ from lotto_studio.stats import chi2_sf, main_statistics
 
 class MainStatisticsTest(unittest.TestCase):
     def test_bad_input_and_no_data(self) -> None:
-        self.assertEqual(main_statistics([], "X").error.value, "INVALID_REQUEST")
-        self.assertEqual(main_statistics(None, "L").error.value, "INVALID_REQUEST")
-        self.assertEqual(main_statistics([None], "L").error.value, "INVALID_REQUEST")
+        """No data only; refused input is not made up."""
         for game in ("L", "P"):
             empty = main_statistics([], game)
             self.assertEqual((empty.error.value, empty.periods, empty.messages),

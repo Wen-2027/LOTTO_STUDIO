@@ -1,28 +1,39 @@
 # 待驗檢查清單（nas）
 
-說明與規則見 [README](README.md)。本檔列出的「未驗」全部未通過，不得寫成已驗證。
+說明與規則見 [README](README.md)，分組與所需真實資料見 [GROUPS](GROUPS.md)。本檔列出的「未驗」全部未通過，不得寫成已驗證。
+
+## frozen_test_nas_check_store.py
+防護：私人庫設定檢查：每一種缺失都指名、不把無法讀取當通過、不傳開獎資料
+產品檔：deploy/nas/owner_pc.py
+替代方式（擬，未執行）：擁有者私人電腦以實際簽發的唯讀與寫入權杖對實際私人庫執行；缺失分支以靜態核證
+### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
+- CheckStoreTest.test_needs_no_installed_packages
+### 未驗：未執行；發布阻擋
+- CheckStoreTest.test_all_good
+- CheckStoreTest.test_each_fault_is_named
+- CheckStoreTest.test_the_life_of_a_token_is_told_but_never_counted_as_a_pass
+- CheckStoreTest.test_what_cannot_be_read_does_not_pass
+- CheckStoreTest.test_what_the_owner_types
+- CheckStoreTest.test_fetching_the_bundle_with_the_read_token
 
 ## frozen_test_nas_install.py
 防護：NAS 安裝、升級、回退、演練、發布開關、只動自己的容器、回報不含秘密
 產品檔：deploy/nas/install.py, deploy/nas/nas_run.py, deploy/nas/owner_pc.py, deploy/nas/owner_report.py, deploy/nas/compose.yml
 替代方式（擬，未執行）：NAS 以真實資料執行安裝、演練與一鍵流程，核對回報只含彙總；回退分支以靜態檢查
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
-- GuardTest.test_window_in_taipei_time
-- GuardTest.test_hours_the_one_key_run_keeps_off
-- GuardTest.test_every_compose_command_is_guarded
-- LinkTest.test_a_dangling_link_is_no_obstacle
-- LinkTest.test_nothing_outside_the_folder_is_changed
-- CommandTest.test_only_files_the_digest_covers_are_deployed
-- CommandTest.test_files_in_the_folder_do_not_stand_in_for_modules
-- CommandTest.test_real_run_reports_failure_and_hides_our_variables
-- CommandTest.test_compose_finds_docker_whatever_path_sudo_gives
-- CommandTest.test_unknown_command
 - CommandTest.test_syntax_of_dsm_python
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- GuardTest.test_window_in_taipei_time
+- GuardTest.test_hours_the_one_key_run_keeps_off
+- CommandTest.test_files_in_the_folder_do_not_stand_in_for_modules
+- CommandTest.test_unknown_command
+- AutoTest.test_the_command_of_the_task
+### 未驗：未執行；發布阻擋
 - CheckTest.test_changes_nothing_and_starts_nothing
 - CheckTest.test_refusals
 - CheckTest.test_name_used_by_someone_else
 - CheckTest.test_changed_code_or_snapshot_list
+- GuardTest.test_every_compose_command_is_guarded
 - InstallTest.test_first_installation
 - InstallTest.test_repeating_keeps_data_and_packages
 - InstallTest.test_leftovers_of_an_interrupted_run_are_removed
@@ -36,6 +47,11 @@
 - InstallTest.test_no_other_container
 - InstallTest.test_harm_to_another_container_is_a_failure
 - InstallTest.test_others_that_cannot_be_read_stop_before_any_change
+- LinkTest.test_a_dangling_link_is_no_obstacle
+- LinkTest.test_nothing_outside_the_folder_is_changed
+- CommandTest.test_only_files_the_digest_covers_are_deployed
+- CommandTest.test_real_run_reports_failure_and_hides_our_variables
+- CommandTest.test_compose_finds_docker_whatever_path_sudo_gives
 - PublishingTest.test_publishing_on_and_off
 - PublishingTest.test_a_mistyped_publish_setting_changes_nothing
 - PublishingTest.test_secrets_are_not_kept_where_others_can_read_them
@@ -47,7 +63,6 @@
 - AutoTest.test_publishing_stays_off
 - AutoTest.test_labels_that_begin_with_task
 - AutoTest.test_other_answers_of_dsm
-- AutoTest.test_the_command_of_the_task
 - AutoTest.test_the_command_of_the_task_is_run_again
 - AutoTest.test_nothing_starts_in_the_reserved_hours
 - AutoTest.test_a_failed_check_changes_nothing
@@ -66,6 +81,9 @@
 產品檔：deploy/nas/install.py, deploy/nas/nas_run.py, deploy/nas/owner_pc.py, deploy/nas/owner_report.py, deploy/nas/compose.yml, src/lotto_studio/data/bundle.py, src/lotto_studio/data/daily.py
 替代方式（擬，未執行）：NAS 以真實資料執行安裝、演練與一鍵流程，核對回報只含彙總；回退分支以靜態檢查
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- ReportTest.test_every_problem_of_the_daily_page_has_a_name
+- ReportTest.test_values_are_written_anew
+### 未驗：未執行；發布阻擋
 - RunTest.test_everything_goes_well
 - RunTest.test_pasting_again_skips_what_is_done
 - RunTest.test_reserved_hours_start_nothing
@@ -76,22 +94,20 @@
 - RunTest.test_failures_after_the_nas
 - RunTest.test_publishing_off_and_switched_on
 - RunTest.test_first_use_asks_for_the_address_once
-- ReportTest.test_why_the_task_of_dsm_was_not_read
-- ReportTest.test_every_problem_of_the_daily_page_has_a_name
-- ReportTest.test_nothing_planted_comes_out
-- ReportTest.test_values_are_written_anew
-- ReportTest.test_the_clock_of_the_run
-### 未驗：未執行；發布阻擋
 - ReportTest.test_the_longest_report_fits_into_the_address
+- ReportTest.test_why_the_task_of_dsm_was_not_read
+- ReportTest.test_nothing_planted_comes_out
+- ReportTest.test_the_clock_of_the_run
 
 ## frozen_test_nas_owner_pc.py
 防護：擁有者電腦取回快照、加密備份與還原、重試、不覆寫
 產品檔：deploy/nas/install.py, deploy/nas/nas_run.py, deploy/nas/owner_pc.py, deploy/nas/owner_report.py, deploy/nas/compose.yml, src/lotto_studio/data/snapshot.py, src/lotto_studio/data/store.py
 替代方式（擬，未執行）：NAS 以真實資料執行安裝、演練與一鍵流程，核對回報只含彙總；回退分支以靜態檢查
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- OwnerPcTest.test_needs_no_installed_packages
+### 未驗：未執行；發布阻擋
 - OwnerPcTest.test_hand_over
 - OwnerPcTest.test_refusals_hand_over_nothing
-- OwnerPcTest.test_needs_no_installed_packages
 - BackupTest.test_complete_and_repeatable
 - BackupTest.test_a_failure_leaves_nothing_in_the_way
 - BackupTest.test_a_kept_backup_is_never_lost
