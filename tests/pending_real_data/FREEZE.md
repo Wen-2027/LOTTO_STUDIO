@@ -69,7 +69,7 @@
 | src/lotto_studio/ui/main_stats_view.py | 788b399bc74168609b3da8cc67c1958e5f3cb1dd8c78ec5643ef35e0d206b778 | 凍結於 D-089：ui_stats_page檢查待驗 |
 | src/lotto_studio/ui/messages.py | 8849a865376fefef11fb6b3d10d0918265217a1aa5bd1f7a16237065047f342e | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/pages.py | e0ac63599c4138bf6ed1a25985c4929001e3f49ec1488cdc532095e5c0cd1e8c | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
-| src/lotto_studio/ui/panel.py | 53668533e44840b4e68a0210dd6b67a4c0ba048e578e310fa6456d07e2cf808d | T-35：選號頁顯示缺期、上期優先用每日來源最新一期（有資料的分支未實測）。原理由：凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/panel.py | adbd67413ee73e256fc4df528e08f29eab28e58a6423ca4ab942561784b76119 | T-35：選號頁顯示缺期、每日來源較新一期只顯示、可按鈕帶入（有資料的分支未實測）。原理由：凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/prize.py | d496710463d033ee98c02323f228c4e86482f30e77e2050979d572d25abfbd07 | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/prize_view.py | 9704f8d10f63f965e85b17f7830064845444437e89814e47092a4b315448dd3a | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/profile.py | 32c5d46169f13dfcd07d829bf5f2f3499d7a5bf82a991755b202430b650e0447 | 凍結於 D-089：ui_app檢查待驗 |

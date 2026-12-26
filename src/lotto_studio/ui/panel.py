@@ -103,10 +103,28 @@ def condition_card(game: GameSpec, cid: str, has_history: bool) -> tuple[dict[st
     return {"enabled": enabled, "locked": locked, "params": params}, state
 
 
+def _fill_previous(key: str, main: list[int]) -> None:
+    st.session_state[key] = sorted(main)
+
+
+def _offer_daily(game: GameSpec, newer: Mapping[str, Any], numbers: list[int]) -> None:
+    """A daily draw that does not continue the history is shown only (SPEC 8.5); it
+    becomes the previous draw when the user puts it in."""
+    main = sorted(newer["main"])
+    what = f"每日來源較新一期（期別 {newer['period']}，{newer['date']}）"
+    if sorted(numbers) == main:
+        st.caption(f"目前的上期號碼取自{what}，待年度檔核對。")
+        return
+    st.caption(f"{what}：{'、'.join(map(str, main))}。取自發行機構每日結果頁，待年度檔核對，"
+               "不會自動使用。")
+    if len(set(main)) == PICK and 1 <= main[0] and main[-1] <= game.n:
+        st.button("帶入上期", key=f"fill_{game.code}", on_click=_fill_previous,
+                  args=(f"w_{game.code}_previous", main))
+
+
 def _previous_draw(game: GameSpec, latest: local_data.LocalData | None,
                    newer: Mapping[str, Any] | None, overdue: tuple[str, ...]
                    ) -> dict[str, list[int]] | None:
-    """The user's numbers, else the newer daily draw, else None (the history's last one)."""
     numbers = st.multiselect(
         f"上期第一區號碼（{USER_INPUT}，6 個）", list(range(1, game.n + 1)),
         key=init(f"w_{game.code}_previous", []), max_selections=PICK,
@@ -114,26 +132,20 @@ def _previous_draw(game: GameSpec, latest: local_data.LocalData | None,
     needed = [c for c in NEEDS_PREVIOUS if st.session_state.get(f"w_{game.code}_{c}_enabled", True)]
     if overdue:
         st.warning(f"缺期：{GAME_NAMES[game.code]}有 {len(overdue):,} 期應入庫而未入庫"
-                   f"（最近一個開獎日 {overdue[-1]}）。")
-    source = "每日來源最新一期" if newer else f"{local_data.label()}末期"
+                   f"（最近一個缺的開獎日 {overdue[-1]}）。")
+    if newer:
+        _offer_daily(game, newer, numbers)
     if latest is not None and not numbers:
-        if newer:
-            st.caption(f"未輸入時，使用{source}（期別 {newer['period']}，{newer['date']}）的號碼："
-                       f"{'、'.join(map(str, newer['main']))}。取自發行機構每日結果頁，待年度檔核對；"
-                       "歷史統計仍只算到上列已驗證區段。")
-        else:
-            st.caption(f"未輸入時，使用{source}（期別 {latest.last_period}，"
-                       f"{latest.last_date}）的號碼。")
-        if overdue and overdue[-1] > (newer["date"] if newer else latest.last_date):
-            st.warning("上述期別不是最近一次開獎，請自行查詢後手動輸入。")
+        st.caption(f"未輸入時，使用{local_data.label()}末期（期別 {latest.last_period}，"
+                   f"{latest.last_date}）的號碼。")
+        if overdue and overdue[-1] > latest.last_date:
+            st.warning("上述末期不是最近一次開獎，請帶入或手動輸入。")
     elif needed and len(numbers) != PICK:
         names = "、".join(condition_label(c) for c in needed)
         empty = ("清空時本次會暫停這些條件，鎖定時則停止選號。本工具不會代填號碼。"
-                 if latest is None else f"清空時改用{source}的號碼。")
+                 if latest is None else f"清空時改用{local_data.label()}末期的號碼。")
         st.info(f"{names}需要上一期號碼（已選 {len(numbers)} 個，需剛好 6 個或全部清空）。{empty}")
-    if numbers:
-        return {"main": sorted(numbers)}
-    return {"main": sorted(newer["main"])} if newer else None
+    return {"main": sorted(numbers)} if numbers else None
 
 
 def _seed() -> Any:

@@ -435,7 +435,9 @@ class AccessEndsTest(unittest.TestCase):
         # keys made at run time, one line per write: widgets' own "w_" keys, read in the source
         self.assertEqual(sorted(unnamed), sorted([
             "app.py: key", "backtest_view.py: end_key", "backtest_view.py: key",
-            "panel.py: key", "widgets.py: key", "widgets.py: key",
+            "panel.py: key",
+            "panel.py: key",  # _fill_previous: the daily numbers the user put into w_<game>_previous
+            "widgets.py: key", "widgets.py: key",
             "profile_view.py: prefix + 'enabled'", "profile_view.py: prefix + 'locked'",
             "profile_view.py: prefix + 'Wsel'", "profile_view.py: prefix + 'Wcustom'",
             "profile_view.py: prefix + name", "profile_view.py: prefix + name",
