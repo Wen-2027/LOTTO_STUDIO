@@ -70,6 +70,7 @@
 | src/lotto_studio/ui/messages.py | 8849a865376fefef11fb6b3d10d0918265217a1aa5bd1f7a16237065047f342e | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/pages.py | e0ac63599c4138bf6ed1a25985c4929001e3f49ec1488cdc532095e5c0cd1e8c | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/panel.py | a428934376738514d8aec8ad7b64f78999606b0360b84abbd8e47ce4638d17ca | 凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/pass_ratio.py | cfb0b7ffec44166825c81b03b75249e4cc60bb7f7b809cac9d2243918591526d | 凍結於 D-089：撤權清除的快取鍵格式檢查待驗（L-A07 PR 146 P2） |
 | src/lotto_studio/ui/prize.py | d496710463d033ee98c02323f228c4e86482f30e77e2050979d572d25abfbd07 | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/prize_view.py | 9704f8d10f63f965e85b17f7830064845444437e89814e47092a4b315448dd3a | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/profile.py | 32c5d46169f13dfcd07d829bf5f2f3499d7a5bf82a991755b202430b650e0447 | 凍結於 D-089：ui_app檢查待驗 |
@@ -81,7 +82,7 @@
 | src/lotto_studio/ui/results.py | 5ad823b4058f2c2c56e991f0968703b858d3d7daed61e487a2ab9f74c6e2ffc0 | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/selection.py | e1e5230e9cf34910d982fffa8a5b7bd2f842aa64b3efa4d41922483ac90b9c4d | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/stats_view.py | ef07e4164759e224998f1b37c898777888c9c771ecaa45cd13477550238d28c9 | 凍結於 D-089：ui_stats 等 2 組檢查待驗 |
-| src/lotto_studio/ui/texts.py | eadd98a3ebd6a06285cdcc51c89b1d3f753e4b99796dc8a293662609feafbe9c | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
+| src/lotto_studio/ui/texts.py | 863001a5f567b7b06ec9742c710a61c527f5e4e13edb1f7b274b3d72b835fb4e | T-35（D-087）：只改 USER_INPUT 一個字串為「使用者輸入、未驗證」；原凍結原因（ui_app 等 2 組檢查待驗）不變 |
 | src/lotto_studio/ui/widgets.py | 532f84b13275491fd40743d51531bd7f66fee4d0d824b3c1bdcd77a1283e271e | 凍結於 D-089：ui_app檢查待驗 |
 | streamlit_app.py | ac4ab35dd6465c656327121e551ea1a43ccb535da042a5500f94b3f377463464 | 凍結於 D-089：ui_app檢查待驗 |
 | tests/pending_real_data/frozen_test_backtest_walk.py | 135f1a0191bc9b70f43cf20a842b79d5505f1eb302d28c1bfcc1b80ec62b9cd1 | 原檢查原文，不得改動或刪除 |
