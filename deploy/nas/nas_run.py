@@ -48,6 +48,14 @@ DRAW_TIME = "20:30"  # same as data/routine.py; a test keeps them equal
 MAX_RETRIES, MIN_RETRY_MINUTES = 6, 30.0  # hard limits on what settings may ask for
 
 
+def hands_off(now: datetime) -> bool:
+    """Whether owner_pc.py run must not start: another project's time from 19:15 to 20:15
+    and the updates with their retries from 00:15 to 04:30 (Taipei)."""
+    local = now.astimezone(TAIPEI)
+    minute = local.hour * 60 + local.minute
+    return 19 * 60 + 15 <= minute < 20 * 60 + 15 or 15 <= minute < 4 * 60 + 30
+
+
 def next_run(now: datetime, draw_time: str, delay_hours: float) -> datetime:
     """The first scheduled moment after ``now`` (which must be timezone-aware)."""
     match = re.fullmatch(r"([01][0-9]|2[0-3]):([0-5][0-9])", draw_time)
