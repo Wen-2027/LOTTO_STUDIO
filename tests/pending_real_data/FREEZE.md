@@ -29,12 +29,12 @@
 | src/lotto_studio/data/layout.py | 4b9b6efd6af7fe3a2de9510004e120ee7c954f01701b6bfee5bf692a7cbb6236 | 凍結於 D-089：data_pipeline檢查待驗 |
 | src/lotto_studio/data/lock.py | 466a0340e17e8002c83ee745273eb037ec74c82feb781c5e230c895f6be606d3 | 凍結於 D-089：data_nas檢查待驗 |
 | src/lotto_studio/data/provenance.py | 90b64e6256707570635967ba18986c11894f379460b7c55e932a2763f80a7fd4 | 凍結於 D-089：data_bundle 等 2 組檢查待驗 |
-| src/lotto_studio/data/publish.py | b156108cbd5ec15c24ffa21683781db86711311f0ecde85a02e78b0e515b386d | 凍結於 D-089：data_bundle 等 3 組檢查待驗 |
+| src/lotto_studio/data/publish.py | d2ab0f78122ff186976974d1de4516071f9cef992b89c2d999f19add59020501 | T-59 C2 F4：資料包的 run 紀錄帶入每日來源停讀狀態。僅靜態核證（無列資料不可發布）；data_bundle 等 3 組檢查仍待驗 |
 | src/lotto_studio/data/quality.py | a9c33370e427d0baba18dc7a33cca5616403f32682528011d26348704297035c | 凍結於 D-089：data_bundle 等 7 組檢查待驗 |
 | src/lotto_studio/data/reader.py | d1ad9a61da8f88e15a33db0f5c734d5fd18853894fa07c636ce376fa66c0fb28 | 凍結於 D-089：data_github_store 等 2 組檢查待驗 |
 | src/lotto_studio/data/robots.py | ce04d27ea86639725597b0f3668929aff8db7d4b9c176ccb0060d20e224757b5 | 凍結於 D-089：data_daily檢查待驗 |
 | src/lotto_studio/data/routine.py | 383b24e69bbc82c74beeff8bc359bda6dd8ba0e4c3f224817212c91786c76d30 | 凍結於 D-089：data_daily 等 2 組檢查待驗 |
-| src/lotto_studio/data/runs.py | 72f96cacf3cca83fc071a9a7617f0c89fe169f4f21d58fe66a44d9badafd7d61 | 凍結於 D-089：data_due 等 2 組檢查待驗 |
+| src/lotto_studio/data/runs.py | 9205e6b3ac8625cc9cc1b5b51d302c42f77623dd120d5c850acdab06691ddf86 | T-59 C2 F4：run 紀錄加 daily_halted，缺此欄位的舊紀錄讀為未知。只以表頭包驗往返；data_due 等 2 組檢查仍待驗 |
 | src/lotto_studio/data/schedule.py | 55a0c768de298fc70e56dce008dabf08e45ad133b86751c9099441709490fd31 | 凍結於 D-089：data_corroboration 等 3 組檢查待驗 |
 | src/lotto_studio/data/snapshot.py | 151d04cdd34f1314a23e5622fc9c1d172a69f876e6ea32a06111e854baec4cd7 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
 | src/lotto_studio/data/store.py | 2f46574ac564380724516061238b568d660ae347572ae8d37052310d254c6ce0 | 凍結於 D-089：data_nas 等 3 組檢查待驗 |
@@ -63,9 +63,9 @@
 | src/lotto_studio/ui/batch_prize.py | 6cc658e16d544e7691e7364148856905277f8087b98d2e9c07046e9603cbe57e | 凍結於 D-089：ui_batch_prize檢查待驗 |
 | src/lotto_studio/ui/batch_view.py | 7a0a4eb4114841c4602a5d66fe521e44d1c854ab1b25bf7bf1edc681a7d09268 | 凍結於 D-089：ui_batch_prize檢查待驗 |
 | src/lotto_studio/ui/charts.py | fd43dae4e950369a649ed3b80ceb1ba1cb5d0b790111ab0fb4b4d6cc6042bcab | 凍結於 D-089：ui_analysis檢查待驗 |
-| src/lotto_studio/ui/health_view.py | 0164cc1fd05645845164aa0893ac2074e66f8cf5e625868517f11170c8d64b40 | 凍結於 D-089：data_daily 等 4 組檢查待驗 |
+| src/lotto_studio/ui/health_view.py | 5c26323ad51b22149295362283f8d853065bb2fb1254500beb6048474c7bc589 | T-59 C2 F4：加「每日來源是否已停止：未知」警示，未知時不顯示資料正常。畫面未核證；data_daily 等 4 組檢查仍待驗 |
 | src/lotto_studio/ui/limits.py | 09079db44f632f323039589be496cc0e9dd8fedf29f9b84a8c1c6359c6a75cc6 | 凍結於 D-089：ui_app檢查待驗 |
-| src/lotto_studio/ui/local_data.py | d9d3f483514ccf7e8a030eea9923980a0224a71ef6125867a9ff54ec4dceb59a | 凍結於 D-089：data_daily 等 10 組檢查待驗 |
+| src/lotto_studio/ui/local_data.py | 518b649eb430d6b8dd8d37a3adf15e1efae6afa19e5fed66635f5a76b47556b8 | T-59 C2 F4：雲端健康資料取用資料包的停讀狀態。僅靜態核證；data_daily 等 10 組檢查仍待驗 |
 | src/lotto_studio/ui/main_stats_view.py | 788b399bc74168609b3da8cc67c1958e5f3cb1dd8c78ec5643ef35e0d206b778 | 凍結於 D-089：ui_stats_page檢查待驗 |
 | src/lotto_studio/ui/messages.py | 8849a865376fefef11fb6b3d10d0918265217a1aa5bd1f7a16237065047f342e | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/pages.py | e0ac63599c4138bf6ed1a25985c4929001e3f49ec1488cdc532095e5c0cd1e8c | 凍結於 D-089：ui_app 等 2 組檢查待驗 |

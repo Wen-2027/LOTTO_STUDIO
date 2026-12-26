@@ -80,7 +80,7 @@ class Health:
     daily_used: bool = False      # it continues the yearly data, so it is calculated with
     daily_mismatch: tuple[str, ...] = ()  # periods of daily rows the yearly file contradicts
     daily_skipped: str = ""       # why the daily file is not used (data.daily.check_rows)
-    daily_halted: str = ""        # why the daily page is not read (data.daily.halted)
+    daily_halted: str = ""        # why the daily page is not read (data.runs.HALTED or UNKNOWN)
     attempt_at: str = ""          # last automatic update (UTC), "" if none was logged ...
     attempt: str = ""             # ... how it ended (data.runs.WORDS) ...
     download_at: str = ""         # ... the last one whose files arrived ...
@@ -376,6 +376,7 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
         digest=hashlib.sha256(content).hexdigest(), **_latest(observations, resolved.clean),
         daily_draw={} if newest is None else _draw(newest),
         daily_mismatch=tuple(map(str, wrong)), daily_skipped=daily_skipped,
+        daily_halted=run.daily_halted,  # load_health() looks at its own directory instead
         daily_used=newest is not None and newest["period"] in set(observations["period"]),
         **_update_facts(resolved.clean["draw_date"],
                         () if waiting is None else waiting["draw_date"], game, run))

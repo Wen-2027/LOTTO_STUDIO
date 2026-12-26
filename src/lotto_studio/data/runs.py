@@ -2,6 +2,7 @@
 
 Taken from update_log.jsonl and the hand-entered schedule changes; the encrypted
 bundle carries it so that the app can tell a failed update from a failed transfer.
+publish.py adds whether the daily result page is stopped (daily.halted).
 Times and status words only: no error text, address, path or draw data.
 """
 from __future__ import annotations
@@ -16,6 +17,8 @@ from . import routine
 _UTC_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 WORDS = frozenset({  # what `data_cli.py update` logs, and a line that cannot be read
     "ok", "partial", "denied", "rate_limited", "wait_requested", "failed", "unreadable"})
+HALTED = frozenset({"", "stopped", "unreadable"})  # what daily.halted() answers
+UNKNOWN = "unknown"  # read from a bundle made before daily_halted; never written
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,7 @@ class RunState:
     success_at: str = ""  # UTC; the latest one that ended "ok": everything also passed
     changes: dict[str, routine.Exceptions] = field(
         default_factory=lambda: routine.parse_exceptions({}))
+    daily_halted: str = ""  # one of HALTED, or UNKNOWN
 
 
 def _entry(line: str) -> tuple[str, str]:
@@ -61,7 +65,8 @@ def read_run(data_dir: Path) -> RunState:
 
 
 def to_json(run: RunState) -> dict[str, object]:
-    return {"attempt_at": run.attempt_at, "attempt": run.attempt,
+    halted = {} if run.daily_halted == UNKNOWN else {"daily_halted": run.daily_halted}
+    return halted | {"attempt_at": run.attempt_at, "attempt": run.attempt,
             "download_at": run.download_at, "success_at": run.success_at,
             "changes": {game: {"added": sorted(d.isoformat() for d in change.added),
                                "cancelled": sorted(d.isoformat() for d in change.cancelled)}
@@ -69,14 +74,19 @@ def to_json(run: RunState) -> dict[str, object]:
 
 
 def from_json(data: object) -> RunState:
-    """Strict: ValueError for anything to_json() would not have written."""
-    if not isinstance(data, dict) or set(data) != {"attempt_at", "attempt", "download_at",
-                                                   "success_at", "changes"}:
+    """Strict: ValueError for anything to_json() would not have written. A record
+    without daily_halted, as written before it existed, reads as UNKNOWN."""
+    fields = {"attempt_at", "attempt", "download_at", "success_at", "changes"}
+    if not isinstance(data, dict) or set(data) - {"daily_halted"} != fields:
         raise ValueError("unexpected run fields")
+    halted = data.get("daily_halted", UNKNOWN)
+    if "daily_halted" in data and not (isinstance(halted, str) and halted in HALTED):
+        raise ValueError("unknown daily source state")
     word = data["attempt"]
     times = [data[name] for name in ("attempt_at", "download_at", "success_at")]
     if not all(isinstance(t, str) and (not t or _UTC_TIME.fullmatch(t)) for t in times):
         raise ValueError("run times must be UTC")
     if not isinstance(word, str) or word not in WORDS | {""}:
         raise ValueError("unknown run status")
-    return RunState(times[0], word, *times[1:], routine.parse_exceptions(data["changes"]))
+    return RunState(times[0], word, *times[1:], routine.parse_exceptions(data["changes"]),
+                    halted)

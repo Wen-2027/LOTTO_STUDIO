@@ -17,11 +17,12 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .bundle import DAILY, MAX_MEMBER, MEMBERS, BundleError, pack, parse_key, verify_key
-from .daily import NAMES, check_rows, enabled
+from .daily import NAMES, check_rows, enabled, halted
 from .draws import load_canonical
 from .provenance import INDEX_SOURCE, read_facts
 from .runs import read_run, to_json
@@ -122,7 +123,8 @@ def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str,
     For attribution, the facts of manifest.jsonl (URL, SHA-256, time) go along for
     the sources of the rows sent and for the link list; other records stay here. The
     outcome of the last update (runs.py) goes along too, also when it failed: the app
-    then shows the last good rows together with that failure.
+    then shows the last good rows together with that failure. So does whether the
+    daily result page is stopped.
 
     With a ``state`` file, nothing is sent if the rows, last update, key, code and
     ``target`` are those of the last successful call. Encryption is random, so the plaintext files
@@ -136,7 +138,7 @@ def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str,
     members = {name: content for name, (content, _) in checked.items()} | daily
     key = parse_key(key_text)
     public = {"verify_key": verify_key(key)}
-    run = read_run(data_dir)
+    run = replace(read_run(data_dir), daily_halted=halted(data_dir))
     mark = hmac.new(key, json.dumps([code_sha, target, to_json(run), skipped_daily, *(
         [n, hashlib.sha256(members[n]).hexdigest()] for n in members)]).encode(),
         "sha256").hexdigest()

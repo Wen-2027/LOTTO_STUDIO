@@ -42,6 +42,8 @@ DAILY_HALTED_TEXT = {  # data.daily.halted
     "stopped": "每日來源已停止讀取，直到人工確認後解除：來源拒絕或限流，或頁面出現權利字樣、"
                "內容不符。原因見 NAS 的 status。",
     "unreadable": "每日來源的紀錄無法讀取，因此不再讀取每日結果頁，請檢查資料目錄。",
+    "unknown": "每日來源是否已停止：未知。這份資料包沒有這項紀錄（由舊版程式製作），"
+               "請在 NAS 執行 status 確認。",
 }
 DAILY_SKIPPED_TEXT = {  # data.daily.check_rows
     "source": "含有其他來源的列",
@@ -96,7 +98,8 @@ def _verdicts(reports: Mapping[str, local_data.Health]) -> list[tuple[str, str]]
     if any_one.attempt not in ("", "ok"):
         out.append(("error", f"{ATTEMPT_TEXT[any_one.attempt]}（{_taipei(any_one.attempt_at)}）。"))
     if any_one.daily_halted:
-        out.append(("error", DAILY_HALTED_TEXT[any_one.daily_halted]))
+        out.append(("warning" if any_one.daily_halted == "unknown" else "error",
+                    DAILY_HALTED_TEXT[any_one.daily_halted]))
     for game, h in good.items():
         if h.quarantined_periods or h.integrity_errors or "BLOCKED" in h.status:
             out.append(("error", f"驗證失敗：{GAME_NAMES[game]}有期別被隔離或未通過檢查，"
