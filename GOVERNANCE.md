@@ -71,7 +71,7 @@ L-A04 每個里程碑彙整一次記於 Issue #1。「工程問題」指屬 D1 �
 - 所有 AI 共用 Owner 帳號，訊息首行標 `[L-Axx][類型]`。這是紀律標記，**不是身分驗證**。
 - commit、PR、Issue、文件一律不放 Claude 會話連結或會話 ID（[D-011](DECISION_LOG.md)）；追溯用角色名稱、Issue、PR、commit SHA。以會話標題定址。
 
-- **L-A00 通道**（[D-083](DECISION_LOG.md)）：L-A00 能寫 GitHub 時直接在 Issue #1 留言（L-A04 巡檢讀取，最慢 1 小時）或在開啟中的 PR 留言（即時喚醒 L-A04）；尚未實測，未成立前由 Owner 只轉貼一次原文，L-A04 負責分送。內部 AI 一律由 L-A04 通訊。
+- **L-A00 通道**（[D-083](DECISION_LOG.md)）：L-A00 能寫 GitHub 時直接在 Issue #1 留言（L-A04 巡檢讀取，最慢 1 小時）或在開啟中的 PR 留言（即時喚醒 L-A04）；2026-12-26 [實測](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8084034472)：讀取成立，寫入 Issue 遭 HTTP 403 拒絕，故由 Owner 只轉貼一次原文，L-A04 負責分送。內部 AI 一律由 L-A04 通訊。
 
 日常回報僅三項（[D-065](DECISION_LOG.md)）：`入庫期數`（通過 G-DATA）、`回測期數`（以真實資料完成且經稽核）、`部署狀態`。必要決策、重大異常或阻塞才另行具名說明（需 Owner 行動者單獨列出）。產品數字連續 14 天無實質變化時，暫停非關鍵新工並檢討正式交付關鍵路徑；必要修復、資料更新、安全與解阻照常（[D-083](DECISION_LOG.md)）。
 
