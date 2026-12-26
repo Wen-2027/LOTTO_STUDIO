@@ -431,7 +431,9 @@ class AccessEndsTest(unittest.TestCase):
             unnamed += [f"{path.name}: {other}" for other in others]
         dropped = {"last_result", "backtest_result", "pass_cache", remote._HELD, deploy_data.KEPT}
         fetched = ast.unparse(function(SRC / "ui" / "deploy_data.py", "_fetched"))
-        self.in_order(fetched, "st.session_state.pop(KEPT, None) is not None", "remote._drop()")
+        self.in_order(fetched, "kept[1] is not None", "remote._drop()")
+        forgot = ast.unparse(function(SRC / "ui" / "deploy_data.py", "forget"))
+        self.in_order(forgot, "st.session_state.pop(KEPT, None)", "remote._drop()")
         reset = {remote._SEEN, remote._GONE, remote._WHY}  # a signature, a code, a message
         kept = {"records", "import_report", "saved_result", "relax_order", "profile_report",
                 "backtest_runs"}  # settings and period ids stay, with no drawn number

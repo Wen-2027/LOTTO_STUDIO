@@ -29,6 +29,7 @@ FLOOR = "2026-12-01T00:00:00Z"  # no bundle of an authorised transfer is older
 # that may see that repository only
 SETTINGS = ("LOTTO_STUDIO_APP_REPO", "LOTTO_STUDIO_APP_TOKEN")
 TTL_SECONDS = 600
+RETRY_SECONDS = 60  # a failed read is not asked again on every rerun
 KEPT = "deploy_bundle"
 UNREADABLE = "部署內的資料讀取或驗證失敗，未載入。"
 BAD_SETTINGS = "APP 的私人資料設定不完整或格式不符，未載入。"
@@ -45,9 +46,21 @@ def _secret(name: str) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+def forget() -> None:
+    """Drop what this session fetched, and every result computed from it."""
+    from . import remote
+
+    kept = st.session_state.pop(KEPT, None)
+    if kept is not None and kept[1] is not None:
+        remote._drop()
+
+
 def configured() -> bool:
     """Half a setting counts, so that it is reported instead of silently ignored."""
-    return FILE.is_file() or any(map(_secret, SETTINGS))
+    present = FILE.is_file() or any(map(_secret, SETTINGS))
+    if not present:  # settings removed while the session lives: its data goes with them
+        forget()
+    return present
 
 
 def _read() -> tuple[Bundle | None, str]:
@@ -71,16 +84,16 @@ def _read() -> tuple[Bundle | None, str]:
 def _fetched() -> tuple[Bundle | None, str]:
     from . import remote
 
-    kept = st.session_state.get(KEPT)
-    if kept is not None and time.monotonic() - kept[0] < TTL_SECONDS:
-        return kept[1], ""
+    kept = st.session_state.get(KEPT)  # (when, bundle or None, reason)
+    if kept is not None:
+        age = time.monotonic() - kept[0]
+        if age < (TTL_SECONDS if kept[1] is not None else RETRY_SECONDS):
+            return kept[1], kept[2]
     opened, problem = _read()
-    if opened is None:
-        if st.session_state.pop(KEPT, None) is not None:  # access ended: results go too
-            remote._drop()
-        return None, problem
-    st.session_state[KEPT] = (time.monotonic(), opened)
-    return opened, ""
+    if opened is None and kept is not None and kept[1] is not None:  # access ended
+        remote._drop()
+    st.session_state[KEPT] = (time.monotonic(), opened, problem)
+    return opened, problem
 
 
 def current() -> tuple[Bundle | None, str]:
