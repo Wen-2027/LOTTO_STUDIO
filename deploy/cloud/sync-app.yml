@@ -1,0 +1,36 @@
+# 放在隔離帳號的私人部署庫 .github/workflows/sync-app.yml（D-097）。本公開庫只保存範本。
+# 不需任何密鑰：只把公開庫的 APP 程式抄進部署庫。資料檔 private_data/ 由 NAS 寫入，這裡不碰。
+name: sync-app
+on:
+  schedule:
+    - cron: "23 21 * * *"   # 台灣時間 05:23
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: sync-app
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with: {repository: Wen-2027/LOTTO_STUDIO, ref: main, path: .public, persist-credentials: false}
+      - name: 抄入 APP 程式，有變更才提交
+        run: |
+          for name in streamlit_app.py requirements.txt src .streamlit; do
+            if [ ! -e ".public/$name" ] && [ ! -L ".public/$name" ]; then continue; fi
+            [ -z "$(find ".public/$name" -type l)" ] || { echo "symlink in the app code"; exit 1; }
+            rm -rf "./$name"
+            cp -R ".public/$name" "./$name"
+            git add -A -f -- "$name"
+          done
+          if git diff --cached --quiet; then
+            echo "unchanged"
+          else
+            git config user.name sync-app
+            git config user.email actions@users.noreply.github.com
+            git commit -qm "app code"
+            git push -q
+          fi

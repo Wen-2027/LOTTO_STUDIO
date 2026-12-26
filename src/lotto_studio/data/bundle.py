@@ -227,6 +227,26 @@ def open_plain(plain: bytes, public: bytes, not_before: str, now: str | None = N
     return _parse(_signed(plain, public), *window)
 
 
+def deploy_file(blob: bytes, key: bytes) -> bytes:
+    """The one data file of the private deployment (D-097): the line with the public key,
+    then the signed plaintext of a signed bundle. Nothing in it is a secret, and the
+    signing key cannot be derived from it."""
+    if not blob.startswith(HEADER):
+        raise BundleError("not a signed bundle")
+    start = len(HEADER) + NONCE_BYTES
+    try:
+        plain = AESGCM(key).decrypt(blob[len(HEADER):start], blob[start:], HEADER)
+    except InvalidTag:
+        raise AuthenticationFailed("authentication failed: wrong key or altered bundle") from None
+    return verify_key(key).encode("ascii") + b"\n" + plain
+
+
+def open_deploy(data: bytes, not_before: str, now: str | None = None) -> Bundle:
+    """What deploy_file() made: the signature and every content check, as for any bundle."""
+    line, _, plain = data.partition(b"\n")
+    return open_plain(plain, parse_verify_key(line.decode("ascii", "replace")), not_before, now)
+
+
 def _window(not_before: str, now: str | None) -> tuple[datetime, datetime]:
     return (parse_time(not_before, "not_before"),
             parse_time(now_utc() if now is None else now, "now") + CLOCK_SKEW)

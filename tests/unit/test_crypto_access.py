@@ -234,10 +234,13 @@ class OverwriteTest(unittest.TestCase):
             if path != own:
                 self.assertNotIn("_SEAL", path.read_text("utf-8"), path.name)
                 self.assertNotIn("ClearedBundle", calls(tree(path)), path.name)
-        self.assertEqual(calls(tree(own)).count("ClearedBundle"), 1)
+        self.assertEqual(calls(tree(own)).count("ClearedBundle"), 2)  # data and deployment (D-097)
         order = calls(function(own, "publish"))
-        steps = ["_checked", "pack", "store.put", "ClearedBundle", "write_atomic"]
+        steps = ["_checked", "pack", "store.put", "ClearedBundle",
+                 "deploy.put", "ClearedBundle", "deploy_file", "write_atomic"]
         self.assertEqual([name for name in order if name in steps], steps)
+        self.assertIn("ClearedBundle(deploy_file(blob, key), _SEAL)",  # the checked bytes only
+                      ast.unparse(function(own, "publish")))
         self.assertIn("checked = {name: _checked(data_dir, name) for name in MEMBERS}",
                       ast.unparse(function(own, "publish")))
         checked = function(own, "_checked")

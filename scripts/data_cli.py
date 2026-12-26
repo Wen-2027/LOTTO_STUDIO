@@ -381,21 +381,28 @@ def publish_cmd(args: argparse.Namespace) -> int:
     from lotto_studio.data.blobstore import DirectoryStore
     from lotto_studio.data.bundle import BundleError
 
-    state, target = None, ""
+    state, target, deploy = None, "", None
     if args.github:
         state = args.data_dir / PUBLISH_STATE
         if args.force:
             state.unlink(missing_ok=True)
     try:
         if args.github:  # settings from the environment only, never the command line
-            from lotto_studio.data.githubstore import GitHubWriter
+            from lotto_studio.data.githubstore import DEPLOY_NAME, GitHubWriter
 
             target = os.environ.get("LOTTO_STUDIO_BUNDLE_REPO", "")
             store = GitHubWriter(target, os.environ.get("LOTTO_STUDIO_BUNDLE_WRITE_TOKEN", ""))
+            deployed = os.environ.get("LOTTO_STUDIO_DEPLOY_REPO", "").strip()
+            if deployed:  # optional (D-097): the app's private deployment repository
+                if deployed.lower() == target.strip().lower():
+                    raise BundleError("the deployment repository must not be the data repository")
+                deploy = GitHubWriter(
+                    deployed, os.environ.get("LOTTO_STUDIO_DEPLOY_TOKEN", ""), DEPLOY_NAME)
+                target = f"{target} {deployed}"  # enabling it sends again
         else:
             store = DirectoryStore(check_data_dir(args.to))
         result = publishing.publish(args.data_dir, store, os.environ.get("LOTTO_BUNDLE_KEY", ""),
-                                    args.code_ref, state, target)
+                                    args.code_ref, state, target, deploy)
     except publishing.TransferDenied as exc:
         print(f"DENIED: {exc}", file=sys.stderr)
         if state is None or not publishing.CLOUD_TRANSFER_ALLOWED:
