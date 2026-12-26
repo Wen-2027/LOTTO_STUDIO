@@ -36,7 +36,7 @@ A 當責（最終決定，每列一位）、R 執行、C 諮詢、I 知會、—
 | 驗收標準變更 | D2 | I | A | R | C | C |
 | 安全（含資料授權、隱私）與治理政策 | D2 | I | A | R | R | C |
 | 重大風險、不可逆變更、重大衝突 | D2 | I | A | R | C | C |
-| 里程碑與正式發布驗收、併入 `main` | D2 | I | A | R | C | R |
+| 里程碑與正式發布驗收（例行併入 `main` 依 G-REL 常設授權，D-103） | D2 | I | A | R | C | R |
 | 預算、帳號授權、私人設備存取（常設授權信封外） | D3 | A | C | R | C | — |
 | 真實資料對外傳輸（既有核准外）、對外法律承諾 | D3 | A | C | R | C | — |
 | 重大產品方向、CONSTITUTION 修改 | D3 | A | C | R | C | — |
@@ -120,7 +120,7 @@ L-A04 每個里程碑彙整一次記於 Issue #1。「工程問題」指屬 D1 �
 | Gate | 條件 |
 |---|---|
 | G-PR（進 `next`） | CI 全過＋獨立稽核對**指定 head SHA** 判 PASS（低風險只需 CI）；以 `tools/status.py --merge <PR>` 併入，條件不符即拒絕 |
-| G-REL（進 `main`） | G-PR 全部＋發布清單＋L-A07 獨立發布稽核；CI 成功且最終 head 與受審版本一致。通過後由 L-A04 自主併入（[D-103](DECISION_LOG.md) 常設授權）；涉第 1 節 D2、D3 事項者先取得裁定；里程碑另需 L-A00 驗收 |
+| G-REL（進 `main`） | G-PR 全部＋發布清單＋L-A07 獨立發布稽核通過；CI 成功且最終 head 與受審版本一致。通過後由 L-A04 自主併入（[D-103](DECISION_LOG.md) 常設授權）；涉第 1 節 D2、D3 事項者先取得裁定；里程碑另需 L-A00 驗收 |
 
 判定：`PASS`／`FAIL`／`BLOCKED`／`NOT VERIFIED`。`FAIL` 須換 head 才可重判。head 變動後原 PASS 失效；base 只多了狀態同步（只改 CHECKPOINT）者沿用，其他前進須更新 head 並複核。有略過項不得判 PASS。PR 送審時列出核心主張；任一核心主張未驗證即判 `NOT VERIFIED`，不得以 PASS 加註代替，補證後對同一 head 重判；只認單一 `PASS` 才可併入。僅能在併入後取得的驗收（實機、Owner 操作、雲端實測）不屬核心主張，須於送審時明列未驗，任務不得因此標 `DONE`；不得以此規避原本可在併入前完成的核心驗證（[D-072](DECISION_LOG.md)）。純文件 PR 依 CI 規則未執行單元測試者不算略過項，惟稽核須註明單元測試未於該 head 執行。
 
@@ -128,7 +128,7 @@ L-A04 每個里程碑彙整一次記於 Issue #1。「工程問題」指屬 D1 �
 
 **治理變更另需簽核**（回寫 Issue）：CONSTITUTION 須 Owner 確認後才可併入；GOVERNANCE、AGENT_ASSIGNMENT 的 L-A00 ACK 為進 `main` 的前置，不阻擋併入 `next`（[D-021](DECISION_LOG.md)）。`tools/`、`.github/`、`.claude/` 屬核心級。**D-093 適用（[L-A00 確認](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8090902889)）**：僅本次基本功能併入 `main` 與正式 APP 啟用，以附條件常設授權取代 D2⑥、G-REL 的 L-A00 核准與本段 D-021 的 L-A00 ACK；保留一次 L-A07 獨立發布稽核；T-08 全文簽核後補、不得標完成。其後的例行發布依 D-103。
 
-**G-REL 發布清單**（寫在發布 PR 本文）：受審 head 與 CI 結果、資料權利依據、秘密掃描結果、回復用的前一版 `main` SHA 與回復方式。
+**G-REL 發布清單**（寫在發布 PR 本文）：受審 head 與 CI 結果、資料權利依據與秘密掃描的通過結果、回復用的前一版 `main` SHA 與回復方式。
 
 ## 6. 交接與恢復
 接手順序見 [AGENTS](AGENTS.md)；中斷或額度恢復後從 CHECKPOINT 接手，核對分支 HEAD 與租約代次，重派前查分支與既有會話。
