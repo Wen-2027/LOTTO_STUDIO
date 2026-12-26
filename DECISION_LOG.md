@@ -107,6 +107,7 @@
 | D-100 | L-A00（2026-12-26，Owner 轉達） | **增量巡檢與自主接續**：確認 D-097、D-098、D-099 成立；T-83 參數、研究方法、演算法及介面由 L-A03、L-A05、L-A06 自主決定；併入不等於啟用；不另增制度（[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8093137477)） | ACTIVE |
 | D-101 | L-A00 免憑證部署簡化評估（2026-12-26，Owner 轉達）；L-A04／L-A08 評估（[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8093612947)） | 建議**沿用現有 GitHub 與 Streamlit 帳號**：NAS 寫第二個私人庫、APP 以 Secrets 內專庫唯讀權杖讀取（`deploy/cloud/` 方案 A）；不需 NAS 升級、GitHub Actions Secrets 或私人庫授權。代價：條款要求密鑰至少每 90 天更換（D-077 不豁免），且可讀資料放主帳號私人庫（D-097 原批准為隔離帳號）。隔離帳號（D-097）留作免維護備案。採 A 即另改 D-076：APP 權杖由永久改為 90 天內更換。**2026-12-26 L-A00 增量巡檢**（[ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8094986682)）：Owner 既有要求是不定期人工換憑證，不得改為每 90 天輪替，故 A 不採；L-A04 建議方案 C，待 Owner 一次授權。確認前不轉移資料，舊 APP 保留 | **待 Owner 授權方案 C**；確認前不傳輸 |
 | D-102 | L-A00（2026-12-26，Owner 轉達）（[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8093612947)） | **功能補齊與 UI 分層**：順序 T-35→T-84→T-85→T-86→T-83；簡單模式首屏主要控制項最多 8 個、進階收合 14 項策略與排除法、專家功能移設定頁（改 UI_UX「直接展開」）；既有功能保留（SPEC 第 11 節）。必選號範圍預設「整組至少一次」為 L-A04 D1 解讀，L-A00 可改 | 生效 |
+| D-103 | L-A00（2026-12-26，Owner 轉達）（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8096316279)） | **發布治理採常設授權**（Q-20 甲案）：首次發布後的例行發布不需逐次 L-A00 核准；條件：L-A07 獨立發布稽核、CI 成功且最終 head 與受審版本一致、發布清單完整、資料權利及秘密掃描通過、保留前版 SHA 與回復方式；正式部署架構、資料權利、安全政策、重大產品規格仍屬 D2，Owner 專屬授權仍屬 D3。此前 7 次無發布稽核併入已[集中補稽核 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/pull/184#issuecomment-8096252887)，缺失紀錄保留 | 生效 |
 
 D-007 取代初始化指令中「支援 Windows、NAS」作為必要部署目標的要求。
 ## D-025 裁示原文（逐字）
@@ -295,6 +296,5 @@ D-007 取代初始化指令中「支援 Windows、NAS」作為必要部署目標
 
 ## D-044 裁示原文（逐字）
 [Issue #1 留言](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8035108899)（與原列內容逐行核對相同，2026-12-25 移出以符合行數上限）。
-
 ## D-045 裁示原文（逐字）
 [Issue #1 留言](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8035724727)（與原列內容逐行核對相同，2026-12-26 移出以符合行數上限）。
