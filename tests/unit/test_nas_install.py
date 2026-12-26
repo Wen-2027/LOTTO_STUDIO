@@ -42,7 +42,12 @@ class FakeNas(install.Nas):
         self.docker, self.compose_bin = DOCKER, COMPOSE
         self.calls: list = []
         self.fail = ""        # words of the command that shall fail
-        self.others_rows = "id1\tUp 3 days\tother\nid2\tExited (0) 2 days ago\t\n"
+        # running, paused, started at, Compose project
+        self.boxes = {"id1": ["true", "false", "2000-01-01T00:00:00Z", "other"],
+                      "id2": ["false", "false", "2000-01-01T00:00:00Z", ""],
+                      "id3": ["true", "true", "2000-01-01T00:00:00Z", ""],
+                      "ours": ["true", "false", "2000-01-01T00:00:00Z", install.PROJECT]}
+        self.while_away = lambda: None  # what other projects do as the updater starts
         self.name_rows = ""
         self.port = None
         self.leftovers: dict = {}  # state: container ids
@@ -59,6 +64,9 @@ class FakeNas(install.Nas):
             raise install.Stop("pretended failure")
         if command[0] == DOCKER:
             return self.answer_docker(command, text)
+        if "up" in command:
+            self.while_away()
+            self.boxes["ours"][2] += "x"  # replaced: our own container is none of the others
         if "restore" in command and "--to" in command:
             seed, work = (v.split(":")[0] for v in command if v.endswith((":/seed:ro", ":/restore")))
             # Like the real restore: contents only, not the seed's read-only mode.
@@ -78,6 +86,11 @@ class FakeNas(install.Nas):
             return "\n".join(self.leftovers.get(command[-1].partition("=")[2], []))
         if command[1] == "info":
             return json.dumps({"ServerVersion": "20.10.3", "MemoryLimit": True})
+        if "--type" in command:
+            ids = command[command.index("--format") + 2:]
+            if not ids or set(ids) - set(self.boxes):
+                raise install.Stop("No such container")
+            return "".join("\t".join([box, *self.boxes[box]]) + "\n" for box in ids)
         if command[1] == "inspect":
             code = self.root / "code"
             return json.dumps([{
@@ -86,7 +99,7 @@ class FakeNas(install.Nas):
                                "ReadonlyRootfs": True},
                 "NetworkSettings": {"Ports": {}}, "Config": {"User": "61041:61041"},
                 "Mounts": [{"Type": "bind", "Source": str(code)}]}])
-        return self.name_rows if "--filter" in command else self.others_rows
+        return self.name_rows if "--filter" in command else "\n".join(self.boxes)
 
 
 class Base(unittest.TestCase):
@@ -341,9 +354,60 @@ class InstallTest(Base):
         self.nas.port = {"80/tcp": [{"HostPort": "80"}]}
         self.assertIn("新版已啟用", self.stops("無連接埠", self.nas.install))
         self.nas.port = None
-        rows = iter(["id1\tUp 3 days\tother\n", "id1\tExited (0) now\tother\n"])
-        with mock.patch.object(self.nas, "others", side_effect=lambda: [next(rows)]):
-            self.stops("其他容器的狀態", self.nas.install)
+
+    def other_projects(self, change) -> str:
+        """An installation while other projects change their containers."""
+        self.nas.boxes = FakeNas(self.root).boxes
+        self.nas.while_away = lambda: change(self.nas.boxes)
+        try:
+            return self.quiet(self.nas.install)
+        finally:
+            self.nas.while_away = lambda: None
+
+    def test_other_projects_may_go_on_working(self) -> None:
+        started = ["true", "false", "2000-01-02T00:00:00Z", ""]
+        for change, new in ((lambda boxes: None, 0),
+                            (lambda boxes: boxes.update(new=started, new2=["false", *started[1:]]), 2),
+                            (lambda boxes: boxes.update(id2=started), 0)):  # one that was stopped
+            shown = self.other_projects(change)
+            self.assertIn(f"其他容器 3 個：消失 0 個；停止、暫停或重啟 0 個；新增 {new} 個", shown)
+            self.assertNotRegex(shown, r"id[123]|new")
+        self.assertEqual(self.nas.facts["others"], [0, 0, 0])
+
+    def test_no_other_container(self) -> None:
+        self.nas.boxes = {"ours": self.nas.boxes["ours"]}
+        self.assertIn("其他容器 0 個", self.quiet(self.nas.install))
+        with mock.patch.object(self.nas, "run", lambda *a, **k: ""):  # no container at all
+            self.assertEqual(self.nas.others(), {})
+
+    def test_harm_to_another_container_is_a_failure(self) -> None:
+        now, then = "2000-01-02T00:00:00Z", "2000-01-01T00:00:00Z"
+        for change, wanted in (
+                (lambda boxes: boxes.pop("id2"), "消失 1 個；停止、暫停或重啟 0 個"),  # a stopped one
+                (lambda boxes: boxes.pop("id1"), "消失 1 個；停止、暫停或重啟 0 個"),
+                (lambda boxes: boxes.update(id1=["true", "false", now, ""]), "重啟 1 個"),
+                (lambda boxes: boxes.update(id1=["false", "false", then, ""]), "重啟 1 個"),
+                (lambda boxes: boxes.update(id1=["true", "true", then, ""]), "重啟 1 個"),
+                (lambda boxes: (boxes.pop("id1"), boxes.update(new=["true", "false", now, ""])),
+                 "消失 1 個；停止、暫停或重啟 0 個；新增 1 個")):
+            with self.subTest(wanted=wanted):
+                text = self.stops(wanted, lambda: self.other_projects(change))
+                self.assertIn("「確認其他容器未受影響」未完成", text)
+                self.assertNotRegex(text, r"id[123]")
+
+    def test_others_that_cannot_be_read_stop_before_any_change(self) -> None:
+        self.nas.fail = "--type container"
+        self.stops("「記錄其他容器狀態」未完成：讀不到其他容器", self.nas.install)
+        self.assertFalse(self.nas.config.parent.exists() or (self.root / "code").exists())
+        self.nas.fail = ""
+        for answer in ("Warning: x\n", "id1\ttrue\n"):
+            with mock.patch.object(self.nas, "run", lambda *a, **k: answer):
+                self.stops("讀不到其他容器", self.nas.others)
+        rows = iter([["id1", "gone"], ["id1"]])  # one ends between the two commands
+        real = self.nas.run
+        with mock.patch.object(self.nas, "run", lambda command, *a, **k: (
+                "\n".join(next(rows)) if "ps" in command else real(command))):
+            self.assertEqual(list(self.nas.others()), ["id1"])
 
 
 class LinkTest(unittest.TestCase):
@@ -748,6 +812,32 @@ class AutoTest(PublishingTest):
         found = self.auto("drill", stops="已自動回到原版本")
         self.assertEqual((found["steps"]["upgrade"], found["steps"]["drill"],
                           found["steps"]["rollback"], self.version()), ("ok", "fail", "ok", SHA))
+
+    def test_harm_to_another_container_goes_back_too(self) -> None:
+        def pause() -> None:
+            self.nas.boxes["id1"][1] = "true"
+
+        self.nas.while_away = pause
+        found = self.auto(stops="已自動回到原版本")
+        self.assertEqual((found["others"], found["steps"]["rollback"], self.version()),
+                         ([0, 1, 0], "ok", SHA))
+
+    def test_the_drill_is_compared_as_a_whole(self) -> None:
+        ups = []
+
+        def later() -> None:
+            ups.append(1)
+            if len(ups) == 2:  # as the previous version starts: the last installation is clean
+                self.nas.boxes.pop("id2")
+
+        self.nas.while_away = later
+        found = self.auto("drill", stops="已自動回到原版本")
+        self.assertEqual((found["others"], found["steps"]["drill"], self.version()),
+                         ([1, 0, 0], "fail", SHA))
+        self.nas.while_away = lambda: self.nas.boxes.update({f"new{len(self.nas.boxes)}": [
+            "true", "false", "2000-01-02T00:00:00Z", ""]})
+        found = self.auto("drill")
+        self.assertEqual((found["others"], found["steps"]["drill"]), ([0, 0, 3], "ok"))  # of all three starts
 
     def test_failed_rollback_stops_the_updater_and_says_so(self) -> None:
         self.breaks = lambda command: "snapshot" in command

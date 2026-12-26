@@ -565,7 +565,7 @@ class Run:
         self.steps.update({name: end for name, end in result.pop("steps", {}).items()
                            if name in owner_report.STEPS})
         self.facts.update({name: result[name] for name in (
-            "old", "now", "service", "games", "problems", "updates", "monitor") if name in result})
+            "old", "now", "service", "others", "games", "problems", "updates", "monitor") if name in result})
         if nas.returncode:
             self.facts["code"] = nas.returncode
             raise Stop("NAS 端沒有完成，原因見上方；後面的步驟都沒有做。")

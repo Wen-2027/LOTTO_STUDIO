@@ -182,12 +182,24 @@ class Nas:
             raise Stop("程式碼與稽核版本不符：請確認指令中的摘要，並重跑電腦端的 prepare。")
         return {**note, "digest": self.digest}
 
-    def others(self) -> list[str]:
-        """Containers of other projects, as (id, running or not); never shown."""
-        rows = self.run([self.docker, "ps", "-a", "--no-trunc", "--format",
-                         '{{.ID}}\t{{.Status}}\t{{.Label "com.docker.compose.project"}}'])
+    def others(self) -> dict[str, list[str]]:
+        """Containers of other projects, stopped ones too: id -> running, paused, started at.
+        Only numbers of them are ever shown."""
+        for attempt in range(3):  # one that goes between the two commands is an error of inspect
+            ids = self.run([self.docker, "ps", "-a", "-q", "--no-trunc"]).split()
+            try:
+                rows = self.run([self.docker, "inspect", "--type", "container", "--format",
+                                 "{{.Id}}\t{{.State.Running}}\t{{.State.Paused}}\t{{.State.StartedAt}}"
+                                 '\t{{index .Config.Labels "com.docker.compose.project"}}',
+                                 *ids]) if ids else ""
+                break
+            except Stop:
+                if attempt == 2:
+                    raise Stop("讀不到其他容器的狀態。") from None
         cells = [row.split("\t") for row in rows.splitlines()]
-        return sorted(f"{c[0]} {c[1].split(' ')[0]}" for c in cells if c[2] != PROJECT)
+        if any(len(c) != 5 for c in cells):
+            raise Stop("讀不到其他容器的狀態。")
+        return {c[0]: c[1:4] for c in cells if c[4] != PROJECT}
 
     # -- check -------------------------------------------------------------------
     def check(self) -> None:
@@ -361,12 +373,12 @@ class Nas:
         os.replace(str(link), str(self.root / "current"))
 
     def install(self) -> None:
-        before: list[str] = []
+        before: dict[str, list[str]] = {}
         note: dict[str, str] = {}
         env = self.pending
         steps = (
             ("前置檢查", self.check),
-            ("記錄其他容器狀態", lambda: before.extend(self.others())),
+            ("記錄其他容器狀態", lambda: before.update(self.others())),
             ("放置程式碼", lambda: self.place_code(note)),
             ("寫入設定", lambda: (self.write_settings(note), self.clear_leftovers())),
             ("下載映像", lambda: self.compose(env, "pull", "updater")),
@@ -397,9 +409,19 @@ class Nas:
         return ("使用中的版本沒有變動，仍照常執行，不需要 rollback。" if self.config.exists()
                 else "更新服務尚未啟動，不需要 rollback。")
 
-    def unchanged(self, before: list[str]) -> None:
-        if self.others() != before:
-            raise Stop("其他容器的狀態在安裝期間有變動（本程式沒有操作它們），請自行確認。")
+    def unchanged(self, before: dict[str, list[str]]) -> None:
+        """Every other container is still there, and one that ran does so without a break.
+        Other projects may go on working: what they added since is counted, no failure."""
+        now = self.others()
+        gone = sum(box not in now for box in before)
+        broken = sum(box in now and state[0] == "true" and now[box] != state
+                     for box, state in before.items())
+        new = sum(box not in before for box in now)
+        self.facts["others"] = [gone, broken, new]
+        told = f"消失 {gone} 個；停止、暫停或重啟 {broken} 個；新增 {new} 個"
+        if gone or broken:
+            raise Stop(f"原有的其他容器在這段期間有變動（{told}）。本程式沒有操作它們，請自行確認。")
+        print(f"  原有的其他容器 {len(before)} 個：{told}（新增不算變動）")
 
     # -- verify, rollback --------------------------------------------------------
     def active(self) -> Path:
@@ -524,7 +546,7 @@ class Nas:
             try:
                 self.stage("upgrade", self.upgrade)
                 if drill and self.facts["steps"]["upgrade"] == "ok":
-                    self.stage("drill", lambda: (self.rollback(), self.install()) and "ok")
+                    self.stage("drill", self.back_and_forth)
             except (Stop, OSError) as exc:
                 print(f"未通過：{exc}", flush=True)
                 self.stage("rollback", self.go_back)
@@ -539,6 +561,7 @@ class Nas:
             raise Stop("現在是保留時段（19:15～20:15、00:15～04:30），不執行。")
         self.facts["old"] = self.facts["now"] = self.code(self.active()).name
         self.check()
+        self.at_start = self.others()
 
     def upgrade(self) -> str:
         used = self.settings(self.config)
@@ -551,6 +574,11 @@ class Nas:
         self.install()
         self.facts["now"] = self.code(self.config).name
         return "ok"
+
+    def back_and_forth(self) -> None:
+        self.rollback()
+        self.install()
+        self.unchanged(self.at_start)  # upgrade and drill; install sees only its own part
 
     def go_back(self) -> None:
         """To the version before this run. If that does not work either, nothing runs."""

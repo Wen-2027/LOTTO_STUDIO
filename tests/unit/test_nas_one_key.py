@@ -306,7 +306,7 @@ class RunTest(unittest.TestCase):
 
 
 class ReportTest(unittest.TestCase):
-    FIELDS = ("result", "code", "at", "target", "old", "now", "steps", "service", "games",
+    FIELDS = ("result", "code", "at", "target", "old", "now", "steps", "service", "others", "games",
               "problems", "updates", "monitor", "task", "backups")
     PLANTED = (PASSWORD, READ, KEY_TEXT, REPO, LOGIN, "192.0.2.7", "192.0.2.7:2299", "/volume1/x",
                "C:\\Users\\made-up", "container-x", "07,11,13,17,19,23,29", "07 11 13 17 19 23",
@@ -318,6 +318,7 @@ class ReportTest(unittest.TestCase):
         at = now_utc()
         return {"result": "OK", "code": 4294967295, "at": at, "target": SHA, "old": OLD, "now": SHA,
                 "steps": dict.fromkeys(owner_report.STEPS, "off"), "service": "unknown",
+                "others": [999, 999, 999],
                 "games": {g: {"rows": 99999, "date": "2000-01-03", "sha256": "0" * 64} for g in "LP"},
                 "problems": ["last_run_wait_requested", "publish_failed", "stale_L", "stale_P"],
                 "updates": [[at, "wait_requested"]] * 9, "monitor": ["2000-01-01T08:00:01", 255],
@@ -336,11 +337,15 @@ class ReportTest(unittest.TestCase):
 
     def test_nothing_planted_comes_out(self) -> None:
         allowed = set(re.findall(r"\S+", owner_report.text(self.full()))) | {"?", "-"}
+        known = dict(word.split("=") for word in allowed if "=" in word)
 
         def clean(facts: dict) -> None:
             text = owner_report.text(facts)
             for word in re.findall(r"\S+", text):
-                self.assertIn(re.sub(r"=.*", "=未啟用", word) if "=" in word else word, allowed)
+                name, _, value = word.partition("=")
+                if value in ("?", *owner_report.RESULTS.values()):
+                    word = f"{name}={known[name]}"
+                self.assertIn(word, allowed)
 
         def places(value: object, path: tuple = ()) -> list[tuple]:
             inner = value.items() if isinstance(value, dict) else \
