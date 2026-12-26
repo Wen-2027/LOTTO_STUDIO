@@ -110,6 +110,9 @@ NEXT = {  # shown by the component: what it means in a word, and what to do. The
 }
 SAVE_DOWN = "請檢查網路，再貼一次權杖與金鑰並保存。"  # nothing retries a failed save
 
+UNPROVEN = ("唯讀未能由探測確認。請到 GitHub 核對這把權杖的 Contents 權限為 Read-only；若貼的是 NAS 的"
+            "寫入權杖，請登出此裝置，並撤銷、更換該權杖。")
+
 _HELD, _SEEN, _GONE, _WHY = "remote_held", "remote_seen", "remote_gone", "remote_why"
 _COMPONENT = "remote_component"
 _JS = Path(__file__).with_name("remote.js").read_text("utf-8")
@@ -119,6 +122,7 @@ _HTML = f"""
     <strong>私人資料</strong>
     <p id="status" role="status">讀取中…</p>
     <p id="next" role="status"></p>
+    <p id="unproven" role="status" hidden>{UNPROVEN}</p>
     <details id="ready" hidden>
       <summary>管理</summary>
       <button id="again" type="button">重新讀取</button>
@@ -159,7 +163,7 @@ _CSS = """
 #line > strong, #status { padding: calc(22px - .75rem) 0; }
 p { margin: 0; }
 p:empty, [hidden], [data-state="bad"] .about { display: none; }
-#next { flex-basis: 100%; }
+#next, #unproven { flex-basis: 100%; }
 #setup { max-width: 44rem; padding-bottom: .25rem; }
 ul { margin: .5rem 0; padding-left: 1.25rem; }
 label { display: block; margin-top: .75rem; font-weight: 600; }
