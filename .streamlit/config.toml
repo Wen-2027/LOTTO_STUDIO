@@ -1,4 +1,5 @@
-# 關閉使用統計回傳：UI 不對外連線。
+# 關閉使用統計回傳。只在本機有效：Community Cloud 會強制開啟（streamlit/docs d2e93fa，
+# status-and-limitations），雲端不得據此宣稱 UI 不對外連線。
 [browser]
 gatherUsageStats = false
 

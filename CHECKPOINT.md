@@ -79,7 +79,7 @@
 | M6 | T-81、T-77、T-74 |
 | 併入或取消 | T-05、T-49、T-68 |
 
-T-41 實機安裝 [L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8062873530)（2026-12-25；部署版本 `a0283d9`，續工 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/pull/102#issuecomment-8062795297)）。證據為 Owner 彙整回報，非逐字輸出；**實機 `rollback` 未演練**，升級時實測；升級前該版 `verify`／`rollback` 須補 `PATH`（[README](deploy/nas/README.md)）。
+T-41 實機安裝 [L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8062873530)（2026-12-25；部署版本 `a0283d9`，續工 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/pull/102#issuecomment-8062795297)）。證據為 Owner 彙整回報，非逐字輸出；**當時實機 `rollback` 未演練**（原驗收限制保留）；2026-12-26 已以 `aa02f2c`↔`a0283d9` 實機回復演練通過（[L-A07](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90#issuecomment-8085856336)，依轉述，見上方 T-81 段）。原升級時實測的要求已完成；升級前該版 `verify`／`rollback` 須補 `PATH`（[README](deploy/nas/README.md)）。
 
 T-81 第一階段 [L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90#issuecomment-8085856336)（2026-12-26，依 L-A00 彙整之轉述；`aa02f2c`、第 3 版資料包）：補驗與回復演練、加密發布、以唯讀權杖取回並與 NAS 逐位元組相同。**結案不代表**第 4 版資料包、每日來源、一鍵包、APP 載入、Streamlit 第二階段，以上皆未驗，由 T-31、T-35 承接。核證限 `aa02f2c` 與現有權杖，改版或權限變更須重核（[D-068](DECISION_LOG.md) 第 9 點）；權杖永久，洩漏、異常存取或權限變更即更換（[D-076](DECISION_LOG.md)）；原始 ZIP、CSV、完整原始文件不得上傳。來源使用條件兩階段的[判定](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8065457168)**不是第三方授權**。
 
