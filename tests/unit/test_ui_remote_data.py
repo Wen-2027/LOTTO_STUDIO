@@ -418,15 +418,25 @@ class ScriptTest(unittest.TestCase):
         self.assertIn('importKey("raw", raw, "AES-GCM", false, ["decrypt"])', self.SOURCE)
         self.assertEqual(sorted(re.findall(r"kv\.put\((.+), (?:\"(\w+)\"|name)\)", self.SOURCE)),
                          [("true", "out"), ("value", ""), ("{etag: answer.etag, blob: answer.blob, "
-                          'at: Date.now(), id: ""}', "cache"), ("{token, key}", "auth")])
+                          'at: Date.now(), id: ""}', "cache"), ('{token, key, unproven: probe.code !== "reads"}', "auth")])
         self.assertEqual(re.findall(r'\bkeep\("(\w+)", ([\w.]+)\)', self.SOURCE), [
             ("floor", "page.data.floor"), ("cache", "cache"), ("cache", "cache")])
 
-    def test_a_token_is_kept_only_on_githubs_own_words_for_no_right(self) -> None:
+    def test_a_token_that_can_write_is_never_kept_and_an_unclear_one_is_marked(self) -> None:
         """github/docs 4810584, content/rest/using-the-rest-api/troubleshooting-the-rest-api.md
         line 102, with pat_generic from data/variables/product.yml line 128."""
         self.assertIn('NO_RIGHT = "Resource not accessible by personal access token";', self.SOURCE)
-        self.assertIn('if (probe.code !== "reads")', self.SOURCE)
+        save = self.SOURCE[self.SOURCE.index("async function save()"):]
+        read, probe, kept = map(save.index, ('if (answer.code !== "ok") throw', "/git/refs`",
+                                             '"auth")'))
+        between = save[probe:kept]
+        self.assertLess(read, probe)  # a failed read ends it before anything is kept
+        self.assertRegex(between, r'if \(probe\.code === "writes"\)\s+return tell\("未保存：')
+        self.assertEqual(between.count("probe.code"), 2)  # the other: the mark (D-082)
+        self.assertIn("status === 201 || status === 422) return {code: \"writes\"}", self.SOURCE)
+        self.assertIn('find("#unproven").hidden = !auth?.unproven;', self.SOURCE)
+        self.assertIn(f'<p id="unproven" role="status" hidden>{remote.UNPROVEN}</p>', remote._HTML)
+        self.assertIn("唯讀未能由探測確認", remote.UNPROVEN)
 
     def test_ids_the_script_looks_for_are_in_the_page(self) -> None:
         ids = re.findall(r'\bid="([\w-]+)"', remote._HTML)

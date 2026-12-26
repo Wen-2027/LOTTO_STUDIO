@@ -15,6 +15,14 @@ PAGES = {
     "資料健康": pages.data_health,
 }
 
+# Streamlit's tallest button is 2.5rem, 37.5 px here. The rule holds no input and only adds
+# height: should Streamlit rename a class, the buttons fall back to that size.
+TOUCH_STYLE = """<style>
+@media (max-width: 640px), (pointer: coarse) {
+  .stButton button, .stDownloadButton button, .st-key-w_page button { min-height: 44px; }
+}
+</style>"""
+
 
 def keep_widget_values() -> None:
     """Streamlit drops the state of widgets not drawn in a run; re-assigning keeps it."""
@@ -25,6 +33,7 @@ def keep_widget_values() -> None:
 
 def main() -> None:
     st.set_page_config(page_title="LOTTO STUDIO", layout="wide")
+    st.html(TOUCH_STYLE)
     keep_widget_values()
     st.title("LOTTO STUDIO")
     st.caption(FOOTER)  # also at the foot; here so that it is on the first screen
