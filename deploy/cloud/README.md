@@ -19,7 +19,7 @@ NAS（`a2e71a7` 起，不必再升級）把「公鑰＋簽章後的整理資料�
 LOTTO_STUDIO_APP_REPO = "帳號/lotto-app-data"
 LOTTO_STUDIO_APP_TOKEN = "APP 唯讀權杖"
 ```
-5. 確認 Share 仍只有 Owner，未登入視窗打不開。GitHub「Settings → Applications → Authorized OAuth Apps → Streamlit」若顯示可完整控制私人庫（本方案不需要，且 L-A00 不接受廣泛授權）：在該頁按 Revoke，回 Streamlit 重新連接 GitHub、只授予公開庫權限，再確認 APP 正常並回報。
+5. 確認 Share 仍只有 Owner，未登入視窗打不開。GitHub「Settings → Applications → Authorized OAuth Apps → Streamlit」若顯示可完整控制私人庫（本方案不需要，且 L-A00 不接受廣泛授權）：先查 Streamlit 上有沒有部署自私人庫的其他 APP（含其他專案）。**有就不要撤銷，只回報**；沒有才在該頁按 Revoke、回 Streamlit 重新連接（能否只授予公開庫未核實），確認 APP 正常並回報。
 6. 資料正常後刪除不再使用的 `lotto-app-read` 權杖。
 
 ```powershell
