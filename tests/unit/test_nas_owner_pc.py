@@ -1,4 +1,4 @@
-"""The PC side of the NAS: hand-over and backup. All draws are abstract values."""
+"""The PC side of the NAS: hand-over and backup. The files hold no draw record."""
 from __future__ import annotations
 
 import contextlib
@@ -148,7 +148,7 @@ class BackupTest(unittest.TestCase):
             self.assertEqual(code, 0, text)
             self.assertEqual(self.names(), {self.name, "backup_log.jsonl"})
         self.assertEqual(snapshot.verify(self.to / self.name, self.taken["sums_sha256"]), [])
-        add_abstract(self.data, "999000002", "2000-01-06")
+        add_abstract(self.data, "2")
         newer = Path(snapshot.create(self.data, "abstract")["path"]).name
         self.assertEqual(self.call("backup")[0], 0)
         self.assertEqual(self.names(), {self.name, newer, "backup_log.jsonl"})  # older one stays
@@ -218,7 +218,7 @@ class BackupTest(unittest.TestCase):
         self.assertEqual(self.call("backup")[0], 0)
         release = Path(self.taken["path"])
         shutil.rmtree(release)
-        add_abstract(self.data, "999000002", "2000-01-06")
+        add_abstract(self.data, "2")
         Path(snapshot.create(self.data, "abstract")["path"]).rename(release)
         self.assertEqual(self.call("backup")[0], 1)
         self.assertEqual(snapshot.verify(self.to / self.name, self.taken["sums_sha256"]), [])

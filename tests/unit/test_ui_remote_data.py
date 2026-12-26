@@ -1,9 +1,8 @@
 """The bundle a browser brings, from the server's side (T-81, D-081).
 
-Every input is the ABSTRACT TEST VALUE of test_ui_local_data with made-up source
-facts, a fixed fake key and a made-up repository name; none of it is a draw record.
-The transfer allow list is patched only to make the fixture bundle. What the browser
-does is played here by decrypted(); remote.js itself needs a real browser.
+No draw record is built (D-086): the bundle holds data files without any period, so the
+pages answer "no period" once it is accepted. Fixed fake key, made-up repository name. What
+the browser does is played here by decrypted(); remote.js itself needs a real browser.
 """
 from __future__ import annotations
 
@@ -22,11 +21,9 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from streamlit.testing.v1 import AppTest
 
 import test_ui_local_data as fixtures
-from test_ui_attribution import CDN, DIRECT, manifest, record, rows
 from test_ui_stats_page import PageBase
-from lotto_studio.data import blobstore, bundle, publish, reader
-from lotto_studio.domain.models import PassCounts, Status
-from lotto_studio.ui import local_data, pass_ratio, remote
+from lotto_studio.data import blobstore, bundle, reader
+from lotto_studio.ui import local_data, remote
 from lotto_studio.ui.texts import REMOTE_DATA_NOTICE
 
 KEY = bytes(range(32))  # test key only
@@ -35,6 +32,7 @@ SHA = "0123456789" * 4
 FLOOR = "2000-01-01T00:00:00Z"
 REPO = "made-up-owner/made-up-data"
 PAGES = ("策略選號", "歷史統計", "策略回測", "歷史對獎", "資料健康")
+HELD = fixtures.EMPTY  # the answer while a bundle is accepted and held: its files are empty
 
 
 def decrypted(blob: bytes, key: bytes = KEY) -> dict[str, object]:
@@ -48,9 +46,7 @@ class RemoteBase(PageBase):
     def setUp(self) -> None:
         super().setUp()  # self.root is the publisher's data directory
         for game in ("L", "P"):
-            fixtures.write(self.root, rows(DIRECT, 60, game), game)
-        manifest(self.root, record(DIRECT, f"{CDN}/a.zip"),
-                 record("data.gov.tw:72921:index", "https://data.gov.tw/abstract", "d"))
+            fixtures.write(self.root, fixtures.HEADER_ONLY, game)
         temp = fixtures.tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.server = Path(temp.name)
@@ -63,10 +59,9 @@ class RemoteBase(PageBase):
             self.addCleanup(patch.stop)
 
     def bundle(self) -> bytes:
-        """What the NAS would send."""
-        with mock.patch.object(publish, "CLOUD_TRANSFER_ALLOWED", frozenset({DIRECT})):
-            publish.publish(self.root, self.store, KEY_TEXT, SHA)
-        return self.store.get()
+        """What the NAS would send, made now."""
+        members = {n: (self.root / n).read_bytes() for n in bundle.MEMBERS}
+        return bundle.pack(members, SHA, KEY)
 
     def packed(self, created_at: str, key: bytes = KEY) -> bytes:
         members = {n: (self.root / n).read_bytes() for n in bundle.MEMBERS}
@@ -119,29 +114,16 @@ class RemoteBase(PageBase):
 
     def assert_no_data(self, app: AppTest, reason: str) -> None:
         self.assertIn(f"遠端資料未載入：{reason}", self.warnings(app))
-        self.assertNotIn("9990000", self.shown(app))
         self.assertFalse(any("資料來源顯名" in c.value for c in app.caption))
 
 
 class RemoteTest(RemoteBase):
-    def test_same_pages_as_with_local_data_and_nothing_is_stored(self) -> None:
-        def texts(app: AppTest) -> list[str]:
-            self.assert_clean(app)
-            return [*(m.value for m in app.markdown), *(c.value for c in app.code),
-                    *(c.value for c in app.caption if "資料來源顯名" in c.value)]
-
-        local, local_stats = texts(self.open("資料健康")), texts(self.open("歷史統計"))
+    def test_a_bundle_without_periods_says_so_and_nothing_is_stored(self) -> None:
         message = decrypted(self.bundle())
         before = fixtures.snapshot(self.server)
-        health = self.remote("資料健康", message)
-        got = texts(health)
-        self.assertLessEqual(set(local), set(got))
-        for part in (f"{CDN}/a.zip", "a" * 64, "d" * 64, "取得時間（UTC）"):
-            self.assertIn(part, "\n".join(local))
-        for part in ("遠端資料包", "防回放限制", "重新啟動", FLOOR, SHA):
-            self.assertIn(part, self.shown(health).replace("\\", ""))
-        self.assertEqual(list(health.info), [])  # the first screen is the page's own
-        self.assertEqual(texts(self.remote("歷史統計", message)), local_stats)
+        for page in ("策略選號", "歷史統計", "策略回測", "資料健康"):
+            with self.subTest(page=page):
+                self.assert_no_data(self.remote(page, message), fixtures.EMPTY)
         self.assertEqual(fixtures.snapshot(self.server), before)
 
     def test_a_visitor_without_a_bundle_sees_none_on_any_page(self) -> None:
@@ -150,39 +132,25 @@ class RemoteTest(RemoteBase):
             for page in PAGES:
                 with self.subTest(page=page, reason=reason):
                     app = self.remote(page, message)
-                    self.assertNotIn("9990000", self.shown(app))
                     if page != "歷史對獎":
                         self.assert_no_data(app, reason)
 
-    def test_when_access_ends_the_draws_and_their_results_go(self) -> None:
+    def test_when_access_ends_the_bundle_and_data_results_go(self) -> None:
         for gone in ("logout", "token", "missing", "key", "old"):
-            with self.subTest(gone=gone):
-                app = self.remote("策略選號", decrypted(self.bundle()))
-                next(b for b in app.button if b.label == "產生號碼").click()
-                app.run()
-                self.assertEqual(len(app.session_state["last_result"][0]["history"]), 60)
-                self.assertIn("999000060", self.shown(app))
-                app.session_state["backtest_result"] = {}
-                app.session_state["pass_cache"] = {"{}": None, "{}0af": None}  # without, with data
-                self.tell(app, {"gone": gone})
-                app.run()
-                self.assert_no_data(app, remote.GONE[gone])
-                self.assertNotIn("第 1 注", self.shown(app))
+            with self.subTest(gone=gone), self.session() as state:
+                remote.receive(decrypted(self.bundle()))
+                self.assertIn("remote_held", state)
+                # stand-ins for results: only whether one was computed with data matters
+                state.update(last_result=({"history": []}, None), backtest_result={},
+                             pass_cache={"{}": None, "{}0af": None})
+                remote.receive({"gone": gone})
+                self.assertEqual(local_data.current("L").problem, remote.GONE[gone])
                 for key in ("last_result", "backtest_result", "remote_held"):
-                    self.assertNotIn(key, app.session_state)
-                self.assertEqual(list(app.session_state["pass_cache"]), ["{}"])
-
-    def test_a_real_pass_ratio_entry_is_dropped_when_access_ends(self) -> None:
-        """Ties the key pass_ratio writes to the rule by which _drop finds it."""
-        counted = PassCounts(error=Status.UNKNOWN)
-        with mock.patch.object(pass_ratio, "count_passes", return_value=counted) as count:
-            app = self.remote("策略選號", decrypted(self.bundle()))
-            next(b for b in app.button if b.label == "計算通過比例").click()
-            app.run()
-        self.assertEqual(len(count.call_args.args[0]["history"]), 60)
-        self.assertEqual(len(app.session_state["pass_cache"]), 1)
-        self.tell(app, {"gone": "token"})
-        self.assertEqual(len(app.session_state["pass_cache"]), 0)
+                    self.assertNotIn(key, state)
+                self.assertEqual(list(state["pass_cache"]), ["{}"])
+                state["last_result"] = ({}, None)  # computed without data: stays
+                remote.receive({"gone": gone})
+                self.assertIn("last_result", state)
 
     def test_the_local_directory_is_not_a_fallback(self) -> None:
         fixtures.set_server_address(self, "localhost")
@@ -201,7 +169,7 @@ class ReceiveTest(RemoteBase):
         """Refused, whatever was held is dropped, and the floor has not moved."""
         with self.session() as state:
             remote.receive(decrypted(self.packed("2001-01-01T00:00:00Z")))
-            self.assertEqual(self.problem(), "")
+            self.assertEqual(self.problem(), HELD)
             remote.receive(message)
             self.assertEqual(self.problem(), reason)
             self.assertNotIn("remote_held", state)
@@ -258,7 +226,7 @@ class ReceiveTest(RemoteBase):
                     remote.receive(sent | {"late": late})
                     self.assertEqual(remote.current()[1:], (minutes, ""))
             remote.receive({"late": 30})
-            self.assertIn("瀏覽器回報", local_data.current("L").notes[0])
+            self.assertEqual(remote.current()[1:], (30, ""))
             remote.receive({"late": 0})
             self.assertEqual(remote.current()[1:], (0, ""))
         self.assertEqual(reader.MemoryFloor.newest, "2001-01-01T00:00:00Z")
@@ -268,7 +236,7 @@ class ReceiveTest(RemoteBase):
                                                         "2001-02-01T00:00:00Z"))
         stale = remote.REFUSALS["StaleBundle"]
         with self.session():
-            for message, problem in ((old, ""), (new, ""), (old, stale), (new, "")):
+            for message, problem in ((old, HELD), (new, HELD), (old, stale), (new, HELD)):
                 remote.receive(message)
                 self.assertEqual(self.problem(), problem)
         with self.session():  # another session of the same process
@@ -277,7 +245,7 @@ class ReceiveTest(RemoteBase):
         reader.MemoryFloor.newest = ""  # a restart: the residual risk the page states
         with self.session():
             remote.receive(old)
-            self.assertEqual(self.problem(), "")
+            self.assertEqual(self.problem(), HELD)
             reader.MemoryFloor.newest = ""
             self.env[remote.MIN_TIME_ENV_VAR] = "2001-02-01T00:00:00Z"  # raised
         with self.session():
@@ -287,17 +255,17 @@ class ReceiveTest(RemoteBase):
     def test_sessions_do_not_see_each_other(self) -> None:
         with self.session() as one:
             remote.receive(decrypted(self.packed("2001-01-01T00:00:00Z")))
-            self.assertEqual(self.problem(), "")
+            self.assertEqual(self.problem(), HELD)
         with self.session():
             self.assertEqual(self.problem(), remote.WAITING)
             remote.receive({"gone": "logout"})
         with self.session(one):
-            self.assertEqual(self.problem(), "")
+            self.assertEqual(self.problem(), HELD)
         source = Path(remote.__file__).read_text("utf-8")
         for word in ("cache_data", "cache_resource", "write_", "open(", "logging", "print("):
             self.assertNotIn(word, source.replace("bundle.open_plain(", ""))
         kept = [v for v in vars(remote).values() if isinstance(v, (dict, list, bundle.Bundle))]
-        self.assertFalse(any(isinstance(x, bytes) or "9990000" in str(x) for x in kept))
+        self.assertFalse(any(isinstance(x, (bytes, bundle.Bundle)) for x in kept))
 
     def test_twelve_hours_at_most(self) -> None:
         with self.session() as state, mock.patch.object(remote.time, "monotonic") as clock:
@@ -305,7 +273,7 @@ class ReceiveTest(RemoteBase):
             remote.receive(decrypted(self.packed("2001-01-01T00:00:00Z")))
             clock.return_value += remote.HOLD_SECONDS - 1
             remote.receive({"late": 5})  # does not prolong it
-            self.assertEqual(self.problem(), "")
+            self.assertEqual(self.problem(), HELD)
             state["backtest_result"] = {}
             clock.return_value += 1
             for _ in range(2):  # the reason stays
@@ -375,8 +343,7 @@ class SettingsTest(RemoteBase):
                 contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
             for message in (good, {"plain": "x" * 50}, {"gone": "token"}, {"gone": KEY_TEXT}):
                 shown.append(self.shown(self.remote("資料健康", message)))
-        self.assertIn("999000060", shown[0].replace("\\", ""))
-        self.assertNotIn("999000060", "\n".join([*logged, output.getvalue()]))
+        self.assertIn(fixtures.EMPTY, shown[0])
         for private in (KEY_TEXT, REPO.split("/")[1], good["plain"][:40]):
             self.assertNotIn(private, "\n".join([*shown, *logged, output.getvalue()]))
 

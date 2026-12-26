@@ -2,7 +2,7 @@
 
 The remote command really runs here, in sh, up to sudo; sudo is a stand-in that takes the
 password as sudo -S does. Windows, DSM and GitHub themselves are not verified. Names,
-tokens, addresses and draws are made up.
+tokens and addresses are made up; the files hold no draw record.
 """
 from __future__ import annotations
 
@@ -27,18 +27,18 @@ import install  # noqa: E402
 import nas_run  # noqa: E402
 import owner_pc  # noqa: E402
 import owner_report  # noqa: E402
-from test_data_bundle import KEY, L_NAME, P_NAME, made_up_csv  # noqa: E402
+from test_data_bundle import HEADER_ONLY, KEY, L_NAME, P_NAME  # noqa: E402
 
 from lotto_studio.data import bundle, fetch  # noqa: E402
 from lotto_studio.data.store import now_utc  # noqa: E402
 
 SHA, OLD = "a" * 40, "b" * 40
-FAKE = {L_NAME: made_up_csv("L"), P_NAME: made_up_csv("P")}
+FAKE = {L_NAME: HEADER_ONLY, P_NAME: HEADER_ONLY}
 PASSWORD, READ = "made-up pass" + "word", "github_pat_" + "r" * 30
 LOGIN, PORT, REPO = "made-up-user@made-up-host", "2299", "made-up-owner/made-up-data"
 KEY_TEXT = base64.b64encode(KEY).decode()
 SECRETS = (PASSWORD, READ, KEY_TEXT, "made-up", PORT, "192.0.2.7", "/volume1", "container-x",
-           "7 11 13 17 19 23", "C:\\")
+           "C:\\")
 
 FAKE_SSH = """#!{python} -I
 import os, subprocess, sys
@@ -130,11 +130,10 @@ class RunTest(unittest.TestCase):
     def facts(self, **changes: object) -> dict:
         steps = {"check": "ok", "upgrade": "ok", "publish": "ok", "collect": "ok"}
         return {"steps": steps, "old": OLD, "now": SHA, "problems": ["stale_L"],
-                "games": {g: {"rows": 2, "date": "2000-01-03", "sha256": h}
-                          for g, h in self.hashes.items()},
+                "games": {g: {"sha256": h} for g, h in self.hashes.items()},
                 "updates": [["2000-01-01T16:30:05Z", "failed", "data.gov.tw", 503]],
                 "daily": ["2000-01-01T17:45:05Z", "ok", None],
-                "held": {"L": [1, "2000-01-03", "2000-01-01T17:45:05Z"], "P": None},
+                "held": {"L": None, "P": None},
                 "monitor": ["2000-01-01T08:00:01", 1], "watch": ["same", 1], **changes}
 
     def answer(self, facts: object = "good", code: int = 0, name: str = "answer") -> None:
@@ -175,9 +174,9 @@ class RunTest(unittest.TestCase):
         shown, text = self.call("--drill")
         self.assertIn("結果 OK 0", text)
         self.assertIn("步驟 前置=通過 傳送=通過 升級=通過 發布=通過 收集=通過 取回=通過 比對=通過", text)
-        self.assertIn(f"L 2 2000-01-03 {self.hashes['L']}", text)
+        self.assertIn(f"L ? ? {self.hashes['L']}", text)
         self.assertIn("更新 2000-01-01T16:30:05Z failed data.gov.tw 503\n每日 2000-01-01T17:45:05Z ok "
-                      "L 1 2000-01-03 2000-01-01T17:45:05Z P -\n", text)
+                      "L - P -\n", text)
         self.assertIn("監看 2000-01-01T08:00:01 1\n監看指令=相符 監看重跑=1\n備份工作 2000-01-01T12:00:01 0\n"
                       "備份 2000-01-01T04:00:20Z failed", text)
         self.assertEqual(self.asked, 3)
@@ -315,7 +314,7 @@ class ReportTest(unittest.TestCase):
               "problems", "updates", "daily", "held", "monitor", "watch", "task",
               "backups")
     PLANTED = (PASSWORD, READ, KEY_TEXT, REPO, LOGIN, "192.0.2.7", "192.0.2.7:2299", "/volume1/x",
-               "C:\\Users\\made-up", "container-x", "07,11,13,17,19,23,29", "07 11 13 17 19 23",
+               "C:\\Users\\made-up", "container-x", "planted,cells", "planted cells",
                "2000-01-01T00:00:00Z container-x", "OK container-x", "stale_L container-x",
                "a" * 39 + "\n", "a" * 40 + "\n", "0" * 64 + "x", -1, 3.5, True, None, 1 << 40,
                [[1, 2, 3]], {"x": "container-x"})
@@ -326,27 +325,14 @@ class ReportTest(unittest.TestCase):
                 "steps": {step: "off" if step in ("publish", "fetch", "compare") else "fail"
                           for step in owner_report.STEPS}, "service": "unknown",
                 "others": [999, 999, 999],
-                "games": {g: {"rows": 99999, "date": "2000-01-03", "sha256": "0" * 64} for g in "LP"},
+                "games": {g: {"sha256": "0" * 64} for g in "LP"},
                 "problems": ["last_run_wait_requested", "publish_failed", "stale_L", "stale_P",
                              "daily_skipped_L_unreadable", "daily_skipped_P_unreadable",
                              "daily_not_updated"],
                 "updates": [[at, "wait_requested", "cdn.taiwanlottery.com.tw", 503]] * 9,
                 "daily": [at, "not_updated", 503],
-                "held": {g: [99999, "2000-01-03", at] for g in "LP"}, "monitor": ["2000-01-01T08:00:01", 255], "watch": ["unread", "fail"],
+                "held": {g: None for g in "LP"}, "monitor": ["2000-01-01T08:00:01", 255], "watch": ["unread", "fail"],
                 "task": ["2000-01-01T08:00:01", 4294967295], "backups": [[at, "failed"]] * 9}
-
-    def test_the_longest_report_fits_into_the_address(self) -> None:
-        facts = self.full()
-        del facts["service"], facts["steps"]["rollback"]  # after going back nothing is collected
-        text = owner_report.text(facts)
-        link, whole = owner_report.address(text, self.full()["at"])
-        self.assertTrue(whole)
-        self.assertLessEqual(len(link), owner_report.MAX_URL)
-        self.assertNotIn("?", text)
-        link, whole = owner_report.address(text * 3, self.full()["at"])
-        self.assertFalse(whole)
-        self.assertLessEqual(len(link), owner_report.MAX_URL)
-        self.assertIn("剪貼簿", urllib.parse.unquote_plus(link))
 
     def test_why_the_task_of_dsm_was_not_read(self) -> None:
         def told(monitor: object, watch: object) -> str:
