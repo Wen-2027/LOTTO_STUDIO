@@ -6,7 +6,7 @@
 | 檔案 | SHA-256 | 理由 |
 |---|---|---|
 | deploy/nas/compose.yml | 10a979b6179f4acd88caee7de17c74d704eb249c82c9e50f69c32c77b158e7b3 | 凍結於 D-089：data_github_store 等 5 組檢查待驗；D-097：傳入部署庫兩項設定 |
-| deploy/nas/install.py | c212b93c726d6e6e97e29a886d86f9a200f8d8bf55cf7f3769c77e66d612c6e0 | T-59 C2 F5：切換時改為複製舊設定到 previous，使用中設定不再移走。僅靜態核證；nas_install 等 3 組檢查仍待驗，未在實機驗過；D-097：deploy-on，publish-off 一併清除部署設定 |
+| deploy/nas/install.py | 825d5d74d185aacd149b70180ce544668ab50a128611b3389dbc4fc3801ea21c | T-59 C2 F5：切換時改為複製舊設定到 previous，使用中設定不再移走。僅靜態核證；nas_install 等 3 組檢查仍待驗，未在實機驗過；D-097：deploy-on，publish-off 一併清除部署設定；deploy-on 拒絕資料庫與公開庫（L-A07 P3） |
 | deploy/nas/nas_run.py | 344514acffa1260c1c081ee1a61337cb2b2602d32f236ffda4382e00330df615 | T-59 C2 F2：due 檢查逾時視為檢查失敗（照常更新、不加重試）。只驗逾時回傳值；nas_install 等 3 組檢查仍待驗，未在實機驗過 |
 | deploy/nas/owner_pc.py | b49a4e408e5e4767e29d64973a5be217fcfa7ab9a58f3fbebb2978cdc63c0d45 | 凍結於 D-089：nas_install 等 3 組檢查待驗 |
 | deploy/nas/owner_report.py | 166e3710337ca4d332f5a8772fcfff2e330ff37dbfbfb77b457e7d4ff454bdfa | 凍結於 D-089：nas_install 等 3 組檢查待驗 |

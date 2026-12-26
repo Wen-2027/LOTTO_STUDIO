@@ -73,6 +73,7 @@ DEPLOYING = {  # the app's private deployment repository (D-097); optional, on t
     "LOTTO_STUDIO_DEPLOY_REPO": ("部署庫（帳號/庫名）", r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}"),
     "LOTTO_STUDIO_DEPLOY_TOKEN": ("部署庫寫入權杖（不顯示）", r"[A-Za-z0-9_]{20,255}"),
 }
+CODE_REPO = "wen-2027/lotto_studio"  # public: never a data destination
 # Old seccomp profiles break threads in newer images: start one before anything else.
 PROBE = """
 import threading
@@ -742,9 +743,9 @@ class Nas:
         used = self.settings(self.active())
         if not all(used.get(name) for name in PUBLISHING):
             raise Stop("請先啟用發布（publish-on）。")
-        self.ask_and_keep(DEPLOYING)
+        self.ask_and_keep(DEPLOYING, {used["LOTTO_STUDIO_BUNDLE_REPO"].lower(), CODE_REPO})
 
-    def ask_and_keep(self, names: dict) -> None:
+    def ask_and_keep(self, names: dict, taken: set = frozenset()) -> None:
         self.active()
         if not sys.stdin.isatty():
             raise Stop("需要可輸入的連線：請用 ssh -t。")
@@ -756,6 +757,8 @@ class Nas:
             values[name] = ask("").strip()
             if not re.fullmatch(form, values[name]):
                 raise Stop("格式不符，沒有變更任何設定：請重跑並重新貼上。")
+            if name.endswith("REPO") and values[name].lower() in taken:
+                raise Stop("部署庫不可等於資料庫或公開程式庫，沒有變更任何設定。")
         self.publish_with(values, names)
         try:
             self.root_only()
