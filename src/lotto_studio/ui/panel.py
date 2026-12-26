@@ -59,6 +59,22 @@ def _data_status(data: local_data.LocalData | None) -> None:
         st.caption(note)
 
 
+def _freshness(game: GameSpec, latest: local_data.LocalData | None
+               ) -> tuple[dict[str, Any] | None, tuple[str, ...]]:
+    """(daily draw later than the history's end or None, draw days due and not stored).
+
+    Both come from the health report, so this page and the health page cannot disagree.
+    """
+    if latest is None:
+        return None, ()
+    health = local_data.current_health(game.code)
+    if health is None or health.problem:
+        return None, ()
+    draw = health.daily_draw
+    newer = draw if draw and draw["period"] > latest.last_period else None
+    return newer, health.overdue
+
+
 def condition_card(game: GameSpec, cid: str, has_history: bool) -> tuple[dict[str, Any], Any]:
     """(all three fields, slot for the state line). Nothing is hidden while it is off."""
     default = default_conditions(game)[cid]
@@ -87,21 +103,37 @@ def condition_card(game: GameSpec, cid: str, has_history: bool) -> tuple[dict[st
     return {"enabled": enabled, "locked": locked, "params": params}, state
 
 
-def _previous_draw(game: GameSpec, latest: local_data.LocalData | None) -> dict[str, list[int]] | None:
+def _previous_draw(game: GameSpec, latest: local_data.LocalData | None,
+                   newer: Mapping[str, Any] | None, overdue: tuple[str, ...]
+                   ) -> dict[str, list[int]] | None:
+    """The user's numbers, else the newer daily draw, else None (the history's last one)."""
     numbers = st.multiselect(
         f"上期第一區號碼（{USER_INPUT}，6 個）", list(range(1, game.n + 1)),
         key=init(f"w_{game.code}_previous", []), max_selections=PICK,
         placeholder="請自行查詢後選入 6 個號碼")
     needed = [c for c in NEEDS_PREVIOUS if st.session_state.get(f"w_{game.code}_{c}_enabled", True)]
+    if overdue:
+        st.warning(f"缺期：{GAME_NAMES[game.code]}有 {len(overdue):,} 期應入庫而未入庫"
+                   f"（最近一個開獎日 {overdue[-1]}）。")
+    source = "每日來源最新一期" if newer else f"{local_data.label()}末期"
     if latest is not None and not numbers:
-        st.caption(f"未輸入時，使用{local_data.label()}末期（期別 {latest.last_period}，"
-                   f"{latest.last_date}）的號碼。")
+        if newer:
+            st.caption(f"未輸入時，使用{source}（期別 {newer['period']}，{newer['date']}）的號碼："
+                       f"{'、'.join(map(str, newer['main']))}。取自發行機構每日結果頁，待年度檔核對；"
+                       "歷史統計仍只算到上列已驗證區段。")
+        else:
+            st.caption(f"未輸入時，使用{source}（期別 {latest.last_period}，"
+                       f"{latest.last_date}）的號碼。")
+        if overdue and overdue[-1] > (newer["date"] if newer else latest.last_date):
+            st.warning("上述期別不是最近一次開獎，請自行查詢後手動輸入。")
     elif needed and len(numbers) != PICK:
         names = "、".join(condition_label(c) for c in needed)
         empty = ("清空時本次會暫停這些條件，鎖定時則停止選號。本工具不會代填號碼。"
-                 if latest is None else f"清空時改用{local_data.label()}末期的號碼。")
+                 if latest is None else f"清空時改用{source}的號碼。")
         st.info(f"{names}需要上一期號碼（已選 {len(numbers)} 個，需剛好 6 個或全部清空）。{empty}")
-    return {"main": sorted(numbers)} if numbers else None
+    if numbers:
+        return {"main": sorted(numbers)}
+    return {"main": sorted(newer["main"])} if newer else None
 
 
 def _seed() -> Any:
@@ -163,7 +195,7 @@ def build_request() -> dict[str, Any]:
     with grid.cell():
         seed = _seed()
     st.caption("自動放寬：只有證明無解時，才依順序放寬未鎖定的條件並列出紀錄。嚴格：不更動任何條件。")
-    previous = _previous_draw(game, loaded)
+    previous = _previous_draw(game, loaded, *_freshness(game, loaded))
 
     st.subheader("硬性條件（永不放寬）")
     st.caption(f"固定套用：號碼在 1～{game.n}、每注 {PICK} 個且不重複"
