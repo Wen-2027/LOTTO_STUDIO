@@ -3,7 +3,7 @@
 更新：2026-12-26 UTC。**入庫期數 4,159／回測期數 200（兩款各最近 100 期）／部署狀態：NAS 已升級 `befb076`、第 4 版加密發布與取回比對實機通過並經 [L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8087843199)（每日資料列尚未實傳）、Windows 備份通過，正式雲端未部署**（回報格式 D-065）。階段：**M6 雲端接線與 NAS 實機**，暫停新增功能。
 
 - **已通過**：真實資料驗收、G-DATA、回測（[L-A07](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501)）、NAS 安裝與匯入（T-41）、Windows 定時備份與異地還原（T-42）、NAS 更新排程與有限重試（T-31；新期自動入庫尚未驗收）、獎級規則（T-52）。NAS 補驗與回復演練、第一階段發布（第 3 版資料包、`aa02f2c`）、取回還原：[實機通過](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8085807715)，[L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90#issuecomment-8085856336)（依轉述）。皆不重做。第 4 版：升級、回復演練、發布、取回比對[實機回報 `OK 0`](https://github.com/Wen-2027/LOTTO_STUDIO/issues/139)，[L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8087843199)（T-81／D-068⑨；每日資料列尚未實傳）。
-- **真實資料原則（[D-086](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8087859711)）**：全面禁止合成、模擬、虛構開獎資料（含內部測試與效能量測）。以虛構開獎紀錄取得的結果不再作驗收證據（含 [#140](https://github.com/Wen-2027/LOTTO_STUDIO/pull/140) 的等價測試與耗時、本機介面測試），受影響部分以真實資料重新核證；既有真實資料驗收不重做。
+- **真實資料原則（[D-086](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8087859711)）**：全面禁止合成、模擬、虛構開獎資料（含內部測試與效能量測）；唯一例外（[D-088](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8088392320)）：隔離的程式安全與邏輯測試可用抽象輸入（五條件），不得據以取得任何產品驗收。以虛構開獎紀錄取得的結果不再作驗收證據（含 [#140](https://github.com/Wen-2027/LOTTO_STUDIO/pull/140) 的等價測試與耗時、本機介面測試），受影響部分以真實資料重新核證；既有真實資料驗收不重做。
 - **現行順序**（[D-085](DECISION_LOG.md)，運作模式依 [D-083](DECISION_LOG.md)）：一線 T-31 新期自動入庫與 T-57 監看證據；二線正式 Streamlit 接線、安全核證與完整 UI V2（T-29、T-35 提前子工作）；三線 SPEC 簽核、稽核與發布準備（T-08、T-59）。不受阻的工作並行。
 - **真實資料傳輸：第一階段（NAS → 私人庫）已於 2026-12-26 [啟用並取回比對相同](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8085807715)；第二階段（Streamlit）禁止。** 每日來源與第 4 版資料包已依 D-068 第 9 點[核證](https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8087281669)（限 `befb076` 與現有權杖），NAS 已升級。範圍只限期別、日期、號碼與必要來源紀錄，在 NAS 加密後傳到私人 GitHub 庫；原始 ZIP、CSV 留在 NAS。來源使用條件兩階段皆已 PASS，不再詢問官方（[D-070](DECISION_LOG.md)）。Streamlit 讀取在正式 APP 建立後另行核證啟用（T-29、T-35）。
 - 不公開部署（[D-041](DECISION_LOG.md)；不另交付預覽版或 Beta，[D-085](DECISION_LOG.md)）。Owner 事項集中於 [#77](https://github.com/Wen-2027/LOTTO_STUDIO/issues/77) 開頭。目標日 2027-01-08（非期限，D-051）。
@@ -55,11 +55,13 @@
 由 [`tools/status.py`](tools/status.py) 依 GitHub 上的 `CLAIM`／`RELEASE`、鎖、開啟中 PR、CI 與稽核留言產生（[D-083](DECISION_LOG.md)）；未列者無有效租約。`WAIT`、`BLOCKED` 任務的租約只做不受阻的提前子工作，完成不等於父任務 `DONE`。`MERGE_READY`＝已可併入，不計待審。
 
 <!-- 以下由 tools/status.py 產生，不手改 -->
-產生時的 `next`：`1c4728c9089da29ee9590edad2e120a70a13502b`。
+產生時的 `next`：`b46a45956f0c4134b83177cbdff204da9ee319eb`。
 
 | ID | 代次 | 租約到期（UTC） | 施工者 |
 |---|---|---|---|
+| T-08 | g25 | 2026-12-26T10:07Z | L-A01（L-A04 代理派工，獨立子代理） |
 | T-35 | g8 | 2026-12-26T10:02Z | L-A08（L-A04 代理派工，獨立子代理） |
+| T-59 | g5 | 2026-12-26T10:07Z | L-A03（L-A04 代理派工，獨立子代理） |
 
 | 待審與待整合 | 任務 | 稽核分級 | 狀態 | 送審（UTC） | 退修 |
 |---|---|---|---|---|---|
