@@ -379,6 +379,9 @@ REQUESTS: list[tuple[dict, str, int]] = [
      "FEASIBLE", 1),
     ({"game": "P", "m": 1, "seed": 1, "conditions": only_params("S03", {"range": [21, 21]}),
       "relax_order": list(reversed(ORDER))}, "FEASIBLE", 1),
+    # two tickets cannot have sums this low / this high (SPEC 5.2 proof 4)
+    *[({"game": "P", "m": 2, "seed": 1, "conditions": only_params("S03", {"range": r})},
+       "FEASIBLE", 2) for r in ([21, 38], [200, 213])],
     # strict and locked: nothing may move
     ({"game": "P", "m": 6, "seed": 1, "mode": "strict",
       "conditions": only_params("S05", {"big": [6]})}, "INFEASIBLE", 0),  # default S11: empty F
@@ -474,6 +477,9 @@ class RequestTest(unittest.TestCase):
                                  response.diagnostics.messages)
                 runs.append((payload, response, replay(payload, response)))
                 self.check_tickets(payload, response, runs[-1][2][-1])
+        claimed = {int(entry.reason.split("by proof ")[1].split()[0])
+                   for _, response, _ in runs for entry in response.relaxation_log}
+        self.assertEqual(claimed, {1, 3, 4})  # each kind of justification is really reached
         for game in ("L", "P"):
             wanted: dict[tuple, dict] = {}
             for payload, _, stages in runs:
