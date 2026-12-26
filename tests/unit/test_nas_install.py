@@ -350,6 +350,28 @@ class InstallTest(Base):
                     self.assertFalse(self.nas.pending.exists())
             self.quiet(self.nas.install)
 
+    def test_every_answer_of_due_is_accepted(self) -> None:
+        """Which code `due` returns depends on the day; an upgrade must work on each."""
+        code = ast.parse((ROOT / "scripts" / "data_cli.py").read_text("utf-8"))
+        due = next(f for f in code.body if getattr(f, "name", "") == "due_cmd")
+        codes = {n.value for r in ast.walk(due) if isinstance(r, ast.Return)
+                 for n in ast.walk(r.value) if isinstance(n, ast.Constant)
+                 and type(n.value) is int}
+        self.assertIn(nas_run.DAILY_USEFUL, codes)
+        accepted = []
+        real = self.nas.run
+
+        def run(command, ok=(0,), **more):
+            if "due" in command:
+                accepted.append(set(ok))
+            return real(command, ok=ok, **more)
+
+        with mock.patch.object(self.nas, "run", run):
+            self.quiet(self.nas.install)
+        self.assertTrue(accepted)
+        for ok in accepted:
+            self.assertEqual(codes - ok, set())
+
     def test_problems_after_the_start_are_reported(self) -> None:
         self.nas.port = {"80/tcp": [{"HostPort": "80"}]}
         self.assertIn("新版已啟用", self.stops("無連接埠", self.nas.install))

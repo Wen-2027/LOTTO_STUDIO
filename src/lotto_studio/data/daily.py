@@ -127,7 +127,7 @@ def check_rows(content: bytes, game: str) -> tuple[pd.DataFrame | None, str]:
                == set(rows["draw_date"]) and set(rows["game"]) <= {game}
                and rows["period"].str.fullmatch(r"[0-9]{9}").all()
                and rows["period"].is_unique and rows["draw_date"].is_unique)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         fit = False
     if not fit:
         return None, "unreadable"

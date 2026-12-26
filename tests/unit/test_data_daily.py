@@ -458,7 +458,12 @@ class DisplayTest(Base):
         self.read(Site())
         path = self.data / "daily" / "draws_L.csv"
         good = path.read_bytes()
-        for content, why in ((good[:-9], "unreadable"), (b"", "unreadable"),
+        # a number too large for a column of integers is OverflowError, not ValueError
+        head, line = good.splitlines()[:2]
+        cells = line.split(b",")
+        cells[head.split(b",").index(b"extra")] = b"9" * 25
+        huge = good.replace(line, b",".join(cells))
+        for content, why in ((good[:-9], "unreadable"), (b"", "unreadable"), (huge, "unreadable"),
                              (good.replace(b"2000-01-07", b"2000-01-06"), "unreadable"),
                              ((self.data / "daily" / "draws_P.csv").read_bytes(), "unreadable"),
                              (good + good.splitlines(True)[1], "unreadable"),

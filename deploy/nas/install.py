@@ -481,7 +481,7 @@ class Nas:
             table = self.root / "data" / "canonical" / f"draws_{game}.csv"
             rows[game] = len(table.read_text("utf-8").splitlines()) - 1
         print(f"  快照逐檔雜湊與還原演練：通過；大樂透 {rows['L']:,} 期、威力彩 {rows['P']:,} 期")
-        self.cli(env, "due", ok=(0, 3, 5))
+        self.cli(env, "due", ok=(nas_run.NOTHING_DUE, nas_run.RETRY_USEFUL, 5, nas_run.DAILY_USEFUL))
         status = json.loads(self.cli(env, "status", ok=(0, 1)))
         print(f"  status 可執行；待注意：{'、'.join(status['problems']) or '無'}")
         self.inspect(env)
