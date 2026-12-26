@@ -20,6 +20,8 @@ the last good data, and on a day with nothing due, to repeat a transfer that fai
 
   nas_run.py                 wait for each scheduled time (container default)
   nas_run.py --once          run now and exit, without retries
+  nas_run.py --daily         read the daily page now, if a read is due, and publish;
+                             the yearly files are not asked
   nas_run.py --print-digest  digest of this code tree, to pin the audited version
   nas_run.py --data-requirements
                              hash-pinned lines of requirements.txt the NAS needs
@@ -252,6 +254,8 @@ def main(argv: list[str]) -> int:
         return 0
     if argv == ["--once"]:
         return run_once(os.environ)
+    if argv == ["--daily"]:  # by hand, under the same limits as the scheduled reads
+        return run_daily(os.environ)
     if argv:
         print(__doc__, file=sys.stderr)
         return 2
