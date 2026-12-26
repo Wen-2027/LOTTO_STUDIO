@@ -40,7 +40,9 @@ class TaskRecordTest(unittest.TestCase):
         self.assertEqual(check_repo.check_tasks(text)[0], [])
         last = check_repo.LAST_TASK.search(text)[1]
         head, tail = text.split("## 已完成", 1)
-        cut = head + "## 已完成" + tail.replace(f"T-{last}、", "", 1)
+        row = re.search(rf"(?m)^\| T-{last} \|.*\n", text)  # not done yet: it has a table row
+        cut = (text.replace(row[0], "", 1) if row
+               else head + "## 已完成" + tail.replace(f"T-{last}、", "", 1))
         self.assertNotEqual(cut, text)
         self.assertIn(f"T-{last}: missing", "\n".join(check_repo.check_tasks(cut)[0]))
 

@@ -7,7 +7,6 @@
 產品檔：tools/check_repo.py
 替代方式（擬，未執行）：以真實的 CHECKPOINT、Issue 留言、提交紀錄與本庫檔案實際執行；改壞真實副本做竄改測試；租約分支用實際 CLAIM／RELEASE
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
-- TaskRecordTest.test_the_real_record_is_consistent_and_no_task_can_vanish
 - PendingChecksTest.test_this_repository_is_consistent_and_the_runner_finds_no_original
 - CiWorkflowTest.test_checkout_keeps_full_history_of_the_reviewed_head
 - CiWorkflowTest.test_install_verifies_hashes
@@ -43,6 +42,8 @@
 - PendingChecksTest.test_the_table_needs_a_reason_and_every_named_file
 - PendingChecksTest.test_every_preserved_check_is_listed_once_and_claims_are_checked
 - PendingChecksTest.test_nothing_may_run_or_use_the_originals
+### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- TaskRecordTest.test_the_real_record_is_consistent_and_no_task_can_vanish
 
 ## frozen_test_status.py
 防護：稽核結論只認目前 head、MERGE_READY 條件、狀態推送不得改到非狀態內容

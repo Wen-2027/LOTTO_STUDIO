@@ -56,6 +56,29 @@ class DeployDataTest(unittest.TestCase):
                         base64.b64encode(os.urandom(32)).decode(), ROOT, out)
         self.assertFalse(out.exists())
 
+    def test_a_link_in_the_app_code_is_refused(self) -> None:
+        key = os.urandom(32)
+        blob = EMPTY.build(key, "0" * 40)[1]["2-latest"]
+        app = self.dir / "app"
+        shutil.copytree(ROOT / "src", app / "src", ignore=shutil.ignore_patterns("__pycache__"))
+        for link in (app / "requirements.txt", app / "src" / "linked.py"):
+            link.symlink_to(ROOT / "README.md")
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                BUILD.build(blob, base64.b64encode(key).decode(), app, self.dir / "site")
+            self.assertFalse((self.dir / "site").exists())
+            link.unlink()
+
+    def test_the_deployment_only_moves_forward(self) -> None:
+        key = os.urandom(32)
+        text = base64.b64encode(key).decode()
+        made = EMPTY.build(key, "0" * 40)[1]  # packed seconds apart, by the machine's clock
+        BUILD.build(made["2-latest"], text, ROOT, self.dir / "now")
+        deployed = (self.dir / "now" / "private_data" / "bundle.signed").read_bytes()
+        with self.assertRaises(BUILD.bundle.StaleBundle):
+            BUILD.build(made["1-earlier"], text, ROOT, self.dir / "older", deployed)
+        self.assertFalse((self.dir / "older").exists())
+        BUILD.build(made["2-latest"], text, ROOT, self.dir / "same", deployed)
+
     def test_a_built_deployment_is_opened_and_asks_for_nothing(self) -> None:
         from streamlit.testing.v1 import AppTest
 
