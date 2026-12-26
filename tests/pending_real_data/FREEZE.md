@@ -5,31 +5,31 @@
 
 | 檔案 | SHA-256 | 理由 |
 |---|---|---|
-| deploy/nas/compose.yml | 7a2b5e348bbdcb5bca3873dc8320f258398a882005ac5dc6976ed48619fb1565 | 凍結於 D-089：data_github_store 等 5 組檢查待驗 |
-| deploy/nas/install.py | 7559b10a335b964680e2829f9ad7b90698d514d18e039c13ce818a1e66ac1030 | T-59 C2 F5：切換時改為複製舊設定到 previous，使用中設定不再移走。僅靜態核證；nas_install 等 3 組檢查仍待驗，未在實機驗過 |
+| deploy/nas/compose.yml | 10a979b6179f4acd88caee7de17c74d704eb249c82c9e50f69c32c77b158e7b3 | 凍結於 D-089：data_github_store 等 5 組檢查待驗；D-097：傳入部署庫兩項設定 |
+| deploy/nas/install.py | 825d5d74d185aacd149b70180ce544668ab50a128611b3389dbc4fc3801ea21c | T-59 C2 F5：切換時改為複製舊設定到 previous，使用中設定不再移走。僅靜態核證；nas_install 等 3 組檢查仍待驗，未在實機驗過；D-097：deploy-on，publish-off 一併清除部署設定；deploy-on 拒絕資料庫與公開庫（L-A07 P3） |
 | deploy/nas/nas_run.py | 344514acffa1260c1c081ee1a61337cb2b2602d32f236ffda4382e00330df615 | T-59 C2 F2：due 檢查逾時視為檢查失敗（照常更新、不加重試）。只驗逾時回傳值；nas_install 等 3 組檢查仍待驗，未在實機驗過 |
 | deploy/nas/owner_pc.py | b49a4e408e5e4767e29d64973a5be217fcfa7ab9a58f3fbebb2978cdc63c0d45 | 凍結於 D-089：nas_install 等 3 組檢查待驗 |
 | deploy/nas/owner_report.py | 166e3710337ca4d332f5a8772fcfff2e330ff37dbfbfb77b457e7d4ff454bdfa | 凍結於 D-089：nas_install 等 3 組檢查待驗 |
 | scripts/acceptance_checks.py | 9ac9e4ef6b62c7b33c94e17f233353ac0f04967253630cc628064261b5a8b810 | T-59：random_control 改用精確組合分布的 99.9% 區間，移除模擬（D-089、SPEC 6.2/6.3）。data_acceptance 檢查仍待驗，真實資料未核證 |
-| scripts/data_cli.py | 79f845680436eb4c130a34d753b7389992874adc4c906523b728246ad3a46d04 | T-59 C2 F3：手動 probe、index、years 受停讀紀錄約束並記錄拒絕。data_acceptance 等 6 組檢查仍待驗，實際拒絕情境未核證 |
+| scripts/data_cli.py | 8052b6051235709f19a0e68a7511eec94113bade976d4f871fa46ad70d05a9a7 | T-59 C2 F3：手動 probe、index、years 受停讀紀錄約束並記錄拒絕。data_acceptance 等 6 組檢查仍待驗，實際拒絕情境未核證；D-097：publish 另寫 APP 私人部署庫 |
 | scripts/owner_acceptance.py | 687aa5e91044fc205a1d92487c5f833f3c3c04303edcc53fb2a49ebadc6c18d1 | T-59：回測基準改呼叫 exact_baseline，報告欄位 simulation 改為 baseline（D-089）。data_acceptance 檢查仍待驗，真實資料未核證 |
 | src/lotto_studio/backtest/__init__.py | 146119f0272c993cc79bce7804b13e36eb2160e83519e3122bd237e8bddb13b0 | T-59：匯出改為精確基準介面，移除模擬介面（D-089）。backtest_walk 檢查仍待驗 |
 | src/lotto_studio/backtest/baseline.py | f895c793aad73a3a7cc223f504e7e772e80db1999026603ce557c65c4dcdc953 | T-59：抽樣模擬開獎位置改為精確組合計算（D-089、SPEC 6.2）。backtest_walk、ui_backtest 檢查仍待驗，原檔須改寫介面才能執行 |
 | src/lotto_studio/backtest/walk.py | fe5b151ac5b6eb530b235ab9ef78638e76284849ae19d834357f4f47c33d4c12 | 凍結於 D-089：backtest_walk 等 3 組檢查待驗 |
 | src/lotto_studio/data/archive.py | eabc71cdb50f4760b8b4f4fc384c74e33feb07cb9ddd503e93b109d1c1ea18de | 凍結於 D-089：data_official_format 等 2 組檢查待驗 |
 | src/lotto_studio/data/blobstore.py | 26d330c84fc0b19d5b5ba1d504559abbc17d5d4b2a5287e5f6b489e5b0617558 | 凍結於 D-089：data_bundle 等 2 組檢查待驗 |
-| src/lotto_studio/data/bundle.py | 8c071eed5f8b2899961a3ebef67d5bfd28ba302292f646fffaad642adea0ef0d | 凍結於 D-089：data_bundle 等 5 組檢查待驗 |
+| src/lotto_studio/data/bundle.py | 49a66db155fdabc14c0e30902b17de3aff2b601a2a7e1c7cb250e8525671cb45 | 凍結於 D-089：data_bundle 等 5 組檢查待驗；D-097：部署資料檔（公鑰＋簽章明文）的產生與開啟 |
 | src/lotto_studio/data/daily.py | a9c10ca61a6b694586ce6d6d0b32b505944812edeff4986a947de0c3ec2b3e1a | 凍結於 D-089：data_bundle 等 4 組檢查待驗 |
 | src/lotto_studio/data/download.py | e72e26c1e2e985639854c53075da177e1848a63baa638e5e89bdc9173f37f027 | 凍結於 D-089：data_pipeline檢查待驗 |
 | src/lotto_studio/data/draws.py | fe034a13fb9ffa0340c24b9ac91b38900658fa355a9c44ae0d33cd453de24be6 | 凍結於 D-089：data_corroboration 等 4 組檢查待驗 |
 | src/lotto_studio/data/due.py | a6ffa8fcd82233e600c68380a6be46ac35ae6e8e5a88ea0ef18ba5f82911d3f3 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
 | src/lotto_studio/data/fetch.py | 632af09fe8daff71f4562ef1093452a31d8a55981fbabcd9930e65040fd390d2 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
-| src/lotto_studio/data/githubstore.py | 54bd71e5be355af8cb40be517ea3d39a0471de08f1adca62d083e3681f2e5c6a | 凍結於 D-089：data_github_store檢查待驗 |
+| src/lotto_studio/data/githubstore.py | 1052011722d2f79a6f7d2bf7598fcf9e514b0fdcb3c8fcfc437036d83dc05151 | 凍結於 D-089：data_github_store檢查待驗；D-097：寫入端可指定部署庫的檔名 |
 | src/lotto_studio/data/index.py | 03eb95b26cf53cfa10dbe573f03cc3433c046308e231b252f62f590cb0e2cfa6 | 凍結於 D-089：data_pipeline檢查待驗 |
 | src/lotto_studio/data/layout.py | 4b9b6efd6af7fe3a2de9510004e120ee7c954f01701b6bfee5bf692a7cbb6236 | 凍結於 D-089：data_pipeline檢查待驗 |
 | src/lotto_studio/data/lock.py | 466a0340e17e8002c83ee745273eb037ec74c82feb781c5e230c895f6be606d3 | 凍結於 D-089：data_nas檢查待驗 |
 | src/lotto_studio/data/provenance.py | 90b64e6256707570635967ba18986c11894f379460b7c55e932a2763f80a7fd4 | 凍結於 D-089：data_bundle 等 2 組檢查待驗 |
-| src/lotto_studio/data/publish.py | b156108cbd5ec15c24ffa21683781db86711311f0ecde85a02e78b0e515b386d | 凍結於 D-089：data_bundle 等 3 組檢查待驗 |
+| src/lotto_studio/data/publish.py | 904f38a2430d072b12ceba739be04d3e815b39bbf0a79f41866b9f67f0468da7 | 凍結於 D-089：data_bundle 等 3 組檢查待驗；D-097：同一批已檢查資料另以簽章明文寫部署庫 |
 | src/lotto_studio/data/quality.py | a9c33370e427d0baba18dc7a33cca5616403f32682528011d26348704297035c | 凍結於 D-089：data_bundle 等 7 組檢查待驗 |
 | src/lotto_studio/data/reader.py | d1ad9a61da8f88e15a33db0f5c734d5fd18853894fa07c636ce376fa66c0fb28 | 凍結於 D-089：data_github_store 等 2 組檢查待驗 |
 | src/lotto_studio/data/robots.py | ce04d27ea86639725597b0f3668929aff8db7d4b9c176ccb0060d20e224757b5 | 凍結於 D-089：data_daily檢查待驗 |

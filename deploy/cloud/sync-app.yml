@@ -1,0 +1,40 @@
+# 放在隔離帳號的私人部署庫 .github/workflows/sync-app.yml（D-097）。本公開庫只保存範本。
+# 不需任何密鑰：把部署庫鏡像成公開庫的 APP 程式。只保留 .github 與 NAS 寫入的
+# private_data/draws.signed，其餘一律刪掉重抄，被塞入的檔案不會留下。
+name: sync-app
+on:
+  schedule:
+    - cron: "23 21 * * *"   # 台灣時間 05:23
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: sync-app
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with: {repository: Wen-2027/LOTTO_STUDIO, ref: main, path: .public, persist-credentials: false}
+      - name: 鏡像 APP 程式，有變更才提交
+        run: |
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github ! -name .public \
+            ! \( -name private_data -type d \) -exec rm -rf {} +
+          if [ -d private_data ]; then find private_data -mindepth 1 ! -path private_data/draws.signed -delete; fi
+          for name in streamlit_app.py requirements.txt src .streamlit; do
+            if [ ! -e ".public/$name" ] && [ ! -L ".public/$name" ]; then continue; fi
+            [ -z "$(find ".public/$name" -type l)" ] || { echo "symlink in the app code"; exit 1; }
+            cp -R ".public/$name" "./$name"
+          done
+          rm -rf .public
+          git add -A -f
+          if git diff --cached --quiet; then
+            echo "unchanged"
+          else
+            git config user.name sync-app
+            git config user.email actions@users.noreply.github.com
+            git commit -qm "app code"
+            git push -q
+          fi

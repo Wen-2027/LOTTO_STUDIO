@@ -11,6 +11,9 @@ needs a ruling that confirms the right. Never sent: source files (ZIP, CSV, docu
 The check holds at the store: BlobStore.put accepts a ClearedBundle only, and
 publish() is the one place that makes it. This stops mistakes, not code that
 reaches into this module's private names on purpose.
+
+With a ``deploy`` store the same checked rows also go, signed but not encrypted, to the
+private repository the app is deployed from (D-097), so that the app needs no key.
 """
 from __future__ import annotations
 
@@ -20,7 +23,8 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .bundle import DAILY, MAX_MEMBER, MEMBERS, BundleError, pack, parse_key, verify_key
+from .bundle import (
+    DAILY, MAX_MEMBER, MEMBERS, BundleError, deploy_file, pack, parse_key, verify_key)
 from .daily import NAMES, check_rows, enabled
 from .draws import load_canonical
 from .provenance import INDEX_SOURCE, read_facts
@@ -116,13 +120,17 @@ def _last_sent(state: Path) -> object:
 
 
 def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str,
-            state: Path | None = None, target: str = "") -> dict[str, object]:
+            state: Path | None = None, target: str = "",
+            deploy: BlobStore | None = None) -> dict[str, object]:
     """Check every row of each file, then encrypt exactly the checked bytes and store.
 
     For attribution, the facts of manifest.jsonl (URL, SHA-256, time) go along for
     the sources of the rows sent and for the link list; other records stay here. The
     outcome of the last update (runs.py) goes along too, also when it failed: the app
     then shows the last good rows together with that failure.
+
+    ``deploy`` is written after ``store``; the mark is kept only when both were written,
+    so a failed one is sent again. ``target`` names every destination.
 
     With a ``state`` file, nothing is sent if the rows, last update, key, code and
     ``target`` are those of the last successful call. Encryption is random, so the plaintext files
@@ -149,6 +157,9 @@ def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str,
     blob = pack(members, code_sha, key, sources=sources, sources_skipped=skipped, run=run,
                 daily_skipped=skipped_daily)
     store.put(ClearedBundle(blob, _SEAL))
+    if deploy is not None:
+        deploy.put(ClearedBundle(deploy_file(blob, key), _SEAL))
+        left_out["deployed"] = 1
     if state is not None:
         write_atomic(state, json.dumps({"ok": True, "sent": mark}).encode())
     return {"bytes": len(blob), "members": len(members)} | left_out | public

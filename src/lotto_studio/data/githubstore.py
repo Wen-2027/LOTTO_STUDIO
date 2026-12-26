@@ -1,6 +1,7 @@
-"""The encrypted bundle in a separate private GitHub repository (T-81, D-063).
+"""The draw files in private GitHub repositories (T-81, D-063, D-097).
 
-Ciphertext only, through the contents API of one fixed host. GitHubWriter is the
+Ciphertext in the data repository, and the signed plaintext of the same checked rows in
+the private repository the app is deployed from, through the contents API of one fixed host. GitHubWriter is the
 NAS's: BlobStore.put gives it only what publish() produced, and it writes only to a
 repository that reports itself private. The app has no part here: there the browser
 reads (ui/remote.js), so that no credential reaches its server (D-081).
@@ -25,6 +26,7 @@ from .fetch import parse_retry_after
 
 API = "https://api.github.com"  # tests patch it; never taken from settings
 BRANCH = "main"
+DEPLOY_NAME = "private_data/draws.signed"  # in the app's private deployment repository (D-097)
 CODE_REPO = "wen-2027/lotto_studio"  # the public code repository: never a data store
 USER_AGENT = "bundle-client/1"  # names neither the project nor a person
 ATTEMPTS = 3  # for network errors, 429 and 5xx; a refusal is never retried
@@ -159,10 +161,11 @@ class GitHubWriter(_GitHubStore):
     timeout = 120.0
     max_wait = 60.0
 
-    def __init__(self, repo: str, token: str) -> None:
+    def __init__(self, repo: str, token: str, name: str = BUNDLE_NAME) -> None:
         super().__init__(repo, token)
         if self.repo.lower() == CODE_REPO:
             raise PublicRepository("the public code repository is never a data store")
+        self._path = f"/repos/{self.repo}/contents/{name}"
 
     def _read(self, limit: int) -> bytes | None:
         raise StoreError("this store is write only")

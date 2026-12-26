@@ -6,6 +6,7 @@
   install.py rollback        back to the previous version; without one, stop the updater.
                              After an unfinished installation: keep the version in use
   install.py publish-on      ask for repository, write token and key; restart the updater.
+  install.py deploy-on       ask for the app's deployment repository and its write token.
                              Refused if any account but root could read them
   install.py publish-off     forget them; nothing is sent from then on
   install.py auto DIGEST [drill]
@@ -68,6 +69,11 @@ PUBLISHING = {  # what the Owner types, and its form; no character special to Co
     "LOTTO_STUDIO_BUNDLE_WRITE_TOKEN": ("寫入權杖（不顯示）", r"[A-Za-z0-9_]{20,255}"),
     "LOTTO_BUNDLE_KEY": ("金鑰（不顯示）", r"[A-Za-z0-9+/]{43}="),
 }
+DEPLOYING = {  # the app's private deployment repository (D-097); optional, on top of the above
+    "LOTTO_STUDIO_DEPLOY_REPO": ("部署庫（帳號/庫名）", r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}"),
+    "LOTTO_STUDIO_DEPLOY_TOKEN": ("部署庫寫入權杖（不顯示）", r"[A-Za-z0-9_]{20,255}"),
+}
+CODE_REPO = "wen-2027/lotto_studio"  # public: never a data destination
 # Old seccomp profiles break threads in newer images: start one before anything else.
 PROBE = """
 import threading
@@ -720,29 +726,40 @@ class Nas:
             return [same, "fail"]
 
     # -- publishing (D-068) ------------------------------------------------------
-    def publish_with(self, values: dict[str, str]) -> None:
+    def publish_with(self, values: dict[str, str], names: dict = PUBLISHING) -> None:
         """In every settings file, so that a rollback neither revives nor loses them."""
         env = self.active()
         guard_time()  # before the first change
         for file in (self.config, self.previous, self.pending):
             if file.exists():
-                kept = {k: v for k, v in self.settings(file).items() if k not in PUBLISHING}
+                kept = {k: v for k, v in self.settings(file).items() if k not in names}
                 self.save(file, {**kept, **values})
         self.compose(env, "up", "-d", "--no-deps", "updater")
 
     def publish_on(self) -> None:
+        self.ask_and_keep(PUBLISHING)
+
+    def deploy_on(self) -> None:
+        used = self.settings(self.active())
+        if not all(used.get(name) for name in PUBLISHING):
+            raise Stop("請先啟用發布（publish-on）。")
+        self.ask_and_keep(DEPLOYING, {used["LOTTO_STUDIO_BUNDLE_REPO"].lower(), CODE_REPO})
+
+    def ask_and_keep(self, names: dict, taken: set = frozenset()) -> None:
         self.active()
         if not sys.stdin.isatty():
             raise Stop("需要可輸入的連線：請用 ssh -t。")
         self.root_only()  # before anything secret is asked for
         values = {}
-        for name, (label, form) in PUBLISHING.items():
+        for name, (label, form) in names.items():
             ask = input if name.endswith("REPO") else getpass.getpass
             print(f"{label}：", end="", flush=True)  # sudo may leave no locale to the prompt
             values[name] = ask("").strip()
             if not re.fullmatch(form, values[name]):
                 raise Stop("格式不符，沒有變更任何設定：請重跑並重新貼上。")
-        self.publish_with(values)
+            if name.endswith("REPO") and values[name].lower() in taken:
+                raise Stop("部署庫不可等於資料庫或公開程式庫，沒有變更任何設定。")
+        self.publish_with(values, names)
         try:
             self.root_only()
         except (Stop, OSError):
@@ -752,7 +769,7 @@ class Nas:
 
     def publish_off(self) -> None:
         try:
-            self.publish_with({})
+            self.publish_with({}, {**PUBLISHING, **DEPLOYING})
         except (Stop, OSError) as exc:
             raise Stop("更新服務可能仍持有舊設定：請立即到 GitHub 刪除寫入權杖，再重跑 publish-off。"
                        f"\n原因：{exc}") from None
@@ -764,7 +781,7 @@ def main(argv: list[str]) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")  # sudo may leave no locale
     command, extra = (argv[0] if argv else ""), argv[1:]
-    if not (command in ("verify", "rollback", "publish-on", "publish-off") and not extra
+    if not (command in ("verify", "rollback", "publish-on", "publish-off", "deploy-on") and not extra
             or command in ("check", "install") and len(extra) == 1 and re.fullmatch(r"[0-9a-f]{64}", extra[0])
             or command == "auto" and re.fullmatch(r"[0-9a-f]{64}( drill)?", " ".join(extra))):
         print(__doc__, file=sys.stderr)
