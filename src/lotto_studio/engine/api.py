@@ -271,6 +271,13 @@ class _Solver:
                 held |= int(np.bitwise_or.reduce(rows)) if len(rows) else 0
             if absent := from_mask(self.cover & ~held):
                 return 1, f"no combination that passes holds included number {absent[0]}"
+        if self.cover:  # m tickets hold at most m times the best row's share of them
+            wanted = np.uint64(self.cover)
+            most = max(int(np.bitwise_count(rows & wanted).max())
+                       for rows in candidate.buckets if len(rows))
+            if self.cover.bit_count() > m * most:
+                return 3, (f"one ticket holds at most {most} of the included numbers, "
+                           f"{m} tickets hold {m * most}")
         impossible = 5, "exhaustive search found no solution"
         if m == self.target and self.exhausted is not None and candidate.same_rows(self.exhausted):
             return impossible  # the step did not change F, which is already exhausted

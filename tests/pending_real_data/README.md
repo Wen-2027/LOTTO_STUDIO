@@ -18,12 +18,12 @@
 ## 數量（第二輪重算）
 | 範圍 | 合計 | 原樣執行 | 縮減版 | 未執行 |
 |---|---|---|---|---|
-| 第一輪原檔的原檢查 | 654 | 84 | 97 | 473 |
+| 第一輪原檔的原檢查 | 654 | 78 | 102 | 474 |
 | 第一輪新增、本輪受影響的檢查 | 28 | 3 | 9 | 16 |
 | 本輪新保存原檔的檢查 | 83 | 24 | 3 | 56 |
-| 清冊合計 | 765 | 111 | 109 | 545 |
+| 清冊合計 | 765 | 105 | 114 | 546 |
 
-未驗（縮減版加未執行）合計 654 項。第一輪的「235 項原樣執行」作廢，改為 86 項（D-094 守門清單與 T-83 後的任務紀錄測試調整後為 84 項）。內容沒有改動、也沒有受影響的測試檔不列入上表。
+未驗（縮減版加未執行）合計 660 項。第一輪的「235 項原樣執行」作廢，改為 86 項（D-094 守門清單與 T-83 後的任務紀錄測試調整後為 84 項；D-102 三層介面改版後為 78 項：6 項介面檢查因控制項搬層改了路徑，改列未驗；同檔其餘檢查經共用的 `start()` 改在進階層執行，斷言未改，L-A07 於 PR 181 判定等效，含 `test_ui_pass_ratio.start()` 2 項與 `test_ui_beta.OFFLINE_SCRIPT` 1 項；這些檢查不再涵蓋預設的簡單層）。內容沒有改動、也沒有受影響的測試檔不列入上表。
 
 | 原檔 | 原樣執行 | 縮減版 | 未執行 |
 |---|---|---|---|
@@ -67,11 +67,11 @@
 | frozen_test_stats_main.py | 1 | 1 | 4 |
 | frozen_test_status.py | 2 | 1 | 13 |
 | frozen_test_ui_analysis.py | 2 | 1 | 3 |
-| frozen_test_ui_app.py | 17 | 2 | 7 |
+| frozen_test_ui_app.py | 13 | 5 | 8 |
 | frozen_test_ui_attribution.py | 0 | 1 | 7 |
 | frozen_test_ui_backtest.py | 0 | 2 | 5 |
 | frozen_test_ui_batch_prize.py | 0 | 2 | 7 |
-| frozen_test_ui_beta.py | 8 | 0 | 1 |
+| frozen_test_ui_beta.py | 6 | 2 | 1 |
 | frozen_test_ui_corroborated.py | 0 | 0 | 3 |
 | frozen_test_ui_health.py | 0 | 2 | 5 |
 | frozen_test_ui_local_data.py | 0 | 6 | 9 |

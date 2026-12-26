@@ -35,7 +35,9 @@ PERIOD_LIMITS = {"engine": (30, 10), "random": (500, 100)}
 TIME_BUDGET_S = 300  # checked between periods
 ALPHA = 0.05
 BASELINE_NAME = "隨機票券基準（精確計算）"
-_NOT_SETTINGS = ("history", "previous_draw", "seed")  # the walk supplies these itself
+# the walk supplies the first three itself; chosen numbers are not part of a strategy (SPEC 11)
+_NOT_SETTINGS = ("history", "previous_draw", "seed", "include", "exclude", "include_second",
+                 "exclude_second", "include_scope")
 
 
 def _saved_settings(game: str) -> dict[str, Any] | None:

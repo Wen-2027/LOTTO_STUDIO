@@ -1,11 +1,11 @@
 """Download / import of the personal settings file."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Mapping
 
 import streamlit as st
 
-from ..domain.conditions import CONDITION_IDS
+from ..domain.conditions import CONDITION_IDS, Condition
 from ..domain.models import Request, parse_request
 from .limits import DEFAULT_TICKETS
 from .profile import ProfileError, parse_profile
@@ -22,8 +22,20 @@ def apply(request: Request) -> None:
     if request.game.second_n:
         state["w_h6"] = request.h6_second_disjoint
     state["relax_order"] = list(request.relax_order)
+    state[f"w_{code}_include"] = list(request.include)
+    state[f"w_{code}_exclude"] = list(request.exclude)
+    if request.game.second_n:
+        state[f"w_{code}_include2"] = list(request.include_second)
+        state[f"w_{code}_exclude2"] = list(request.exclude_second)
+    state["w_include_scope"] = request.include_scope
+    write_conditions(code, request.conditions)
+
+
+def write_conditions(code: str, conditions: Mapping[str, Condition]) -> None:
+    """Widget state of the 14 strategies of one game (only before the widgets are drawn)."""
+    state = st.session_state
     for cid in CONDITION_IDS:
-        condition = request.conditions[cid]
+        condition = conditions[cid]
         prefix = f"w_{code}_{cid}_"
         state[prefix + "enabled"] = condition.enabled
         state[prefix + "locked"] = condition.locked

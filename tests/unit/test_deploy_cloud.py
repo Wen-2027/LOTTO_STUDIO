@@ -85,6 +85,8 @@ class DeployDataTest(unittest.TestCase):
                 f"import sys; sys.path.insert(0, {str(ROOT / 'src')!r})\n"
                 "from lotto_studio.ui import app\napp.main()\n", default_timeout=90).run()
             self.assertEqual(len(app.exception), 0)
+            self.assertEqual(len(app.text_input), 0)
+            app.segmented_control(key="w_page").set_value("設定").run()
             self.assertEqual(len(app.text_input), 1)  # the seed only: no token or key box
 
     def test_the_app_side_never_holds_the_key_and_only_reads(self) -> None:

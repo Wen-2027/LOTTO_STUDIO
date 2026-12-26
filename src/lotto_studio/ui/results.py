@@ -10,8 +10,8 @@ from . import analysis, charts
 from .messages import (STATUS_NAMES, relax_reason, shortfall, suggestions, time_limited,
                        translate)
 from ..domain.games import GAMES
-from .texts import (BUSY_NOTE, GAME_NAMES, MODE_NAMES, USER_INPUT, condition_label,
-                    format_condition)
+from .texts import (BUSY_NOTE, GAME_NAMES, MANUAL_NAMES, MODE_NAMES, SCOPE_NAMES, USER_INPUT,
+                    condition_label, format_condition)
 
 
 NOT_AVAILABLE = "未取得"
@@ -124,6 +124,11 @@ def _applied(request: Mapping[str, Any], response: Response, found: analysis.Ana
     lines = [f"- H4 跨組零重疊：{'開' if request['h4_disjoint'] else '關'}"]
     if "h6_second_disjoint" in request:
         lines.append(f"- H6 第二區跨組不重複：{'開' if request['h6_second_disjoint'] else '關'}")
+    for field, name in MANUAL_NAMES.items():
+        if numbers := request.get(field):
+            scope = (f"（{SCOPE_NAMES[request.get('include_scope', 'set')]}）"
+                     if field.startswith("include") else "")
+            lines.append(f"- {name}{scope}：{'、'.join(map(str, numbers))}")
     st.markdown("\n".join(lines))
     st.table([{"策略": condition_label(c.condition) + ("（鎖定）" if c.final.locked else ""),
                "設定值": _setting(c),

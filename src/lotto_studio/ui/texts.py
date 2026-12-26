@@ -38,6 +38,11 @@ def segment_name(years: Sequence[int]) -> str:
 
 GAME_NAMES = {"L": "大樂透", "P": "威力彩"}
 MODE_NAMES = {"auto_relax": "自動放寬", "strict": "嚴格"}
+LAYER_NAMES = {"simple": "簡單", "advanced": "進階"}
+PRESET_NAMES = {"default": "原始預設", "shape": "形狀均衡", "random": "純隨機", "custom": "自訂"}
+SCOPE_NAMES = {"set": "整組至少一次", "each": "每注都含"}
+MANUAL_NAMES = {"include": "必選號", "exclude": "排除號",
+                "include_second": "第二區必選", "exclude_second": "第二區排除"}
 
 # id -> (name, one-line plain explanation)
 CONDITIONS: dict[str, tuple[str, str]] = {

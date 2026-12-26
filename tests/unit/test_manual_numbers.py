@@ -115,6 +115,18 @@ class MainZoneTest(unittest.TestCase):
         self.assertEqual(relaxed.status, Status.FEASIBLE)
         self.assertEqual({e.condition for e in relaxed.relaxation_log}, {"S03"})
 
+    def test_more_included_than_the_best_row_allows_is_proven_at_once(self) -> None:
+        """L-A07 PR 180 P2: with the defaults one ticket holds at most 3 of 1..7."""
+        asked = {**request(m=2, include=list(range(1, 8)), mode="strict"), "conditions": {}}
+        strict = api.generate(asked)
+        self.assertEqual((strict.status.value, len(strict.tickets)), ("INFEASIBLE", 0))
+        self.assertIn("one ticket holds at most 3 of the included numbers",
+                      " ".join(strict.diagnostics.messages))
+        relaxed = api.generate({**asked, "mode": "auto_relax"})
+        self.assertEqual((relaxed.status.value, len(relaxed.tickets)), ("FEASIBLE", 2))
+        self.assertTrue(relaxed.relaxation_log)
+        self.assertLessEqual(set(range(1, 8)), set().union(*mains(relaxed)))
+
     def test_answers_match_brute_force(self) -> None:
         for seed in range(60):
             draw = random.Random(seed)

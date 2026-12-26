@@ -41,6 +41,14 @@ class RecordsTest(unittest.TestCase):
         loaded, errors = parse_upload("a.json", to_json(made(relax_order=order)).encode())
         self.assertEqual((errors, loaded[0]["settings"]["relax_order"]), ([], order))
 
+    def test_chosen_numbers_stay_with_the_record(self) -> None:
+        records = made(include=[3, 17], exclude=[1], include_scope="each", m=1)
+        self.assertTrue(records[0]["rng_version"].endswith("/engine-5"))
+        back, errors = parse_upload("r.json", to_json(records).encode("utf-8"))
+        self.assertEqual(errors, [])
+        self.assertEqual((back[0]["settings"]["include"], back[0]["settings"]["exclude"],
+                          back[0]["settings"]["include_scope"]), ([3, 17], [1], "each"))
+
     def test_full_session_stays_importable(self) -> None:
         records = [record for seed in range(20) for record in
                    made(m=50, mode="auto_relax", h4_disjoint=False, h6_second_disjoint=False,
