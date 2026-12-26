@@ -14,7 +14,7 @@ import unittest
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -22,12 +22,14 @@ ROOT = Path(__file__).resolve().parents[2]
 for extra in ("src", "scripts", "deploy/nas"):
     sys.path.insert(0, str(ROOT / extra))
 
+import pandas as pd  # noqa: E402
+
 import data_cli  # noqa: E402
 import nas_run  # noqa: E402
 
 from lotto_studio.data import (  # noqa: E402
     daily, download, draws, due, fetch, publish, quality, snapshot, update)
-from lotto_studio.ui import local_data  # noqa: E402
+from lotto_studio.ui import health_view, local_data  # noqa: E402
 
 COLUMNS = {c: c for c in ("period", "draw_date", *draws.MAIN, "extra")}
 NAMES = {"L": "大樂透", "P": "威力彩"}
@@ -167,7 +169,9 @@ class PageTest(Base):
 
     def test_wording_about_rights_or_robots_stops_and_is_not_kept(self) -> None:
         for text in ("使用條款", "著 作 權所有", "禁<b>止</b>轉載", "Copyright 2000", "請勿以機器人查詢",
-                     "<meta name=robots content=x>", "請輸入驗證碼", "Request Rejected", "自動讀取"):
+                     "<meta name=robots content=x>", "請輸入驗證碼", "Request Rejected", "自動讀取", "© 2000 某公司", "&copy; 某公司", "ⓒ 某公司",
+                     "All rights <i>reserved</i>.", "智慧財產權所有", "不得轉貼", "請勿引用",
+                     "未經同意不得使用", "未經授權", "須取得授權", "請勿複製", "侵權必究"):
             with self.subTest(text=text):
                 self.assertEqual(self.read(Site(page(tail=text)))["status"], "stopped")
                 self.assertEqual(self.stored("L"), [])
@@ -239,10 +243,64 @@ class AccessTest(Base):
         self.now += timedelta(minutes=1)
         self.assertEqual(self.read(site)["status"], "failed")
 
+    def test_a_wait_reaches_beyond_the_next_draw(self) -> None:
+        site = Site(page=503, wait=str(10 * 86400))
+        self.read(site)
+        start = self.now
+        for days, status in ((4, "idle"), (7, "idle"), (11, "failed")):  # after a draw each
+            self.now = start + timedelta(days=days)
+            self.assertEqual(self.read(site)["status"], status)
+
+    def test_a_read_counts_even_if_nothing_can_be_stored(self) -> None:
+        full, site = OSError(28, "No space left on device"), Site()
+        with mock.patch.object(daily, "save_raw", side_effect=full):
+            for _ in range(10):
+                with contextlib.suppress(OSError):
+                    self.read(site)
+                self.now += timedelta(minutes=1)
+        self.assertEqual(len(site.calls), 2)
+
+    def test_no_read_that_cannot_be_counted(self) -> None:
+        for broken in ("write", "read"):
+            site = Site()
+            with self.subTest(broken=broken), tempfile.TemporaryDirectory() as other:
+                if broken == "write":  # an append that gets lost
+                    patch = mock.patch.object(daily, "LOG_FILE", str(Path(other) / "x" / "y"))
+                else:
+                    (self.data / daily.LOG_FILE).mkdir()
+                    patch = contextlib.nullcontext()
+                with patch, self.assertRaises(OSError):
+                    self.read(site)
+                self.assertEqual(site.calls, [])
+
+    def test_a_line_cut_off_does_not_swallow_the_next(self) -> None:
+        site = Site(page=503)
+        (self.data / daily.LOG_FILE).write_text('{"at": "2000-01-0')
+        for _ in range(3):
+            self.read(site)
+        self.assertEqual(len(site.calls), 2)
+
+    def test_a_refusal_holds_without_the_stop_file(self) -> None:
+        site, real = Site(page=403), daily.write_atomic
+
+        def write(path: Path, content: bytes) -> None:
+            if path.name == daily.STOP_FILE:
+                raise OSError(28, "No space left on device")
+            real(path, content)
+
+        with mock.patch.object(daily, "write_atomic", write):
+            self.assertEqual(self.read(site)["status"], "stopped")
+        self.assertFalse((self.data / daily.STOP_FILE).exists())
+        self.now += timedelta(days=4)
+        self.assertEqual((self.read(site)["status"], len(site.calls)), ("idle", 2))
+        self.assertTrue(daily.resume(self.data))
+        self.assertEqual(self.read(site)["status"], "stopped")
+
     def test_refusals_stop_until_a_person_resumes(self) -> None:
         no = b"User-agent: *\nDisallow: /result_all.htm\n"
         slow = b"User-agent: *\nCrawl-delay: 600\n"
         for site, count in ((Site(page=403), 2), (Site(page=429), 2), (Site(page=404), 2),
+                            (Site(page=302), 2), (Site(robots=301), 1),
                             (Site(robots=403), 1), (Site(robots=429), 1), (Site(robots=no), 1),
                             (Site(robots=slow), 1), (Site(robots=b"<html>"), 1),
                             (Site(page=503, wait="soon"), 2)):
@@ -268,7 +326,9 @@ class AccessTest(Base):
         guard = fetch._GuardedRedirect()
         zipped = f"https://{fetch.CDN_HOST}/robots.txt"
         for old, new in ((fetch.DAILY_URL, zipped), (zipped, fetch.DAILY_URL),
-                         (fetch.DAILY_URL, "https://www.ctbcbank.com/")):
+                         (fetch.DAILY_URL, "https://www.ctbcbank.com/"),
+                         (fetch.DAILY_URL, fetch.DAILY_URL),  # nor on the same site
+                         (f"https://{fetch.DAILY_HOST}/robots.txt", fetch.DAILY_URL)):
             with self.subTest(old=old, new=new), self.assertRaises(fetch.AccessDenied):
                 guard.redirect_request(urllib.request.Request(old), None, 302, "x", {}, new)
         self.assertNotIn("lotto", fetch.user_agent(fetch.DAILY_URL))
@@ -279,6 +339,17 @@ class AccessTest(Base):
         with mock.patch.dict(quality.SOURCES, {daily.SOURCE_ID: quality.Source(True, True)}):
             self.assertEqual(self.read(site)["status"], "idle")
         self.assertEqual(site.calls, [])
+
+    def test_switched_off_uses_no_stored_row_either(self) -> None:
+        self.read(Site())
+        self.assertEqual(local_data.load(str(self.data), "L").last_period, "089000002")
+        with mock.patch.dict(quality.SOURCES, {daily.SOURCE_ID: quality.Source(True, True)}), \
+                mock.patch.object(local_data, "_now", lambda: self.now):
+            self.assertEqual(local_data.load(str(self.data), "L").last_period, "089000001")
+            health = local_data.load_health(str(self.data), "L")
+            report = due.report(self.data, self.now, "20:30", 4)["L"]
+        self.assertEqual((health.daily_draw, health.overdue, report["overdue"],
+                          report["awaiting_yearly"]), ({}, ("2000-01-07",), ["2000-01-07"], []))
 
 
 class ReleaseTest(unittest.TestCase):
@@ -349,6 +420,69 @@ class ReconcileTest(Base):
 
 
 class DisplayTest(Base):
+    def verdicts(self) -> tuple[dict[str, local_data.Health], list[tuple[str, str]]]:
+        with mock.patch.object(local_data, "_now", lambda: self.now):
+            reports = {g: local_data.load_health(str(self.data), g) for g in NAMES}
+            return reports, health_view._verdicts(reports)
+
+    def hold(self, game: str, days: list[tuple[int, str]]) -> None:
+        """Daily rows as read on earlier days."""
+        table = pd.DataFrame([{"period": f"089{seq:06d}", "draw_date": day, "extra": "7",
+                               **{m: str(i + 1) for i, m in enumerate(draws.MAIN)}}
+                              for seq, day in days], dtype="string")
+        rows = draws.normalise(table, game, COLUMNS, "%Y-%m-%d", daily.SOURCE_ID,
+                               "2000-01-08T00:00:00Z")
+        (self.data / "daily").mkdir(exist_ok=True)
+        rows.to_csv(self.data / "daily" / f"draws_{game}.csv", index=False)
+
+    def test_an_old_gap_stays_visible_whatever_daily_rows_follow(self) -> None:
+        self.now = datetime.fromisoformat("2000-03-11T00:31:00+08:00")  # Saturday
+        days = [date(2000, 1, 5) + timedelta(n) for n in range(66)]
+        gaps = {}
+        for game, weekdays in (("L", (1, 4)), ("P", (0, 3))):
+            drawn = [(n, d.isoformat()) for n, d in
+                     enumerate((d for d in days if d.weekday() in weekdays), 2)]
+            self.hold(game, [row for row in drawn if row[1] >= "2000-02"])
+            gaps[game] = [day for _, day in drawn if day < "2000-02"]
+        self.assertGreater(self.now.date() - date.fromisoformat(gaps["L"][-1]), timedelta(35))
+        report = due.report(self.data, self.now, "20:30", 4)
+        reports, verdicts = self.verdicts()
+        for game, gap in gaps.items():
+            self.assertEqual((report[game]["overdue"], report[game]["late"]), (gap, True))
+            self.assertEqual(list(reports[game].overdue), gap)
+        self.assertEqual({kind for kind, _ in verdicts}, {"error"})
+        self.assertNotIn("資料正常", str(verdicts))
+
+    def test_a_damaged_daily_file_costs_only_its_rows(self) -> None:
+        self.read(Site())
+        path = self.data / "daily" / "draws_L.csv"
+        good = path.read_bytes()
+        for content, why in ((good[:-9], "unreadable"), (b"", "unreadable"),
+                             (good.replace(b"2000-01-07", b"2000-01-06"), "unreadable"),
+                             ((self.data / "daily" / "draws_P.csv").read_bytes(), "unreadable"),
+                             (good + good.splitlines(True)[1], "unreadable"),
+                             ((self.data / "observations" / "draws_L.csv").read_bytes(), "source"),
+                             (bytes(1_000_000), "size")):
+            with self.subTest(why=why, start=content[:20]):
+                path.write_bytes(content)
+                data, (reports, verdicts) = local_data.load(str(self.data), "L"), self.verdicts()
+                self.assertEqual((data.problem, data.last_period, len(data.history)),
+                                 ("", "089000001", 1))
+                self.assertEqual((reports["L"].problem, reports["L"].rows, reports["P"].rows,
+                                  reports["L"].daily_skipped), ("", 1, 2, why))
+                self.assertIn("每日來源未採用：大樂透", str(verdicts))
+                self.assertEqual(due.report(self.data, self.now, "20:30", 4)["L"]["overdue"],
+                                 ["2000-01-07"])
+
+    def test_a_stop_is_shown(self) -> None:
+        self.read(Site())
+        self.assertNotIn("每日來源已停止", str(self.verdicts()[1]))
+        self.now = datetime.fromisoformat("2000-01-12T00:31:00+08:00")
+        self.read(Site(page=403))
+        self.assertIn("每日來源已停止", str(self.verdicts()[1]))
+        daily.resume(self.data)
+        self.assertNotIn("每日來源已停止", str(self.verdicts()[1]))
+
     def test_continuing_rows_are_calculated_with_and_marked(self) -> None:
         self.read(Site())
         with mock.patch.object(local_data, "_now", lambda: self.now):
@@ -421,6 +555,41 @@ class CommandTest(Base):
                 for name in ("daily/draws_L.csv", "daily/draws_P.csv", daily.LOG_FILE, daily.STOP_FILE):
                     (self.data / name).unlink(missing_ok=True)
 
+    def test_a_broken_log_or_file_never_holds_up_the_yearly_files(self) -> None:
+        log, rows = self.data / daily.LOG_FILE, self.data / "daily" / "draws_L.csv"
+        rows.parent.mkdir()
+        naive = '{"at": "2000-01-08T00:30:30", "status": "failed", "for": {}, "until": 1}\n'
+        for name, make, undo in (
+                ("no file", log.mkdir, log.rmdir),
+                ("no zone", lambda: log.write_text(naive), log.unlink),
+                ("damaged rows", lambda: rows.write_bytes(b"x"), rows.unlink),
+                ("another error", lambda: None, lambda: None)):
+            with self.subTest(name=name):
+                make()
+                error = RuntimeError("x") if name == "another error" else None
+                with mock.patch.object(daily, "wanted", side_effect=error,
+                                       wraps=None if error else daily.wanted):
+                    self.cli("update", site=Site(page=503))
+                self.assertEqual(len(self.asked), 1)
+                code, text = self.cli("status")
+                self.assertEqual(code, 1)
+                problems = json.loads(text)["problems"]
+                if name == "no file":
+                    self.assertIn("daily_unreadable", problems)
+                elif name == "damaged rows":
+                    self.assertIn("daily_skipped_L_unreadable", problems)
+                self.assertNotIn(self.cli("due")[0], (0, 1))
+                undo()
+                log.unlink(missing_ok=True)
+
+    def test_status_exits_non_zero_for_an_old_gap(self) -> None:
+        self.now = datetime.fromisoformat("2000-03-11T00:31:00+08:00")
+        DisplayTest.hold(self, "L", [(18, "2000-03-07"), (19, "2000-03-10")])
+        code, text = self.cli("status")
+        self.assertEqual(code, 1)
+        self.assertIn("stale_L", json.loads(text)["problems"])
+        self.assertEqual(json.loads(text)["games"]["L"]["overdue"][0], "2000-01-07")
+
     def test_a_repeat_asks_only_the_daily_page(self) -> None:
         self.assertEqual(self.cli("update", "--retry", site=Site(page=503))[0], 1)
         self.assertEqual(self.asked, [])
@@ -478,7 +647,7 @@ class CommandTest(Base):
         self.assertEqual((self.stored("L"), yearly), (["089000002"], 1))
         self.assertTrue((self.data / "releases").is_dir())
         self.assertEqual([e["status"] for e in daily.read_log(self.data)],
-                         ["not_updated"] * 3 + ["ok"])
+                         ["started", "not_updated"] * 3 + ["started", "ok"])
 
     def test_restarts_add_no_reads_and_four_are_all(self) -> None:
         self.yearly("P", (2, "2000-01-06"))

@@ -254,7 +254,7 @@ echo '{"L": {"added": ["2027-02-05"], "cancelled": []}, "P": {"added": [], "canc
 - 更新後依版本化開獎日程比對應有的開獎日（開獎時間＋延遲，Asia/Taipei），逾期未取得者標 `STALE`。官方日程未核實的日子依上表固定週期判定應到期，並保留 `SCHEDULE_UNVERIFIED` 標記（清單見 `overdue_by_owner_setting`）。
 - 使用「每日來源」時不做下列每小時重試，讀取時點見該節。否則，只有「24 小時內剛到期」的期別仍缺時才重試：預設最多 3 次、間隔 60 分鐘。只有「間隔＋三個指令逾時上限（`LOTTO_RUN_TIMEOUT`）」仍早於下次排程時才啟動重試。
 - 不重試：401、403、451、robots.txt 拒絕、429 限流，以及伺服器用 `Retry-After` 要求等候超過重試間隔（或格式無法解讀）。
-- 暫停請求（寫入 `data/request_hold.json`，重啟後仍有效；跨年查詢國庫署遭拒時，同一次執行仍會讀另一主機的既有年度，結束後才暫停；`update` 與 `--once` 期間回結束碼 2、不發任何請求）：
+- 暫停年度檔與國庫署的請求（寫入 `data/request_hold.json`，重啟後仍有效；跨年查詢國庫署遭拒時，同一次執行仍會讀另一主機的既有年度，結束後才暫停；期間 `update` 與 `--once` 不請求這些主機，回結束碼 2；每日來源另計，仍照自己的時點讀取，同次讀成時結束碼為 4、讀取失敗時為 1）：
   - 401、403、451：停到下一個開獎期別到期（任一彩種的下一個應開獎日＋延遲）。
   - `Retry-After`：依要求的時間等滿（超過一天也一樣）；格式無法解讀時比照上列拒絕。
   - 429、5xx 未帶 `Retry-After`：不暫停，隔日排程照常請求。
@@ -264,11 +264,16 @@ echo '{"L": {"added": ["2027-02-05"], "cancelled": []}, "P": {"added": [], "canc
 
 ### 每日來源（發行機構結果頁；已啟用程式，**NAS 尚未升級到此版**）
 `update` 每次先讀每日結果頁、再處理年度檔，任一失敗不擋另一個；只有一方成功時結束碼 4，仍建立快照。
-- 期別到期後讀一次；頁面尚未更新視同失敗，兩者合計至多再試 3 次（每期至多讀 4 次）、間隔至少 60 分鐘，不受 `LOTTO_RETRY_*` 影響。
+- 期別到期後讀一次；頁面尚未更新視同失敗，兩者合計至多再試 3 次（每期至多讀 4 次）、間隔至少 60 分鐘，不受 `LOTTO_RETRY_*` 影響。每次請求前先記一筆 `started`，寫不進紀錄就不讀；來源以 `Retry-After` 要求的等待跨期別仍有效；不跟隨任何轉址。
 - 讀取時點為 00:30、01:45、07:30、13:00（到期後 0、1.25、7、12.5 小時），後三次只讀每日頁，不請求年度檔。頁面何時更新未核實，**最新期可能到隔日 13:00 才入庫**；在那之前 `status` 不把「尚未更新」列為問題，四次用完才列。容器重啟後依 `daily_log.jsonl` 接續，不多讀。
-- 結果寫在 `data/daily_log.jsonl`，含主機名稱、頁面最後修改時間（`page_modified`，UTC）與原因：`ok`、`not_updated`（頁面還沒有該期）、`failed`、`stopped`。年度檔仍記在 `update_log.jsonl`，失敗原因也含主機名稱。
-- 遭拒絕、限流、出現條款或禁止字樣、版面或期別不符時寫入 `data/daily_stop.json` 並停止，重啟後仍有效；`cli status` 列 `daily_stopped`。先看原因：`sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 cat /data/daily_stop.json`，確認可以恢復後才執行 `cli daily-resume`。臨時加開、停開造成的期別不符，先登錄上面的公告日期再解除。條款或禁止字樣須先交 L-A07 判定，不自行解除。
+- 結果寫在 `data/daily_log.jsonl`，含主機名稱、頁面最後修改時間（`page_modified`，UTC）與結果：`started`（已送出請求；沒有下一筆結果表示中途中斷，仍計次）、`ok`、`not_updated`（頁面還沒有該期）、`failed`、`stopped`。年度檔仍記在 `update_log.jsonl`，失敗原因也含主機名稱。
+- 遭拒絕、限流、轉址、出現條款或權利字樣、版面或期別不符時寫入 `data/daily_stop.json` 並停止，重啟後仍有效；該檔寫不進去時以紀錄的 `stopped` 為準。`cli status` 列 `daily_stopped`，資料健康頁也會顯示。先看原因：`sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 cat /data/daily_stop.json`，確認可以恢復後才執行 `cli daily-resume`。臨時加開、停開造成的期別不符，先登錄上面的公告日期再解除。條款或禁止字樣須先交 L-A07 判定，不自行解除。
 - 只由每日來源取得的期別列在 `due` 的 `awaiting_yearly`，等年度檔核對。`status` 出現 `daily_mismatch_L` 或 `daily_mismatch_P` 表示兩來源不符：每日來源那一列已隔離、不採用，年度檔資料與發布照常；年度檔日後更正為相同內容時自動解除。
+- `daily_skipped_L_…`（或 `P`）：每日資料檔損壞（`unreadable`）、過大（`size`）或含其他來源（`source`），已略過該檔，年度檔照常使用；期間不再讀每日頁。把 `data/daily/draws_L.csv` 移走即恢復，缺少的期別由年度檔補回。`daily_unreadable`：`daily_log.jsonl` 無法讀取，排除前不讀每日頁。
+- **權利人主張權利時的下架**：
+  1. 立即停止請求：`sudo touch /volume1/LOTTO_STUDIO/data/daily_stop.json`（資料夾不同時改成實際路徑），不執行 `daily-resume`，並通知 L-A04。
+  2. L-A04 發布把 `quality.SOURCES` 中 `ctbc:result-page` 的 `download_confirmed` 改為 `False` 的版本，照「升級」安裝：不再請求，**已存的每日列也不再用於統計、回測、畫面與缺期判定**，那些期別改列為未入庫，等年度檔補回。
+  3. 要刪除已存內容時，刪除 NAS 的 `data/daily/`、`data/raw/` 內 `manifest.jsonl` 記為 `ctbc:result-page` 的檔案，以及含有它們的快照與電腦備份。先由 L-A07 確認範圍；刪除無法復原。
 
 ## 日常指令
 在 SSH 內執行（避開 19:45～20:15；更新服務須在執行中）。下表的 `cli` 代表這個前綴：

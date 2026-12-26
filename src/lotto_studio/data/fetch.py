@@ -101,7 +101,7 @@ class _GuardedRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
         check_url(newurl)
         hosts = {urllib.parse.urlsplit(url).hostname for url in (req.full_url, newurl)}
-        if DAILY_HOST in hosts and len(hosts) > 1:
+        if DAILY_HOST in hosts:  # one read is one request; anything else needs a person
             raise AccessDenied(f"redirect to or from {DAILY_HOST} not followed")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 

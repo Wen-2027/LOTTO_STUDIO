@@ -38,6 +38,18 @@ ATTEMPT_TEXT = {
 }
 
 
+DAILY_HALTED_TEXT = {  # data.daily.halted
+    "stopped": "每日來源已停止讀取，直到人工確認後解除：來源拒絕或限流，或頁面出現權利字樣、"
+               "內容不符。原因見 NAS 的 status。",
+    "unreadable": "每日來源的紀錄無法讀取，因此不再讀取每日結果頁，請檢查資料目錄。",
+}
+DAILY_SKIPPED_TEXT = {  # data.daily.check_rows
+    "source": "含有其他來源的列",
+    "unreadable": "損壞或內容不符格式",
+    "size": "超過大小上限",
+}
+
+
 def _plain(value: object) -> str:
     """A value read from an imported file, made inert for Markdown."""
     return re.sub(r"([\\`*_\[\]<>|~$:])", r"\\\1", " ".join(str(value).split()))
@@ -83,10 +95,16 @@ def _verdicts(reports: Mapping[str, local_data.Health]) -> list[tuple[str, str]]
             else "未執行更新：這份資料目錄沒有應有的每日更新紀錄。"))
     if any_one.attempt not in ("", "ok"):
         out.append(("error", f"{ATTEMPT_TEXT[any_one.attempt]}（{_taipei(any_one.attempt_at)}）。"))
+    if any_one.daily_halted:
+        out.append(("error", DAILY_HALTED_TEXT[any_one.daily_halted]))
     for game, h in good.items():
         if h.quarantined_periods or h.integrity_errors or "BLOCKED" in h.status:
             out.append(("error", f"驗證失敗：{GAME_NAMES[game]}有期別被隔離或未通過檢查，"
                                  "列於下方明細。"))
+        if h.daily_skipped:
+            out.append(("error", f"每日來源未採用：{GAME_NAMES[game]}的每日資料檔"
+                                 f"{DAILY_SKIPPED_TEXT[h.daily_skipped]}，已略過；"
+                                 "年度檔資料照常使用。"))
         if h.daily_mismatch:
             out.append(("error", f"來源不符：{GAME_NAMES[game]}的每日來源與年度檔有 "
                                  f"{len(h.daily_mismatch):,} 期不同"

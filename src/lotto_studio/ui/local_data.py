@@ -18,7 +18,6 @@ import os
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
-from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
@@ -80,6 +79,8 @@ class Health:
     daily_draw: dict[str, Any] = field(default_factory=dict)  # newest one no yearly file has
     daily_used: bool = False      # it continues the yearly data, so it is calculated with
     daily_mismatch: tuple[str, ...] = ()  # periods of daily rows the yearly file contradicts
+    daily_skipped: str = ""       # why the daily file is not used (data.daily.check_rows)
+    daily_halted: str = ""        # why the daily page is not read (data.daily.halted)
     attempt_at: str = ""          # last automatic update (UTC), "" if none was logged ...
     attempt: str = ""             # ... how it ended (data.runs.WORDS) ...
     download_at: str = ""         # ... the last one whose files arrived ...
@@ -172,18 +173,20 @@ def current_health(game: str) -> Health | None:
 def load(root: str, game: str) -> LocalData:
     """Never raises."""
     path = Path(root).expanduser()
-    result, problem = _guarded(lambda: _read(_file(path, game), game, _daily(path, game)))
+    result, problem = _guarded(lambda: _read(_file(path, game), game, _daily(path, game)[0]))
     return LocalData(problem=problem) if result is None else result
 
 
 def load_health(root: str, game: str) -> Health:
     """Never raises."""
     def work() -> Health:
-        from ..data import provenance, runs
+        from ..data import daily, provenance, runs
 
         path = Path(root).expanduser()
-        return _read_health(_file(path, game), lambda: provenance.read_facts(path), game,
-                            runs.read_run(path), _daily(path, game))
+        rows, skipped = _daily(path, game)
+        return replace(_read_health(_file(path, game), lambda: provenance.read_facts(path), game,
+                                    runs.read_run(path), rows),
+                       daily_skipped=skipped, daily_halted=daily.halted(path))
 
     result, problem = _guarded(work)
     return Health(problem=problem) if result is None else result
@@ -234,11 +237,11 @@ def _file(root: Path, game: str) -> bytes:
     return path.read_bytes()
 
 
-def _daily(root: Path, game: str) -> Any:
-    """Rows of the daily result page, None if there are none (data.daily). Local only."""
+def _daily(root: Path, game: str) -> tuple[Any, str]:
+    """(usable rows of the daily result page or None, why not). Local only."""
     from ..data import daily
 
-    return daily.load(root, game)
+    return daily.read(root, game)
 
 
 def _assess(content: bytes, game: str, daily_rows: Any = None
@@ -254,8 +257,6 @@ def _assess(content: bytes, game: str, daily_rows: Any = None
         raise _Unusable("壞檔：資料檔含有其他彩種的列。")
     waiting = None
     if daily_rows is not None:
-        if set(daily_rows["game"]) != {game}:
-            raise _Unusable("壞檔：每日來源的資料檔內容不符。")
         from ..data import daily
 
         observations, waiting = daily.extend(observations, daily_rows)
@@ -285,15 +286,13 @@ def _utc(moment: datetime | None) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if moment else ""
 
 
-def _update_facts(dates: Any, game: str, run: Any) -> dict[str, Any]:
+def _update_facts(stored: Any, waiting: Any, game: str, run: Any) -> dict[str, Any]:
     """What is due and when the next update is, by the Owner's schedule (SPEC 8.5)."""
-    from ..data import due, routine
-    from ..data.schedule import CALENDARS
+    from ..data import due
 
-    now, calendar = _now(), CALENDARS[game]
-    result = due.overdue(calendar, dates, now, routine.DRAW_TIME, routine.DELAY_HOURS,
-                         expects=partial(routine.expects_draw, game, calendar,
-                                         changes=run.changes[game]))
+    now = _now()
+    result = due.check(game, *([date.fromisoformat(day) for day in days]
+                               for days in (stored, waiting)), now, run.changes[game])
     attempt = (datetime.strptime(run.attempt_at, "%Y-%m-%dT%H:%M:%SZ").replace(
         tzinfo=timezone.utc) if run.attempt_at else None)
     return {"attempt_at": run.attempt_at, "attempt": run.attempt,
@@ -327,7 +326,6 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
     from ..data import quality
 
     observations, resolved, report, waiting = _assess(content, game, daily_rows)
-    held = {*resolved.clean["draw_date"], *(() if waiting is None else waiting["draw_date"])}
     wrong = () if daily_rows is None else quality.compare(daily_rows, observations)[1]["period"]
     newest = None if waiting is None or waiting.empty else waiting.iloc[-1]
     sources = observations["source_id"].astype("string").fillna("").value_counts()
@@ -366,7 +364,8 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
         daily_draw={} if newest is None else _draw(newest),
         daily_mismatch=tuple(map(str, wrong)),
         daily_used=newest is not None and newest["period"] in set(observations["period"]),
-        **_update_facts([date.fromisoformat(d) for d in held], game, run))
+        **_update_facts(resolved.clean["draw_date"],
+                        () if waiting is None else waiting["draw_date"], game, run))
 
 
 def _read(content: bytes, game: str, daily_rows: Any = None) -> LocalData:

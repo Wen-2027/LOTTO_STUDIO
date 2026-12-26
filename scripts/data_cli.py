@@ -60,6 +60,7 @@ Exit codes: 0 ok, 1 failed, 2 refused or asked to wait (do not retry),
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -202,9 +203,10 @@ def update(args: argparse.Namespace) -> int:
         if result["status"] != "idle":
             print("daily page: " + json.dumps(result, ensure_ascii=False), file=sys.stderr)
             codes.append({"failed": 1, "stopped": 2}.get(str(result["status"]), 0))
-    except (OSError, ValueError) as exc:
-        daily.log(args.data_dir, "failed", detail=str(exc))
+    except Exception as exc:  # boundary: nothing here may hold up the yearly files
         codes.append(_failed(exc))
+        with contextlib.suppress(Exception):
+            daily.log(args.data_dir, "failed", detail=f"{type(exc).__name__}: {exc}")
     if not args.retry:  # within one night only the daily page can have changed
         try:
             codes.append(_update_yearly(args))
@@ -265,8 +267,9 @@ def due_cmd(args: argparse.Namespace) -> int:
     result = report(args.data_dir, now, *settings)
     print(json.dumps(result, ensure_ascii=False))
     if daily.enabled():  # it has its own times; the yearly files are not asked every hour
-        if daily.may_read(args.data_dir, now, *settings):
-            return 6
+        with contextlib.suppress(OSError):  # no log, no read: `status` names it
+            if daily.may_read(args.data_dir, now, *settings):
+                return 6
     elif any(game["retry_useful"] for game in result.values()):
         return 3
     return 5 if any(game["overdue"] or game["awaiting_yearly"] for game in result.values()) else 0
@@ -299,12 +302,17 @@ def status_cmd(args: argparse.Namespace) -> int:
         problems.append("publish_failed")
     # A draw that became due within the last day may simply not be published yet.
     problems += [f"stale_{game}" for game, result in games.items() if result["late"]]
-    problems += [f"daily_mismatch_{game}" for game in games
-                 if daily.mismatched(args.data_dir, game)]
-    asked = next(iter(daily.read_log(args.data_dir)[-1:]), None)
+    for game in games:
+        if why := daily.read(args.data_dir, game)[1]:
+            problems.append(f"daily_skipped_{game}_{why}")
+        elif daily.mismatched(args.data_dir, game):
+            problems.append(f"daily_mismatch_{game}")
+    asked = None
+    with contextlib.suppress(OSError):  # halted() then says so
+        asked = next(iter(daily.read_log(args.data_dir)[-1:]), None)
     if daily.enabled():
-        if (args.data_dir / daily.STOP_FILE).exists():
-            problems.append("daily_stopped")
+        if halted := daily.halted(args.data_dir):
+            problems.append(f"daily_{halted}")
         elif asked and asked["status"] not in ("ok", "resumed") and daily.next_read(
                 args.data_dir, daily.wanted(args.data_dir, now, *settings), *settings) is None:
             # no read left for this draw; before that, the page may simply not be updated yet
