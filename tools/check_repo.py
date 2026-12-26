@@ -39,6 +39,7 @@ REQUIRED: tuple[str, ...] = (
     ".github/pull_request_template.md",
     ".github/workflows/ci.yml",
     "tools/check_repo.py",
+    "tools/status.py",
 )
 # Allowlist: anything else needs a reviewed change here (CONSTITUTION 1, 5, 10).
 ALLOWED_SUFFIXES: frozenset[str] = frozenset({".md", ".py", ".yml", ".yaml", ".toml"})
@@ -212,6 +213,7 @@ def check_tasks(text: str) -> tuple[list[str], str]:
     state: dict[str, str] = {}
     depends: dict[str, list[str]] = {}
     leases: list[str] = []
+    in_review, ready_to_merge = set(), 0  # from the pull request rows of tools/status.py
     conditional: set[str] = set()  # these wait for something that is not a task
 
     def add(task: str, value: str) -> None:
@@ -233,6 +235,10 @@ def check_tasks(text: str) -> tuple[list[str], str]:
             if len(row) == 2 and (row[0] == RETIRED or re.match(r"M\d", row[0])):
                 for task in TASK.findall(row[1]):
                     add(task, RETIRED if row[0] == RETIRED else "DONE")
+        elif "施工中" in section and line.startswith("| PR "):
+            row = cells(line)
+            in_review |= set(TASK.findall(row[1]) or [row[0]]) if row[3] == "REVIEW" else set()
+            ready_to_merge += row[3] == "MERGE_READY"
         elif TASK.match(cells(line)[0]):
             row = cells(line)
             task = TASK.match(row[0])[0]
@@ -294,11 +300,11 @@ def check_tasks(text: str) -> tuple[list[str], str]:
 
     count = {name: list(state.values()).count(name) for name in (*STATES, RETIRED)}
     valid = sum(count[name] for name in STATES)
+    in_review |= {task for task, value in state.items() if value == "REVIEW"}
     rate = f"{count['DONE'] / valid:.1%}" if valid else "—"
     stats = (STATS + "、".join(f"{name} {count[name]}" for name in STATES)
              + f"；有效 {valid}（另{RETIRED} {count[RETIRED]}）；完成率 {rate}，不代表產品可用程度。")
-    if count["REVIEW"] > count["READY"]:
-        stats += "待審多於可施工：先清審查。"
+    stats += f"待審（任務與 PR 去重）{len(in_review)}、MERGE_READY {ready_to_merge}。"
     written = [line for line in text.splitlines() if line.startswith(STATS)]
     if written != [stats]:
         errors.append("counts do not match the tasks: run python3 tools/check_repo.py --write")
