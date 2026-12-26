@@ -96,6 +96,7 @@ def _detail(result: Batch, records: list[Record], bonus_name: str) -> None:
 
 
 def render() -> None:
+    st.info("批次對獎尚未完成核證：逐期比對的彙總與明細未驗。是否中獎請以單期對獎與官方公告核對。")
     if not local_data.configured():
         st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
         return

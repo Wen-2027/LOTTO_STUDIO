@@ -59,9 +59,9 @@
 | src/lotto_studio/ui/analysis.py | 33d2b3a31aaa2e794410bf4db46915833bf1413e048a45a686bf4d10699de958 | 凍結於 D-089：ui_analysis檢查待驗 |
 | src/lotto_studio/ui/app.py | 753104ddbc80f29018d3703476b63ba910cfdddf346a40cd0bbc18f83dc594a9 | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/attribution.py | 00c9c6ebfaa89f25d36b0e4b1f9c867ded756e75292c30d07e0e1ea8c0bea648 | 凍結於 D-089：ui_attribution檢查待驗 |
-| src/lotto_studio/ui/backtest_view.py | d8a3dd9864a3f88fe87c90321c501b64ffee2f986ba272beeb90fb2af334b35a | T-59：改用精確基準，移除模擬次數、基準種子與次數不足狀態，標示隨機票券基準（精確計算）（D-089）。ui_backtest 檢查仍待驗，畫面結果表未核證 |
+| src/lotto_studio/ui/backtest_view.py | f7275611c4412560503aef82f4c8dd89cbd6bf45ff68a1d1baddd84974a4e0c4 | T-59：頁首加「部分未核證」說明（D-093、L-A00 確認），不改計算。先前改精確基準（D-089）後 ui_backtest 檢查仍待驗，畫面結果表未核證 |
 | src/lotto_studio/ui/batch_prize.py | 6cc658e16d544e7691e7364148856905277f8087b98d2e9c07046e9603cbe57e | 凍結於 D-089：ui_batch_prize檢查待驗 |
-| src/lotto_studio/ui/batch_view.py | 7a0a4eb4114841c4602a5d66fe521e44d1c854ab1b25bf7bf1edc681a7d09268 | 凍結於 D-089：ui_batch_prize檢查待驗 |
+| src/lotto_studio/ui/batch_view.py | 4fd3c6260ed9c6080498c69b5e7c22bca8949df508aa10e3d8d8a6391c6f2b8b | T-59：頁首加「尚未完成核證」說明（D-093、L-A00 確認），不改比對。ui_batch_prize 檢查待驗 |
 | src/lotto_studio/ui/charts.py | fd43dae4e950369a649ed3b80ceb1ba1cb5d0b790111ab0fb4b4d6cc6042bcab | 凍結於 D-089：ui_analysis檢查待驗 |
 | src/lotto_studio/ui/health_view.py | 0164cc1fd05645845164aa0893ac2074e66f8cf5e625868517f11170c8d64b40 | 凍結於 D-089：data_daily 等 4 組檢查待驗 |
 | src/lotto_studio/ui/limits.py | 09079db44f632f323039589be496cc0e9dd8fedf29f9b84a8c1c6359c6a75cc6 | 凍結於 D-089：ui_app檢查待驗 |
