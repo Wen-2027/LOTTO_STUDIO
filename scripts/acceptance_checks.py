@@ -12,9 +12,7 @@ from itertools import combinations
 from math import comb
 from typing import Any, Sequence
 
-import numpy as np
-
-from lotto_studio.backtest import (Backtest, EngineStrategy, random_strategy, simulate,
+from lotto_studio.backtest import (Backtest, EngineStrategy, exact_baseline, random_strategy,
                                    walk_forward)
 from lotto_studio.domain.games import GAMES, PICK
 from lotto_studio.domain.models import Draw, Ticket
@@ -24,7 +22,6 @@ from lotto_studio.stats import MainStats, extra_statistics
 ZONE_STARTS = (1, 11, 21, 31, 41)          # SPEC 6.1, restated on purpose (cross-check)
 EXTRA_WINDOWS = {"full_history": 0, "last_50": 50}
 RECENT_PERIODS = 20                         # past periods tried at the ticket ceiling
-CONTROL_RUNS = 10_000                       # enough to resolve a 99.9% interval
 SECOND_POOL = 8
 
 
@@ -201,7 +198,6 @@ def random_control(history: tuple[Draw, ...], game: str, m: int, seed: int,
                    warmup: int) -> dict[str, Any]:
     """SPEC 6.3: a fixed-seed random strategy lands inside the 99.9% interval."""
     result = walk_forward(game, history, random_strategy(game, m, seed), warmup=warmup)
-    totals = simulate(result, runs=CONTROL_RUNS, seed=seed).total_hits
-    low, high = (float(x) for x in np.quantile(totals, [0.0005, 0.9995]))
+    low, high = exact_baseline(result).total_hits.interval(0.999)
     return {"total_first_zone_hits": result.total_hits, "interval_99_9": [low, high],
-            "simulation_runs": CONTROL_RUNS, "within": low <= result.total_hits <= high}
+            "baseline": "exact", "within": low <= result.total_hits <= high}

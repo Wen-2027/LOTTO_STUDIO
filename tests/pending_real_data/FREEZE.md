@@ -10,11 +10,11 @@
 | deploy/nas/nas_run.py | 54079242afcc62e4e520a0572b543ec2ffb9e36cf0fcb78fd6beaa69e572be1c | 凍結於 D-089：nas_install 等 3 組檢查待驗 |
 | deploy/nas/owner_pc.py | b49a4e408e5e4767e29d64973a5be217fcfa7ab9a58f3fbebb2978cdc63c0d45 | 凍結於 D-089：nas_install 等 3 組檢查待驗 |
 | deploy/nas/owner_report.py | 166e3710337ca4d332f5a8772fcfff2e330ff37dbfbfb77b457e7d4ff454bdfa | 凍結於 D-089：nas_install 等 3 組檢查待驗 |
-| scripts/acceptance_checks.py | f9738247644408f8c49c4a8a085a7fb1a323f9fb0d5dbd13c491a64bd85c275c | 凍結於 D-089：data_acceptance檢查待驗 |
+| scripts/acceptance_checks.py | 9ac9e4ef6b62c7b33c94e17f233353ac0f04967253630cc628064261b5a8b810 | T-59：random_control 改用精確組合分布的 99.9% 區間，移除模擬（D-089、SPEC 6.2/6.3）。data_acceptance 檢查仍待驗，真實資料未核證 |
 | scripts/data_cli.py | b624b97ea0396ce8be2a902a1179686b165c87d695781c006dad32f4622b15b8 | 凍結於 D-089：data_acceptance 等 6 組檢查待驗 |
-| scripts/owner_acceptance.py | d5eafa6117694cd87c6b862d13d1c1c1afadc5e937f00cf87a00834f4cc713c8 | 凍結於 D-089：data_acceptance檢查待驗 |
-| src/lotto_studio/backtest/__init__.py | 35b173df88980bd9bb6e9584799cf5f236f8b8290861763534594b129832382f | 凍結於 D-089：backtest_walk檢查待驗 |
-| src/lotto_studio/backtest/baseline.py | 9a8aeb96bc9db98d12896be41c72c045550a1a3c19586a2b23df2801d747b15c | 凍結於 D-089：backtest_walk 等 2 組檢查待驗 |
+| scripts/owner_acceptance.py | 687aa5e91044fc205a1d92487c5f833f3c3c04303edcc53fb2a49ebadc6c18d1 | T-59：回測基準改呼叫 exact_baseline，報告欄位 simulation 改為 baseline（D-089）。data_acceptance 檢查仍待驗，真實資料未核證 |
+| src/lotto_studio/backtest/__init__.py | 146119f0272c993cc79bce7804b13e36eb2160e83519e3122bd237e8bddb13b0 | T-59：匯出改為精確基準介面，移除模擬介面（D-089）。backtest_walk 檢查仍待驗 |
+| src/lotto_studio/backtest/baseline.py | f895c793aad73a3a7cc223f504e7e772e80db1999026603ce557c65c4dcdc953 | T-59：抽樣模擬開獎位置改為精確組合計算（D-089、SPEC 6.2）。backtest_walk、ui_backtest 檢查仍待驗，原檔須改寫介面才能執行 |
 | src/lotto_studio/backtest/walk.py | fe5b151ac5b6eb530b235ab9ef78638e76284849ae19d834357f4f47c33d4c12 | 凍結於 D-089：backtest_walk 等 3 組檢查待驗 |
 | src/lotto_studio/data/archive.py | eabc71cdb50f4760b8b4f4fc384c74e33feb07cb9ddd503e93b109d1c1ea18de | 凍結於 D-089：data_official_format 等 2 組檢查待驗 |
 | src/lotto_studio/data/blobstore.py | 26d330c84fc0b19d5b5ba1d504559abbc17d5d4b2a5287e5f6b489e5b0617558 | 凍結於 D-089：data_bundle 等 2 組檢查待驗 |
@@ -59,7 +59,7 @@
 | src/lotto_studio/ui/analysis.py | 33d2b3a31aaa2e794410bf4db46915833bf1413e048a45a686bf4d10699de958 | 凍結於 D-089：ui_analysis檢查待驗 |
 | src/lotto_studio/ui/app.py | 753104ddbc80f29018d3703476b63ba910cfdddf346a40cd0bbc18f83dc594a9 | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/attribution.py | 00c9c6ebfaa89f25d36b0e4b1f9c867ded756e75292c30d07e0e1ea8c0bea648 | 凍結於 D-089：ui_attribution檢查待驗 |
-| src/lotto_studio/ui/backtest_view.py | 454607910de878d562b9a978d0e69f0e071558ca14290e899d8cc120e3934715 | 凍結於 D-089：ui_backtest檢查待驗 |
+| src/lotto_studio/ui/backtest_view.py | d8a3dd9864a3f88fe87c90321c501b64ffee2f986ba272beeb90fb2af334b35a | T-59：改用精確基準，移除模擬次數、基準種子與次數不足狀態，標示隨機票券基準（精確計算）（D-089）。ui_backtest 檢查仍待驗，畫面結果表未核證 |
 | src/lotto_studio/ui/batch_prize.py | 6cc658e16d544e7691e7364148856905277f8087b98d2e9c07046e9603cbe57e | 凍結於 D-089：ui_batch_prize檢查待驗 |
 | src/lotto_studio/ui/batch_view.py | 7a0a4eb4114841c4602a5d66fe521e44d1c854ab1b25bf7bf1edc681a7d09268 | 凍結於 D-089：ui_batch_prize檢查待驗 |
 | src/lotto_studio/ui/charts.py | fd43dae4e950369a649ed3b80ceb1ba1cb5d0b790111ab0fb4b4d6cc6042bcab | 凍結於 D-089：ui_analysis檢查待驗 |
