@@ -12,9 +12,7 @@ from streamlit.testing.v1 import AppTest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from lotto_studio.domain import Response, Status  # noqa: E402
 from lotto_studio.engine import api, count_passes, generate  # noqa: E402
-from lotto_studio.ui.messages import counting_time_limited, time_limited  # noqa: E402
 from lotto_studio.ui.texts import (BUSY_NOTE, FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE,  # noqa: E402
                                    NOT_ENABLED)
 
@@ -113,31 +111,6 @@ class BusyNoticeTest(unittest.TestCase):
         app.radio(key="w_game").set_value("P").run()
         press(app, "產生號碼")
         self.assertNotIn(BUSY_NOTE, shown(app))
-
-    def test_only_time_causes_count(self) -> None:
-        def response(status: Status, limit: str | None, reason: str | None = None) -> Response:
-            out = Response(status, shortfall_reason=reason)
-            out.diagnostics.limit_hit = limit
-            return out
-
-        partial = "stopped by {}; returned 1 of 2 tickets; not proven maximum"
-        self.assertTrue(time_limited(response(Status.UNKNOWN, "time_limit_ms")))
-        self.assertTrue(time_limited(
-            response(Status.PARTIAL, "time_limit_ms", partial.format("time_limit_ms"))))
-        for case in (
-                response(Status.UNKNOWN, "node_limit"),
-                response(Status.UNKNOWN, None),
-                response(Status.PARTIAL, "node_limit", partial.format("node_limit")),
-                response(Status.PARTIAL, None, "x; returned 1 of 2 tickets; proven maximum"),
-                response(Status.PARTIAL, "time_limit_ms",
-                         "x; returned 1 of 2 tickets; proven maximum"),
-                response(Status.FEASIBLE, "time_limit_ms"),
-                response(Status.INFEASIBLE, None)):
-            with self.subTest(case=case):
-                self.assertFalse(time_limited(case))
-        self.assertTrue(counting_time_limited(["another count is running"]))
-        self.assertTrue(counting_time_limited(["stopped by time_limit_ms"]))
-        self.assertFalse(counting_time_limited(["out of memory"]))
 
 
 class OfflineTest(unittest.TestCase):

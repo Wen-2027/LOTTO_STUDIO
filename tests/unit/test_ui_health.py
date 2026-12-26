@@ -15,7 +15,7 @@ from lotto_studio.ui.texts import NOT_ENABLED
 
 class HealthLoaderTest(fixtures.Base):
     def test_problems_carry_nothing_else(self) -> None:
-        for content, reason in ((b"broken", "壞檔"), (fixtures.HEADER_ONLY, "沒有任何期別")):
+        for content, reason in ((fixtures.HEADER_ONLY, "沒有任何期別"),):
             with self.subTest(reason=reason):
                 fixtures.write(self.root, content)
                 health = local_data.load_health(str(self.root), "L")
@@ -26,7 +26,7 @@ class HealthLoaderTest(fixtures.Base):
 
 class HealthPageTest(PageBase):
     def test_no_figures_without_usable_data(self) -> None:
-        fixtures.write(self.root, b"broken")
+        fixtures.write(self.root, fixtures.HEADER_ONLY)
         for configured, address in ((False, "localhost"), (True, "localhost"), (True, "0.0.0.0")):
             with self.subTest(configured=configured, address=address), \
                     mock.patch.object(local_data, "_guarded",

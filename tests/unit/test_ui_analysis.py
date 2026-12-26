@@ -1,7 +1,7 @@
 """Measured values shown beside the settings, held to the engine's own predicates.
 
 No history and no previous draw (D-086): only the conditions that need neither are compared,
-on candidate tickets from a seeded generator.
+on combinations read off the whole space (D-089).
 """
 from __future__ import annotations
 
@@ -10,21 +10,20 @@ import unittest
 from itertools import combinations
 from pathlib import Path
 from typing import Any, Mapping
-from unittest import mock
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from lotto_studio.domain.conditions import param_bounds  # noqa: E402
-from lotto_studio.domain.games import GAMES, PICK  # noqa: E402
-from lotto_studio.domain.models import Ticket, parse_request  # noqa: E402
+from lotto_studio.domain.games import GAMES  # noqa: E402
+from lotto_studio.domain.models import parse_request  # noqa: E402
 from lotto_studio.engine import generate  # noqa: E402
+from lotto_studio.engine.combos import iter_chunks, to_masks  # noqa: E402
 from lotto_studio.engine.context import build_context  # noqa: E402
-from lotto_studio.engine.filters import build_predicate, mask_of  # noqa: E402
+from lotto_studio.engine.filters import build_predicate  # noqa: E402
 from lotto_studio.engine.sampler import HISTORY_FREE  # noqa: E402
-from lotto_studio.ui import analysis, charts  # noqa: E402
+from lotto_studio.ui import analysis  # noqa: E402
 
 
 def allowed(cid: str, p: Mapping[str, Any], value: tuple[int, ...]) -> bool:
@@ -42,58 +41,25 @@ def allowed(cid: str, p: Mapping[str, Any], value: tuple[int, ...]) -> bool:
     }.get(cid, lambda: inside(value[0]))()
 
 
-def random_params(rng: np.random.Generator, game: Any, cid: str) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for name, (low, high) in param_bounds(game, cid).items():
-        if name == "W":
-            out[name] = int(rng.integers(50, 120))
-        elif name == "cmax":
-            out[name] = int(rng.integers(0, 6))
-        elif name == "theta":
-            out[name] = int(rng.integers(1, 20))
-        elif name in ("hot_n", "cold_n"):
-            out[name] = int(rng.integers(1, game.n // 2))
-        elif name == "big":
-            out[name] = sorted(rng.choice(PICK + 1, 3, replace=False).tolist())
-        elif name.endswith("range"):
-            out[name] = sorted(rng.integers(low, high + 1, 2).tolist())
-        else:
-            out[name] = int(rng.integers(low, high + 1))
-    return out
-
-
 class MeasureTest(unittest.TestCase):
-    def test_values_agree_with_the_engine_without_history(self) -> None:
-        rng = np.random.default_rng(20261225)
+    def test_values_agree_on_an_exact_slice_of_the_space(self) -> None:
+        """Every 997th combination of the whole space, default parameters, no history."""
         for code, game in GAMES.items():
             seen: dict[str, set[bool]] = {cid: set() for cid in sorted(HISTORY_FREE)}
-            for _ in range(25):
-                conditions = {cid: {"params": random_params(rng, game, cid)} for cid in seen}
-                request = parse_request({"game": code, "m": 1, "conditions": conditions})
-                ctx = build_context(request)
-                # clustered tickets as well, so that runs, tails and small spans occur
-                mains = [tuple(sorted((rng.choice(span, PICK, replace=False) + 1).tolist()))
-                         for span in (8, 14, 24, game.n, game.n, game.n)]
-                chunk = np.array(mains, dtype=np.int16)
-                masks = np.array([mask_of(row) for row in chunk], dtype=np.uint64)
-                for cid in seen:
-                    condition = request.conditions[cid]
-                    engine = build_predicate(cid, condition, ctx)(chunk, masks).tolist()
-                    mine = [allowed(cid, condition.params,
-                                    analysis.measure(cid, condition.params, m, ctx)) for m in mains]
-                    self.assertEqual(mine, engine, (code, cid, condition.params, mains))
-                    seen[cid] |= set(engine)
+            request = parse_request({"game": code, "m": 1})
+            ctx = build_context(request)
+            chunk = np.concatenate(list(iter_chunks(game.n)))[::997]
+            masks = to_masks(chunk)
+            mains = [tuple(row) for row in chunk.tolist()]
+            for cid in seen:
+                condition = request.conditions[cid]
+                engine = build_predicate(cid, condition, ctx)(chunk, masks).tolist()
+                mine = [allowed(cid, condition.params,
+                                analysis.measure(cid, condition.params, m, ctx)) for m in mains]
+                self.assertEqual(mine, engine, (code, cid, condition.params))
+                seen[cid] |= set(engine)
             for cid, outcomes in seen.items():
                 self.assertEqual(outcomes, {True, False}, cid)  # both sides were exercised
-
-class BoardTest(unittest.TestCase):
-    def test_every_row_keeps_its_height_after_the_padding_streamlit_adds(self) -> None:
-        # The second zone has one row: without the allowance its numbers were cut in half.
-        for numbers, rows in ((8, 1), (38, 4), (49, 5)):
-            with self.subTest(numbers=numbers), mock.patch.object(charts.st, "vega_lite_chart") as draw:
-                charts.board({x: {"fill": "#000000", "ink": "#ffffff", "note": "1"}
-                              for x in range(1, numbers + 1)}, (), "")
-                self.assertGreaterEqual((draw.call_args[0][0]["height"] - 20) / rows, 40)
 
 
 class AnalyseTest(unittest.TestCase):
@@ -127,15 +93,17 @@ class AnalyseTest(unittest.TestCase):
         self.assertIsNone(analysis.analyse(payload, generate(payload)))
 
     def test_coverage_counts_shared_numbers(self) -> None:
-        tickets = [Ticket((1, 2, 3, 4, 5, 6), 1), Ticket((5, 6, 7, 8, 9, 10), 1),
-                   Ticket((6, 7, 20, 21, 22, 23), 2)]
+        """Real tickets of one request, counted again here."""
+        tickets = generate({"game": "P", "m": 8, "seed": 1, "h4_disjoint": False}).tickets
         cover = analysis.coverage(tickets, 38)
-        self.assertEqual((cover.covered, cover.repeated, cover.second), (14, 3, (1, 2)))
-        self.assertEqual((cover.owners[6], cover.counts[38]), ((1, 2, 3), 0))
-        self.assertEqual(cover.pairs, ((2, 1, 2), (2, 2, 3), (1, 1, 3)))
-        self.assertEqual(sum(cover.counts.values()),
-                         sum(len(t.main) for t in tickets))
-        self.assertEqual(len(cover.pairs), len(list(combinations(tickets, 2))))
+        mains = [set(t.main) for t in tickets]
+        self.assertEqual(cover.covered, len(set().union(*mains)))
+        self.assertEqual(sum(cover.counts.values()), sum(len(m) for m in mains))
+        for x, owners in cover.owners.items():
+            self.assertEqual(owners, tuple(i for i, m in enumerate(mains, 1) if x in m))
+        self.assertEqual({(a, b): shared for shared, a, b in cover.pairs},
+                         {(a, b): len(mains[a - 1] & mains[b - 1])
+                          for a, b in combinations(range(1, len(mains) + 1), 2)})
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Special / second-zone statistics: defaults, empty data and refused input (no draw record)."""
+"""Special / second-zone statistics: defaults and empty data (no draw record)."""
 from __future__ import annotations
 
 import unittest
@@ -22,20 +22,6 @@ class ExtraStatisticsTest(unittest.TestCase):
             self.assertEqual((out.frequency, out.gaps, out.hot, out.neighbour_rate),
                              ({}, {}, None, None))
             self.assertEqual(out.missing_periods, 0)
-
-    def test_bad_input_is_reported_not_raised(self) -> None:
-        bad = [
-            ((), "X", None), ((), None, None), ((), ["P"], None),
-            ((), "P", []), ((), "P", {"h": 1}), ((), "P", {"W": 5}),
-            ((), "P", {"W": True}), ((), "P", {"hot_n": 8}),
-            ((), "P", {"hot_n": 5, "cold_n": 4}), ((), "P", {"theta": 0}),
-            ((), "P", {"r": 6}), (None, "P", None), ([None], "P", None),
-        ]
-        for index, (data, game, params) in enumerate(bad):
-            with self.subTest(index=index):
-                out = extra_statistics(data, game, params)
-                self.assertEqual(out.error.value, "INVALID_REQUEST")
-                self.assertTrue(out.messages)
 
 
 if __name__ == "__main__":

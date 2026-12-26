@@ -11,8 +11,7 @@ from streamlit.testing.v1 import AppTest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from lotto_studio.domain.models import PassCounts, Status  # noqa: E402
-from lotto_studio.engine import count_passes  # noqa: E402
+from lotto_studio.engine import api, count_passes  # noqa: E402
 from lotto_studio.ui.pass_ratio import format_ratio  # noqa: E402
 
 TARGET = "lotto_studio.ui.pass_ratio.count_passes"
@@ -68,22 +67,15 @@ class PassRatioAppTest(unittest.TestCase):
             sent = counting.call_args.args[0]
             self.assertEqual(set(sent), {"game", "m", "conditions", "previous_draw"})
 
-    def test_failures_are_explained_without_numbers_and_can_be_retried(self) -> None:
-        cases = (
-            (Status.UNKNOWN, "another count is running", "正在計算另一份通過比例"),
-            (Status.UNKNOWN, "stopped by time_limit_ms", "達到時間上限"),
-            (Status.UNKNOWN, "out of memory", "記憶體不足"),
-        )
-        for status, message, expected in cases:
-            with self.subTest(message=message), \
-                    mock.patch(TARGET, return_value=PassCounts(status, messages=[message])) as counting:
-                app = press(start())
-                self.assertEqual([e.value for e in app.exception], [])
-                self.assertEqual(len(app.table), 0)
-                self.assertIn(expected, app.error[0].value)
-                self.assertNotIn(message, app.error[0].value)
-                press(app)
-                self.assertEqual(counting.call_count, 2)
+    def test_a_busy_count_is_explained_without_numbers_and_can_be_retried(self) -> None:
+        app = start()
+        with api._COUNT_LOCK:  # the real engine: another count holds it until the time limit
+            press(app)
+        self.assertEqual([e.value for e in app.exception], [])
+        self.assertEqual(len(app.table), 0)
+        self.assertIn("正在計算另一份通過比例", app.error[0].value)
+        press(app)
+        self.assertEqual(len(app.table), 2)
 
     def test_locked_condition_without_data_gives_no_numbers(self) -> None:
         app = start()

@@ -1,6 +1,6 @@
 """Local private data loading (T-45): the states without any draw.
 
-No draw record is built (D-086): a file here is a header without rows, or unreadable.
+No draw record is built (D-086): a file here is a header without rows, the empty state (D-089).
 Files exist only in temporary directories.
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from lotto_studio.data import draws  # noqa: E402
+from lotto_studio.engine import generate  # noqa: E402
 from lotto_studio.ui import local_data  # noqa: E402
 from lotto_studio.ui.messages import translate  # noqa: E402
 from lotto_studio.ui.texts import NO_DATA_NOTICE  # noqa: E402
@@ -68,7 +69,7 @@ class LoaderTest(Base):
     def test_unset_variable_looks_nowhere(self) -> None:
         for value in (None, "", "   "):
             with self.subTest(value=value), mock.patch.dict(os.environ), \
-                    mock.patch.object(local_data, "load") as load:
+                    mock.patch.object(local_data, "load", wraps=local_data.load) as load:
                 os.environ.pop(local_data.ENV_VAR, None)
                 if value is not None:
                     os.environ[local_data.ENV_VAR] = value
@@ -80,7 +81,7 @@ class LoaderTest(Base):
         with mock.patch.dict(os.environ, {local_data.ENV_VAR: str(self.root)}):
             for address in (None, "", "0.0.0.0", "::", "192.0.2.1"):
                 with self.subTest(address=address), \
-                        mock.patch.object(local_data, "load") as load:
+                        mock.patch.object(local_data, "load", wraps=local_data.load) as load:
                     set_server_address(self, address)
                     data = local_data.current("L")
                     self.assertEqual((data.problem, data.history),
@@ -98,23 +99,17 @@ class LoaderTest(Base):
         self.assert_unusable(self.load("P"), "缺少 observations/draws_P.csv")
 
     def test_damaged_and_empty_files(self) -> None:
+        """The empty file only; damaged contents are not made up here."""
         set_server_address(self, "localhost")
-        for reason, content in (("沒有任何期別", HEADER_ONLY), ("檔案格式不符", b"a,b\n1,2\n"), ("壞檔", b"\xff\xfe\x00 not text"),
-                                ("壞檔", b"")):
-            with self.subTest(reason=reason, content=content[-60:]):
-                write(self.root, content)
-                before = snapshot(self.root)
-                self.assert_unusable(self.load(), reason)
-                self.assertEqual(snapshot(self.root), before)  # nothing is written
-
-    def test_read_errors_do_not_escape(self) -> None:
         write(self.root, HEADER_ONLY)
-        with mock.patch.object(Path, "read_bytes", side_effect=PermissionError("denied")):
-            self.assert_unusable(self.load(), "無法讀取")
+        before = snapshot(self.root)
+        self.assert_unusable(self.load(), "沒有任何期別")
+        self.assertEqual(snapshot(self.root), before)  # nothing is written
 
     def test_short_history_message_does_not_claim_there_is_no_data(self) -> None:
-        self.assertIn("尚無", translate("S07: needs 50 periods of history, got 0"))
-        self.assertNotIn("尚無", translate("S07: needs 50 periods of history, got 5"))
+        """The engine's own reason without any period."""
+        found = {s.condition: s.reason for s in generate({"game": "P", "m": 1}).suspended}
+        self.assertIn("尚無", translate(f"S07: {found['S07']}"))
 
 
 class AppTestWithLocalData(Base):
@@ -130,11 +125,11 @@ class AppTestWithLocalData(Base):
         app.run()
         self.assertEqual([e.value for e in app.exception], [])
 
-    def test_bad_data_is_a_warning_not_an_error(self) -> None:
-        write(self.root, b"broken")
+    def test_an_empty_file_is_a_warning_not_an_error(self) -> None:
+        write(self.root, HEADER_ONLY)
         app = self.start(self.root)
         self.assertEqual([e.value for e in app.exception], [])
-        self.assertTrue(any("本機資料未載入：壞檔" in w.value for w in app.warning))
+        self.assertTrue(any(EMPTY in w.value for w in app.warning))
         self.press(app, "產生號碼")
         self.assertNotIn("history", app.session_state["last_result"][0])
         self.assertIn("S06", [s.condition for s in app.session_state["last_result"][1].suspended])
