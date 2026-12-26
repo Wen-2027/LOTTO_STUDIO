@@ -429,7 +429,7 @@ LOTTO_STUDIO_BUNDLE_MIN_TIME = "<最低時間>"
 LOTTO_STUDIO_BUNDLE_VERIFY_KEY = "<NAS 發布結果的 verify_key，以 ed25519: 開頭>"
 ```
 
-**權杖、金鑰、`[auth]` 都不要放進 Streamlit 設定**；偵測到就停用遠端資料。讀取權杖與金鑰改在 APP 頁面貼一次，只存在該裝置的瀏覽器；每台裝置各做一次，清除網站資料後須重貼。只能貼唯讀權杖，不能貼 NAS 的寫入權杖。APP 須為私人、檢視者只有 Owner。
+**權杖、金鑰、`[auth]` 都不要放進 Streamlit 設定**；偵測到就停用遠端資料。讀取權杖與金鑰改在 APP 頁面貼一次，只存在該裝置的瀏覽器；每台裝置各做一次，清除網站資料後須重貼。只能貼 `lotto-app-read`（權限頁為 Contents: Read-only），不能貼 NAS 的 `lotto-nas-write`；`check-store` 的「讀取權杖不能寫入」可核對。APP 須為私人、檢視者只有 Owner。
 
 頁面開啟時約每 10 分鐘重新確認一次，NAS 新發布、修正或撤銷權杖最遲約 10 分鐘後生效（按「重新讀取」立即生效）；連不上 GitHub 時最多沿用 24 小時。
 
@@ -490,6 +490,8 @@ LOTTO_STUDIO_BUNDLE_VERIFY_KEY = "<NAS 發布結果的 verify_key，以 ed25519:
 2. 記下目前 UTC 時間 T，執行 `cli publish --github --force`。
 3. APP 設定換成新的 `verify_key`，並把**最低時間提高到 T**，重啟 APP；每台裝置按「登出並清除此裝置」後貼上新的讀取權杖與金鑰。
 4. 刪除舊權杖。
+
+簽章不另存私鑰，由金鑰推算：金鑰遺失或洩漏時照上列步驟換新，舊公鑰即失效；取得金鑰的人也能產生有效簽章，所以金鑰洩漏時不能只換權杖。
 
 - **永久不等於不會失效**：GitHub 會自動撤銷一年未使用、或被推送到公開庫的權杖（[官方文件](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/token-expiration-and-revocation)）。失效時 NAS 的 `status` 列 `publish_failed`，APP 停止顯示資料。
 - **程式不會主動偵測異常存取**：請留意 GitHub 的安全通知信；`check-store` 可隨時重跑，確認權限沒有變動。
