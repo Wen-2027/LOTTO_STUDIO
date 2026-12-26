@@ -137,6 +137,31 @@ def _applied(request: Mapping[str, Any], response: Response, found: analysis.Ana
     st.caption("「符合」採引擎自己的判定式；引擎回傳前另已獨立複核全部條件。")
 
 
+def _explain(request: Mapping[str, Any], response: Response, found: analysis.Analysis) -> None:
+    """One ticket at a time: the checks of the table below, read down instead of across."""
+    with st.expander("逐注解釋"):
+        # no key: another number of tickets is another widget, so it starts at the first one
+        index = st.selectbox("查看哪一注", range(len(response.tickets)),
+                             format_func=lambda i: f"第 {i + 1} 注")
+        ticket = response.tickets[index]
+        held = []
+        if main := [x for x in ticket.main if x in request.get("include", ())]:
+            held.append("必選號 " + "、".join(map(str, main)))
+        if ticket.second is not None and ticket.second in request.get("include_second", ()):
+            held.append(f"第二區必選號 {ticket.second}")
+        if request.get("include") or request.get("include_second"):
+            st.markdown(f"本注含：{'；'.join(held) or '沒有必選號'}")
+        lines = []
+        for c in found.checks:
+            if c.state == analysis.OFF:
+                continue
+            value = NOT_AVAILABLE if c.actual is None else c.actual[index]
+            mark = _verdict(c) if c.passed is None else "✓" if c.passed[index] else "✗"
+            lines.append(f"- {condition_label(c.condition)}：本注 {value}　{mark}　"
+                         f"（設定：{_setting(c)}）")
+        st.markdown("\n".join(lines))
+
+
 def _coverage(request: Mapping[str, Any], response: Response, found: analysis.Analysis) -> None:
     cover, game = found.coverage, GAMES[request["game"]]
     st.markdown("**號碼覆蓋與跨注重疊**")
@@ -220,6 +245,7 @@ def render(request: Mapping[str, Any], response: Response, seconds: float | None
                    + f"　版本：{response.rng_version}")
         _coverage(request, response, found)
         _applied(request, response, found)
+        _explain(request, response, found)
     else:
         reasons = [translate(m) for m in response.diagnostics.messages] or ["引擎未提供原因。"]
         st.markdown("**原因**\n" + "\n".join(f"- {r}" for r in reasons))
