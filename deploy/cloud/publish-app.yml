@@ -1,0 +1,50 @@
+# 放在私人資料庫的 .github/workflows/publish-app.yml（D-094）。本公開庫只保存範本。
+# 需要一個儲存庫密鑰 LOTTO_BUNDLE_KEY（資料包解密金鑰）。
+name: publish-app
+on:
+  push:
+    branches: [main]
+    paths: [draws.lsbundle]
+  schedule:
+    - cron: "23 21 * * *"   # 台灣時間 05:23：帶入 APP 程式更新
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: publish-app
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: data, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {repository: Wen-2027/LOTTO_STUDIO, ref: main, path: app, persist-credentials: false}
+      # 解密與驗證程式固定版本：拿得到金鑰的只有這一版
+      - uses: actions/checkout@v4
+        with: {repository: Wen-2027/LOTTO_STUDIO, ref: TOOL_SHA, path: tool, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install --require-hashes -r tool/requirements.txt
+      - name: 解密、驗證、組出部署內容
+        env:
+          LOTTO_BUNDLE_KEY: ${{ secrets.LOTTO_BUNDLE_KEY }}
+        run: python -I -B tool/deploy/cloud/build.py --bundle data/draws.lsbundle --app app --out site
+      - name: 有變更才更新 app 分支（只保留一個提交）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd site
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git init -q -b app
+          git config user.name publish-app
+          git config user.email actions@users.noreply.github.com
+          git add -A -f
+          git commit -qm "app and data"
+          if git fetch -q --depth 1 "$remote" app 2>/dev/null &&
+             [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'FETCH_HEAD^{tree}')" ]; then
+            echo "unchanged"
+          else
+            git push -qf "$remote" app
+          fi

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from . import local_data, pages, prize_view, remote, selection
+from . import deploy_data, local_data, pages, prize_view, remote, selection
 from .texts import FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE
 from .widgets import init
 
@@ -37,7 +37,9 @@ def main() -> None:
     keep_widget_values()
     st.title("LOTTO STUDIO")
     st.caption(FOOTER)  # also at the foot; here so that it is on the first screen
-    if local_data.remote():
+    if deploy_data.configured():
+        st.caption("開獎資料已隨私人部署自動載入。")
+    elif local_data.remote():
         remote.panel()
     else:
         st.info(LOCAL_DATA_NOTICE if local_data.configured() else NO_DATA_NOTICE)

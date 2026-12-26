@@ -57,15 +57,15 @@
 | src/lotto_studio/stats/extra.py | d4df9d75f9fa52a0b29137b075f4fa71ab825ea9a172bbc839d329a7c4c3d8f2 | 凍結於 D-089：stats_extra檢查待驗 |
 | src/lotto_studio/stats/main.py | 81c8714e0d848b58564c632ab317c4cffae76fa59f25e7c2f31fb98f6eb92f9b | 凍結於 D-089：data_acceptance 等 2 組檢查待驗 |
 | src/lotto_studio/ui/analysis.py | 33d2b3a31aaa2e794410bf4db46915833bf1413e048a45a686bf4d10699de958 | 凍結於 D-089：ui_analysis檢查待驗 |
-| src/lotto_studio/ui/app.py | 753104ddbc80f29018d3703476b63ba910cfdddf346a40cd0bbc18f83dc594a9 | 凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/app.py | 662cd25cbedbfc5ba308d8cfb5eb0e5c5aa37386ae469b492fd1c2bce79881c1 | D-094：私人部署時不掛瀏覽器憑證元件。原理由：凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/attribution.py | 00c9c6ebfaa89f25d36b0e4b1f9c867ded756e75292c30d07e0e1ea8c0bea648 | 凍結於 D-089：ui_attribution檢查待驗 |
 | src/lotto_studio/ui/backtest_view.py | f7275611c4412560503aef82f4c8dd89cbd6bf45ff68a1d1baddd84974a4e0c4 | T-59：頁首加「部分未核證」說明（D-093、L-A00 確認），不改計算。先前改精確基準（D-089）後 ui_backtest 檢查仍待驗，畫面結果表未核證 |
 | src/lotto_studio/ui/batch_prize.py | 6cc658e16d544e7691e7364148856905277f8087b98d2e9c07046e9603cbe57e | 凍結於 D-089：ui_batch_prize檢查待驗 |
 | src/lotto_studio/ui/batch_view.py | 4fd3c6260ed9c6080498c69b5e7c22bca8949df508aa10e3d8d8a6391c6f2b8b | T-59：頁首加「尚未完成核證」說明（D-093、L-A00 確認），不改比對。ui_batch_prize 檢查待驗 |
 | src/lotto_studio/ui/charts.py | fd43dae4e950369a649ed3b80ceb1ba1cb5d0b790111ab0fb4b4d6cc6042bcab | 凍結於 D-089：ui_analysis檢查待驗 |
-| src/lotto_studio/ui/health_view.py | f2f3d6aa7d843ea71ba42ca7c2c7c690f02218fb3066e64f4354432758a6186b | T-59：雲端模式加已知缺陷 F4 提示，不改判定。原理由：凍結於 D-089：data_daily 等 4 組檢查待驗 |
+| src/lotto_studio/ui/health_view.py | 6acccb32c88dbbce807b4ac5519b1ff242f58ba509669c904cdb1155b601ee60 | D-094：私人部署的說明文字。原理由：T-59：雲端模式加已知缺陷 F4 提示，不改判定。原理由：凍結於 D-089：data_daily 等 4 組檢查待驗 |
 | src/lotto_studio/ui/limits.py | 09079db44f632f323039589be496cc0e9dd8fedf29f9b84a8c1c6359c6a75cc6 | 凍結於 D-089：ui_app檢查待驗 |
-| src/lotto_studio/ui/local_data.py | d9d3f483514ccf7e8a030eea9923980a0224a71ef6125867a9ff54ec4dceb59a | 凍結於 D-089：data_daily 等 10 組檢查待驗 |
+| src/lotto_studio/ui/local_data.py | 3d07c1780aaaa7c0e6b5bc3d547966e3f8b0af7c74e392b7edaf55cff32629b5 | D-094：加私人部署資料來源（不持有憑證）。原理由：凍結於 D-089：data_daily 等 10 組檢查待驗 |
 | src/lotto_studio/ui/main_stats_view.py | 788b399bc74168609b3da8cc67c1958e5f3cb1dd8c78ec5643ef35e0d206b778 | 凍結於 D-089：ui_stats_page檢查待驗 |
 | src/lotto_studio/ui/messages.py | 8849a865376fefef11fb6b3d10d0918265217a1aa5bd1f7a16237065047f342e | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/pages.py | e0ac63599c4138bf6ed1a25985c4929001e3f49ec1488cdc532095e5c0cd1e8c | 凍結於 D-089：ui_app 等 2 組檢查待驗 |

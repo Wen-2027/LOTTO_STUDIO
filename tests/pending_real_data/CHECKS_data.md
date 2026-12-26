@@ -316,9 +316,9 @@
 替代方式（擬，未執行）：真實檔案在擁有者端匯入並核對列數與雜湊；需要改壞資料列才能觸發的分支，真實資料做不到，只能靜態檢查或維持未驗
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
 - NoRedistributionTest.test_no_source_allows_redistribution
-- NoRedistributionTest.test_app_does_not_read_the_data_layer
 - OfficialCalendarTest.test_announced_period_numbers_are_reproduced
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- NoRedistributionTest.test_app_does_not_read_the_data_layer
 - DrawTest.test_no_default_mapping
 - DataDirTest.test_repository_paths
 - DataDirTest.test_cli_refuses_before_writing
