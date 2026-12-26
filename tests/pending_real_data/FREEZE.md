@@ -70,7 +70,6 @@
 | src/lotto_studio/ui/messages.py | 8849a865376fefef11fb6b3d10d0918265217a1aa5bd1f7a16237065047f342e | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/pages.py | e0ac63599c4138bf6ed1a25985c4929001e3f49ec1488cdc532095e5c0cd1e8c | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/panel.py | a428934376738514d8aec8ad7b64f78999606b0360b84abbd8e47ce4638d17ca | 凍結於 D-089：ui_app檢查待驗 |
-| src/lotto_studio/ui/pass_ratio.py | cfb0b7ffec44166825c81b03b75249e4cc60bb7f7b809cac9d2243918591526d | 凍結於 D-089：撤權清除的快取鍵格式檢查待驗（L-A07 PR 146 P2） |
 | src/lotto_studio/ui/prize.py | d496710463d033ee98c02323f228c4e86482f30e77e2050979d572d25abfbd07 | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/prize_view.py | 9704f8d10f63f965e85b17f7830064845444437e89814e47092a4b315448dd3a | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/profile.py | 32c5d46169f13dfcd07d829bf5f2f3499d7a5bf82a991755b202430b650e0447 | 凍結於 D-089：ui_app檢查待驗 |
@@ -123,3 +122,28 @@
 | tests/pending_real_data/frozen_test_ui_stats.py | 23622efc9d284e1f13de03371f3e1783bbbbba4a846d5a11db86fa85f2832141 | 原檢查原文，不得改動或刪除 |
 | tests/pending_real_data/frozen_test_ui_stats_page.py | e503a81af18b294ce9e5213db3e4d1a5a18212c69e2347cc3126ad885abe80c7 | 原檢查原文，不得改動或刪除 |
 | tests/pending_real_data/frozen_test_ui_update_overview.py | 2db020d6f50b87b6aaff67491fb21629a235b9322ffa48ffd0dff0a56d492367 | 原檢查原文，不得改動或刪除 |
+| tools/check_repo.py | 386164566b5bba7f721242b35bcbcb76f2928d559aecae22b53637ca76f26b77 | 凍結於 D-089 第二輪：閘門、任務紀錄與租約檢查大多停跑；本次同時修改：清冊支援第二份保存檔 frozen_g8_ |
+| tools/status.py | 164ff289d63e776305dd3ba970ce98bd3bc0a151d28ad6f5802aad06408759ff | 凍結於 D-089 第二輪：稽核結論與狀態推送檢查大多停跑 |
+| src/lotto_studio/__init__.py | 156f551ca72afc1902adc686ba021d5b5bfe193db19de594b3311e9f71e56fd1 | 凍結於 D-089 第二輪：配置器失敗分支檢查停跑 |
+| src/lotto_studio/ui/pass_ratio.py | cfb0b7ffec44166825c81b03b75249e4cc60bb7f7b809cac9d2243918591526d | 凍結於 D-089：撤權清除的快取鍵格式檢查待驗（L-A07 PR 146 P2）；第二輪失敗訊息檢查停跑 |
+| src/lotto_studio/ui/upload_guard.py | 9e02d0944fe2092478cd5f19900e54670362111b5279b4ab141907683fc4e25d | 凍結於 D-089 第二輪：上傳總量檢查全部停跑 |
+| tests/pending_real_data/frozen_g8_test_backtest_walk.py | 10d50d42bf050e6bac7de88b224a3d58a1f7d54907f33954f15dc7572f20aa15 | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_g8_test_data_acceptance.py | fd2706209329f22ba1a88262be8983686b3e6eb49eb362d16272976992374fe3 | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_g8_test_data_bundle.py | 307b84bd527f46b3f5e39763ceeceec9f2311e3e7d30fdbf97e4702e77fc7a2f | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_g8_test_data_daily.py | 43af60159eca685d752254c10f063c2a4ee3ce9eaee6ab5e857cf204e6397e81 | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_g8_test_data_due.py | 41b6db6fc748c13be1bc2799d0e62da7725d53ddaa464960e062ef2336d2b064 | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_g8_test_data_official_format.py | ccb6ae66ae7055e2752668ad513d0b88871b4ea133727928b2b9d89b89e073c4 | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_g8_test_data_pipeline.py | 39be35b1f9bd96f9d7ee5d0e7b304d3a54b8910d379f76b791ed98ce78d9dfd7 | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_g8_test_ui_analysis.py | 55f78c756b5c7fff4d958945f3b5c29cd2716e26f8d0a3bd35b3500e6ca710bc | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_g8_test_ui_batch_prize.py | 34d77a7ed7412b2aaf9275da514f0251f50f89cecee7cf580f7572be1483bb52 | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_g8_test_ui_local_data.py | 681fb750f054ef1c90b5c9a4214cafa116b1599cb5631687674273fda7201be6 | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_g8_test_ui_remote_data.py | 16935504547d187a2d02f768cc69be46e6b8822cd5fa07598e13812dd9daf28f | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_g8_test_ui_update_overview.py | f8850313c79b1594834d589f566fe2f76d8ef34bd4f57a3cdb9d37a11fe36092 | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_test_check_repo.py | 650b17833c350acb3b6a3c75c73c823917b064af62df5ff19f1c109c1a9c386c | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_test_engine_memory.py | 37a824c52c30111b3325f60b2fa56c6e5bb88e905ef58ab6d316a8a70059daa8 | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_test_nas_check_store.py | 799e70a08eadd4bc08a7e498e1b4b30647ef2c7d9b56cc807b6442fbac09a329 | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_test_status.py | 0a00565145ecb7f2828dd78d158676e9faca11efc68b033b67fcd44a1bcecd1c | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_test_ui_beta.py | c082e925e5a756fd621430a413e91b74460cf5035871213fa46082c3054d355c | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_test_ui_pass_ratio.py | d24c95317c0dea2ce1b67fcb04656de63349a9373a63e57883d18665af5d25d7 | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_test_ui_profile.py | ed8c1a09074874d2396e1be3c2a064d5334ba4c5a39f7058f28739acff2ecdf1 | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_test_ui_upload_guard.py | ee9389fb0c2761271a8aaa9bb94cd9485d1f65b4b0f6cbf374e833b1d0870677 | 第二輪保存原檔（D-089）：停止執行前的版本 |

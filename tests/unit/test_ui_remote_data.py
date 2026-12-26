@@ -1,351 +1,39 @@
-"""The bundle a browser brings, from the server's side (T-81, D-081).
+"""The browser bundle, the parts readable without a session or a bundle (T-81, D-089).
 
-No draw record is built (D-086): the bundle holds data files without any period, so the
-pages answer "no period" once it is accepted. Fixed fake key, made-up repository name. What
-the browser does is played here by decrypted(); remote.js itself needs a real browser.
+Static reads of remote.js, the form and the texts. The stand-in session, the made-up
+repository and the hand-made messages are preserved, not run, under the pending register;
+remote.js itself needs a real browser.
 """
 from __future__ import annotations
 
-import base64
-import contextlib
-import io
-import logging
 import os
 import re
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
-import streamlit as st
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from streamlit.testing.v1 import AppTest
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
 
-import test_ui_local_data as fixtures
-from test_ui_stats_page import PageBase
-from lotto_studio.data import blobstore, bundle, reader
-from lotto_studio.ui import local_data, remote
-from lotto_studio.ui.texts import REMOTE_DATA_NOTICE
-
-KEY = bytes(range(32))  # test key only
-KEY_TEXT = base64.b64encode(KEY).decode()
-SHA = "0123456789" * 4
-FLOOR = "2000-01-01T00:00:00Z"
-REPO = "made-up-owner/made-up-data"
-PAGES = ("策略選號", "歷史統計", "策略回測", "歷史對獎", "資料健康")
-HELD = fixtures.EMPTY  # the answer while a bundle is accepted and held: its files are empty
+from lotto_studio.ui import local_data, remote  # noqa: E402
+from lotto_studio.data import bundle  # noqa: E402
+from lotto_studio.ui.texts import REMOTE_DATA_NOTICE  # noqa: E402
 
 
-def decrypted(blob: bytes, key: bytes = KEY) -> dict[str, object]:
-    """remote.js's message for this ciphertext."""
-    head, start = blob[:len(bundle.HEADER)], len(bundle.HEADER) + bundle.NONCE_BYTES
-    plain = AESGCM(key).decrypt(blob[len(head):start], blob[start:], head)
-    return {"plain": base64.b64encode(plain).decode(), "late": 0}
-
-
-class RemoteBase(PageBase):
-    def setUp(self) -> None:
-        super().setUp()  # self.root is the publisher's data directory
-        for game in ("L", "P"):
-            fixtures.write(self.root, fixtures.HEADER_ONLY, game)
-        temp = fixtures.tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.server = Path(temp.name)
-        self.store = blobstore.DirectoryStore(self.server / "store")
-        self.env = {remote.REPO_ENV_VAR: REPO, remote.MIN_TIME_ENV_VAR: FLOOR,
-                    remote.VERIFY_KEY_ENV_VAR: bundle.verify_key(KEY)}
-        for patch in (mock.patch.object(reader.MemoryFloor, "newest", ""),
-                      mock.patch.object(reader, "EARLIEST_MINIMUM", FLOOR)):  # made-up dates
-            patch.start()
-            self.addCleanup(patch.stop)
-
-    def bundle(self) -> bytes:
-        """What the NAS would send, made now."""
-        members = {n: (self.root / n).read_bytes() for n in bundle.MEMBERS}
-        return bundle.pack(members, SHA, KEY)
-
-    def packed(self, created_at: str, key: bytes = KEY) -> bytes:
-        members = {n: (self.root / n).read_bytes() for n in bundle.MEMBERS}
-        return bundle.pack(members, SHA, key, created_at)
-
-    @contextlib.contextmanager
-    def session(self, state: dict | None = None):
-        """One session's state, the settings in place."""
-        state = {} if state is None else state
-        with mock.patch.dict(os.environ, self.env), \
-                mock.patch.object(st, "session_state", state):
-            os.environ.pop(local_data.ENV_VAR, None)
-            yield state
-
-    def tell(self, app: AppTest, message: object) -> None:
-        """The browser's message arrives in the session of `app`."""
-        state = {k: app.session_state[k] for k in ("last_result", "backtest_result", "pass_cache",
-                                                   "remote_held", "remote_seen")
-                 if k in app.session_state}
-        before = set(state)
-        with self.session(state):
-            remote.receive(message)
-        for key in before - set(state):
-            del app.session_state[key]
-        for key, value in state.items():
-            app.session_state[key] = value
-
-    def remote(self, page: str, message: object = None, env: dict | None = None) -> AppTest:
-        fixtures.set_server_address(self, "0.0.0.0")  # a deployment, not loopback
-        patch = mock.patch.dict(os.environ, self.env if env is None else env)
-        patch.start()
-        self.addCleanup(patch.stop)
-        os.environ.pop(local_data.ENV_VAR, None)
-        app = AppTest.from_file(str(fixtures.ROOT / "streamlit_app.py"), default_timeout=180)
-        if message is not None:
-            self.tell(app, message)
-        app.run()
-        if page != "策略選號":
-            app.segmented_control(key="w_page").set_value(page).run()
-        return app
-
-    def warnings(self, app: AppTest) -> str:
-        self.assert_clean(app)
-        return "\n".join(w.value for w in app.warning)
-
-    def shown(self, app: AppTest) -> str:
-        return "\n".join(str(e.value) for kind in (
-            app.info, app.caption, app.markdown, app.warning, app.error, app.success, app.table,
-            app.code) for e in kind)
-
-    def assert_no_data(self, app: AppTest, reason: str) -> None:
-        self.assertIn(f"遠端資料未載入：{reason}", self.warnings(app))
-        self.assertFalse(any("資料來源顯名" in c.value for c in app.caption))
-
-
-class RemoteTest(RemoteBase):
-    def test_a_bundle_without_periods_says_so_and_nothing_is_stored(self) -> None:
-        message = decrypted(self.bundle())
-        before = fixtures.snapshot(self.server)
-        for page in ("策略選號", "歷史統計", "策略回測", "資料健康"):
-            with self.subTest(page=page):
-                self.assert_no_data(self.remote(page, message), fixtures.EMPTY)
-        self.assertEqual(fixtures.snapshot(self.server), before)
-
-    def test_a_visitor_without_a_bundle_sees_none_on_any_page(self) -> None:
-        self.remote("策略選號", decrypted(self.bundle()))  # another session holds the data
-        for message, reason in ((None, remote.WAITING), ({"gone": "setup"}, remote.GONE["setup"])):
-            for page in PAGES:
-                with self.subTest(page=page, reason=reason):
-                    app = self.remote(page, message)
-                    if page != "歷史對獎":
-                        self.assert_no_data(app, reason)
-
-    def test_when_access_ends_the_bundle_and_data_results_go(self) -> None:
-        for gone in ("logout", "token", "missing", "key", "old"):
-            with self.subTest(gone=gone), self.session() as state:
-                remote.receive(decrypted(self.bundle()))
-                self.assertIn("remote_held", state)
-                # stand-ins for results: only whether one was computed with data matters
-                state.update(last_result=({"history": []}, None), backtest_result={},
-                             pass_cache={"{}": None, "{}0af": None})
-                remote.receive({"gone": gone})
-                self.assertEqual(local_data.current("L").problem, remote.GONE[gone])
-                for key in ("last_result", "backtest_result", "remote_held"):
-                    self.assertNotIn(key, state)
-                self.assertEqual(list(state["pass_cache"]), ["{}"])
-                state["last_result"] = ({}, None)  # computed without data: stays
-                remote.receive({"gone": gone})
-                self.assertIn("last_result", state)
-
-    def test_the_local_directory_is_not_a_fallback(self) -> None:
-        fixtures.set_server_address(self, "localhost")
-        with self.session(), mock.patch.dict(os.environ, {local_data.ENV_VAR: str(self.root)}):
-            self.assertEqual(local_data.current("L").problem, remote.WAITING)
-            self.assertEqual(local_data.current_health("L").problem, remote.WAITING)
-
-
-class ReceiveTest(RemoteBase):
-    """receive() believes the signature and nothing else."""
-
-    def problem(self) -> str:
-        return local_data.current("L").problem
-
-    def refuse(self, message: object, reason: str) -> None:
-        """Refused, whatever was held is dropped, and the floor has not moved."""
-        with self.session() as state:
-            remote.receive(decrypted(self.packed("2001-01-01T00:00:00Z")))
-            self.assertEqual(self.problem(), HELD)
-            remote.receive(message)
-            self.assertEqual(self.problem(), reason)
-            self.assertNotIn("remote_held", state)
-        self.assertEqual(reader.MemoryFloor.newest, "2001-01-01T00:00:00Z")
-
-    def test_forged_messages(self) -> None:
-        good = decrypted(self.packed("2001-02-01T00:00:00Z"))
-        plain = base64.b64decode(good["plain"])
-
-        def message(content: bytes, **claims: object) -> dict[str, object]:
-            return {"plain": base64.b64encode(content).decode(), **claims}
-
-        signature, bad = remote.REFUSALS["BadSignature"], remote.BAD_BUNDLE
-        claims = {"verified": True, "created_at": "2001-02-01T00:00:00Z", "late": 0, "seen": "x"}
-        other = decrypted(self.packed("2001-02-01T00:00:00Z", bytes(32)), bytes(32))
-        cases = (
-            (message(plain[:-1] + b"!", **claims), signature),
-            (message(plain[64:], **claims), signature),  # version 3: no signature
-            (message(bytes(64) + plain[64:], **claims), signature),
-            (other | claims, signature),
-            (message(b"", **claims), signature),
-            ({"plain": "not base64!"}, bad), ({"plain": None}, bad), ({"plain": [1]}, bad),
-            ({"plain": plain}, bad), ({"plain": "A" * (4 * (bundle.MAX_PLAIN // 3) + 8)}, bad),
-            (decrypted(self.packed("9999-12-31T23:59:59Z")) | claims,
-             remote.REFUSALS["FutureBundle"]),
-            (decrypted(self.packed("2000-12-31T00:00:00Z")) | claims,
-             remote.REFUSALS["StaleBundle"]),
-            ({"gone": "anything"}, remote.GONE["odd"]), ({"gone": ["key"]}, remote.GONE["odd"]),
-            (good | {"gone": "token"}, remote.GONE["token"]),
-        )
-        for sent, reason in cases:
-            with self.subTest(sent=str(sent)[:60], reason=reason):
-                reader.MemoryFloor.newest = ""
-                self.refuse(sent, reason)
-
-    def test_an_oversized_text_is_not_decoded(self) -> None:
-        with self.session(), mock.patch.object(base64, "b64decode") as decode:
-            remote.receive({"plain": "A" * (4 * (bundle.MAX_PLAIN // 3) + 8)})
-        # the settings' public key is the one thing decoded
-        self.assertEqual([len(c.args[0]) for c in decode.call_args_list], [44])
-
-    def test_messages_that_say_nothing(self) -> None:
-        with self.session() as state:
-            for message in (None, "", 1, [], {}, {"late": 5}, {"held": True}):
-                remote.receive(message)
-                self.assertNotIn("remote_held", state)
-
-    def test_the_claimed_delay_is_only_shown(self) -> None:
-        sent = decrypted(self.packed("2001-01-01T00:00:00Z"))
-        with self.session():
-            for late, minutes in ((0, 0), (12, 12), (1440, 1440), (1441, 0), (-5, 0), ("7", 0),
-                                  (True, 0), (None, 0), (1e9, 0)):
-                with self.subTest(late=late):
-                    remote.receive(sent | {"late": late})
-                    self.assertEqual(remote.current()[1:], (minutes, ""))
-            remote.receive({"late": 30})
-            self.assertEqual(remote.current()[1:], (30, ""))
-            remote.receive({"late": 0})
-            self.assertEqual(remote.current()[1:], (0, ""))
-        self.assertEqual(reader.MemoryFloor.newest, "2001-01-01T00:00:00Z")
-
-    def test_replay(self) -> None:
-        old, new = (decrypted(self.packed(t)) for t in ("2001-01-01T00:00:00Z",
-                                                        "2001-02-01T00:00:00Z"))
-        stale = remote.REFUSALS["StaleBundle"]
-        with self.session():
-            for message, problem in ((old, HELD), (new, HELD), (old, stale), (new, HELD)):
-                remote.receive(message)
-                self.assertEqual(self.problem(), problem)
-        with self.session():  # another session of the same process
-            remote.receive(old)
-            self.assertEqual(self.problem(), stale)
-        reader.MemoryFloor.newest = ""  # a restart: the residual risk the page states
-        with self.session():
-            remote.receive(old)
-            self.assertEqual(self.problem(), HELD)
-            reader.MemoryFloor.newest = ""
-            self.env[remote.MIN_TIME_ENV_VAR] = "2001-02-01T00:00:00Z"  # raised
-        with self.session():
-            remote.receive(old)
-            self.assertEqual(self.problem(), stale)
-
-    def test_sessions_do_not_see_each_other(self) -> None:
-        with self.session() as one:
-            remote.receive(decrypted(self.packed("2001-01-01T00:00:00Z")))
-            self.assertEqual(self.problem(), HELD)
-        with self.session():
-            self.assertEqual(self.problem(), remote.WAITING)
-            remote.receive({"gone": "logout"})
-        with self.session(one):
-            self.assertEqual(self.problem(), HELD)
-        source = Path(remote.__file__).read_text("utf-8")
-        for word in ("cache_data", "cache_resource", "write_", "open(", "logging", "print("):
-            self.assertNotIn(word, source.replace("bundle.open_plain(", ""))
-        kept = [v for v in vars(remote).values() if isinstance(v, (dict, list, bundle.Bundle))]
-        self.assertFalse(any(isinstance(x, (bytes, bundle.Bundle)) for x in kept))
-
-    def test_twelve_hours_at_most(self) -> None:
-        with self.session() as state, mock.patch.object(remote.time, "monotonic") as clock:
-            clock.return_value = 1000.0
-            remote.receive(decrypted(self.packed("2001-01-01T00:00:00Z")))
-            clock.return_value += remote.HOLD_SECONDS - 1
-            remote.receive({"late": 5})  # does not prolong it
-            self.assertEqual(self.problem(), HELD)
-            state["backtest_result"] = {}
-            clock.return_value += 1
-            for _ in range(2):  # the reason stays
-                self.assertEqual(self.problem(), remote.EXPIRED)
-            self.assertEqual((state["remote_seen"], "remote_held" in state,
-                              "backtest_result" in state), ("", False, False))
-
-    def test_a_refused_bundle_is_remembered_so_that_it_is_not_sent_again(self) -> None:
-        sent = decrypted(self.packed("9999-12-31T23:59:59Z"))
-        with self.session() as state:
-            remote.receive(sent)
-            self.problem()
-            self.assertEqual(state["remote_seen"], base64.b64decode(sent["plain"])[:64].hex())
-
-
-class SettingsTest(RemoteBase):
-    def test_all_three_settings_or_nothing(self) -> None:
-        texts = remote.BAD_SETTINGS
-        cases = (*((name, "", key) for name, key in (
-            (remote.REPO_ENV_VAR, "BadRepoName"), (remote.MIN_TIME_ENV_VAR, "BadMinTime"),
-            (remote.VERIFY_KEY_ENV_VAR, "BadKey"))),
-            (remote.REPO_ENV_VAR, "no-slash", "BadRepoName"),
-            (remote.REPO_ENV_VAR, "Wen-2027/LOTTO_STUDIO", "BadRepoName"),
-            (remote.MIN_TIME_ENV_VAR, "2001-01-01", "BadMinTime"),
-            (remote.MIN_TIME_ENV_VAR, "1999-01-01T00:00:00Z", "BadMinTime"),
-            (remote.VERIFY_KEY_ENV_VAR, KEY_TEXT, "BadKey"),  # the bundle key itself
-            (remote.VERIFY_KEY_ENV_VAR, "ed25519:AAAA", "BadKey"))
-        message = decrypted(self.bundle())
-        for name, value, reason in cases:
-            with self.subTest(name=name, value=value):
-                app = self.remote("資料健康", message, self.env | {name: value})
-                self.assert_no_data(app, texts[reason])
-                self.assertIn(texts[reason], [e.value for e in app.error])
-                if value:
-                    self.assertNotIn(value, self.shown(app))
-
-    def test_a_secret_left_in_the_settings_stops_it(self) -> None:
-        message = decrypted(self.bundle())
-        value = "made-up-" + "s" * 30
-        for name in remote.SECRET_NAMES:
-            with self.subTest(name=name):
-                app = self.remote("資料健康", message, self.env | {name: value})
-                self.assert_no_data(app, remote.SECRETS_PRESENT)
-                self.assertNotIn(value, self.shown(app))
-                os.environ.pop(name, None)
-        with self.session(), mock.patch.object(remote.st, "secrets") as secrets:
-            secrets.load_if_toml_exists.return_value = True
-            secrets.__contains__.side_effect = lambda name: name == "auth"  # st.login's
-            remote.receive(message)
-            self.assertEqual(remote.current(), (None, 0, remote.SECRETS_PRESENT))
-
+class SettingsTest(unittest.TestCase):
     def test_unset_or_blank_is_local_mode(self) -> None:
         with mock.patch.dict(os.environ, {remote.REPO_ENV_VAR: "  "}):
             self.assertFalse(local_data.remote())
             self.assertIsNone(local_data.current("L"))
 
-    def test_nothing_private_is_shown_or_logged(self) -> None:
-        logged, output, shown = [], io.StringIO(), []
-        handle = logging.Logger.handle
 
-        def record_log(logger: logging.Logger, entry: logging.LogRecord) -> None:
-            logged.append(logging.Formatter().format(entry))
-            handle(logger, entry)
-
-        good = decrypted(self.bundle())
-        with mock.patch.object(logging.Logger, "handle", record_log), \
-                contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            for message in (good, {"plain": "x" * 50}, {"gone": "token"}, {"gone": KEY_TEXT}):
-                shown.append(self.shown(self.remote("資料健康", message)))
-        self.assertIn(fixtures.EMPTY, shown[0])
-        for private in (KEY_TEXT, REPO.split("/")[1], good["plain"][:40]):
-            self.assertNotIn(private, "\n".join([*shown, *logged, output.getvalue()]))
+class ServerSourceTest(unittest.TestCase):
+    def test_the_server_module_keeps_nothing(self) -> None:
+        """Static only: nothing that caches, writes or logs is named in remote.py."""
+        source = Path(remote.__file__).read_text("utf-8")
+        for word in ("cache_data", "cache_resource", "write_", "open(", "logging", "print("):
+            self.assertNotIn(word, source.replace("bundle.open_plain(", ""))
 
 
 class ScriptTest(unittest.TestCase):
@@ -443,7 +131,6 @@ class GuidanceTest(unittest.TestCase):
         everything = remote._HTML + str(remote.NEXT) + str(remote.GONE)
         for word in ("絕對安全", "保證", "符合條款", "正式", "驗收"):
             self.assertNotIn(word, everything)
-
 
 if __name__ == "__main__":
     unittest.main()

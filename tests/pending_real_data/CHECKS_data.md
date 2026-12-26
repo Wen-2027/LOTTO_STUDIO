@@ -1,6 +1,6 @@
 # 待驗檢查清單（data）
 
-說明與規則見 [README](README.md)。本檔列出的「未驗」全部未通過，不得寫成已驗證。
+說明與規則見 [README](README.md)，分組與所需真實資料見 [GROUPS](GROUPS.md)。本檔列出的「未驗」全部未通過，不得寫成已驗證。
 
 ## frozen_test_data_acceptance.py
 防護：一次性驗收工具：只輸出彙總、不外洩開獎內容、偵漏檢查能抓到偷看、失敗步驟算失敗
@@ -9,14 +9,13 @@
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
 - AcceptanceTest.test_recheck_refuses_without_imported_data_or_inside_the_repository
 - AcceptanceTest.test_ticket_ceilings_follow_spec_2
-- AcceptanceTest.test_unexpected_errors_withhold_details
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
-- AcceptanceTest.test_corroborated_boundaries_are_reported
 - AcceptanceTest.test_refuses_without_input_or_inside_the_repository
 ### 未驗：未執行；發布阻擋
 - AcceptanceTest.test_end_to_end_is_repeatable_and_aggregate_only
 - AcceptanceTest.test_recheck_measures_the_stored_data_without_zips_or_writes
 - AcceptanceTest.test_recheck_keeps_the_floor_and_takes_chosen_games
+- AcceptanceTest.test_corroborated_boundaries_are_reported
 - AcceptanceTest.test_gaps_are_listed_by_period_identifier
 - AcceptanceTest.test_the_newest_run_is_measured_when_it_is_not_the_longest
 - AcceptanceTest.test_a_mismatch_on_the_newest_run_only_says_which_run
@@ -28,19 +27,38 @@
 - AcceptanceTest.test_only_period_identifiers_are_listed_from_stored_data
 - AcceptanceTest.test_short_backtest_is_not_reported
 - AcceptanceTest.test_bad_files_are_explained_without_their_content
+- AcceptanceTest.test_unexpected_errors_withhold_details
+
+## frozen_g8_test_data_acceptance.py
+防護：第一輪新增的檢查（原版保存）：一次性驗收工具：只輸出彙總、不外洩開獎內容、偵漏檢查能抓到偷看、失敗步驟算失敗
+產品檔：scripts/acceptance_checks.py, scripts/owner_acceptance.py, scripts/data_cli.py, src/lotto_studio/backtest/walk.py, src/lotto_studio/stats/main.py
+替代方式（擬，未執行）：擁有者端以真實資料跑 recheck 並人工核對彙總；偵漏器抓得到偷看的反例，只能以靜態檢查或維持未驗
+### 未驗：未執行；發布阻擋
+- AcceptanceTest.test_broken_and_unmatched_archives_are_explained_without_their_content
 
 ## frozen_test_data_bundle.py
 防護：雲端傳輸逐列許可（一列不許即全部停止）、停用來源不送、加密包驗證
 產品檔：src/lotto_studio/data/publish.py, src/lotto_studio/data/bundle.py, src/lotto_studio/data/quality.py, src/lotto_studio/data/daily.py, src/lotto_studio/data/blobstore.py, src/lotto_studio/data/provenance.py, scripts/data_cli.py
 替代方式（擬，未執行）：NAS 以真實資料發布並核對送出與被拒的來源；靜態檢查 publish() 只經逐列檢查取得位元組
-### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
+### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
 - BundleTest.test_round_trip
 - BundleTest.test_any_changed_byte_is_refused
 - BundleTest.test_wrong_key_and_bad_keys
 - BundleTest.test_every_truncation_and_extension_is_refused
+- BundleTest.test_reader_refuses_a_bundle_older_than_its_floor
+- TemplateTest.test_every_implementation_refuses_raw_bytes
+- TemplateTest.test_get_and_put_cannot_be_replaced
+- SignatureTest.test_the_server_opens_what_the_nas_signed
+- SignatureTest.test_the_signing_seed_is_derived_for_signing_alone
+- SignatureTest.test_any_changed_byte_truncation_or_extension
+- SignatureTest.test_another_key_no_signature_and_version_3
+- SignatureTest.test_the_verify_key_is_not_taken_for_the_bundle_key
+- VersionThreeTest.test_a_version_4_bundle_cannot_pass_as_unsigned
+- PublishTest.test_allow_list_is_what_the_owner_permitted
+- PublishTest.test_empty_missing_or_damaged_files_send_nothing
+### 未驗：未執行；發布阻擋
 - BundleTest.test_size_limits
 - BundleTest.test_created_at_must_be_a_real_time
-- BundleTest.test_reader_refuses_a_bundle_older_than_its_floor
 - BundleTest.test_reader_refuses_a_bundle_dated_ahead_of_now
 - BundleTest.test_source_records_round_trip
 - BundleTest.test_bad_source_records_are_refused_both_ways
@@ -50,42 +68,36 @@
 - StoreTest.test_get_put_and_replace
 - StoreTest.test_failed_write_keeps_the_old_bundle
 - StoreTest.test_size_limit_both_ways
-- TemplateTest.test_every_implementation_refuses_raw_bytes
-- TemplateTest.test_get_and_put_cannot_be_replaced
-- SignatureTest.test_the_server_opens_what_the_nas_signed
-- SignatureTest.test_the_signing_seed_is_derived_for_signing_alone
-- SignatureTest.test_any_changed_byte_truncation_or_extension
 - SignatureTest.test_manifest_and_members_are_bound_together
-- SignatureTest.test_another_key_no_signature_and_version_3
 - SignatureTest.test_size_and_time_limits_hold_for_a_signed_bundle
-- SignatureTest.test_the_verify_key_is_not_taken_for_the_bundle_key
 - VersionThreeTest.test_restored_byte_for_byte
-- VersionThreeTest.test_a_version_4_bundle_cannot_pass_as_unsigned
 - VersionThreeTest.test_it_knows_no_daily_files
 - VersionThreeTest.test_the_app_refuses_it
-- PublishTest.test_allow_list_is_what_the_owner_permitted
 - PublishTest.test_pack_then_put_cannot_skip_the_check
-### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
-- PublishTest.test_empty_missing_or_damaged_files_send_nothing
-- PublishTest.test_a_bad_daily_file_is_left_out_with_its_reason
-- PublishTest.test_the_mark_of_the_version_before_sends_again
-- PublishTest.test_source_facts_of_the_manifest_go_along
-### 未驗：未執行；發布阻擋
 - PublishTest.test_every_other_source_is_refused
 - PublishTest.test_one_refused_row_in_either_file_stops_everything
 - PublishTest.test_allowed_made_up_source_round_trips
 - PublishTest.test_each_file_has_its_own_sources
+- PublishTest.test_a_bad_daily_file_is_left_out_with_its_reason
 - PublishTest.test_a_new_daily_row_is_sent_and_nothing_else_of_that_source
 - PublishTest.test_a_source_switched_off_or_not_allowed_is_not_sent
+- PublishTest.test_the_mark_of_the_version_before_sends_again
+- PublishTest.test_source_facts_of_the_manifest_go_along
 - PublishTest.test_command_line_refuses_with_exit_2
+
+## frozen_g8_test_data_bundle.py
+防護：第一輪新增的檢查（原版保存）：雲端傳輸逐列許可（一列不許即全部停止）、停用來源不送、加密包驗證
+產品檔：src/lotto_studio/data/publish.py, src/lotto_studio/data/bundle.py, src/lotto_studio/data/quality.py, src/lotto_studio/data/daily.py, src/lotto_studio/data/blobstore.py, src/lotto_studio/data/provenance.py, scripts/data_cli.py
+替代方式（擬，未執行）：NAS 以真實資料發布並核對送出與被拒的來源；靜態檢查 publish() 只經逐列檢查取得位元組
+### 未驗：未執行；發布阻擋
+- PublishTest.test_an_allowed_source_round_trips
 
 ## frozen_test_data_corroboration.py
 防護：跨年併段的資料一致性規則、錨點矛盾時不併、官方行事曆優先
 產品檔：src/lotto_studio/data/quality.py, src/lotto_studio/data/schedule.py, src/lotto_studio/data/draws.py
 替代方式（擬，未執行）：擁有者端以真實跨年段重算並對照公告；矛盾分支用靜態檢查
-### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
-- CorroborationTest.test_anchors_are_on_the_rule_weekdays
 ### 未驗：未執行；發布阻擋
+- CorroborationTest.test_anchors_are_on_the_rule_weekdays
 - CorroborationTest.test_joins_and_stays_marked
 - CorroborationTest.test_a_full_anchor_year_agrees
 - CorroborationTest.test_earlier_year_must_be_complete_and_exact
@@ -102,30 +114,25 @@
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
 - ReleaseTest.test_sent_encrypted_in_its_own_file_but_not_published
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- CommandTest.test_the_times_are_shared_and_avoid_the_reserved_hour
+### 未驗：未執行；發布阻擋
+- PageTest.test_only_period_date_and_numbers_are_taken
+- PageTest.test_anything_unexpected_rejects_the_whole_page_and_stops
 - PageTest.test_wording_about_rights_or_robots_stops_and_is_not_kept
+- PageTest.test_a_new_year_starts_at_one
+- AccessTest.test_one_read_per_draw_and_only_after_it_is_due
+- AccessTest.test_four_reads_at_the_set_times
+- AccessTest.test_reads_are_never_closer_than_an_hour
 - AccessTest.test_the_page_time_is_logged
+- AccessTest.test_a_longer_wait_is_kept
+- AccessTest.test_a_wait_reaches_beyond_the_next_draw
+- AccessTest.test_a_read_counts_even_if_nothing_can_be_stored
 - AccessTest.test_no_read_that_cannot_be_counted
 - AccessTest.test_a_line_cut_off_does_not_swallow_the_next
 - AccessTest.test_a_refusal_holds_without_the_stop_file
 - AccessTest.test_refusals_stop_until_a_person_resumes
 - AccessTest.test_robots_rules_that_allow_the_page
 - AccessTest.test_only_that_page_no_other_host_and_a_neutral_name
-- CommandTest.test_neither_source_stops_the_other
-- CommandTest.test_a_broken_log_or_file_never_holds_up_the_yearly_files
-- CommandTest.test_a_repeat_asks_only_the_daily_page
-- CommandTest.test_status_names_a_damaged_daily_file
-- CommandTest.test_the_times_are_shared_and_avoid_the_reserved_hour
-- DisplayTest.test_a_stop_is_shown
-### 未驗：未執行；發布阻擋
-- PageTest.test_only_period_date_and_numbers_are_taken
-- PageTest.test_anything_unexpected_rejects_the_whole_page_and_stops
-- PageTest.test_a_new_year_starts_at_one
-- AccessTest.test_one_read_per_draw_and_only_after_it_is_due
-- AccessTest.test_four_reads_at_the_set_times
-- AccessTest.test_reads_are_never_closer_than_an_hour
-- AccessTest.test_a_longer_wait_is_kept
-- AccessTest.test_a_wait_reaches_beyond_the_next_draw
-- AccessTest.test_a_read_counts_even_if_nothing_can_be_stored
 - AccessTest.test_switched_off_requests_nothing
 - AccessTest.test_switched_off_uses_no_stored_row_either
 - ReconcileTest.test_equal_rows_are_confirmed
@@ -134,13 +141,31 @@
 - ReconcileTest.test_the_snapshot_holds_the_daily_rows
 - DisplayTest.test_an_old_gap_stays_visible_whatever_daily_rows_follow
 - DisplayTest.test_a_damaged_daily_file_costs_only_its_rows
+- DisplayTest.test_a_stop_is_shown
 - DisplayTest.test_continuing_rows_are_calculated_with_and_marked
 - DisplayTest.test_a_row_after_a_gap_is_shown_but_not_calculated_with
+- CommandTest.test_neither_source_stops_the_other
+- CommandTest.test_a_broken_log_or_file_never_holds_up_the_yearly_files
 - CommandTest.test_status_exits_non_zero_for_an_old_gap
+- CommandTest.test_a_repeat_asks_only_the_daily_page
 - CommandTest.test_due_and_status_follow_the_daily_page
+- CommandTest.test_status_names_a_damaged_daily_file
 - CommandTest.test_a_draw_first_shown_at_the_fourth_read_is_stored
 - CommandTest.test_restarts_add_no_reads_and_four_are_all
 - CommandTest.test_status_reports_only_when_no_read_is_left
+
+## frozen_g8_test_data_daily.py
+防護：第一輪新增的檢查（原版保存）：每日來源解析、異常整頁拒絕、讀取次數與間隔、續接判定、與年度資料比對、停讀
+產品檔：src/lotto_studio/data/daily.py, src/lotto_studio/data/routine.py, src/lotto_studio/data/due.py, src/lotto_studio/data/quality.py, src/lotto_studio/data/snapshot.py, src/lotto_studio/data/fetch.py, src/lotto_studio/data/robots.py, src/lotto_studio/data/publish.py, src/lotto_studio/data/bundle.py, src/lotto_studio/ui/local_data.py, src/lotto_studio/ui/health_view.py, scripts/data_cli.py
+替代方式（擬，未執行）：NAS 存下的真實回應（不進儲存庫）離線重放解析與比對；讀取次數以 NAS 日誌觀察；存取拒絕與停讀在 tests/unit 有部分直接檢查
+### 未驗：未執行；發布阻擋
+- PageTest.test_a_page_that_is_not_the_result_page_stops_and_stores_nothing
+- PageTest.test_nothing_is_asked_without_data_to_check_against
+- AccessTest.test_a_requested_wait_is_logged
+- FileTest.test_an_unfit_file_is_named_and_not_used
+- FileTest.test_the_snapshot_holds_the_daily_folder_and_log
+- FileTest.test_a_stop_is_shown
+- CommandTest.test_status_names_a_stop_until_it_is_resumed
 
 ## frozen_test_data_due.py
 防護：缺期與過期判定、排程抓取時點、例外檔、退避與停抓
@@ -148,6 +173,8 @@
 替代方式（擬，未執行）：以官方公告的真實開獎日與真實儲存資料在擁有者端核對；時點計算另以靜態不變量檢查
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
 - OfficialLayoutTest.test_single_source_matches_the_acceptance_tool
+- FixedScheduleTest.test_the_setting_does_not_verify_any_date
+### 未驗：未執行；發布阻擋
 - OfficialLayoutTest.test_update_imports_without_a_plan_file
 - OfficialLayoutTest.test_rate_limit_is_not_retried
 - PartialImportTest.test_one_bad_year_is_reported_and_the_others_are_stored
@@ -166,18 +193,29 @@
 - NewYearTest.test_the_slow_agency_gets_more_time_and_only_the_agency
 - NewYearTest.test_robots_rules_of_the_agency_are_obeyed
 - NewYearTest.test_asked_only_when_needed
+- NewYearTest.test_old_year_is_fetched_until_its_last_draw_is_in
 - RequestHoldTest.test_403_waits_for_the_next_period_across_restarts
 - RequestHoldTest.test_every_refusal_status_holds_like_a_403
 - RequestHoldTest.test_a_long_retry_after_is_waited_out_in_full
 - RequestHoldTest.test_a_retry_after_shorter_than_the_period_keeps_the_403_hold
 - RequestHoldTest.test_unreadable_wait_holds_and_other_failures_do_not
+- RequestHoldTest.test_added_draw_and_nas_settings_set_the_next_period
 - RequestHoldTest.test_bad_exceptions_file_does_not_lose_the_hold
 - RequestHoldTest.test_unreadable_hold_file_requests_nothing
 - RequestHoldTest.test_scheduled_wakes_after_a_403
-- FixedScheduleTest.test_the_setting_does_not_verify_any_date
+- FixedScheduleTest.test_update_moments_are_those_of_the_ruling
+- FixedScheduleTest.test_a_week_of_daily_wakes_fetches_on_four_days
+- FixedScheduleTest.test_official_calendar_outranks_the_setting
+- FixedScheduleTest.test_hand_entered_postponement_and_bad_file
 - FixedScheduleTest.test_status_reports_failures_and_late_draws
+- OverdueTest.test_due_only_after_draw_time_plus_delay
+- OverdueTest.test_older_misses_are_listed_but_not_fresh
+- OverdueTest.test_inner_miss_added_and_cancelled_days
+- OverdueTest.test_old_data_is_checked_from_its_last_row
+- OverdueTest.test_unverified_days_are_reported_not_guessed
 - OverdueTest.test_no_data_and_bad_settings
 - OverdueTest.test_report_uses_the_registered_calendars
+- OverdueTest.test_cli_exit_code
 - RetryTest.test_bounded_retries_while_a_due_draw_is_missing
 - RetryTest.test_runs_only_when_something_is_due_or_the_check_fails
 - RetryTest.test_wrong_code_is_reported_even_when_nothing_is_due
@@ -186,26 +224,23 @@
 - RetryTest.test_stops_before_the_next_scheduled_run
 - RetryTest.test_guard_counts_every_command_timeout
 - RetryTest.test_settings_have_hard_limits
+
+## frozen_g8_test_data_due.py
+防護：第一輪新增的檢查（原版保存）：缺期與過期判定、排程抓取時點、例外檔、退避與停抓
+產品檔：src/lotto_studio/data/due.py, src/lotto_studio/data/routine.py, src/lotto_studio/data/schedule.py, src/lotto_studio/data/update.py, src/lotto_studio/data/runs.py, src/lotto_studio/data/fetch.py, scripts/data_cli.py
+替代方式（擬，未執行）：以官方公告的真實開獎日與真實儲存資料在擁有者端核對；時點計算另以靜態不變量檢查
 ### 未驗：未執行；發布阻擋
-- NewYearTest.test_old_year_is_fetched_until_its_last_draw_is_in
-- RequestHoldTest.test_added_draw_and_nas_settings_set_the_next_period
-- FixedScheduleTest.test_update_moments_are_those_of_the_ruling
-- FixedScheduleTest.test_a_week_of_daily_wakes_fetches_on_four_days
-- FixedScheduleTest.test_official_calendar_outranks_the_setting
-- FixedScheduleTest.test_hand_entered_postponement_and_bad_file
-- OverdueTest.test_due_only_after_draw_time_plus_delay
-- OverdueTest.test_older_misses_are_listed_but_not_fresh
-- OverdueTest.test_inner_miss_added_and_cancelled_days
-- OverdueTest.test_old_data_is_checked_from_its_last_row
-- OverdueTest.test_unverified_days_are_reported_not_guessed
-- OverdueTest.test_cli_exit_code
+- RequestHoldTest.test_nas_settings_set_the_next_period
 
 ## frozen_test_data_github_store.py
 防護：儲存端只收已清查的包、傳輸許可未開時拒絕、版本下限、中斷後回復
 產品檔：src/lotto_studio/data/githubstore.py, src/lotto_studio/data/blobstore.py, src/lotto_studio/data/publish.py, src/lotto_studio/data/reader.py, src/lotto_studio/data/bundle.py, deploy/nas/compose.yml
 替代方式（擬，未執行）：NAS 以真實資料對私有儲存端實際發布與取回；許可拒絕以真實資料列在 NAS 觀察
-### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
+### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
 - StoreTest.test_host_is_fixed_and_settings_are_checked_before_any_request
+- NasPublishTest.test_publishing_needs_only_what_the_nas_installs
+- ComposeTest.test_publish_settings_are_optional_and_hold_no_value
+### 未驗：未執行；發布阻擋
 - StoreTest.test_request_headers
 - StoreTest.test_bounded_retry_with_backoff_and_retry_after
 - StoreTest.test_a_long_wait_or_a_refusal_is_not_retried
@@ -215,22 +250,18 @@
 - StoreTest.test_writer_refetches_once_on_a_conflict
 - StoreTest.test_writer_refuses_a_repository_that_is_not_private
 - StoreTest.test_writer_refuses_the_public_code_repository
+- EndToEndTest.test_publish_then_a_browser_brings_it
 - FloorTest.test_it_only_moves_forward_across_threads
 - FloorTest.test_a_minimum_before_any_bundle_is_refused
-- NasPublishTest.test_publish_runs_only_when_configured_and_a_refusal_is_no_failure
-- NasPublishTest.test_a_day_with_nothing_due_repeats_only_the_publish
-- NasPublishTest.test_publishing_needs_only_what_the_nas_installs
-- ComposeTest.test_publish_settings_are_optional_and_hold_no_value
-### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
-- EndToEndTest.test_publish_then_a_browser_brings_it
+- PublishTest.test_refused_while_transfer_is_not_authorised
 - PublishTest.test_unchanged_data_is_not_sent_again
 - PublishTest.test_a_failure_is_reported_without_secrets_and_sent_again
+- PublishTest.test_a_source_outside_a_non_empty_allow_list_is_a_failure
 - PublishTest.test_a_run_killed_while_sending_is_sent_again
 - PublishTest.test_a_published_bundle_can_be_restored
 - PublishTest.test_another_target_is_not_unchanged
-### 未驗：未執行；發布阻擋
-- PublishTest.test_refused_while_transfer_is_not_authorised
-- PublishTest.test_a_source_outside_a_non_empty_allow_list_is_a_failure
+- NasPublishTest.test_publish_runs_only_when_configured_and_a_refusal_is_no_failure
+- NasPublishTest.test_a_day_with_nothing_due_repeats_only_the_publish
 
 ## frozen_test_data_nas.py
 防護：快照、版本、鎖、損毀偵測、raw 只增不改
@@ -239,45 +270,65 @@
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
 - LockTest.test_second_holder_times_out_then_succeeds
 - LockTest.test_killed_holder_leaves_no_stale_lock
-- LockTest.test_cli_refuses_a_locked_directory
-- WindowsBranchTest.test_lock_excludes_times_out_and_releases
 - WindowsBranchTest.test_no_other_unix_only_import
-- NasRunTest.test_next_run
-- NasRunTest.test_snapshot_only_after_a_good_update
-- NasRunTest.test_unpinned_or_changed_code_is_refused
 - ComposeTest.test_isolation_and_pins
 - ComposeTest.test_data_packages_are_closed_under_dependencies
-- ComposeTest.test_data_requirements_keep_their_hashes
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- LockTest.test_cli_refuses_a_locked_directory
+- ComposeTest.test_data_requirements_keep_their_hashes
+### 未驗：未執行；發布阻擋
+- WindowsBranchTest.test_lock_excludes_times_out_and_releases
 - WindowsBranchTest.test_write_command_runs_without_fcntl
 - WindowsBranchTest.test_snapshot_leaves_files_writable
 - SnapshotTest.test_create_verify_and_versioning
 - SnapshotTest.test_damage_is_reported
 - SnapshotTest.test_restore_and_drill
 - SnapshotTest.test_cli_snapshot_and_damaged_raw
+- NasRunTest.test_next_run
+- NasRunTest.test_snapshot_only_after_a_good_update
+- NasRunTest.test_unpinned_or_changed_code_is_refused
 
 ## frozen_test_data_official_format.py
 防護：官方年度檔版面異常整檔拒絕、期號位數、欄位不位移
 產品檔：src/lotto_studio/data/draws.py, src/lotto_studio/data/archive.py
 替代方式（擬，未執行）：真實檔案在擁有者端匯入並核對列數與雜湊；需要改壞資料列才能觸發的分支，真實資料做不到，只能靜態檢查或維持未驗
-### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
-- MemberNameTest.test_big5_name_without_utf8_flag
-- MemberNameTest.test_utf8_flagged_name_is_kept
-- MemberNameTest.test_unsafe_name_is_still_refused
-### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
-- PaddedRowTest.test_header_only_and_empty_files
 ### 未驗：未執行；發布阻擋
 - PaddedRowTest.test_trailing_empty_cells_do_not_shift_columns
 - PaddedRowTest.test_value_beyond_the_header_is_rejected
 - PaddedRowTest.test_nine_digit_period_is_unchanged
 - PaddedRowTest.test_other_eight_digit_periods_are_rejected
 - PaddedRowTest.test_value_under_a_blank_header_is_rejected
+- PaddedRowTest.test_header_only_and_empty_files
+- MemberNameTest.test_big5_name_without_utf8_flag
+- MemberNameTest.test_utf8_flagged_name_is_kept
+- MemberNameTest.test_unsafe_name_is_still_refused
+
+## frozen_g8_test_data_official_format.py
+防護：第一輪新增的檢查（原版保存）：官方年度檔版面異常整檔拒絕、期號位數、欄位不位移
+產品檔：src/lotto_studio/data/draws.py, src/lotto_studio/data/archive.py
+替代方式（擬，未執行）：真實檔案在擁有者端匯入並核對列數與雜湊；需要改壞資料列才能觸發的分支，真實資料做不到，只能靜態檢查或維持未驗
+### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- CellShapeTest.test_header_only_and_empty_files
 
 ## frozen_test_data_pipeline.py
 防護：資料完整性、整檔拒絕、缺期、來源衝突隔離、歷史不覆寫、冪等匯入、權利標記
 產品檔：src/lotto_studio/data/draws.py, src/lotto_studio/data/store.py, src/lotto_studio/data/quality.py, src/lotto_studio/data/schedule.py, src/lotto_studio/data/update.py, src/lotto_studio/data/provenance.py, src/lotto_studio/data/index.py, src/lotto_studio/data/download.py, src/lotto_studio/data/fetch.py, src/lotto_studio/data/layout.py, src/lotto_studio/data/archive.py, scripts/data_cli.py
 替代方式（擬，未執行）：真實檔案在擁有者端匯入並核對列數與雜湊；需要改壞資料列才能觸發的分支，真實資料做不到，只能靜態檢查或維持未驗
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
+- NoRedistributionTest.test_no_source_allows_redistribution
+- NoRedistributionTest.test_app_does_not_read_the_data_layer
+- OfficialCalendarTest.test_announced_period_numbers_are_reproduced
+### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- DrawTest.test_no_default_mapping
+- DataDirTest.test_repository_paths
+- DataDirTest.test_cli_refuses_before_writing
+- NoRedistributionTest.test_repository_refuses_data_files
+### 未驗：未執行；發布阻擋
+- DrawTest.test_sorted_and_hash_round_trip
+- DrawTest.test_invalid_rows_reject_whole_import
+- DrawTest.test_second_zone_rules_and_missing_extra
+- DrawTest.test_roc_date_and_health_status
+- DrawTest.test_gaps
 - IndexTest.test_hosts_classified
 - IndexTest.test_json_copy
 - IndexTest.test_bad_input
@@ -288,10 +339,23 @@
 - CompletenessTest.test_complete_bodies_pass
 - CompletenessTest.test_unverifiable_length_fails
 - CompletenessTest.test_truncated_index_writes_nothing
+- GapTest.test_leading_gap
+- GapTest.test_launch_period_need_not_be_sequence_one
+- GapTest.test_bad_first_period_rejected
 - TransferEncodingTest.test_exact_chunked_in_any_case
 - TransferEncodingTest.test_other_values_rejected_even_with_length
-- DataDirTest.test_repository_paths
-- DataDirTest.test_cli_refuses_before_writing
+- QuarantineTest.test_reimport_is_idempotent
+- QuarantineTest.test_conflict_is_isolated_and_stays_isolated
+- QuarantineTest.test_second_source_corroborates
+- QuarantineTest.test_unofficial_or_unregistered_alone_is_blocked
+- QuarantineTest.test_real_registry
+- QuarantineTest.test_two_periods_on_one_date
+- BoundaryTest.test_uncovered_calendar_is_unverified
+- BoundaryTest.test_verified_boundary_joins_segments
+- BoundaryTest.test_scheduled_draw_in_between_or_uncovered_splits
+- BoundaryTest.test_cancelled_draw_is_not_expected
+- BoundaryTest.test_year_count_mismatch_is_unverified
+- BoundaryTest.test_inner_gap_splits_segments
 - ArchiveTest.test_reads_members
 - ArchiveTest.test_rejects_unsafe_or_broken
 - ArchiveTest.test_size_limit
@@ -299,9 +363,6 @@
 - DownloadTest.test_a_year_handed_over_by_the_owner_is_not_fetched_again
 - DownloadTest.test_refusal_or_server_error_downloads_nothing
 - DownloadTest.test_cdn_path_scope
-- NoRedistributionTest.test_no_source_allows_redistribution
-- NoRedistributionTest.test_repository_refuses_data_files
-- NoRedistributionTest.test_app_does_not_read_the_data_layer
 - RobotsTest.test_cases_the_standard_library_lets_through
 - RobotsTest.test_longest_match_tie_and_anchor
 - RobotsTest.test_groups
@@ -310,46 +371,36 @@
 - RobotsTest.test_many_wildcards_finish
 - HostAndArchiveBindingTest.test_every_host_is_checked_before_any_file
 - HostAndArchiveBindingTest.test_damaged_lzma_and_bzip2
+- HostAndArchiveBindingTest.test_official_id_needs_a_download_record
 - HostAndArchiveBindingTest.test_years_refused_without_confirmation
+- OwnerSuppliedTest.test_register_then_import
 - OwnerSuppliedTest.test_record_without_decision_is_not_bound
+- OwnerSuppliedTest.test_health_lists_owner_supplied_rows
 - OwnerSuppliedTest.test_flag_url_and_content_are_required
+- OwnerSuppliedTest.test_same_origin_is_not_a_second_source
 - RightsMarkerTest.test_manifest_marks_unverified_sources
-- OfficialCalendarTest.test_announced_period_numbers_are_reproduced
+- RightsMarkerTest.test_marker_survives_when_everything_is_quarantined
 - OfficialCalendarTest.test_coverage
 - OfficialCalendarTest.test_2027_lunar_new_year
-- UpdateTest.test_bad_plan_or_no_match
-- UpdateTest.test_cli_logs_and_stops
-- StoreTest.test_raw_snapshot_and_manifest
-### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
-- DrawTest.test_no_default_mapping
-- HostAndArchiveBindingTest.test_official_id_needs_a_download_record
+- UpdateTest.test_incremental_and_idempotent
 - UpdateTest.test_gap_year_is_fetched_again
 - UpdateTest.test_failed_import_is_retried
-- UpdateTest.test_wrong_plan_types_are_logged_before_going_online
-- QuarantineTest.test_real_registry
-### 未驗：未執行；發布阻擋
-- DrawTest.test_sorted_and_hash_round_trip
-- DrawTest.test_invalid_rows_reject_whole_import
-- DrawTest.test_second_zone_rules_and_missing_extra
-- DrawTest.test_roc_date_and_health_status
-- DrawTest.test_gaps
-- GapTest.test_leading_gap
-- GapTest.test_launch_period_need_not_be_sequence_one
-- GapTest.test_bad_first_period_rejected
-- QuarantineTest.test_reimport_is_idempotent
-- QuarantineTest.test_conflict_is_isolated_and_stays_isolated
-- QuarantineTest.test_second_source_corroborates
-- QuarantineTest.test_unofficial_or_unregistered_alone_is_blocked
-- QuarantineTest.test_two_periods_on_one_date
-- BoundaryTest.test_uncovered_calendar_is_unverified
-- BoundaryTest.test_verified_boundary_joins_segments
-- BoundaryTest.test_scheduled_draw_in_between_or_uncovered_splits
-- BoundaryTest.test_cancelled_draw_is_not_expected
-- BoundaryTest.test_year_count_mismatch_is_unverified
-- BoundaryTest.test_inner_gap_splits_segments
-- OwnerSuppliedTest.test_register_then_import
-- OwnerSuppliedTest.test_health_lists_owner_supplied_rows
-- OwnerSuppliedTest.test_same_origin_is_not_a_second_source
-- RightsMarkerTest.test_marker_survives_when_everything_is_quarantined
-- UpdateTest.test_incremental_and_idempotent
+- UpdateTest.test_bad_plan_or_no_match
 - UpdateTest.test_deleted_observations_are_imported_again
+- UpdateTest.test_wrong_plan_types_are_logged_before_going_online
+- UpdateTest.test_cli_logs_and_stops
+- StoreTest.test_raw_snapshot_and_manifest
+
+## frozen_g8_test_data_pipeline.py
+防護：第一輪新增的檢查（原版保存）：資料完整性、整檔拒絕、缺期、來源衝突隔離、歷史不覆寫、冪等匯入、權利標記
+產品檔：src/lotto_studio/data/draws.py, src/lotto_studio/data/store.py, src/lotto_studio/data/quality.py, src/lotto_studio/data/schedule.py, src/lotto_studio/data/update.py, src/lotto_studio/data/provenance.py, src/lotto_studio/data/index.py, src/lotto_studio/data/download.py, src/lotto_studio/data/fetch.py, src/lotto_studio/data/layout.py, src/lotto_studio/data/archive.py, scripts/data_cli.py
+替代方式（擬，未執行）：真實檔案在擁有者端匯入並核對列數與雜湊；需要改壞資料列才能觸發的分支，真實資料做不到，只能靜態檢查或維持未驗
+### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
+- DrawTest.test_canonical_header_only
+- RegistryTest.test_real_registry
+### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- DrawTest.test_empty_data_is_refused
+- DrawTest.test_gaps_are_unknown_without_periods
+### 未驗：未執行；發布阻擋
+- OwnerSuppliedTest.test_register_then_hand_to_the_import
+- UpdateTest.test_every_stored_file_is_imported_on_every_run

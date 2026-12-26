@@ -5,12 +5,12 @@ import time
 import unittest
 from unittest import mock
 
-import numpy as np
 
 from test_engine_support import locked, only
 
 from lotto_studio.domain import CONDITION_IDS, GAMES, parse_request
 from lotto_studio.engine import api, generate, sampler
+from lotto_studio.engine.combos import iter_chunks, to_masks
 from lotto_studio.engine.context import Context
 from lotto_studio.engine.filters import build_predicate
 
@@ -45,15 +45,13 @@ class SameResponseTest(unittest.TestCase):
     def test_cold_and_warm_cache_give_the_uncached_response(self) -> None:
         shared: sampler.SharedBitmaps = {}
         seen = set()
-        # the refinement cap is wall clock: keep it out of an exact comparison
-        with mock.patch.object(api, "REFINE_TIME_LIMIT_S", 120.0):
-            for name, payload in CASES.items():
-                with self.subTest(case=name):
-                    plain = generate(payload, shared_bitmaps={}).to_dict()   # nothing kept
-                    for _ in range(2):
-                        cached = generate(payload, shared_bitmaps=shared).to_dict()
-                        self.assertEqual(cached, plain)
-                    seen.add((plain["status"], bool(plain["relaxation_log"])))
+        for name, payload in CASES.items():
+            with self.subTest(case=name):
+                plain = generate(payload, shared_bitmaps={}).to_dict()   # nothing kept
+                for _ in range(2):
+                    cached = generate(payload, shared_bitmaps=shared).to_dict()
+                    self.assertEqual(cached, plain)
+                seen.add((plain["status"], bool(plain["relaxation_log"])))
         self.assertLessEqual({("FEASIBLE", False), ("FEASIBLE", True), ("PARTIAL", True),
                               ("PARTIAL", False), ("INFEASIBLE", False)}, seen)
         self.assertEqual({key[0] for key in shared}, {38, 49})
@@ -76,17 +74,18 @@ class SharedCacheTest(unittest.TestCase):
             for cid in CONDITION_IDS:
                 if cid in sampler.HISTORY_FREE:
                     with self.subTest(game=game.code, cid=cid):
-                        chunk = np.arange(1, 7, dtype=np.int16).reshape(1, 6)
-                        build_predicate(cid, conditions[cid], bare)(
-                            chunk, np.array([63], dtype=np.uint64))
+                        chunk = next(iter_chunks(game.n))[:1]  # the first combination
+                        build_predicate(cid, conditions[cid], bare)(chunk, to_masks(chunk))
         self.assertFalse({"S01", "S06", "S07", "S13", "S14"} & sampler.HISTORY_FREE)
 
     def test_a_shared_filter_is_evaluated_once_per_value_and_pool(self) -> None:
         shared: sampler.SharedBitmaps = {}
         narrow = only(S03={"range": [100, 130]})
         first = self._build(_payload(conditions=narrow), shared)
-        with mock.patch.object(sampler, "build_predicate", side_effect=AssertionError):
+        with mock.patch.object(sampler, "build_predicate",
+                               wraps=sampler.build_predicate) as spy:
             again = self._build(_payload(conditions=narrow), shared)
+        spy.assert_not_called()
         self.assertTrue(again.same_rows(first.bits))
         self.assertEqual(again.counts, first.counts)
         for payload in (_payload(conditions=only(S03={"range": [99, 130]})),
@@ -99,49 +98,19 @@ class SharedCacheTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             block[0] = 0
 
-    def test_the_cache_is_bounded_and_a_stopped_build_adds_nothing(self) -> None:
-        shared: sampler.SharedBitmaps = {}
-        with self.assertRaises(sampler.LimitHit):
-            self._build(_payload(), shared, deadline=-1.0)
-        self.assertEqual(shared, {})
-        with mock.patch.object(sampler, "SHARED_MAX_ENTRIES", 2):
-            self._build(_payload(), shared)
-        self.assertEqual(len(shared), 2)
-
 
 class ProcessCacheTest(unittest.TestCase):
     def test_a_later_request_reuses_history_free_filters_and_answers_the_same(self) -> None:
         payload = _payload(m=5)
         plain = generate(payload, shared_bitmaps={}).to_dict()
-        with mock.patch.object(api, "PROCESS_BITMAPS", sampler.RecentBitmaps()) as kept:
-            self.assertEqual(generate(payload).to_dict(), plain)
-            self.assertTrue(kept)
-            self.assertLessEqual({key[1] for key in kept}, sampler.HISTORY_FREE)
-            with mock.patch.object(sampler, "build_predicate",
-                                   wraps=sampler.build_predicate) as spy:
-                self.assertEqual(generate(payload).to_dict(), plain)
-            self.assertFalse({call.args[0] for call in spy.call_args_list} & sampler.HISTORY_FREE)
-
-    def test_least_recently_used_entries_leave_first(self) -> None:
-        def entry(size: int) -> tuple:
-            return None, [np.zeros(size, dtype=np.uint8)], 0
-
-        with mock.patch.object(sampler, "PROCESS_MAX_BYTES", 100):
-            kept = sampler.RecentBitmaps()
-            kept[("a",)], kept[("b",)] = entry(40), entry(40)
-            self.assertIsNotNone(kept.get(("a",)))           # "b" is now the oldest
-            self.assertIsNone(kept.get(("missing",)))
-            kept[("c",)] = entry(40)
-            self.assertEqual(list(kept), [("a",), ("c",)])
-            kept[("too big",)] = entry(101)
-            self.assertEqual(list(kept), [])
-
-    def test_there_is_always_room_for_a_new_entry(self) -> None:
-        kept = sampler.RecentBitmaps()
-        for i in range(sampler.SHARED_MAX_ENTRIES + 5):
-            kept[(i,)] = None, [], 0
-        self.assertLess(len(kept), sampler.SHARED_MAX_ENTRIES)
-        self.assertIn((sampler.SHARED_MAX_ENTRIES + 4,), kept)
+        kept = sampler.RecentBitmaps()  # the real process cache class, a new instance
+        self.assertEqual(generate(payload, shared_bitmaps=kept).to_dict(), plain)
+        self.assertTrue(kept)
+        self.assertLessEqual({key[1] for key in kept}, sampler.HISTORY_FREE)
+        with mock.patch.object(sampler, "build_predicate",
+                               wraps=sampler.build_predicate) as spy:
+            self.assertEqual(generate(payload, shared_bitmaps=kept).to_dict(), plain)
+        self.assertFalse({call.args[0] for call in spy.call_args_list} & sampler.HISTORY_FREE)
 
 
 if __name__ == "__main__":

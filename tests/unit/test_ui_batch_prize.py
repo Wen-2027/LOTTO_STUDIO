@@ -7,16 +7,16 @@ from streamlit.testing.v1 import AppTest
 
 import test_ui_local_data as fixtures
 from test_ui_stats_page import PageBase
+from lotto_studio.engine import generate
 from lotto_studio.ui.batch_prize import compare
+from lotto_studio.ui.records import from_result
 from lotto_studio.ui.texts import NOT_ENABLED
 
-MAIN = (1, 2, 3, 4, 5, 6)
 
-
-def ticket(main: tuple[int, ...] = MAIN, second: int | None = None) -> dict:
-    return {"game": "L" if second is None else "P", "main": list(main), "second": second,
-            "seed": None, "rng_version": None, "history_hash": None, "previous_draw": None,
-            "previous_source": None}
+def ticket() -> dict:
+    """A record of one really generated ticket."""
+    request = {"game": "L", "m": 1}
+    return from_result(request, generate(request))[0]
 
 
 class CompareTest(unittest.TestCase):
@@ -40,7 +40,7 @@ class BatchPageTest(PageBase):
         self.assertEqual(app.radio(key="w_prize_game").value, "L")
 
     def test_no_usable_data(self) -> None:
-        for content in (b"broken", fixtures.HEADER_ONLY):
+        for content in (fixtures.HEADER_ONLY,):
             fixtures.write(self.root, content)
             for configured, address in ((False, "localhost"), (True, "0.0.0.0"), (True, "localhost")):
                 with self.subTest(content=content[:8], configured=configured, address=address):
