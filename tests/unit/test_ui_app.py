@@ -326,6 +326,25 @@ class AppTestCase(unittest.TestCase):
             self.assertEqual(app.selectbox(key="w_preset").value, "custom")
             self.assertTrue(any("嚴格" in m.value and "H6 關" in m.value for m in app.markdown))
 
+    def test_the_summary_names_what_is_set_on_other_layers(self) -> None:
+        """L-A07 PR 181 P2: a setting out of sight must not act unseen."""
+        def summary(app: AppTest) -> str:
+            return next(m.value for m in app.markdown if m.value.startswith("威力彩｜"))
+
+        app = start("P")
+        for word in ("種子", "上期：手動", "放寬順序", "停用", "鎖定"):
+            self.assertNotIn(word, summary(app))
+        app.toggle(key="w_P_S09_enabled").set_value(False).run()
+        app.checkbox(key="w_P_S02_locked").set_value(True).run()
+        page(app, "設定").text_input(key="w_seed").set_value("5").run()
+        app.selectbox(key="w_order_pick").set_value("S03").run()
+        button(app, "移到最前").click()
+        app.run()
+        layer(page(app, "策略選號"), "simple")
+        self.assert_clean(app)
+        for word in ("停用 S09", "鎖定 S02", "種子 5", "放寬順序：自訂"):
+            self.assertIn(word, summary(app))
+
     def test_presets_apply_and_are_named_from_what_is_in_effect(self) -> None:
         app = start("P", "simple")
         self.assertEqual(app.selectbox(key="w_preset").value, "default")

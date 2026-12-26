@@ -11,7 +11,8 @@ from typing import Any, Mapping
 
 import streamlit as st
 
-from ..domain.conditions import CONDITION_IDS, Condition, default_conditions, param_bounds
+from ..domain.conditions import (CONDITION_IDS, DEFAULT_RELAX_ORDER, Condition,
+                                 default_conditions, param_bounds)
 from ..domain.games import GAMES, PICK, GameSpec
 from ..domain.models import parse_request
 from ..engine.context import data_gaps
@@ -153,6 +154,8 @@ def _previous_notes(game: GameSpec, latest: local_data.LocalData | None,
     if overdue:
         st.warning(f"缺期：{GAME_NAMES[game.code]}有 {len(overdue):,} 期應入庫而未入庫"
                    f"（最近一個缺的開獎日 {overdue[-1]}）。")
+    if numbers:
+        st.caption(f"本次上期使用手動輸入的號碼（{USER_INPUT}；在「設定」頁修改或清空）。")
     if daily:
         st.caption(f"本次上期使用每日來源較新一期（期別 {newer['period']}，{newer['date']}）。")
     if latest is not None and not numbers and not daily:
@@ -299,25 +302,35 @@ def read_request(game: GameSpec, loaded: local_data.LocalData | None,
 
 
 def summary(request: Mapping[str, Any]) -> str:
-    """The settings in effect, next to the button."""
+    """The settings in effect, next to the button. Those kept on the settings page are
+    named here too, so none acts unseen."""
     game = GAMES[request["game"]]
     cards = all_cards(game)
-    on = sum(card["enabled"] for card in cards.values())
-    locked = sum(card["enabled"] and card["locked"] for card in cards.values())
+    preset = preset_of(game, cards)
+    off = [cid for cid, card in cards.items() if not card["enabled"]]
+    locked = [cid for cid, card in cards.items() if card["enabled"] and card["locked"]]
     parts = [GAME_NAMES[game.code], f"{request['m']} 注", MODE_NAMES[request["mode"]],
-             f"{PRESET_NAMES[preset_of(game, cards)]}（策略 {on}／14）"]
+             f"{PRESET_NAMES[preset]}（策略 {len(cards) - len(off)}／14）"]
     for field, short in (("include", "必選"), ("exclude", "排除"),
                          ("include_second", "二區必選"), ("exclude_second", "二區排除")):
         if numbers := request.get(field):
             parts.append(f"{short} {'、'.join(map(str, numbers))}")
     if request.get("include_scope") == "each":
         parts.append("每注都含")
+    if off and preset == "custom":      # a named preset already says which are off
+        parts.append(f"停用 {'、'.join(off)}")
     if locked:
-        parts.append(f"鎖定 {locked}")
+        parts.append(f"鎖定 {'、'.join(locked)}")
     if not request["h4_disjoint"]:
         parts.append("H4 關")
     if request.get("h6_second_disjoint") is False:
         parts.append("H6 關")
+    if st.session_state.get(f"w_{game.code}_previous"):
+        parts.append("上期：手動")
+    if "seed" in request:
+        parts.append(f"種子 {request['seed']}")
+    if request["relax_order"] != list(DEFAULT_RELAX_ORDER):
+        parts.append("放寬順序：自訂")
     return "｜".join(parts)
 
 
