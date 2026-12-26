@@ -16,7 +16,7 @@ from lotto_studio.domain.games import GAMES
 from lotto_studio.domain.models import Draw
 from lotto_studio.ui import batch_view
 from lotto_studio.ui.batch_prize import EXTRA_MISSING, compare
-from lotto_studio.ui.prize import NOT_WON, TIER_UNVERIFIED, match, tier_labels
+from lotto_studio.ui.prize import BONUS_NOTE, NOT_WON, TIER_UNVERIFIED, match, tier_labels
 from lotto_studio.ui.texts import NOT_ENABLED
 
 MAIN = (1, 2, 3, 4, 5, 6)
@@ -146,6 +146,7 @@ class BatchPageTest(PageBase):
         app = self.batch(self.open("歷史對獎"), [ticket((2, 8, 14, 20, 26, 32))])
         tiers = next(t.value for t in app.table if "規則表起始期別" in t.value.columns)
         self.assertEqual(len(tiers), 8)
+        self.assertIn(BONUS_NOTE, [c.value for c in app.caption])
         self.assertGreater(sum(int(x) for x in tiers["注期數"]), 0)
         self.assertIn("頭獎", {x.split("｜")[-1] for x in self.detail(app)["命中與獎級"]})
         self.assertTrue(any("規則版本日期 2014-07-22" in c.value and "最後核對日 2026-12-24" in c.value

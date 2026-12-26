@@ -10,7 +10,7 @@ import streamlit as st
 from ..domain.games import GAMES, PICK
 from ..domain.prizes import prize_table
 from . import batch_view, records_view
-from .prize import (EXTRA_NAMES, PERIOD_FORMAT, draw_problem, match, read_period, rule_note,
+from .prize import (BONUS_NOTE, EXTRA_NAMES, PERIOD_FORMAT, draw_problem, match, read_period, rule_note,
                     tier_labels, unverified_reason)
 from .texts import GAME_NAMES, USER_INPUT
 from .widgets import init
@@ -92,6 +92,8 @@ def _results(game: str, main: list[int], extra: int | None, period: str) -> None
                       bonus_column: "是" if extra_hit else "否", "獎級": tier})
     st.table(table, hide_index=True)
     st.caption("本工具不核對你輸入的期別與號碼是否相符；兌獎請以發行機構公告為準。")
+    if game == "L":
+        st.caption(BONUS_NOTE)
 
 
 def render() -> None:
