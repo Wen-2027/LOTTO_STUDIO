@@ -26,10 +26,18 @@ import data_cli  # noqa: E402
 import nas_run  # noqa: E402
 import owner_acceptance  # noqa: E402
 
-from lotto_studio.data import due, fetch, index, layout, routine, schedule, update  # noqa: E402
+from lotto_studio.data import (  # noqa: E402
+    due, fetch, index, layout, quality, routine, schedule, update)
 from lotto_studio.data.schedule import DrawCalendar, ScheduleRule  # noqa: E402
 
 BASE = f"https://{fetch.CDN_HOST}/app/FilesForDownload/Download/LottoResult/"
+
+
+def setUpModule() -> None:
+    """These tests are about the yearly files; the daily page has test_data_daily."""
+    patch = mock.patch.dict(quality.SOURCES, {"ctbc:result-page": quality.Source(True, True)})
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
 
 
 def at(day: str, clock: str = "12:00") -> datetime:
@@ -374,7 +382,8 @@ class NewYearTest(unittest.TestCase):
             raise urllib.error.HTTPError(url, 404, "none", {}, None)
 
         fetcher = fetch.Fetcher(opener=opener, sleep=lambda s: None, attempts=2)
-        with self.assertRaisesRegex(fetch.FetchError, "at /ntaOpenApi/restful/D423F, last: Timeout"):
+        with self.assertRaisesRegex(
+                fetch.FetchError, "at gaze.nta.gov.tw/ntaOpenApi/restful/D423F, last: Timeout"):
             update.ask_agency(fetcher, 115)
         self.assertEqual(waits, [("robots.txt", update.AGENCY_TIMEOUT)]
                          + [("D423F?syea", update.AGENCY_TIMEOUT)] * 2)
@@ -703,8 +712,9 @@ class OverdueTest(unittest.TestCase):
         self.assertEqual(out["L"]["overdue_by_owner_setting"], [])
 
     def test_cli_exit_code(self) -> None:
-        for useful, missing, expected in ((True, ["x"], 3), (False, ["x"], 5), (False, [], 0)):
-            found = {"L": {"retry_useful": useful, "overdue": missing}}
+        for useful, missing, waiting, expected in (
+                (True, ["x"], [], 3), (False, ["x"], [], 5), (False, [], ["x"], 5), (False, [], [], 0)):
+            found = {"L": {"retry_useful": useful, "overdue": missing, "awaiting_yearly": waiting}}
             with mock.patch.object(due, "report", return_value=found), \
                     tempfile.TemporaryDirectory() as tmp:
                 self.assertEqual(quiet("--data-dir", tmp, "due", "--draw-time", "20:30")[0],

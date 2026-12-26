@@ -36,6 +36,13 @@ COLS = ("period", "draw_date", *draws.MAIN, "extra")
 MAPPING = {c: c for c in COLS}
 
 
+def setUpModule() -> None:
+    """These tests are about the yearly files; the daily page has test_data_daily."""
+    patch = mock.patch.dict(quality.SOURCES, {"ctbc:result-page": quality.Source(True, True)})
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
+
+
 def table(*rows: tuple[str, ...]) -> pd.DataFrame:
     return pd.DataFrame(list(rows), columns=list(COLS), dtype="string")
 

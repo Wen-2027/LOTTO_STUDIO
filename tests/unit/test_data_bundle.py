@@ -30,7 +30,7 @@ sys.path.append(str(ROOT / "scripts"))
 
 import data_cli  # noqa: E402
 from lotto_studio.data import (blobstore, bundle, draws, provenance, publish,  # noqa: E402
-                               quality, runs)
+                               quality, runs, store)
 
 KEY = bytes(range(32))  # test key only
 KEY_TEXT = base64.b64encode(KEY).decode()
@@ -43,6 +43,8 @@ FACT = provenance.SourceFact(YEARLY, "https://cdn.taiwanlottery.com.tw/abstract/
 INDEX_FACT = provenance.SourceFact(provenance.INDEX_SOURCE,
                                    "https://data.gov.tw/abstract", "d" * 64, WHEN)
 L_NAME, P_NAME = bundle.MEMBERS
+DAILY_L, DAILY_P = bundle.DAILY
+RESULT_PAGE = "ctbc:result-page"  # label only, as above
 FAKE = {L_NAME: b"made-up L\n", P_NAME: b"made-up P\n"}
 
 
@@ -84,7 +86,7 @@ def forged(change=lambda manifest: None, body: bytes = FAKE[L_NAME] + FAKE[P_NAM
     manifest = {"created_at": WHEN, "code_sha": SHA, "members": [
         {"name": n, "size": len(FAKE[n]), "sha256": hashlib.sha256(FAKE[n]).hexdigest()}
         for n in bundle.MEMBERS], "sources": [], "sources_skipped": False,
-        "run": runs.to_json(runs.RunState())}
+        "run": runs.to_json(runs.RunState()), "daily_skipped": {}}
     change(manifest)
     text = json.dumps(manifest).encode()
     return seal(len(text).to_bytes(4, "big") + text + body)
@@ -210,8 +212,28 @@ class BundleTest(unittest.TestCase):
                 bundle.pack(members, SHA, KEY, WHEN)
         self.refused(forged(lambda m: m["members"][0].update(name="../escape")), "unknown")
         self.refused(forged(lambda m: m["members"].reverse()), "unknown")
-        self.refused(forged(lambda m: m["members"].append(m["members"][0])), "member list")
-        self.refused(forged(lambda m: m["members"].pop()), "member list")
+        self.refused(forged(lambda m: m["members"].append(m["members"][0])), "unknown")
+        self.refused(forged(lambda m: m["members"].pop()), "unknown")
+
+    def test_daily_files_may_be_there_or_not(self) -> None:
+        for extra in ({DAILY_L: b"one"}, {DAILY_P: b"two"}, {DAILY_P: b"two", DAILY_L: b"one"}):
+            with self.subTest(extra=list(extra)):
+                skipped = {n: "source" for n in bundle.DAILY if n not in extra}
+                blob = bundle.pack(FAKE | extra, SHA, KEY, WHEN, daily_skipped=skipped)
+                opened = bundle.unpack(blob, KEY, FLOOR)
+                self.assertEqual((opened.members, opened.daily_skipped), (FAKE | extra, skipped))
+        with self.assertRaisesRegex(bundle.BundleError, "too large"):
+            bundle.pack(FAKE | {DAILY_L: bytes(store.MAX_DAILY + 1)}, SHA, KEY, WHEN)
+        for bad in ({DAILY_L: "because"}, {L_NAME: "source"}, {DAILY_L: ["source"]}, ["x"], None):
+            with self.subTest(bad=bad):
+                self.refused(forged(lambda m: m.update(daily_skipped=bad)), "daily_skipped")
+        with self.assertRaisesRegex(bundle.BundleError, "daily_skipped"):  # sent or left out
+            bundle.pack(FAKE | {DAILY_L: b""}, SHA, KEY, WHEN, daily_skipped={DAILY_L: "size"})
+
+        def daily_first(m: dict) -> None:
+            m["members"].insert(0, {"name": DAILY_L, "size": 0,
+                                    "sha256": hashlib.sha256(b"").hexdigest()})
+        self.refused(forged(daily_first), "unknown")
 
     def test_strict_manifest(self) -> None:
         cases = {
@@ -450,6 +472,17 @@ class VersionThreeTest(unittest.TestCase):
         with self.assertRaises(bundle.AuthenticationFailed):
             bundle.unpack(bundle.UNSIGNED_HEADER + blob[9:], KEY, FLOOR)
 
+    def test_it_knows_no_daily_files(self) -> None:
+        manifest = {"created_at": WHEN, "code_sha": SHA, "members": [
+            {"name": n, "size": 0, "sha256": hashlib.sha256(b"").hexdigest()}
+            for n in (*bundle.MEMBERS, DAILY_L)], "sources": [], "sources_skipped": False,
+            "run": runs.to_json(runs.RunState())}
+        for change, reason in (({}, "unknown"), ({"daily_skipped": {}}, "manifest fields")):
+            text = json.dumps(manifest | change).encode()
+            with self.subTest(reason=reason), self.assertRaisesRegex(bundle.BundleError, reason):
+                bundle.unpack(seal(len(text).to_bytes(4, "big") + text, bundle.UNSIGNED_HEADER),
+                              KEY, FLOOR)
+
     def test_the_app_refuses_it(self) -> None:
         with self.assertRaises(bundle.BadSignature):
             bundle.open_plain(opened_by_a_browser(self.MADE_BY_AA02F2C),
@@ -466,7 +499,9 @@ class PublishTest(Temp):
     def test_allow_list_is_what_the_owner_permitted(self) -> None:  # D-068; no more
         self.assertEqual(publish.CLOUD_TRANSFER_ALLOWED, {
             "tlc:72921-linked-zip", "tlc:72921-linked-zip:owner_supplied"})
-        for source in publish.CLOUD_TRANSFER_ALLOWED:  # sending is not publishing
+        self.assertEqual(publish.DAILY_TRANSFER_ALLOWED, {RESULT_PAGE})
+        for source in publish.CLOUD_TRANSFER_ALLOWED | publish.DAILY_TRANSFER_ALLOWED:
+            # sending is not publishing
             self.assertFalse(quality.SOURCES[source].redistribution_confirmed)
 
     def test_pack_then_put_cannot_skip_the_check(self) -> None:
@@ -528,6 +563,82 @@ class PublishTest(Temp):
         self.assertEqual(opened.code_sha, SHA)
         self.assertEqual(opened.members,
                          {n: (self.data / n).read_bytes() for n in bundle.MEMBERS})
+
+    def test_each_file_has_its_own_sources(self) -> None:
+        self.write_both((RESULT_PAGE,))  # not in the yearly files
+        self.denied("not confirmed")
+        self.write_both((YEARLY,))
+        self.write(DAILY_L, made_up_csv("L", (YEARLY,)))  # nor the other way round
+        self.write(DAILY_P, made_up_csv("P", (RESULT_PAGE, "abstract-test")))
+        result = publish.publish(self.data, self.store, KEY_TEXT, SHA)
+        self.assertEqual((result["members"], result["daily_skipped"]),
+                         (2, {DAILY_L: "source", DAILY_P: "source"}))
+        self.assertEqual(bundle.unpack(self.store.get(), KEY, FLOOR).daily_skipped,
+                         result["daily_skipped"])
+
+    def test_a_bad_daily_file_is_left_out_with_its_reason(self) -> None:
+        self.write_both((YEARLY,))
+        good = made_up_csv("L", (RESULT_PAGE,))
+        self.write(DAILY_P, made_up_csv("P", (RESULT_PAGE,)))
+        for content, why in ((good.replace(b"2001-01-02", b"2001-01-03"), "unreadable"),
+                             (made_up_csv("P", (RESULT_PAGE,)), "unreadable"), (b"", "unreadable"),
+                             (good + good.split(b"\n")[1] + b"\n", "unreadable"),
+                             (bytes(store.MAX_DAILY + 1), "size")):
+            with self.subTest(why=why, start=content[:20]):
+                self.write(DAILY_L, content)
+                publish.publish(self.data, self.store, KEY_TEXT, SHA)
+                opened = bundle.unpack(self.store.get(), KEY, FLOOR)
+                self.assertEqual((set(opened.members), opened.daily_skipped),
+                                 ({*bundle.MEMBERS, DAILY_P}, {DAILY_L: why}))
+        self.write(DAILY_L, good.split(b"\n")[0] + b"\n")  # no rows: nothing to say
+        self.assertNotIn("daily_skipped", publish.publish(self.data, self.store, KEY_TEXT, SHA))
+
+    def test_a_new_daily_row_is_sent_and_nothing_else_of_that_source(self) -> None:
+        self.write_both((YEARLY,))
+        state = self.data / "state.json"
+
+        def send() -> dict[str, object]:
+            return publish.publish(self.data, self.store, KEY_TEXT, SHA, state)
+
+        self.assertEqual(send()["members"], 2)
+        self.assertEqual(send()["unchanged"], 1)
+        self.write("manifest.jsonl", json.dumps({
+            "source_id": RESULT_PAGE, "origin": "https://lotto.ctbcbank.com/result_all.htm",
+            "sha256": "c" * 64, "retrieved_at": WHEN}).encode())
+        self.write("daily_log.jsonl", b'{"status": "stopped", "detail": "private reason"}\n')
+        self.write("daily_stop.json", b'{"reason": "private reason"}')
+        self.assertEqual(send()["unchanged"], 1)  # none of these is sent
+        self.write(DAILY_L, made_up_csv("L", (RESULT_PAGE,)))
+        self.assertEqual(send()["members"], 3)
+        self.assertEqual(send()["unchanged"], 1)
+        plain = opened_by_a_browser(self.store.get())
+        for text in (b"private reason", b"result_all", b"c" * 64, b"stopped"):
+            self.assertNotIn(text, plain)
+        (self.data / DAILY_L).write_bytes(b"damaged")
+        self.assertEqual(send()["members"], 2)  # the app hears of that too
+        (self.data / DAILY_L).unlink()
+        self.assertEqual(send()["members"], 2)  # and that the reason is gone: same rows
+        self.assertEqual(send()["unchanged"], 1)
+
+    def test_a_source_switched_off_or_not_allowed_is_not_sent(self) -> None:
+        self.write_both((YEARLY,))
+        self.write(DAILY_L, made_up_csv("L", (RESULT_PAGE,)))
+        off = {RESULT_PAGE: quality.Source(True, True)}
+        for patch, skipped in (
+                (mock.patch.dict(quality.SOURCES, off), {}),
+                (mock.patch.object(publish, "DAILY_TRANSFER_ALLOWED", frozenset()),
+                 {DAILY_L: "source"})):
+            with self.subTest(skipped=skipped), patch:
+                publish.publish(self.data, self.store, KEY_TEXT, SHA)
+            opened = bundle.unpack(self.store.get(), KEY, FLOOR)
+            self.assertEqual((set(opened.members), opened.daily_skipped),
+                             (set(bundle.MEMBERS), skipped))
+
+    def test_the_mark_of_the_version_before_sends_again(self) -> None:
+        self.write_both((YEARLY,))
+        state = self.data / "state.json"
+        self.write("state.json", b'{"ok": true, "sent": "' + b"0" * 64 + b'"}')
+        self.assertEqual(publish.publish(self.data, self.store, KEY_TEXT, SHA, state)["members"], 2)
 
     def test_source_facts_of_the_manifest_go_along(self) -> None:
         self.write_both((FACT.source_id,))

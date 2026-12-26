@@ -320,7 +320,9 @@ class ReportTest(unittest.TestCase):
                 "steps": dict.fromkeys(owner_report.STEPS, "off"), "service": "unknown",
                 "others": [999, 999, 999],
                 "games": {g: {"rows": 99999, "date": "2000-01-03", "sha256": "0" * 64} for g in "LP"},
-                "problems": ["last_run_wait_requested", "publish_failed", "stale_L", "stale_P"],
+                "problems": ["last_run_wait_requested", "publish_failed", "stale_L", "stale_P",
+                             "daily_skipped_L_unreadable", "daily_skipped_P_unreadable",
+                             "daily_not_updated"],
                 "updates": [[at, "wait_requested"]] * 9, "monitor": ["2000-01-01T08:00:01", 255],
                 "task": ["2000-01-01T08:00:01", 4294967295], "backups": [[at, "failed"]] * 9}
 
@@ -334,6 +336,17 @@ class ReportTest(unittest.TestCase):
         self.assertFalse(whole)
         self.assertLessEqual(len(link), owner_report.MAX_URL)
         self.assertIn("剪貼簿", urllib.parse.unquote_plus(link))
+
+    def test_every_problem_of_the_daily_page_has_a_name(self) -> None:
+        source = (ROOT / "src/lotto_studio/data/daily.py").read_text("utf-8")
+        ends = set(re.findall(r'(?:log\(data_dir, |status = |return )"([a-z_]+)"', source))
+        ends |= set(re.findall(r'else "([a-z_]+)"', source)) - {"ok"}
+        ends = {end for end in ends if end not in ("ok", "resumed", "idle")}
+        self.assertLessEqual({"stopped", "failed", "not_updated", "started", "unreadable"}, ends)
+        codes = [f"daily_{end}" for end in ends] + [
+            f"daily_skipped_{g}_{why}" for g in "LP" for why in bundle.SKIPPED] + [
+            f"daily_mismatch_{g}" for g in "LP"]
+        self.assertEqual([c for c in codes if c not in owner_report.PROBLEMS], [])
 
     def test_nothing_planted_comes_out(self) -> None:
         allowed = set(re.findall(r"\S+", owner_report.text(self.full()))) | {"?", "-"}

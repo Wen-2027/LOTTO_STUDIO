@@ -13,7 +13,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from functools import partial
 from pathlib import Path
 
-from . import draws, routine
+from . import draws, quality, routine
 from .schedule import CALENDARS, DrawCalendar
 
 TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
@@ -50,15 +50,17 @@ def due_at(day: date, draw_time: str, delay_hours: float) -> datetime:
 def overdue(
     calendar: DrawCalendar, stored: Iterable[date], now: datetime, draw_time: str,
     delay_hours: float, lookback_days: int = LOOKBACK_DAYS,
-    expects: Callable[[date], bool] | None = None,
+    expects: Callable[[date], bool] | None = None, waiting: Iterable[date] = (),
 ) -> Due:
     """Compare expected, already due days with the stored draw dates.
 
-    Without ``expects`` only days the calendar itself schedules are expected.
+    Without ``expects`` only days the calendar itself schedules are expected. ``waiting``
+    dates are not missing either, but do not count as stored: a gap before them stays.
     """
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
-    have = set(stored)
+    have, held = set(stored), set(waiting)
+    held |= have
     today = now.astimezone(TAIPEI).date()
     first = today - timedelta(days=lookback_days)
     if have:  # from the day after the newest row however old; never before the data
@@ -67,12 +69,21 @@ def overdue(
     days = [d for d in days if due_at(d, draw_time, delay_hours) <= now]
     judged = [(d, calendar.is_draw_day(d)) for d in days]
     missing = tuple(d for d, scheduled in judged
-                    if d not in have and (expects(d) if expects else scheduled))
+                    if d not in held and (expects(d) if expects else scheduled))
     recent = [due_at(d, draw_time, delay_hours) > now - FRESH for d in missing]
     return Due(
         first_checked=first, last_checked=days[-1] if days else None, overdue=missing,
-        unverified=tuple(d for d, scheduled in judged if scheduled is None and d not in have),
+        unverified=tuple(d for d, scheduled in judged if scheduled is None and d not in held),
         fresh=any(recent), no_data=not have, late=not all(recent))
+
+
+def check(game: str, stored: Iterable[date], waiting: Iterable[date], now: datetime,
+          changes: routine.Exceptions, draw_time: str = routine.DRAW_TIME,
+          delay_hours: float = routine.DELAY_HOURS) -> Due:
+    """``overdue`` by the Owner's schedule: for the report, the health page and daily.py."""
+    calendar = CALENDARS[game]
+    return overdue(calendar, stored, now, draw_time, delay_hours, waiting=waiting,
+                   expects=partial(routine.expects_draw, game, calendar, changes=changes))
 
 
 def next_due(
@@ -106,6 +117,19 @@ def run_missing(overdue_days: Iterable[date], attempt: datetime | None, now: dat
         attempt is None or attempt < slot)
 
 
+def awaiting_dates(data_dir: Path, game: str) -> set[date]:
+    """Dates held from the daily result page only: the yearly data have neither the date
+    nor the period. A row they contradict does not count as held."""
+    from .daily import read  # daily.py needs this module
+
+    rows, yearly = read(data_dir, game)[0], data_dir / "observations" / f"draws_{game}.csv"
+    if rows is None:
+        return set()
+    if yearly.is_file():
+        rows = quality.compare(rows, draws.load_canonical(yearly.read_bytes()))[0]
+    return {date.fromisoformat(d) for d in rows["draw_date"]}
+
+
 def stored_dates(data_dir: Path, game: str) -> list[date]:
     """Draw dates in the canonical file (quarantined periods are not in it)."""
     path = data_dir / "canonical" / f"draws_{game}.csv"
@@ -121,9 +145,9 @@ def report(
     out: dict[str, dict[str, object]] = {}
     changes = routine.load_exceptions(data_dir)
     for game, calendar in CALENDARS.items():
-        due = overdue(calendar, stored_dates(data_dir, game), now, draw_time, delay_hours,
-                      expects=partial(routine.expects_draw, game, calendar,
-                                      changes=changes[game]))
+        waiting = awaiting_dates(data_dir, game)
+        due = check(game, stored_dates(data_dir, game), waiting, now, changes[game], draw_time,
+                    delay_hours)
         out[game] = {
             "status": due.status, "calendar_version": calendar.version,
             "checked": [due.first_checked.isoformat(),
@@ -134,5 +158,7 @@ def report(
                 d.isoformat() for d in due.overdue if not calendar.is_draw_day(d)],
             "unverified_days": len(due.unverified), "retry_useful": due.fresh,
             "late": due.late,
+            # held from the daily page only, not confirmed by the yearly file yet
+            "awaiting_yearly": sorted(d.isoformat() for d in waiting),
         }
     return out

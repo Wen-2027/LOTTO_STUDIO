@@ -68,6 +68,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 |---|---|---|---|---|
 | [data.gov.tw 72921](https://data.gov.tw/dataset/72921) 資料集（財政部國庫署） | 可 | 可 | 可 | 可，須顯名（[政府資料開放授權條款第1版](https://data.gov.tw/license)） |
 | 資料集連結的年度開獎檔（`cdn.taiwanlottery.com.tw`） | 私人下載：D-031 有條件接受（須遵守 `robots.txt`，讀不到即停止） | 僅私人（D-031） | 僅私人（D-031） | 禁止（無法確認） |
+| 發行機構每日結果頁（`lotto.ctbcbank.com/result_all.htm`；已啟用程式，NAS 尚未升級到此版） | 附條件可（[L-A07 核證](https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8084552090)；先讀 `robots.txt`） | 僅私人；只取期別、日期、號碼 | 僅私人 | 禁止；開獎事實可加密傳至私人庫，核證前不使用 |
 | [台彩官網](https://www.taiwanlottery.com)網頁、素材與標誌 | 人工瀏覽 | 不取用 | 不取用 | 禁止 |
 
 依據：資料集頁、授權頁、台彩隱私權政策頁已實讀（2026-12-23）；72921 標示政府資料開放授權條款第1版、免費（[D-027](DECISION_LOG.md)）。[D-058](DECISION_LOG.md) 查證（2026-12-25，整體評等「部分」，[L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8055839858)，非法律意見）：
@@ -83,14 +84,16 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - 取得途徑研究（D-027）：平台搜尋入口、API／M2M、資料集清單下載與其他合法端點；不新增付費服務。連結主機經 Owner 放行（[D-028](DECISION_LOG.md)），不等於網站許可自動讀取。
 - 資料筆數只見 [CHECKPOINT](CHECKPOINT.md)。
 
-匯入流程：索引解析與主機分類（平台索引是快照；新年度尚未列入時，先讀 robots 再向國庫署 API `restful/D423F` 查該年度連結，查不到不影響既有年度）→ 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
+匯入流程：索引解析與主機分類（平台索引是快照；新年度尚未列入時，先讀 robots 再向國庫署 API `restful/D423F` 查該年度連結，查不到不影響既有年度）→ 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑、`lotto.ctbcbank.com` 的 robots.txt 與結果頁；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
+
+每日來源（T-31，`data/daily.py`，開關為 `quality.SOURCES` 的 `download_confirmed`；已啟用程式，NAS 尚未升級到此版）：讀結果頁 → 字樣檢查 → 嚴格解析（整頁通過或整頁不採用）→ 依開獎日程與已存資料核對 → 存於 `daily/draws_*.csv`，不寫入 `observations/`；每次讀取資料時與年度檔逐期核對，不符者只標記每日來源那一列、不採用，年度檔與發布不受影響。執行紀錄在 `daily_log.jsonl`（含主機與頁面 `Last-Modified` 時間；讀取次數以此為準，容器重啟不重算），停止標記在 `daily_stop.json`，紀錄的 `stopped` 同樣有效；快照包含資料與紀錄。原始頁只存 NAS 的 `raw/`。加密資料包可另含 `daily/draws_L.csv`、`daily/draws_P.csv`（`data/publish.py`）：來源、格式或大小不符時只略過該檔，並以固定代碼把原因寫入已簽章的清單；原始頁及其來源紀錄、執行紀錄與停止原因不傳。APP 以同一程式核對與顯示。
 
 更新排程（D-035、D-049，SPEC 8.5；NAS 版已實機安裝，定時取得新期別未驗，T-31）：資料取得、加密與發布由 NAS 負責（D-063）。下列 GitHub Actions 事實保留備查：`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/4810584f/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-25 重讀）。
 - 雲端啟用前置：①私人資料庫、權杖、金鑰，以及 L-A07 對權限、資料範圍、來源使用條件與安全的核證（Owner 授權見 D-068） ②來源自動存取依據與更新及時性實測。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
-- 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端為只存密文的獨立私人 GitHub 庫（D-063，[#90](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90)）；放行清單只含官方年度檔的兩個來源 ID（D-068），L-A07 核證完成前不傳輸。
+- 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端為只存密文的獨立私人 GitHub 庫（D-063，[#90](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90)）；放行清單依檔案分開：年度觀測檔只准官方年度檔的兩個來源 ID（D-068），每日資料檔只准 `ctbc:result-page`，L-A07 核證完成前不傳輸。
 - 雲端讀取（T-81、[D-081](DECISION_LOG.md)，SPEC 8.5；未啟用）：APP 設定只有非秘密值：`LOTTO_STUDIO_BUNDLE_REPO`、`LOTTO_STUDIO_BUNDLE_MIN_TIME`、`LOTTO_STUDIO_BUNDLE_VERIFY_KEY`（公鑰）；環境中若出現讀取權杖或金鑰即拒絕啟用。
   - 瀏覽器（自訂元件，不載入第三方指令碼）：唯讀權杖與不可匯出、只能解密的 AES 金鑰存於該裝置；只向 `api.github.com` 取密文、不跟隨轉址，約 10 分鐘以 ETag 重驗；儲存區只放密文，斷線沿用至多 24 小時。設定時先讀取成功，再送一個必定失敗的建立分支請求（不存在的提交）；只有明確的權限不足（403 指定訊息或 404）才保存，其餘一律不保存；真實 GitHub 未驗。登出先記標記再清除，清除失敗也不再自動載入。
-  - 伺服器：只收「簽章＋明文」。先限大小，再以公鑰驗 Ed25519 簽章，通過才解析、推進行程內最低時間並放進該工作階段；瀏覽器回報的時間與狀態只供顯示。簽章私鑰由資料包金鑰以 HKDF 衍生，NAS 不多存秘密，故只證明「金鑰持有者產生」而非「來自 NAS」；原始金鑰與種子在 APP 端不保存，瀏覽器匯入金鑰後無法再推出。APP 只收簽章的第 4 版資料包；第 3 版只供持有金鑰的工具還原。
+  - 伺服器：只收「簽章＋明文」。先限大小，再以公鑰驗 Ed25519 簽章，通過才解析、推進行程內最低時間並放進該工作階段；瀏覽器回報的時間與狀態只供顯示。簽章私鑰由資料包金鑰以 HKDF 衍生，NAS 不多存秘密，故只證明「金鑰持有者產生」而非「來自 NAS」；原始金鑰與種子在 APP 端不保存，瀏覽器匯入金鑰後無法再推出。APP 只收簽章的第 4 版資料包；第 3 版只供持有金鑰的工具還原，只含兩個年度觀測檔。
   - 殘餘風險：頁面指令碼由平台送出，技術上可讀取瀏覽器內的權杖；瀏覽器把權杖與金鑰寫在使用者設定檔內、未另加密（網頁程式匯不出金鑰，但讀得到該裝置檔案者拿得到，Chromium 實測）；重啟後的回放風險見 SPEC 8.5。
 - 雲端寫入（T-81）：NAS 以 `data_cli.py publish --github` 寫入，僅接受 `publish()` 的產物，且只寫入回報 `private=true` 的庫、拒絕公開程式庫；明文成員與更新紀錄未變即不重送；資料包另含最近一次更新的時間與結果代碼（[D-074](DECISION_LOG.md)），不含錯誤內文（[NAS 說明](deploy/nas/README.md)）。
 - 公開 APP 顯示開獎號碼屬散布，維持禁止（D-031、D-058），即使資料已自動更新。以下出自 GitHub 官方文件原始碼 commit 4810584（L-A04 於 2026-12-25 依 `add_repo` 允許途徑重讀確認；初讀經過見 [G-1](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8056447529)）：

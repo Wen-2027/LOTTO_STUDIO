@@ -1,17 +1,20 @@
-"""Encrypted bundle of the two observation files for remote storage (T-75).
+"""Encrypted bundle of the draw files for remote storage (T-75).
 
 Layout: MAGIC, version byte, 12-byte nonce, AES-256-GCM ciphertext with tag; the
 magic and version are authenticated too. Plaintext (version 4): an Ed25519 signature
 over header and body, then the body: 4-byte big-endian manifest length, JSON manifest,
 the member bytes in manifest order (no compression). Parsing is strict: size limits,
 a fixed member list, per-member SHA-256. The manifest also carries the source facts of
-provenance.py and the outcome of the last update from runs.py.
+provenance.py and the outcome of the last update from runs.py. The two observation files
+are always there; the rows of the daily result page (daily.py) are left out when there
+are none, or with a reason in ``daily_skipped`` when publish.py turned the file down.
 
 The signature is for the app (D-081): there the browser decrypts, and the server, which
 never has the key, must not take the browser's word. The signing key is derived from the
 bundle key, so the NAS keeps no further secret; its public half is a setting of the app.
 open_plain() is that server's way in. Version 3, unsigned, is still read by unpack()
-alone, for files made before; pack() writes version 4 only.
+alone, for files made before: it has the two observation files and no ``daily_skipped``.
+pack() writes version 4 only.
 
 Packing grants no right to send anything: publish.py decides that. unpack() needs
 ``not_before``, the newest ``created_at`` the reader has accepted (reader.py keeps
@@ -24,7 +27,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timedelta
 
@@ -36,19 +39,22 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from . import runs
 from .provenance import SourceFact, is_valid
-from .store import now_utc
+from .store import MAX_DAILY, now_utc
 
 HEADER = b"LSBUNDLE\x04"  # magic + format version
 UNSIGNED_HEADER = b"LSBUNDLE\x03"  # the version before signatures
 SIGNING_INFO = b"lotto-studio bundle signature v1"
 VERIFY_PREFIX = "ed25519:"
 MEMBERS = ("observations/draws_L.csv", "observations/draws_P.csv")
+DAILY = ("daily/draws_L.csv", "daily/draws_P.csv")  # may be absent
+SKIPPED = frozenset({"source", "unreadable", "size"})  # why a daily file was left out
 MAX_MEMBER = 4 * 1024 * 1024
+LIMITS = dict.fromkeys(MEMBERS, MAX_MEMBER) | dict.fromkeys(DAILY, MAX_DAILY)  # in order
 MAX_MANIFEST = 1024 * 1024
 MAX_SOURCES = 2000
 CLOCK_SKEW = timedelta(minutes=5)  # how far created_at may lie ahead of the reader
 KEY_BYTES, NONCE_BYTES, TAG_BYTES, SIGNATURE_BYTES = 32, 12, 16, 64
-MAX_PLAIN = SIGNATURE_BYTES + 4 + MAX_MANIFEST + len(MEMBERS) * MAX_MEMBER
+MAX_PLAIN = SIGNATURE_BYTES + 4 + MAX_MANIFEST + sum(LIMITS.values())
 MAX_BUNDLE = len(HEADER) + NONCE_BYTES + MAX_PLAIN + TAG_BYTES
 
 
@@ -84,6 +90,7 @@ class Bundle:
     sources: tuple[SourceFact, ...] = ()
     sources_skipped: bool = False  # some manifest records could not be used
     run: runs.RunState = field(default_factory=runs.RunState)
+    daily_skipped: dict[str, str] = field(default_factory=dict)  # DAILY name -> SKIPPED
 
 
 def parse_key(text: str) -> bytes:
@@ -144,28 +151,39 @@ def _check_sources(sources: Sequence[SourceFact], skipped: object) -> None:
         raise BundleError("bad source records")
 
 
+def _check_skipped(skipped: object, members: Collection[str]) -> dict[str, str]:
+    if not (isinstance(skipped, Mapping) and all(
+            name in DAILY and name not in members and isinstance(why, str) and why in SKIPPED
+            for name, why in skipped.items())):
+        raise BundleError("bad daily_skipped record")
+    return dict(skipped)
+
+
 def pack(members: Mapping[str, bytes], code_sha: str, key: bytes,
          created_at: str | None = None, sources: Sequence[SourceFact] = (),
-         sources_skipped: bool = False, run: runs.RunState | None = None) -> bytes:
+         sources_skipped: bool = False, run: runs.RunState | None = None,
+         daily_skipped: Mapping[str, str] | None = None) -> bytes:
     _check_key(key)
     created_at = created_at or now_utc()
     _check_stamp(created_at, code_sha)
-    if set(members) != set(MEMBERS):
-        raise BundleError(f"members must be exactly {list(MEMBERS)}")
-    if any(len(members[name]) > MAX_MEMBER for name in MEMBERS):
+    if not set(MEMBERS) <= set(members) <= set(LIMITS):
+        raise BundleError(f"members must be {list(MEMBERS)}, with or without {list(DAILY)}")
+    names = [name for name in LIMITS if name in members]
+    if any(len(members[name]) > LIMITS[name] for name in names):
         raise BundleError("member too large")
     _check_sources(sources, sources_skipped)
     manifest = json.dumps({
         "created_at": created_at, "code_sha": code_sha,
         "members": [{"name": n, "size": len(members[n]),
-                     "sha256": hashlib.sha256(members[n]).hexdigest()} for n in MEMBERS],
+                     "sha256": hashlib.sha256(members[n]).hexdigest()} for n in names],
         "sources": [asdict(s) for s in sources], "sources_skipped": sources_skipped,
         "run": runs.to_json(run or runs.RunState()),
+        "daily_skipped": _check_skipped(daily_skipped or {}, names),
     }, separators=(",", ":")).encode()
     if len(manifest) > MAX_MANIFEST:
         raise BundleError("manifest too large")
     body = b"".join((len(manifest).to_bytes(4, "big"), manifest,
-                     *(members[n] for n in MEMBERS)))
+                     *(members[n] for n in names)))
     plain = _signing_key(key).sign(HEADER + body) + body
     nonce = os.urandom(NONCE_BYTES)
     return HEADER + nonce + AESGCM(key).encrypt(nonce, plain, HEADER)
@@ -197,7 +215,9 @@ def unpack(blob: bytes, key: bytes, not_before: str, now: str | None = None) -> 
         plain = AESGCM(key).decrypt(blob[len(HEADER):start], blob[start:], header)
     except InvalidTag:
         raise AuthenticationFailed("authentication failed: wrong key or altered bundle") from None
-    return _parse(plain if header == UNSIGNED_HEADER else _signed(plain, public), *window)
+    if header == UNSIGNED_HEADER:
+        return _parse(plain, *window, daily=False)
+    return _parse(_signed(plain, public), *window)
 
 
 def open_plain(plain: bytes, public: bytes, not_before: str, now: str | None = None) -> Bundle:
@@ -225,7 +245,7 @@ def _signed(plain: bytes, public: bytes) -> bytes:
     return body
 
 
-def _parse(plain: bytes, floor: datetime, latest: datetime) -> Bundle:
+def _parse(plain: bytes, floor: datetime, latest: datetime, daily: bool = True) -> Bundle:
     size = int.from_bytes(plain[:4], "big")
     offset = 4 + size
     if len(plain) < 4 or size > MAX_MANIFEST or offset > len(plain):
@@ -237,7 +257,8 @@ def _parse(plain: bytes, floor: datetime, latest: datetime) -> Bundle:
     except (ValueError, RecursionError):
         raise BundleError("manifest is not valid JSON") from None
     if not isinstance(manifest, dict) or set(manifest) != {
-            "created_at", "code_sha", "members", "sources", "sources_skipped", "run"}:
+            "created_at", "code_sha", "members", "sources", "sources_skipped", "run",
+            *(["daily_skipped"] if daily else [])}:
         raise BundleError("unexpected manifest fields")
     created = _check_stamp(manifest["created_at"], manifest["code_sha"])
     if created > latest:
@@ -255,16 +276,18 @@ def _parse(plain: bytes, floor: datetime, latest: datetime) -> Bundle:
     except ValueError:
         raise BundleError("bad run record") from None
     entries = manifest["members"]
-    if not (isinstance(entries, list) and len(entries) == len(MEMBERS) and all(
+    if not (isinstance(entries, list) and all(
             isinstance(e, dict) and set(e) == {"name", "size", "sha256"} for e in entries)):
         raise BundleError("unexpected member list")
+    listed, known = [e["name"] for e in entries], LIMITS if daily else MEMBERS
+    # every required name, and nothing twice, unknown or out of order
+    if listed != [n for n in known if n in MEMBERS or n in listed]:
+        raise BundleError("unknown, missing or reordered member")
 
     members: dict[str, bytes] = {}
-    for name, entry in zip(MEMBERS, entries):
-        if entry["name"] != name:
-            raise BundleError("unknown, missing or reordered member")
+    for name, entry in zip(listed, entries):
         length = entry["size"]
-        if type(length) is not int or not 0 <= length <= MAX_MEMBER:
+        if type(length) is not int or not 0 <= length <= LIMITS[name]:
             raise BundleError("bad member size")
         content = plain[offset:offset + length]
         if len(content) != length or hashlib.sha256(content).hexdigest() != entry["sha256"]:
@@ -274,4 +297,5 @@ def _parse(plain: bytes, floor: datetime, latest: datetime) -> Bundle:
     if offset != len(plain):
         raise BundleError("unexpected data after the last member")
     return Bundle(manifest["created_at"], manifest["code_sha"], members, sources,
-                  manifest["sources_skipped"], run)
+                  manifest["sources_skipped"], run,
+                  _check_skipped(manifest["daily_skipped"], members) if daily else {})
