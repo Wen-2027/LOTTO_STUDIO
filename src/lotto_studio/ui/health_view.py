@@ -94,7 +94,11 @@ def _verdicts(reports: Mapping[str, local_data.Health]) -> list[tuple[str, str]]
             "雲端無法分辨是哪一種，請在 NAS 執行監看指令確認。") if local_data.remote()
             else "未執行更新：這份資料目錄沒有應有的每日更新紀錄。"))
     if any_one.attempt not in ("", "ok"):
-        out.append(("error", f"{ATTEMPT_TEXT[any_one.attempt]}（{_taipei(any_one.attempt_at)}）。"))
+        # the recorded attempt is that of the yearly files; the daily page has its own log
+        daily = ("每日來源另行讀取，已取得的最新期別見下方。"
+                 if any(h.daily_draw for h in good.values()) else "")
+        out.append(("error", f"年度檔{ATTEMPT_TEXT[any_one.attempt]}"
+                             f"（{_taipei(any_one.attempt_at)}）。{daily}"))
     if any_one.daily_halted:
         out.append(("error", DAILY_HALTED_TEXT[any_one.daily_halted]))
     for game, h in good.items():
@@ -169,10 +173,10 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
                 for name, value in rows.items()], hide_index=True)
     one = next(iter(good.values()))
     missing = any(h.run_missing for h in good.values())
-    facts = [("NAS：最近下載嘗試", _taipei(one.attempt_at)),
-             ("NAS：嘗試結果", ATTEMPT_TEXT.get(one.attempt, "尚無自動更新紀錄")),
-             ("NAS：最近成功下載", _taipei(one.download_at)),
-             ("NAS：最近全部通過驗證", _taipei(one.success_at))]
+    facts = [("NAS：年度檔最近下載嘗試", _taipei(one.attempt_at)),
+             ("NAS：年度檔嘗試結果", ATTEMPT_TEXT.get(one.attempt, "尚無自動更新紀錄")),
+             ("NAS：年度檔最近成功下載", _taipei(one.download_at)),
+             ("NAS：年度檔最近全部通過驗證", _taipei(one.success_at))]
     if local_data.remote():
         facts += [("雲端：最近同步時間（資料包建立）", _taipei(one.packed_at)),
                   ("雲端：同步是否過期", "過期" if missing else "未過期"),
@@ -290,7 +294,7 @@ def render() -> None:
                else "瀏覽器讀取並解密資料包，伺服器驗證簽章與內容；解密內容只留在本次連線的記憶體，不落地。" if local_data.remote()
                else "只讀取本機私人資料檔並即時檢查，不寫入、不下載、不上傳。")
     if local_data.remote():
-        st.info("雲端版不顯示「每日來源已停止」（已知缺陷）；資料是否更新請以最新期別日期判斷。")
+        st.info("NAS 版本較舊時，雲端版看不到「每日來源已停止」；資料是否更新請以最新期別日期判斷。")
     reports = {game: local_data.current_health(game) for game in GAMES}
     if any(h is None for h in reports.values()):
         return
