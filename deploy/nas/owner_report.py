@@ -67,6 +67,11 @@ def text(facts: Mapping[str, object]) -> str:
                               for name, label in STEPS.items() if name in steps)]
     if "service" in facts:
         lines.append(f"服務 {word(facts['service'], SERVICE)}")
+    if "others" in facts:  # containers of other projects: how many gone, disturbed, added
+        three = facts["others"] if isinstance(facts["others"], list) else []
+        lines.append("容器 " + " ".join(
+            f"{label}={number(three[i] if len(three) == 3 else None, 999)}"
+            for i, label in enumerate(("消失", "異動", "新增"))))
     for game in ("L", "P"):
         if isinstance(games.get(game), Mapping):
             one = games[game]
