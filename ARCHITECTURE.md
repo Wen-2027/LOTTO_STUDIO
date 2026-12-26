@@ -89,9 +89,9 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - 雲端啟用前置：①私人資料庫、權杖、金鑰，以及 L-A07 對權限、資料範圍、來源使用條件與安全的核證（Owner 授權見 D-068） ②來源自動存取依據與更新及時性實測。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
 - 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端為只存密文的獨立私人 GitHub 庫（D-063，[#90](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90)）；放行清單只含官方年度檔的兩個來源 ID（D-068），L-A07 核證完成前不傳輸。
 - 雲端讀取（T-81、[D-081](DECISION_LOG.md)，SPEC 8.5；未啟用）：APP 設定只有非秘密值：`LOTTO_STUDIO_BUNDLE_REPO`、`LOTTO_STUDIO_BUNDLE_MIN_TIME`、`LOTTO_STUDIO_BUNDLE_VERIFY_KEY`（公鑰）；環境中若出現讀取權杖或金鑰即拒絕啟用。
-  - 瀏覽器（自訂元件，不載入第三方指令碼）：唯讀權杖與不可匯出、只能解密的 AES 金鑰存於該裝置；只向 `api.github.com` 取密文、不跟隨轉址，約 10 分鐘以 ETag 重驗；儲存區只放密文，斷線沿用至多 24 小時。設定時另送一個必定失敗的建立分支請求（不存在的提交），未被拒絕即視為可寫入、不保存；真實 GitHub 未驗。
+  - 瀏覽器（自訂元件，不載入第三方指令碼）：唯讀權杖與不可匯出、只能解密的 AES 金鑰存於該裝置；只向 `api.github.com` 取密文、不跟隨轉址，約 10 分鐘以 ETag 重驗；儲存區只放密文，斷線沿用至多 24 小時。設定時先讀取成功，再送一個必定失敗的建立分支請求（不存在的提交）；只有明確的權限不足（403 指定訊息或 404）才保存，其餘一律不保存；真實 GitHub 未驗。登出先記標記再清除，清除失敗也不再自動載入。
   - 伺服器：只收「簽章＋明文」。先限大小，再以公鑰驗 Ed25519 簽章，通過才解析、推進行程內最低時間並放進該工作階段；瀏覽器回報的時間與狀態只供顯示。簽章私鑰由資料包金鑰以 HKDF 衍生，NAS 不多存秘密，故只證明「金鑰持有者產生」而非「來自 NAS」；原始金鑰與種子在 APP 端不保存，瀏覽器匯入金鑰後無法再推出。APP 只收簽章的第 4 版資料包；第 3 版只供持有金鑰的工具還原。
-  - 殘餘風險：頁面指令碼由平台送出，技術上可讀取瀏覽器內的權杖；重啟後的回放風險見 SPEC 8.5。
+  - 殘餘風險：頁面指令碼由平台送出，技術上可讀取瀏覽器內的權杖；瀏覽器把權杖與金鑰寫在使用者設定檔內、未另加密（網頁程式匯不出金鑰，但讀得到該裝置檔案者拿得到，Chromium 實測）；重啟後的回放風險見 SPEC 8.5。
 - 雲端寫入（T-81）：NAS 以 `data_cli.py publish --github` 寫入，僅接受 `publish()` 的產物，且只寫入回報 `private=true` 的庫、拒絕公開程式庫；明文成員與更新紀錄未變即不重送；資料包另含最近一次更新的時間與結果代碼（[D-074](DECISION_LOG.md)），不含錯誤內文（[NAS 說明](deploy/nas/README.md)）。
 - 公開 APP 顯示開獎號碼屬散布，維持禁止（D-031、D-058），即使資料已自動更新。以下出自 GitHub 官方文件原始碼 commit 4810584（L-A04 於 2026-12-25 依 `add_repo` 允許途徑重讀確認；初讀經過見 [G-1](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8056447529)）：
 - 公開庫標準 runner 免費（[billing](https://github.com/github/docs/blob/4810584f/content/billing/concepts/product-billing/github-actions.md)）。

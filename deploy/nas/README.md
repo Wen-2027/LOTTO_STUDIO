@@ -429,7 +429,7 @@ LOTTO_STUDIO_BUNDLE_MIN_TIME = "<最低時間>"
 LOTTO_STUDIO_BUNDLE_VERIFY_KEY = "<NAS 發布結果的 verify_key，以 ed25519: 開頭>"
 ```
 
-**權杖、金鑰、`[auth]` 都不要放進 Streamlit 設定**；偵測到就停用遠端資料。讀取權杖與金鑰改在 APP 頁面貼一次，只存在該裝置的瀏覽器；每台裝置各做一次，清除網站資料後須重貼。只能貼 `lotto-app-read`（權限頁為 Contents: Read-only），不能貼 NAS 的 `lotto-nas-write`；`check-store` 的「讀取權杖不能寫入」可核對。APP 須為私人、檢視者只有 Owner。
+**權杖、金鑰、`[auth]` 都不要放進 Streamlit 設定**；偵測到就停用遠端資料。讀取權杖與金鑰改在 APP 頁面貼一次，只存在該裝置的瀏覽器；每台裝置各做一次，清除網站資料後須重貼。權杖與金鑰留在該裝置的瀏覽器檔案內、未另加密：只在自己的裝置使用，裝置遺失或轉讓時照「懷疑洩漏」處理。只能貼 `lotto-app-read`（權限頁為 Contents: Read-only），不能貼 NAS 的 `lotto-nas-write`；`check-store` 的「讀取權杖不能寫入」可核對。APP 須為私人、檢視者只有 Owner。
 
 頁面開啟時約每 10 分鐘重新確認一次，NAS 新發布、修正或撤銷權杖最遲約 10 分鐘後生效（按「重新讀取」立即生效）；連不上 GitHub 時最多沿用 24 小時。
 
