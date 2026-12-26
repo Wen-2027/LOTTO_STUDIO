@@ -1,6 +1,6 @@
-"""Back-test page (SPEC 6.2, 6.3, T-51): settings, period, results and the random baseline.
+"""Back-test page (SPEC 6.2, 6.3, T-51): settings, period, results and the random-ticket baseline.
 
-The walk, the simulation and the tests are the backtest module's own; this page only
+The walk, the exact baseline and the tests are the backtest module's own; this page only
 chooses their inputs and shows the report. Nothing runs without the button, the number
 of judged periods is capped and a total time budget stops a slow run between periods.
 """
@@ -13,8 +13,8 @@ from typing import Any, Sequence
 
 import streamlit as st
 
-from ..backtest import (MAX_RUNS, MIN_RUNS, Backtest, EngineStrategy, cell_pmf, compare,
-                        random_strategy, report, simulate, simulation_runs, walk_forward)
+from ..backtest import (Backtest, EngineStrategy, cell_pmf, compare, exact_baseline,
+                        random_strategy, report, walk_forward)
 from ..backtest.walk import Strategy
 from ..domain.conditions import CONDITION_IDS, default_conditions
 from ..domain.games import GAMES, PICK
@@ -34,7 +34,7 @@ SOURCE_NAMES = {"default": "預設條件", "selection": "策略選號頁上次�
 PERIOD_LIMITS = {"engine": (30, 10), "random": (500, 100)}
 TIME_BUDGET_S = 300  # checked between periods
 ALPHA = 0.05
-UNDECIDABLE = "次數不足，無法判定"
+BASELINE_NAME = "隨機票券基準（精確計算）"
 _NOT_SETTINGS = ("history", "previous_draw", "seed")  # the walk supplies these itself
 
 
@@ -111,20 +111,12 @@ def _walk(game: str, draws: Sequence[Draw], strategy: Strategy, warmup: int,
 
 
 def assess(result: Backtest, settings: dict[str, Any], configurations: int, *,
-           seed: int, h4: bool, h6: bool) -> dict[str, Any]:
-    """Baseline simulation, checks and report of one finished walk."""
-    rows = (1 + any(p.extra_hits is not None for p in result.periods)
-            + len(result.tier_counts()))  # as many as compare() tests
-    simulation = simulate(result, runs=simulation_runs(rows * configurations, ALPHA), seed=seed,
-                          h4_disjoint=h4, h6_second_disjoint=h6)
-    checks = compare(result, simulation, alpha=ALPHA, configurations=configurations)
-    return report(result, simulation, checks, settings, alpha=ALPHA,
+           h4: bool, h6: bool) -> dict[str, Any]:
+    """Exact baseline, checks and report of one finished walk."""
+    baseline = exact_baseline(result, h4_disjoint=h4, h6_second_disjoint=h6)
+    checks = compare(result, baseline, alpha=ALPHA, configurations=configurations)
+    return report(result, baseline, checks, settings, alpha=ALPHA,
                   configurations=configurations)
-
-
-def decidable(check: dict[str, Any], runs: int, level: float) -> bool:
-    """False when the simulation cannot produce a p-value below the level at all."""
-    return check["method"] == "binomial" or 2 / (runs + 1) < level
 
 
 def run(draws: Sequence[Draw], name: str, settings: dict[str, Any], warmup: int,
@@ -144,7 +136,7 @@ def run(draws: Sequence[Draw], name: str, settings: dict[str, Any], warmup: int,
         runs = st.session_state.setdefault("backtest_runs", set())
         runs.add(json.dumps([name, settings, result.periods[0].period,
                              result.periods[-1].period], sort_keys=True))
-        out["report"] = assess(result, settings, len(runs), seed=seed, h4=h4, h6=h6)
+        out["report"] = assess(result, settings, len(runs), h4=h4, h6=h6)
         out["configurations"] = len(runs)
     return out
 
@@ -202,7 +194,7 @@ def _show(name: str, outcome: dict[str, Any]) -> None:
         ("區段", f"{data['segment']['first_period']}～{data['segment']['last_period']}"),
         ("總注期數", f"{data['tickets']:,}"),
         ("沒有號碼的期數", f"{data['periods_without_tickets']:,}"),
-        ("隨機基準模擬", f"{data['simulation']['runs']:,} 次，種子 {data['simulation']['seed']}"),
+        ("比較基準", BASELINE_NAME),
         ("顯著水準", f"{data['alpha']} 除以檢定數 {data['tests_counted']}"
                      f"（本工作階段已比較 {outcome['configurations']} 組設定）"),
     )], hide_index=True)
@@ -211,15 +203,14 @@ def _show(name: str, outcome: dict[str, Any]) -> None:
     if name == "engine":
         _conditions_table(settings)
 
-    st.markdown("**與隨機基準對照**")
+    st.markdown(f"**與{BASELINE_NAME}對照**")
     level = data["alpha"] / data["tests_counted"]
     st.table([{
         "項目": _check_name(game, c["name"]),
         "實際": f"{c['observed']:,}",
         "隨機期望": f"{c['expected']:.2f}",
-        "p 值": f"{c['p_value']:.4f}（{'二項精確' if c['method'] == 'binomial' else '模擬'}）",
-        "超出隨機範圍": (UNDECIDABLE if not decidable(c, data["simulation"]["runs"], level)
-                    else "是" if c["significant"] else "否"),
+        "p 值": f"{c['p_value']:.4f}（{'二項精確' if c['method'] == 'binomial' else '組合精確'}）",
+        "超出隨機範圍": "是" if c["significant"] else "否",
     } for c in data["checks"]], hide_index=True)
     st.caption(f"p 值低於 {level:.5f} 才標示「是」。出現「是」表示應檢查實作或資料，"
                "不代表策略有效。")
