@@ -183,12 +183,11 @@ def load(root: str, game: str) -> LocalData:
 def load_health(root: str, game: str) -> Health:
     """Never raises."""
     def work() -> Health:
-        from ..data import daily, provenance, runs
+        from ..data import provenance, runs
 
         path = Path(root).expanduser()
-        return replace(_read_health(_file(path, game), lambda: provenance.read_facts(path), game,
-                                    runs.read_run(path), *_daily(path, game)),
-                       daily_halted=daily.halted(path))
+        return _read_health(_file(path, game), lambda: provenance.read_facts(path), game,
+                            runs.read_run(path), *_daily(path, game))
 
     result, problem = _guarded(work)
     return Health(problem=problem) if result is None else result
@@ -381,6 +380,7 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
         daily_draw={} if newest is None else _draw(newest),
         daily_mismatch=tuple(map(str, wrong)), daily_skipped=daily_skipped,
         daily_used=newest is not None and newest["period"] in set(observations["period"]),
+        daily_halted=run.daily_halted,
         **_update_facts(resolved.clean["draw_date"],
                         () if waiting is None else waiting["draw_date"], game, run))
 

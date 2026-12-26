@@ -198,6 +198,8 @@
 - 首次安裝後的 `status` 會列 `never_ran` 與 `stale_…`，直到第一次更新成功。
 
 ### 升級（一次貼上）
+**發布順序（T-31）**：升級到會傳送 `daily_halted` 的版本前，先確認 `main` 已含該欄位（`src/lotto_studio/data/runs.py`）；否則來源一停止，APP 會整包拒收並丟掉已載入的資料。NAS 升級後，`main` 不可退回 `678c587` 或更早版本。
+
 等同步驟 2（`$data = ''`）、3、5（已含步驟 4 的檢查），既有資料不動。`$drill = $true` 時接著實測回復：退回前一版並驗證，再裝回新版並驗證；實測過一次後改成 `$false`。更新服務會重新啟動，進行中的更新會中斷：請避開 19:15～20:15 與 00:15～04:30（自動更新與重試）。
 
 ```powershell
@@ -267,7 +269,7 @@ echo '{"L": {"added": ["2027-02-05"], "cancelled": []}, "P": {"added": [], "canc
 - 期別到期後讀一次；頁面尚未更新視同失敗，兩者合計至多再試 3 次（每期觸發至多 4 次讀取，兩彩種各自計次；窗口重疊時，同一頁仍可能因另一彩種再被讀）、間隔至少 60 分鐘，不受 `LOTTO_RETRY_*` 影響。漏讀的期別在該彩種下一期開獎前仍會於之後的時點補讀。手動讀一次：`nas_run.py --daily`（同樣的限制與停止規則）。每次請求前先記一筆 `started`，寫不進紀錄就不讀；來源以 `Retry-After` 要求的等待跨期別仍有效；不跟隨任何轉址。
 - 讀取時點為 00:30、01:45、07:30、13:00（到期後 0、1.25、7、12.5 小時），後三次只讀每日頁，不請求年度檔。頁面何時更新未核實，**最新期可能到隔日 13:00 才入庫**；在那之前 `status` 不把「尚未更新」列為問題，四次用完才列。容器重啟後依 `daily_log.jsonl` 接續，不多讀。
 - 結果寫在 `data/daily_log.jsonl`，含主機名稱、頁面最後修改時間（`page_modified`，UTC）與結果：`started`（已送出請求；沒有下一筆結果表示中途中斷，仍計次）、`ok`、`not_updated`（頁面還沒有該期）、`failed`、`stopped`。年度檔仍記在 `update_log.jsonl`，失敗原因也含主機名稱。
-- 遭拒絕、限流、轉址、出現條款或權利字樣、版面或期別不符時寫入 `data/daily_stop.json` 並停止，重啟後仍有效；該檔寫不進去時以紀錄的 `stopped` 為準。`cli status` 列 `daily_stopped`，資料健康頁也會顯示。先看原因：`sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 cat /data/daily_stop.json`，確認可以恢復後才執行 `cli daily-resume`。臨時加開、停開造成的期別不符，先登錄上面的公告日期再解除。條款或禁止字樣須先交 L-A07 判定，不自行解除。
+- 遭拒絕、限流、轉址、出現條款或權利字樣、版面或期別不符時寫入 `data/daily_stop.json` 並停止，重啟後仍有效；該檔寫不進去時以紀錄的 `stopped` 為準。`cli status` 列 `daily_stopped`，資料健康頁也會顯示。先看原因：`sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 cat /data/daily_stop.json`，確認可以恢復後才執行 `cli daily-resume`。臨時加開、停開造成的期別不符，先登錄上面的公告日期再解除。條款或禁止字樣須先交 L-A07 判定，不自行解除。解除後雲端健康頁到下一次發布（00:30）才清除「已停止」；要立即更新：`sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data publish --github`。
 - 只由每日來源取得的期別列在 `due` 的 `awaiting_yearly`，等年度檔核對。`status` 出現 `daily_mismatch_L` 或 `daily_mismatch_P` 表示兩來源不符：每日來源那一列已隔離、不採用，年度檔資料與發布照常；年度檔日後更正為相同內容時自動解除。
 - `daily_skipped_L_…`（或 `P`）：每日資料檔損壞（`unreadable`）、過大（`size`）或含其他來源（`source`），已略過該檔，年度檔照常使用；期間不再讀每日頁；欄位或雜湊損壞時快照驗證也不會通過（升級、`verify`、電腦備份會停下，一鍵執行會回到原版本並顯示要移走的檔案）。把 `data/daily/draws_L.csv` 移走即恢復，缺少的期別由年度檔補回。`daily_unreadable`：`daily_log.jsonl` 無法讀取，排除前不讀每日頁。
 - **權利人主張權利時的下架**：
