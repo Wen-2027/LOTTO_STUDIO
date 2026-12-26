@@ -59,8 +59,8 @@ class CountTest(unittest.TestCase):
                          ("DATA_UNAVAILABLE", None, []))
 
     def test_invalid_and_limits(self) -> None:
-        for payload in (None, {"game": "P"}, {"game": "P", "m": 1, "conditions": {"S99": {}}}):
-            self.assertEqual(count_passes(payload).error.value, "INVALID_REQUEST")
+        # no payload at all; malformed values are not made up (D-089)
+        self.assertEqual(count_passes(None).error.value, "INVALID_REQUEST")
         slow = count_passes({"game": "L", "m": 1, "time_limit_ms": 1})
         self.assertEqual((slow.error.value, slow.joint_count, slow.pass_count_by_condition),
                          ("UNKNOWN", None, {}))

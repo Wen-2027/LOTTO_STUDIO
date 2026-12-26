@@ -113,6 +113,7 @@ MAX_TOTAL_BYTES = 5_000_000
 # D-089: checks that need real data are kept here, never run; their product files are frozen.
 PENDING = "tests/pending_real_data"
 ORIGINAL = "frozen_"
+SECOND = ORIGINAL + "g8_"  # a second copy of one file: lists only what the first lacks
 FREEZE_ROW = re.compile(r"\| (\S+) \| ([0-9a-f]{64}) \|([^|]*)\|")
 REPLACED = "已有替代"
 UNVERIFIED = ("protection is unverified (D-089); change the hash only with a stated reason "
@@ -497,10 +498,14 @@ def check_pending(root: Path) -> list[str]:
         errors.append(f"register: {name} is not in {PENDING}")
     for name, path in originals.items():
         kept = checks_of(path)
+        base = name.removeprefix(SECOND if name.startswith(SECOND) else ORIGINAL)
+        if name.startswith(SECOND):
+            first = checks_of(folder / (ORIGINAL + base))
+            kept = {check: body for check, body in kept.items() if check not in first}
         listed = [entry for entry in entries if entry[0] == name]
         if sorted(entry[1] for entry in listed) != sorted(kept):
             errors.append(f"register: {name}: each preserved check must be listed exactly once")
-        unit = checks_of(root / "tests" / "unit" / name.removeprefix(ORIGINAL))
+        unit = checks_of(root / "tests" / "unit" / base)
         for _, check, replaced, target in listed:
             if not replaced:
                 continue
@@ -509,7 +514,7 @@ def check_pending(root: Path) -> list[str]:
                     else unit.get(check) != kept.get(check)):
                 errors.append(f"register: {name}: {check} is called replaced, "
                               "but the replacement is not in tests/unit")
-    banned = re.compile(rf"{PENDING.rpartition('/')[2]}|{ORIGINAL}test_|"
+    banned = re.compile(rf"{PENDING.rpartition('/')[2]}|{ORIGINAL}test_|{SECOND}test_|"
                         rf"(?m:^\s*(?:from|import)\s+{ORIGINAL})")
     for path in sorted((root / "tests" / "unit").rglob("*.py")):
         if banned.search(path.read_text("utf-8", "replace")):

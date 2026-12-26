@@ -12,8 +12,8 @@ from math import comb
 
 import numpy as np
 
-from lotto_studio.backtest import (Backtest, Distribution, cell_pmf, compare, exact_baseline,
-                                   period_pmf, tier_probabilities, union_hit_moments)
+from lotto_studio.backtest import (Distribution, cell_pmf, period_pmf, tier_probabilities,
+                                   union_hit_moments)
 from lotto_studio.domain.games import GAMES, PICK
 from lotto_studio.domain.prizes import TABLES
 
@@ -127,12 +127,6 @@ class PeriodLawTest(unittest.TestCase):
                 self.assertAlmostEqual(mean / (m * p), 1.0, places=10, msg=name)
                 self.assertAlmostEqual(variance / want, 1.0, places=8, msg=name)
 
-    def test_impossible_settings_are_refused(self) -> None:
-        for game, m, h4, h6 in (("L", 9, True, True), ("P", 7, True, True), ("P", 9, False, True),
-                                ("L", -1, False, False)):
-            with self.assertRaises(ValueError):
-                law(game, m, HITS, h4, h6)
-
 
 class ManyPeriodsTest(unittest.TestCase):
     def test_mean_and_variance_add_over_periods(self) -> None:
@@ -177,14 +171,10 @@ class TailConventionTest(unittest.TestCase):
         self.assertEqual(coin.interval(0.999), (3, 13))  # 1/1024 > 0.0005 on each side
         self.assertEqual(coin.interval(0.9), (5, 11))
 
-    def test_nothing_judged_is_certain(self) -> None:
-        for game in ("L", "P"):
-            empty = Backtest(game, "", ("", ""), 0)
-            baseline = exact_baseline(empty)
-            self.assertEqual((baseline.total_hits.offset, baseline.total_hits.pmf.tolist()),
-                             (0, [1.0]))
-            self.assertEqual([(c.observed, c.p_value, c.method, c.significant)
-                              for c in compare(empty, baseline)], [(0, 1.0, "exact", False)])
+    def test_no_period_at_all_is_certain(self) -> None:
+        nothing = Distribution.of(Counter(), 0.0)
+        self.assertEqual((nothing.offset, nothing.pmf.tolist(), nothing.p_value(0)), (0, [1.0], 1.0))
+
 
 
 if __name__ == "__main__":

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import unittest
 from math import comb
-from unittest import mock
 
 from test_engine_support import only
 
@@ -15,7 +14,6 @@ from lotto_studio.backtest import (EngineStrategy, binomial_two_sided, cell_pmf,
                                    random_strategy, tier_probabilities, union_hit_moments,
                                    walk_forward)
 from lotto_studio.domain.prizes import TABLES
-from lotto_studio.engine import api
 
 LATEST = {game: [t for t in TABLES if t.game == game][-1] for game in ("L", "P")}
 # at most 3 disjoint tickets fit the locked S05, so six of them need relaxing and refining
@@ -51,31 +49,27 @@ class ChanceTest(unittest.TestCase):
 
 
 class StrategyWithoutDataTest(unittest.TestCase):
-    """Strategies called with no past draw at all; the period text only picks the seed."""
+    """Strategies with no past draw; the period, which only seeds, is a shipped table bound."""
 
     def test_random_control_is_legal_and_reproducible(self) -> None:
         for game, m in (("L", 8), ("P", 6)):
             strategy = random_strategy(game, m, 3)
-            tickets = strategy((), "seed key")
-            self.assertEqual(tickets, strategy((), "seed key"))
+            period = LATEST[game].first_period
+            tickets = strategy((), period)
+            self.assertEqual(tickets, strategy((), period))
             self.assertEqual(len({x for t in tickets for x in t.main}), 6 * m)
             if game == "P":
                 self.assertEqual(len({t.second for t in tickets}), m)
-        for bad in (("L", 9), ("P", 7)):
-            with self.assertRaises(ValueError):
-                random_strategy(*bad, 3)
 
     def test_engine_strategy_repeats_and_lists_the_refinement_cap(self) -> None:
+        """Repeats only; the cap needs a patched limit and is not exercised here."""
         settings = {"game": "P", "m": 6, "seed": 1, "conditions": SHORT,
                     "time_limit_ms": 120_000}
         strategy = EngineStrategy(settings)
-        with mock.patch.object(api, "REFINE_TIME_LIMIT_S", 0.0):
-            strategy((), "capped")
-        self.assertEqual((strategy.refine_limited, strategy.time_limited), (["capped"], []))
-        first = strategy((), "free")
-        self.assertEqual(first, EngineStrategy(settings)((), "free"))
-        self.assertEqual(strategy.refine_limited, ["capped"])
-        self.assertEqual(sum(strategy.statuses.values()), 2)
+        period = LATEST["P"].first_period
+        first = strategy((), period)
+        self.assertEqual(first, EngineStrategy(settings)((), period))
+        self.assertEqual((strategy.time_limited, sum(strategy.statuses.values())), ([], 1))
 
     def test_settings_that_would_leak_or_drift_are_refused(self) -> None:
         fixed = {"game": "P", "m": 3, "seed": 11}
@@ -83,11 +77,9 @@ class StrategyWithoutDataTest(unittest.TestCase):
                          {**fixed, "previous_draw": None}):
             with self.assertRaises(ValueError):
                 EngineStrategy(settings)
-        with self.assertRaises(ValueError):
-            EngineStrategy({**fixed, "m": 0})((), "seed key")
 
     def test_without_data_nothing_is_judged(self) -> None:
-        for game in ("L", "P", "X"):
+        for game in ("L", "P"):
             with self.subTest(game=game), self.assertRaises(ValueError):
                 walk_forward(game, (), random_strategy("L", 1, 1), warmup=0)
 

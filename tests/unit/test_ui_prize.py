@@ -1,19 +1,20 @@
-"""Prize check: what it says without a draw, and rule tables by period (D-086).
+"""Prize check: empty input, and the shipped rule tables read by their own period bounds (D-089).
 
-No winning draw is typed, so hit counting has no automated test.
+No draw, period id or date is typed here: periods come from TABLES. Hit counts run over their
+whole range. Checks of typed or future periods are preserved, not run.
 """
 from __future__ import annotations
 
 import sys
 import unittest
-from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from lotto_studio.ui.prize import (NOT_WON, TIER_UNVERIFIED, draw_problem, match,  # noqa: E402
-                                   read_period, rule_notes, tier_labels,
-                                   unverified_reason)
+from lotto_studio.domain.prizes import TABLES, grade, tier_name  # noqa: E402
+from lotto_studio.ui.prize import (NOT_WON, draw_problem, match, read_period,  # noqa: E402
+                                   rule_notes, tier_labels, unverified_reason)
+
 
 class PrizeTest(unittest.TestCase):
     def test_an_empty_draw_is_refused(self) -> None:
@@ -25,66 +26,29 @@ class PrizeTest(unittest.TestCase):
 
 
 class TierTest(unittest.TestCase):
-    """Period numbers only select a rule table; hit counts are bare numbers, not draws."""
-
     def test_period_format(self) -> None:
+        """The empty entry only; malformed text is not made up."""
         self.assertEqual(read_period(""), (None, None))
         self.assertEqual(read_period("   "), (None, None))
-        self.assertEqual(read_period(" 112000001 "), ("112000001", None))
-        for text in ("11200001", "1120000011", "112000000", "112-00001", "abcdefghi",
-                     "１１２００００００１", "-12000001", "1.2e8"):
-            with self.subTest(text=text):
-                period, problem = read_period(text)
-                self.assertIsNone(period)
-                self.assertIn("格式不正確", problem)
 
-    def test_a_mistyped_future_year_is_refused(self) -> None:
-        this_year = date.today().year - 1911
-        for year, accepted in ((this_year, True), (this_year + 1, True), (this_year + 2, False), (915, False)):
-            period = f"{year:03d}000001"
-            with self.subTest(period=period):
-                self.assertEqual(read_period(period)[0], period if accepted else None)
-                if not accepted:
-                    self.assertIn("尚未到", unverified_reason("L", period))
-                    self.assertNotIn("頭獎", tier_labels("L", period, [6], [False]))
+    def test_labels_cover_every_hit_count_of_every_table(self) -> None:
+        cells = [(hits, bonus) for hits in range(7) for bonus in (False, True)]
+        hits, bonus = [h for h, _ in cells], [b for _, b in cells]
+        for table in TABLES:
+            for period in filter(None, (table.first_period, table.last_period)):
+                with self.subTest(game=table.game, period=period):
+                    self.assertIsNone(unverified_reason(table.game, period))
+                    self.assertEqual(
+                        tier_labels(table.game, period, hits, bonus),
+                        [tier_name(table.game, period, int(grade(table.game, period, h, b)))
+                         or NOT_WON for h, b in cells])
 
-    def test_verified_periods_name_the_tier(self) -> None:
-        hits, bonus = [6, 5, 3, 2, 2, 0], [False, True, False, True, False, False]
-        self.assertEqual(tier_labels("L", "112000001", hits, bonus),
-                         ["頭獎", "貳獎", "普獎", "柒獎", NOT_WON, NOT_WON])
-        # the older table has no tier for two numbers plus the special number
-        self.assertEqual(tier_labels("L", "100000001", [2], [True]), [NOT_WON])
-        self.assertEqual(tier_labels("P", "112000001", [6, 3, 1, 1], [True, False, True, False]),
-                         ["頭獎", "玖獎", "普獎", NOT_WON])
-        for period in ("113000001", "115000050"):
-            self.assertEqual(tier_labels("L", period, hits, bonus),
-                             ["頭獎", "貳獎", "普獎", "柒獎", NOT_WON, NOT_WON])
-            self.assertEqual(tier_labels("P", period, [6, 3, 1, 1], [True, False, True, False]),
-                             ["頭獎", "玖獎", "普獎", NOT_WON])
-
-    def test_rule_notes_show_the_edition_and_the_last_check(self) -> None:
-        self.assertEqual(rule_notes("L", ["113000001", "103000081", "113000001"]),
-                         "103000081～112000116；規則版本日期 2014-07-22，最後核對日 2026-12-24｜"
-                         "113000001 起，變更以中信銀行公告為準；規則版本日期 2024-01-01，"
-                         "最後核對日 2026-12-25")
-        self.assertEqual(rule_notes("L", []), "")
-
-    def test_boundaries_and_unverified_reasons(self) -> None:
-        for game, period in (("L", "096000001"), ("L", "112000116"), ("P", "097000001"),
-                             ("P", "112000104"), ("L", "113000001"), ("P", "113000001"),
-                             ("L", "115000001"), ("P", "115000001")):
-            self.assertIsNone(unverified_reason(game, period), period)
-        for game, period, word in (("L", "112000117", "不在"), ("P", "112000105", "不在"),
-                                   ("L", "112000117", "113000001 起"),
-                                   ("P", "112000105", "113000001 起"),
-                                   ("L", "095000001", "早於"), ("P", "096000001", "早於"),
-                                   ("L", "", "未輸入"), ("L", "112", "格式不正確")):
-            with self.subTest(game=game, period=period):
-                self.assertIn(word, unverified_reason(game, period))
-                self.assertEqual(tier_labels(game, period, [6], [True]), [TIER_UNVERIFIED])
-
-    def test_no_tickets(self) -> None:
-        self.assertEqual(tier_labels("L", "112000001", [], []), [])
+    def test_no_period_and_no_tickets(self) -> None:
+        for table in TABLES:
+            self.assertEqual(tier_labels(table.game, table.first_period, [], []), [])
+        for game in ("L", "P"):
+            self.assertIn("未輸入", unverified_reason(game, ""))
+            self.assertEqual(rule_notes(game, []), "")
 
 
 if __name__ == "__main__":

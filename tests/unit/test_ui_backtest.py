@@ -28,13 +28,12 @@ class BacktestPageTest(PageBase):
         self.assertTrue(0 < law.p_value(law.offset) < backtest_view.ALPHA / 10**9)
 
     def test_nothing_without_usable_data(self) -> None:
-        for content in (b"broken", fixtures.HEADER_ONLY):
-            fixtures.write(self.root, content)
-            for configured, address in ((False, "localhost"), (True, "localhost"), (True, "0.0.0.0")):
-                with self.subTest(content=content[:8], configured=configured, address=address):
-                    app = self.open("策略回測", configured, address)
-                    self.assertEqual((len(app.table), len(app.button)), (0, 0))
-                    self.assertTrue(any(i.value.startswith(NOT_ENABLED) for i in app.info))
+        fixtures.write(self.root, fixtures.HEADER_ONLY)
+        for configured, address in ((False, "localhost"), (True, "localhost"), (True, "0.0.0.0")):
+            with self.subTest(configured=configured, address=address):
+                app = self.open("策略回測", configured, address)
+                self.assertEqual((len(app.table), len(app.button)), (0, 0))
+                self.assertTrue(any(i.value.startswith(NOT_ENABLED) for i in app.info))
 
 
 if __name__ == "__main__":

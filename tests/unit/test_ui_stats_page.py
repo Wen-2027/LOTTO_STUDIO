@@ -1,7 +1,6 @@
 """Statistics page with a local data directory (T-46).
 
-Every input is the ABSTRACT TEST VALUE of test_ui_local_data: none of it is a draw
-record; files exist only in temporary directories.
+The only file is the header without rows of test_ui_local_data (the empty state); files exist only in temporary directories.
 """
 from __future__ import annotations
 
@@ -35,7 +34,7 @@ class PageBase(fixtures.Base):
 
 class StatisticsPageTest(PageBase):
     def test_no_figures_without_usable_data(self) -> None:
-        fixtures.write(self.root, b"broken")
+        fixtures.write(self.root, fixtures.HEADER_ONLY)
         for configured, address in ((False, "localhost"), (True, "localhost"), (True, "0.0.0.0")):
             with self.subTest(configured=configured, address=address):
                 app = self.open("歷史統計", configured, address)

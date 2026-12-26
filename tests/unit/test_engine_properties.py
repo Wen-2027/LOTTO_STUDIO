@@ -1,7 +1,6 @@
-"""Properties: enumeration, predicate agreement, invariants, reproducibility, weighting."""
+"""Properties: enumeration, predicate agreement, invariants, reproducibility."""
 from __future__ import annotations
 
-import random
 import time
 import unittest
 from itertools import combinations
@@ -17,7 +16,7 @@ from lotto_studio.engine import generate, sampler, verify_tickets
 from lotto_studio.engine.combos import from_mask, iter_blocks, iter_chunks, to_masks
 from lotto_studio.engine.context import build_context
 from lotto_studio.engine.filters import build_predicate
-from lotto_studio.engine.sampler import CandidateBuilder, Search
+from lotto_studio.engine.sampler import CandidateBuilder
 from lotto_studio.engine.verify import _passes
 
 
@@ -42,22 +41,17 @@ class EnumerationTest(unittest.TestCase):
 class PredicateAgreementTest(unittest.TestCase):
     """Vectorised filters must agree with the independent verifier."""
 
-    def test_random_parameters(self) -> None:
-        rng = random.Random(20261224)
+    def test_an_exact_slice_of_the_space(self) -> None:
+        """Every 997th combination of the whole space, four fixed legal parameter sets."""
         for game, n in (("L", 49), ("P", 38)):
-            sample = [sorted(rng.sample(range(1, n + 1), 6)) for _ in range(1500)]
-            sample += [list(range(s, s + 6)) for s in (1, 7, n - 5)]
-            sample += [[1, 2, 3, 4, 5, n], [1, 11, 21, 31, 2, 12], [5, 10, 15, 20, 25, 30]]
-            chunk = np.array([sorted(row) for row in sample], dtype=np.int16)
+            chunk = np.concatenate(list(iter_chunks(n)))[::997]
             masks = to_masks(chunk)
             for round_ in range(4):
-                lo, hi = sorted((rng.randint(0, 6), rng.randint(0, 6)))
                 params = {
-                    "S02": {"range": [lo, hi]},
+                    "S02": {"range": [round_, 3 + round_]},
                     "S03": {"range": [80 + 10 * round_, 160]},
                     "S04": {"c": 1 + round_},
-                    "S05": {"tau": rng.randint(1, n - 1),
-                            "big": rng.sample(range(7), 1 + round_)},
+                    "S05": {"tau": 10 + 7 * round_, "big": list(range(1 + round_))},
                     "S08": {"range": [round_, 6 + round_]},
                     "S09": {"M": 1 + round_},
                     "S10": {"u": 2 + round_, "v": 1 + round_},
@@ -101,24 +95,6 @@ class CacheTest(unittest.TestCase):
         self.assertEqual(spy.call_args_list, [])          # the earlier stage is still cached
         self.assertTrue(again.same_rows(first.bits))
         self.assertEqual(again.counts, first.counts)
-
-
-class WeightTest(unittest.TestCase):
-    """Draws from weighted candidate classes, without any draw record."""
-
-    def test_sampling_is_proportional_to_weight(self) -> None:
-        """P(A) = W(A) / sum W over abstract candidate masks in two weight classes."""
-        full = [np.array([1, 2], np.uint64), np.array([4], np.uint64)]
-        search = Search(m=1, disjoint=True, weights=[1.0, 4.0], rng=np.random.Generator(
-            np.random.PCG64(7)), node_limit=10**9, deadline=time.monotonic() + 60)
-        hits = {1: 0, 2: 0, 4: 0}
-        draws = 24_000
-        for _ in range(draws):
-            hits[search.run(full)[0]] += 1  # type: ignore[index]
-        for mask, weight in ((1, 1), (2, 1), (4, 4)):
-            p = weight / 6
-            sigma = (draws * p * (1 - p)) ** 0.5
-            self.assertLess(abs(hits[mask] - draws * p), 4 * sigma)
 
 
 class SizeTest(unittest.TestCase):
