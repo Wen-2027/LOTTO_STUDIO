@@ -18,6 +18,8 @@ from .records import Record
 # name of the drawn number that is not part of the first zone
 EXTRA_NAMES = {"L": "特別號", "P": "第二區"}
 TIER_UNVERIFIED = "獎級規則尚未驗證"
+# Limited-time draws with their own numbers are announced apart from the tier table.
+BONUS_NOTE = "不含大樂透限期加碼獎項；顯示未中獎不代表沒中加碼獎，兌獎請以發行機構公告為準。"
 NOT_WON = "未中獎"
 PERIOD_FORMAT = "9 位半形數字：民國年 3 碼＋當年序號 6 碼"
 _PERIOD = re.compile(r"[0-9]{3}(?!000000)[0-9]{6}")

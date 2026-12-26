@@ -13,7 +13,7 @@ from .attribution import attribution_line
 from . import local_data, records_view
 from .batch_prize import Batch, compare
 from .main_stats_view import data_problem
-from .prize import EXTRA_NAMES, TIER_UNVERIFIED, rule_notes
+from .prize import BONUS_NOTE, EXTRA_NAMES, TIER_UNVERIFIED, rule_notes
 from .records import Record
 from .texts import GAME_NAMES, NO_DATA, NOT_ENABLED, segment_name
 from .widgets import corroborated_warning, init, period_span
@@ -42,6 +42,8 @@ def _hits(result: Batch, bonus_name: str) -> None:
 def _tiers(result: Batch, bonus_name: str) -> None:
     verified, unverified, missing = result.period_counts()
     st.markdown("**獎級（僅規則已核實的期別）**")
+    if result.game == "L":
+        st.caption(BONUS_NOTE)
     if unverified:
         st.warning(f"{unverified:,} 期{TIER_UNVERIFIED}，只列命中情形，不判獎級。")
     if missing:

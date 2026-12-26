@@ -428,6 +428,7 @@ class AppTestCase(unittest.TestCase):
         self.assertIn("未輸入開獎期別", warnings[0])
         app.text_input(key="w_prize_L_period").set_value("112000001").run()
         self.assertEqual(shown(), ("陸獎", [], []))  # three numbers plus the special number
+        self.assertTrue(any("限期加碼" in c.value for c in app.caption))
         app.text_input(key="w_prize_L_period").set_value("113000001").run()
         self.assertEqual(shown(), ("陸獎", [], []))
         self.assertTrue(any("規則版本日期 2024-01-01" in i.value and "最後核對日 2026-12-25" in i.value
