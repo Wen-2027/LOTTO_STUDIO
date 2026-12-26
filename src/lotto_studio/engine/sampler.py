@@ -76,6 +76,10 @@ class _Restart(Exception):
     pass
 
 
+class _NoMore(Exception):
+    """Fewer rows than tickets: no other choice of covering tickets can help."""
+
+
 def check_deadline(deadline: float) -> None:
     if time.monotonic() > deadline:
         raise LimitHit("time_limit_ms")
@@ -148,9 +152,12 @@ class CandidateBuilder:
     It changes how fast F is built, never which rows F holds.
     """
 
-    def __init__(self, ctx: Context, shared: SharedBitmaps | None = None) -> None:
+    def __init__(self, ctx: Context, shared: SharedBitmaps | None = None,
+                 banned: int = 0, required: int = 0) -> None:
         self.ctx = ctx
         self.shared = shared
+        # masks of numbers no row may hold / every row must hold (SPEC 11)
+        self.banned, self.required = np.uint64(banned), np.uint64(required)
         self._first: dict[str, _Entry] = {}
         self._latest: dict[str, _Entry] = {}
 
@@ -188,6 +195,10 @@ class CandidateBuilder:
                 entry = known[cid]
                 combined &= (fresh[cid] if entry is None else entry[1])[index]
             keep = np.unpackbits(combined, count=len(chunk)).view(bool)
+            if self.banned:
+                keep &= (masks & self.banned) == 0
+            if self.required:
+                keep &= (masks & self.required) == self.required
             bits.append(np.packbits(keep))
             selected = masks[keep]
             if len(weights) == 1:
@@ -268,36 +279,102 @@ class Search:
     nodes: int = 0                   # starts at the number the request already used
     best: list[int] = field(default_factory=list)  # longest valid set of tickets seen
     on_node: Callable[[], None] = lambda: None     # called once per search node
+    cover: int = 0                   # numbers the m tickets must hold between them
+    at_least: int = 0                # shorter chains are no answer (second-zone numbers)
 
     def run(self, full: Candidates) -> list[int] | None:
         """Return m masks, or None when the space was exhausted (a proof).
 
         Raises LimitHit when node_limit / time_limit_ms stops the search first.
         """
-        if not self.disjoint:
+        if not self.disjoint and not self.cover:
             return self._without_replacement(full)
         budget = FIRST_RESTART_BUDGET
         while True:
             self._stop_at = min(self.node_limit, self.nodes + budget)
             try:
+                if self.cover:
+                    return self._cover(full, self.m, [], self.cover)
                 return self._descend(full, self.m, [])
+            except _NoMore:
+                return None
             except _Restart:
                 if self.nodes >= self.node_limit:
                     raise LimitHit("node_limit") from None
                 budget *= 2
 
     def _keep(self, chain: list[int]) -> None:
-        if len(chain) > len(self.best):
+        if len(chain) > len(self.best) and len(chain) >= self.at_least:
             self.best = list(chain)
 
-    def _without_replacement(self, full: Candidates) -> list[int] | None:
+    def _cover(self, candidates: Candidates, remaining: int, chain: list[int],
+               needed: int) -> list[int] | None:
+        """Tickets that between them hold `needed`; chains that do not are never kept.
+
+        Some ticket still to come holds the lowest needed number, and tickets have no
+        order, so trying every candidate that holds it next keeps the search complete.
+        """
+        first = np.uint64(needed & -needed)
+        floor = max(1, needed.bit_count() - PICK * (remaining - 1))
+        share = max(floor, -(-needed.bit_count() // remaining))   # an even share, tried first
+        want = np.uint64(needed)
+        if self.disjoint and not self._can_hold(candidates, [[] for _ in candidates], remaining):
+            return None
+        used = [] if self.disjoint else list(chain)     # rows not to take again
+        while True:
+            pool = [a[((a & first) != 0) & (np.bitwise_count(a & want) >= floor)]
+                    for a in candidates]
+            if used:
+                gone = np.array(used, dtype=np.uint64)
+                pool = [a[~np.isin(a, gone)] for a in pool]
+            if not size(pool):
+                return None
+            # order only, not a filter: once no such ticket is left, all the others follow
+            even = [a[np.bitwise_count(a & want) >= share] for a in pool]
+            if size(even):
+                pool = even
+            del even
+            if self.nodes >= self._stop_at:
+                raise _Restart
+            check_deadline(self.deadline)
+            self.on_node()
+            self.nodes += 1
+            k, i = _pick(pool, [[] for _ in pool], self.weights, self.rng)
+            mask = int(pool[k][i])
+            del pool                      # one pool at a time, however deep the chain
+            longer, left = [*chain, mask], needed & ~mask
+            if not left:
+                self._keep(longer)
+            if remaining == 1:
+                return [mask]             # floor made this ticket hold all that was left
+            child = (_disjoint_from(candidates, [[] for _ in candidates], np.uint64(mask))
+                     if self.disjoint else candidates)
+            if left:
+                rest = self._cover(child, remaining - 1, longer, left)
+            elif self.disjoint:
+                rest = self._descend(child, remaining - 1, longer)
+            else:
+                every = self._without_replacement(child, longer)
+                if every is None and size(child) < self.m:
+                    raise _NoMore
+                rest = None if every is None else every[len(longer):]
+            if rest is not None:
+                return [mask, *rest]
+            used.append(mask)     # no solution from here takes this ticket
+
+    def _without_replacement(self, full: Candidates,
+                             start: Sequence[int] = ()) -> list[int] | None:
         """H4 off: any m distinct rows are a solution, so no backtracking is needed.
 
         With fewer than m rows every row is taken into `best`, the exact maximum.
         """
         wanted = min(self.m, size(full))
         excluded: Excluded = [[] for _ in full]
-        out: list[int] = []
+        for mask in start:                # rows already in hand are not drawn again
+            for a, skip in zip(full, excluded):
+                for i in np.flatnonzero(a == np.uint64(mask)):
+                    insort(skip, int(i))
+        out: list[int] = list(start)
         while len(out) < wanted:
             if self.nodes >= self.node_limit:
                 raise LimitHit("node_limit")

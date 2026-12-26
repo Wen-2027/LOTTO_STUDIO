@@ -22,7 +22,9 @@ MAX_PERIOD_LENGTH = 32
 _REQUEST_KEYS = frozenset({
     "game", "m", "mode", "conditions", "h4_disjoint", "h6_second_disjoint", "seed",
     "history", "previous_draw", "node_limit", "time_limit_ms", "relax_order",
+    "include", "exclude", "include_second", "exclude_second", "include_scope",
 })
+INCLUDE_SCOPES = ("set", "each")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -57,6 +59,17 @@ class Request:
     node_limit: int
     time_limit_ms: int                     # node_limit and time_limit_ms cover the whole request
     relax_order: tuple[str, ...] = DEFAULT_RELAX_ORDER
+    # numbers the user requires or bans (SPEC 11): hard, never relaxed. include_scope
+    # "set": each included number is in at least one ticket; "each": in every ticket.
+    include: tuple[int, ...] = ()
+    exclude: tuple[int, ...] = ()
+    include_second: tuple[int, ...] = ()
+    exclude_second: tuple[int, ...] = ()
+    include_scope: str = "set"
+
+    @property
+    def manual(self) -> bool:
+        return bool(self.include or self.exclude or self.include_second or self.exclude_second)
 
     @property
     def previous_main(self) -> tuple[int, ...] | None:
@@ -173,6 +186,18 @@ def _numbers(value: Any, n: int, name: str) -> tuple[int, ...]:
     return numbers
 
 
+def _chosen(value: Any, n: int, name: str) -> tuple[int, ...]:
+    """A list of distinct numbers 1..n, ascending; empty or absent means none."""
+    if value is None:
+        return ()
+    if not isinstance(value, (list, tuple)) or len(value) > n:
+        raise RequestError(f"{name} must be a list of at most {n} integers")
+    numbers = tuple(sorted(as_int(x, 1, n, name) for x in value))
+    if len(set(numbers)) != len(numbers):
+        raise RequestError(f"{name}: duplicated number")
+    return numbers
+
+
 def _period_after(current: str, previous: str) -> bool:
     if current.isascii() and previous.isascii() and current.isdigit() and previous.isdigit():
         return int(current) > int(previous)
@@ -255,6 +280,17 @@ def parse_request(payload: Any) -> Request:
             raise RequestError("previous_draw must be {main: [...]} or null")
         previous = _numbers(previous["main"], game.n, "previous_draw.main")
 
+    scope = payload.get("include_scope", "set")
+    if not isinstance(scope, str) or scope not in INCLUDE_SCOPES:
+        raise RequestError('include_scope must be "set" or "each"')
+    include = _chosen(payload.get("include"), game.n, "include")
+    exclude = _chosen(payload.get("exclude"), game.n, "exclude")
+    second_pool = game.second_n or 0
+    include_second = _chosen(payload.get("include_second"), second_pool, "include_second")
+    exclude_second = _chosen(payload.get("exclude_second"), second_pool, "exclude_second")
+    if set(include) & set(exclude) or set(include_second) & set(exclude_second):
+        raise RequestError("a number cannot be both included and excluded")
+
     return Request(
         game=game, m=m, mode=mode, conditions=conditions, h4_disjoint=h4,
         h6_second_disjoint=h6, seed=seed, history=tuple(history), previous_draw=previous,
@@ -262,4 +298,6 @@ def parse_request(payload: Any) -> Request:
         time_limit_ms=as_int(payload.get("time_limit_ms", DEFAULT_TIME_LIMIT_MS),
                              1, 10**9, "time_limit_ms"),
         relax_order=tuple(order),
+        include=include, exclude=exclude, include_second=include_second,
+        exclude_second=exclude_second, include_scope=scope,
     )
