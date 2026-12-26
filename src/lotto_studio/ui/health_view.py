@@ -38,6 +38,18 @@ ATTEMPT_TEXT = {
 }
 
 
+DAILY_HALTED_TEXT = {  # data.daily.halted
+    "stopped": "每日來源已停止讀取，直到人工確認後解除：來源拒絕或限流，或頁面出現權利字樣、"
+               "內容不符。原因見 NAS 的 status。",
+    "unreadable": "每日來源的紀錄無法讀取，因此不再讀取每日結果頁，請檢查資料目錄。",
+}
+DAILY_SKIPPED_TEXT = {  # data.daily.check_rows
+    "source": "含有其他來源的列",
+    "unreadable": "損壞或內容不符格式",
+    "size": "超過大小上限",
+}
+
+
 def _plain(value: object) -> str:
     """A value read from an imported file, made inert for Markdown."""
     return re.sub(r"([\\`*_\[\]<>|~$:])", r"\\\1", " ".join(str(value).split()))
@@ -83,10 +95,21 @@ def _verdicts(reports: Mapping[str, local_data.Health]) -> list[tuple[str, str]]
             else "未執行更新：這份資料目錄沒有應有的每日更新紀錄。"))
     if any_one.attempt not in ("", "ok"):
         out.append(("error", f"{ATTEMPT_TEXT[any_one.attempt]}（{_taipei(any_one.attempt_at)}）。"))
+    if any_one.daily_halted:
+        out.append(("error", DAILY_HALTED_TEXT[any_one.daily_halted]))
     for game, h in good.items():
         if h.quarantined_periods or h.integrity_errors or "BLOCKED" in h.status:
             out.append(("error", f"驗證失敗：{GAME_NAMES[game]}有期別被隔離或未通過檢查，"
                                  "列於下方明細。"))
+        if h.daily_skipped:
+            out.append(("error", f"每日來源未採用：{GAME_NAMES[game]}的每日資料檔"
+                                 f"{DAILY_SKIPPED_TEXT[h.daily_skipped]}，已略過；"
+                                 "年度檔資料照常使用。"))
+        if h.daily_mismatch:
+            out.append(("error", f"來源不符：{GAME_NAMES[game]}的每日來源與年度檔有 "
+                                 f"{len(h.daily_mismatch):,} 期不同"
+                                 f"（{'、'.join(map(_plain, h.daily_mismatch[-3:]))}）。"
+                                 "每日來源的那幾列已隔離、不進統計與回測；年度檔資料照常使用。"))
         if h.missing is None or h.missing:
             out.append(("error", f"驗證失敗：{GAME_NAMES[game]}有缺期，或無法判定有無缺期，"
                                  "列於下方明細。"))
@@ -131,6 +154,16 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
         "成功入庫時間（以來源檔取得時間計）": lambda h: _taipei(h.stored_at),
         "下次預定更新": lambda h: _taipei(h.next_update),
     }
+    if any(h.daily_draw for h in good.values()):
+        rows |= {
+            "每日來源最新期別（待年度檔核對）": lambda h: _plain(h.daily_draw.get("period", "無")),
+            "每日來源開獎日期": lambda h: _plain(h.daily_draw.get("date", "無")),
+            "每日來源號碼": lambda h: " ".join(map(number, h.daily_draw.get("main", ()))) or "無",
+            "每日來源特別號／第二區": lambda h: (
+                number(h.daily_draw["extra"]) if h.daily_draw else "無"),
+            "每日來源是否納入統計與回測": lambda h: "無" if not h.daily_draw else (
+                "已納入：與年度檔資料連續" if h.daily_used else "未納入：與年度檔資料不連續"),
+        }
     left, right = st.columns(2, gap="medium")
     left.table([{"項目": name} | {GAME_NAMES[game]: value(h) for game, h in good.items()}
                 for name, value in rows.items()], hide_index=True)
@@ -147,7 +180,9 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
     right.table([{"更新狀態": name, "內容": value} for name, value in facts], hide_index=True)
     st.caption("時間為台灣時間。號碼取自未隔離的最新一期；缺期與來源標示見下方明細。"
                "下載成功不代表有新期別：是否入庫以最新期別為準。"
-               "下次更新依固定開獎日程推算，是最早嘗試時間，不保證當時已有新資料。")
+               "下次更新依固定開獎日程推算，是最早嘗試時間，不保證當時已有新資料。"
+               + ("每日來源為發行機構中國信託商業銀行的開獎結果頁（lotto.ctbcbank.com）。"
+                  if any(h.daily_draw for h in good.values()) else ""))
 
 
 def _summary(health: local_data.Health) -> None:

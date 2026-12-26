@@ -19,8 +19,8 @@ from test_data_github_store import ALLOWED, RepositoryBase
 from test_ui_attribution import DIRECT, rows
 from test_ui_remote_data import decrypted
 from test_ui_stats_page import PageBase
-from lotto_studio.data import due, routine, runs
-from lotto_studio.ui import local_data
+from lotto_studio.data import due, quality, routine, runs
+from lotto_studio.ui import local_data, remote
 from lotto_studio.ui.health_view import ATTEMPT_TEXT
 
 import data_cli  # noqa: E402  (test_data_github_store put scripts on the path)
@@ -114,6 +114,14 @@ class OverviewBase:
                 dict(zip(state["更新狀態"], state["內容"])))
 
 
+def write_daily(root: Path, **seqs: int) -> None:
+    """One made-up row of the daily page per game."""
+    (root / "daily").mkdir(exist_ok=True)
+    for game, seq in seqs.items():
+        fixtures.abstract_frame([seq], game, source="ctbc:result-page").to_csv(
+            root / "daily" / f"draws_{game}.csv", index=False)
+
+
 class LocalOverviewTest(OverviewBase, PageBase):
     def setUp(self) -> None:
         super().setUp()
@@ -186,6 +194,29 @@ class LocalOverviewTest(OverviewBase, PageBase):
         self.assertEqual([e.value.split("，")[0] for e in app.error], ["驗證失敗：大樂透有缺期"])
         self.assertEqual(len(app.success), 0)
 
+    def test_a_daily_draw_is_shown_as_unconfirmed(self) -> None:
+        """L follows the yearly rows, P leaves a gap."""
+        self.clock("2001-03-05T12:00")
+        write_daily(self.root, L=61, P=62)
+        table, _ = self.shown(self.open("資料健康"))
+        self.assertEqual(table["每日來源最新期別（待年度檔核對）"], ("999000061", "999000062"))
+        self.assertEqual(table["最新期別"], ("999000061", "999000060"))
+        self.assertEqual([text[:3] for text in table["每日來源是否納入統計與回測"]], ["已納入", "未納入"])
+        self.assertEqual(table["累計入庫期數"], ("61", "60"))
+
+    def test_a_contradicted_daily_draw_is_named_and_not_used(self) -> None:
+        self.clock("2001-03-03T12:00")
+        (self.root / "daily").mkdir()
+        fixtures.abstract_frame([60], start=fixtures.START + timedelta(days=1),
+                                source="ctbc:result-page").to_csv(
+            self.root / "daily" / "draws_L.csv", index=False)
+        app = self.open("資料健康")
+        table, _ = self.shown(app)
+        self.assertEqual([e.value.split("：")[0] for e in app.error], ["來源不符"])
+        self.assertIn("999000060", app.error[0].value)
+        self.assertEqual((table["最新期別"][0], table["累計入庫期數"][0]), ("999000060", "60"))
+        self.assertNotIn("每日來源號碼", table)
+
     def test_one_unreadable_game_is_not_normal(self) -> None:
         self.clock("2001-03-03T12:00")
         fixtures.write(self.root, b"broken", "P")
@@ -220,6 +251,47 @@ class RemoteOverviewTest(OverviewBase, RepositoryBase):
         self.assertEqual(state["NAS：最近成功下載"], "2001-03-03 00:31")
         self.assertEqual((state["雲端：讀取狀態（瀏覽器回報）"], state["雲端：同步是否過期"]), ("成功", "未過期"))
         self.assertEqual(table["累計入庫期數"], ("60", "60"))
+
+    def test_the_app_shows_daily_draws_as_the_local_page_does(self) -> None:
+        self.clock("2001-03-05T12:00")
+        write_daily(self.root, L=61, P=62)  # L continues the yearly rows, P does not
+        with ALLOWED:
+            log(self.root, ("2001-03-04T16:31:00Z", "ok"))
+            self.assertEqual(self.cli()[0], 0)
+        message = decrypted(self.fake.file)
+        table, _ = self.shown(self.remote("資料健康", message))
+        self.assertEqual(table["每日來源最新期別（待年度檔核對）"], ("999000061", "999000062"))
+        self.assertEqual([text[:3] for text in table["每日來源是否納入統計與回測"]], ["已納入", "未納入"])
+        self.assertEqual((table["最新期別"], table["累計入庫期數"]),
+                         (("999000061", "999000060"), ("61", "60")))
+        with self.session() as state:
+            remote.receive(message)
+            for game, last in (("L", "999000061"), ("P", "999000060")):
+                there, here = local_data.current(game), local_data.load(str(self.root), game)
+                self.assertEqual((there, there.last_period), (here, last))
+            self.assertIn("待年度檔核對", str(local_data.current("L").notes))
+            self.assertIn("remote_held", state)
+            off = {"ctbc:result-page": quality.Source(True, True)}
+            with mock.patch.dict(quality.SOURCES, off):
+                self.assertEqual(local_data.current("L").last_period, "999000060")
+                self.assertEqual(local_data.current_health("L").daily_draw, {})
+
+    def test_a_daily_file_left_out_is_named_and_the_rest_stays(self) -> None:
+        self.clock("2001-03-03T12:00")
+        write_daily(self.root, L=61, P=61)
+        path = self.root / "daily" / "draws_L.csv"
+        path.write_bytes(path.read_bytes().replace(b"999000061", b"999000062"))  # not its hash
+        with ALLOWED:
+            log(self.root, ("2001-03-02T16:31:00Z", "ok"))
+            self.assertEqual(self.cli()[0], 0)
+        app = self.remote("資料健康", decrypted(self.fake.file))
+        table, _ = self.shown(app)
+        self.assertEqual([e.value.split("，")[0] for e in app.error],
+                         ["每日來源未採用：大樂透的每日資料檔損壞或內容不符格式"])
+        self.assertEqual(table["累計入庫期數"], ("60", "61"))
+        self.assertEqual(len(app.success), 0)
+        here = local_data.load_health(str(self.root), "L")
+        self.assertEqual((here.daily_skipped, here.rows, here.problem), ("unreadable", 60, ""))
 
     def test_nothing_arrived_is_not_blamed_on_one_side(self) -> None:
         self.clock("2001-03-06T12:00")

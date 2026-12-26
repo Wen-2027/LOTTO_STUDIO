@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .archive import read_members
 from .fetch import (
-    CDN_HOST, MAX_BYTES, USER_AGENT, AccessDenied, FetchError, Fetcher, check_url)
+    CDN_HOST, MAX_BYTES, AccessDenied, FetchError, Fetcher, check_url, user_agent)
 from .robots import Robots, RobotsError
 from .store import save_raw
 
@@ -38,7 +38,7 @@ def robots_rules(fetcher: Fetcher, url: str) -> Robots:
             raise
         raw = b""
     try:
-        return Robots(raw, USER_AGENT)
+        return Robots(raw, user_agent(url))
     except RobotsError as exc:
         raise AccessDenied(f"robots.txt of {parts.netloc} unreadable: {exc}") from exc
 

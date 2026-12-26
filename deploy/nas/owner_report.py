@@ -22,7 +22,13 @@ RESULTS = {"ok": "通過", "skip": "略過", "fail": "失敗", "off": "未啟用
 SERVICE = ("stopped", "unknown")  # only told when going back failed as well
 RUNS = ("ok", "partial", "denied", "rate_limited", "wait_requested", "failed", "unreadable")
 PROBLEMS = ("never_ran", "publish_failed", "stale_L", "stale_P",
-            *(f"last_run_{word}" for word in RUNS))
+            *(f"last_run_{word}" for word in RUNS),
+            # the daily result page: src/lotto_studio/data/daily.py and bundle.SKIPPED
+            *(f"daily_{word}" for word in (
+                "stopped", "unreadable", "started", "failed", "not_updated",
+                *(f"mismatch_{game}" for game in ("L", "P")),
+                *(f"skipped_{game}_{why}" for game in ("L", "P")
+                  for why in ("source", "unreadable", "size")))))
 PASTE = "報告已在剪貼簿：請在這裡按 Ctrl+A、Ctrl+V 貼上，再按送出。"
 
 
@@ -78,7 +84,7 @@ def text(facts: Mapping[str, object]) -> str:
             lines.append(f"{game} {number(one.get('rows'), 99999)} "
                          f"{moment(one.get('date'), '%Y-%m-%d')} {digest(one.get('sha256'), 64)}")
     if isinstance(facts.get("problems"), list):
-        lines.append("問題 " + (" ".join(word(p, PROBLEMS) for p in facts["problems"][:6]) or "-"))
+        lines.append("問題 " + (" ".join(word(p, PROBLEMS) for p in facts["problems"][:8]) or "-"))
     lines += [f"更新 {moment(at)} {word(end, RUNS)}" for at, end in _pairs(facts.get("updates"), 4)]
     for name, label in (("monitor", "監看"), ("task", "備份工作")):
         if name in facts:

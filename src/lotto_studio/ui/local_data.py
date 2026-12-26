@@ -18,7 +18,6 @@ import os
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
-from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
@@ -77,6 +76,11 @@ class Health:
     latest_draw: dict[str, Any] = field(default_factory=dict)  # newest one outside quarantine
     stored_at: str = ""           # when the file with that draw was fetched (UTC)
     digest: str = ""              # SHA-256 of the observation file; `status` prints the same
+    daily_draw: dict[str, Any] = field(default_factory=dict)  # newest one no yearly file has
+    daily_used: bool = False      # it continues the yearly data, so it is calculated with
+    daily_mismatch: tuple[str, ...] = ()  # periods of daily rows the yearly file contradicts
+    daily_skipped: str = ""       # why the daily file is not used (data.daily.check_rows)
+    daily_halted: str = ""        # why the daily page is not read (data.daily.halted)
     attempt_at: str = ""          # last automatic update (UTC), "" if none was logged ...
     attempt: str = ""             # ... how it ended (data.runs.WORDS) ...
     download_at: str = ""         # ... the last one whose files arrived ...
@@ -141,7 +145,8 @@ def current(game: str) -> LocalData | None:
         return None
     if remote():
         result, problem = _from_bundle(
-            lambda opened, minutes: (_read(opened.members[_member(game)], game), minutes))
+            lambda opened, minutes: (_read(opened.members[_member(game)], game,
+                                           _daily_member(opened, game)[0]), minutes))
         if result is None:
             return LocalData(problem=problem)
         data, minutes = result
@@ -158,7 +163,8 @@ def current_health(game: str) -> Health | None:
     if remote():
         result, problem = _from_bundle(lambda opened, minutes: replace(_read_health(
             opened.members[_member(game)],
-            lambda: (opened.sources, opened.sources_skipped), game, opened.run),
+            lambda: (opened.sources, opened.sources_skipped), game, opened.run,
+            *_daily_member(opened, game)),
             packed_at=opened.created_at, packed_by=opened.code_sha, unconfirmed=minutes))
         return Health(problem=problem) if result is None else result
     if st.get_option("server.address") not in LOOPBACK:
@@ -168,18 +174,20 @@ def current_health(game: str) -> Health | None:
 
 def load(root: str, game: str) -> LocalData:
     """Never raises."""
-    result, problem = _guarded(lambda: _read(_file(Path(root).expanduser(), game), game))
+    path = Path(root).expanduser()
+    result, problem = _guarded(lambda: _read(_file(path, game), game, _daily(path, game)[0]))
     return LocalData(problem=problem) if result is None else result
 
 
 def load_health(root: str, game: str) -> Health:
     """Never raises."""
     def work() -> Health:
-        from ..data import provenance, runs
+        from ..data import daily, provenance, runs
 
         path = Path(root).expanduser()
-        return _read_health(_file(path, game), lambda: provenance.read_facts(path), game,
-                            runs.read_run(path))
+        return replace(_read_health(_file(path, game), lambda: provenance.read_facts(path), game,
+                                    runs.read_run(path), *_daily(path, game)),
+                       daily_halted=daily.halted(path))
 
     result, problem = _guarded(work)
     return Health(problem=problem) if result is None else result
@@ -230,8 +238,29 @@ def _file(root: Path, game: str) -> bytes:
     return path.read_bytes()
 
 
-def _assess(content: bytes, game: str) -> tuple[Any, Any, dict[str, Any]]:
-    """(observations, resolved, health report) of one game's observation file."""
+def _daily(root: Path, game: str) -> tuple[Any, str]:
+    """(usable rows of the daily result page or None, why not)."""
+    from ..data import daily
+
+    return daily.read(root, game)
+
+
+def _daily_member(opened: Any, game: str) -> tuple[Any, str]:
+    """The same from a bundle, whose sender may have left the file out."""
+    from ..data import daily
+
+    name = f"daily/draws_{game}.csv"
+    if not daily.enabled():
+        return None, ""
+    if name not in opened.members:
+        return None, opened.daily_skipped.get(name, "")
+    return daily.check_rows(opened.members[name], game)
+
+
+def _assess(content: bytes, game: str, daily_rows: Any = None
+            ) -> tuple[Any, Any, dict[str, Any], Any]:
+    """(observations, resolved, health report) of one game's observation file, continued
+    by the daily rows that directly follow, and all daily rows still unconfirmed."""
     from ..data import draws, quality
 
     observations = draws.load_canonical(content)  # verifies every row hash
@@ -239,8 +268,13 @@ def _assess(content: bytes, game: str) -> tuple[Any, Any, dict[str, Any]]:
         raise _Unusable("資料檔沒有任何期別。")
     if set(observations["game"]) != {game}:
         raise _Unusable("壞檔：資料檔含有其他彩種的列。")
+    waiting = None
+    if daily_rows is not None:
+        from ..data import daily
+
+        observations, waiting = daily.extend(observations, daily_rows)
     resolved, report = quality.assess(observations)
-    return observations, resolved, report
+    return observations, resolved, report, waiting
 
 
 def _source_files(facts: Any) -> tuple[tuple[SourceFile, ...], SourceFile | None]:
@@ -265,15 +299,13 @@ def _utc(moment: datetime | None) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if moment else ""
 
 
-def _update_facts(dates: Any, game: str, run: Any) -> dict[str, Any]:
+def _update_facts(stored: Any, waiting: Any, game: str, run: Any) -> dict[str, Any]:
     """What is due and when the next update is, by the Owner's schedule (SPEC 8.5)."""
-    from ..data import due, routine
-    from ..data.schedule import CALENDARS
+    from ..data import due
 
-    now, calendar = _now(), CALENDARS[game]
-    result = due.overdue(calendar, dates, now, routine.DRAW_TIME, routine.DELAY_HOURS,
-                         expects=partial(routine.expects_draw, game, calendar,
-                                         changes=run.changes[game]))
+    now = _now()
+    result = due.check(game, *([date.fromisoformat(day) for day in days]
+                               for days in (stored, waiting)), now, run.changes[game])
     attempt = (datetime.strptime(run.attempt_at, "%Y-%m-%dT%H:%M:%SZ").replace(
         tzinfo=timezone.utc) if run.attempt_at else None)
     return {"attempt_at": run.attempt_at, "attempt": run.attempt,
@@ -284,27 +316,31 @@ def _update_facts(dates: Any, game: str, run: Any) -> dict[str, Any]:
 
 
 def _latest(observations: Any, clean: Any) -> dict[str, Any]:
-    import pandas as pd
-
-    from ..data import draws
-
     if clean.empty:
         return {}
     row = clean.loc[clean["period"].astype(str).idxmax()]
     stored = observations.loc[observations["period"] == row["period"], "retrieved_at"]
     times = sorted(t for t in stored.astype("string").fillna("") if _UTC_TIME.fullmatch(t))
-    return {"latest_draw": {
-        "period": str(row["period"]), "date": str(row["draw_date"]),
-        "main": [int(row[m]) for m in draws.MAIN],
-        "extra": None if pd.isna(row["extra"]) else int(row["extra"])},
-        "stored_at": times[0] if times else ""}
+    return {"latest_draw": _draw(row), "stored_at": times[0] if times else ""}
+
+
+def _draw(row: Any) -> dict[str, Any]:
+    import pandas as pd
+
+    from ..data import draws
+
+    return {"period": str(row["period"]), "date": str(row["draw_date"]),
+            "main": [int(row[m]) for m in draws.MAIN],
+            "extra": None if pd.isna(row["extra"]) else int(row["extra"])}
 
 
 def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: str,
-                 run: Any) -> Health:
+                 run: Any, daily_rows: Any = None, daily_skipped: str = "") -> Health:
     from ..data import quality
 
-    observations, resolved, report = _assess(content, game)
+    observations, resolved, report, waiting = _assess(content, game, daily_rows)
+    wrong = () if daily_rows is None else quality.compare(daily_rows, observations)[1]["period"]
+    newest = None if waiting is None or waiting.empty else waiting.iloc[-1]
     sources = observations["source_id"].astype("string").fillna("").value_counts()
     years = {int(p[:-6]) for p in observations["period"].astype("string").fillna("")
              if len(p) == 9 and p.isascii() and p.isdigit()}
@@ -338,15 +374,19 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
         files=files, index_file=index_file, manifest_skipped=skipped,
         calendar_version=str(report["calendar_version"]), notes=tuple(report["notes"]),
         digest=hashlib.sha256(content).hexdigest(), **_latest(observations, resolved.clean),
-        **_update_facts([date.fromisoformat(d) for d in resolved.clean["draw_date"]], game, run))
+        daily_draw={} if newest is None else _draw(newest),
+        daily_mismatch=tuple(map(str, wrong)), daily_skipped=daily_skipped,
+        daily_used=newest is not None and newest["period"] in set(observations["period"]),
+        **_update_facts(resolved.clean["draw_date"],
+                        () if waiting is None else waiting["draw_date"], game, run))
 
 
-def _read(content: bytes, game: str) -> LocalData:
+def _read(content: bytes, game: str, daily_rows: Any = None) -> LocalData:
     import pandas as pd
 
     from ..data import draws
 
-    observations, resolved, report = _assess(content, game)
+    observations, resolved, report, waiting = _assess(content, game, daily_rows)
     if not report["segments"]:
         raise _Unusable("沒有已驗證的連續區段。")
     segment = report["segments"][-1]
@@ -362,11 +402,15 @@ def _read(content: bytes, game: str) -> LocalData:
     # the request contract is the final check, so the engine cannot reject this history
     parsed = parse_request({"game": game, "m": 1, "history": history})
     newer = (observations["period"] > last) | (observations["draw_date"] > segment["last_date"])
+    unconfirmed = 0 if waiting is None else int(waiting["period"].isin(rows["period"]).sum())
     corroborated = tuple(y for y in report.get("corroborated_boundaries", ())
                          if int(first[:-6]) <= y < int(last[:-6]))
+    notes = tuple(report["notes"]) + (
+        (f"最新 {unconfirmed:,} 期取自發行機構每日結果頁，待年度檔核對。",) if unconfirmed else ())
     return LocalData(
         history=tuple(history), draws=parsed.history,
         history_hash=history_hash(parsed.history),
         first_period=first, last_period=last, last_date=segment["last_date"],
-        stale="STALE" in report["status"], newer_unverified=bool(newer.any()),
-        notes=tuple(report["notes"]), corroborated_boundaries=corroborated)
+        stale="STALE" in report["status"],
+        newer_unverified=bool(newer.any()) or (waiting is not None and len(waiting) > unconfirmed),
+        notes=notes, corroborated_boundaries=corroborated)

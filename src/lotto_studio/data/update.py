@@ -225,10 +225,15 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def timing() -> tuple[str, float]:
+    """(draw time, delay hours): the NAS settings, if set."""
+    return (os.environ.get("LOTTO_DRAW_TIME", routine.DRAW_TIME),
+            float(os.environ.get("LOTTO_DELAY_HOURS", routine.DELAY_HOURS)))
+
+
 def _next_period(data_dir: Path, now: datetime) -> datetime:
-    """When the next draw of either game falls due (the NAS settings, if set)."""
-    draw_time = os.environ.get("LOTTO_DRAW_TIME", routine.DRAW_TIME)
-    delay = float(os.environ.get("LOTTO_DELAY_HOURS", routine.DELAY_HOURS))
+    """When the next draw of either game falls due."""
+    draw_time, delay = timing()
     try:
         changes = routine.load_exceptions(data_dir)
     except ValueError:  # a bad hand entry must not lose the hold
