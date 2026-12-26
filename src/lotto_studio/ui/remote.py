@@ -15,14 +15,17 @@ key gets no data.
 
 Settings, none of them a secret and all required: REPO_ENV_VAR "owner/name",
 MIN_TIME_ENV_VAR the fixed minimum time of a bundle, VERIFY_KEY_ENV_VAR the public key
-that `data_cli.py publish` prints. A token or key in the deployment's settings is
-refused, so that none is left with the platform by mistake.
+that `data_cli.py publish` prints. So that none is left with the platform by mistake,
+these are refused: a SECRET_NAMES setting in the environment or in any section of the
+secrets, an [auth] section, and a secret value that starts like a GitHub token. A token
+or key under another name and of another form is not recognised.
 """
 from __future__ import annotations
 
 import base64
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -40,11 +43,12 @@ MIN_TIME_ENV_VAR = "LOTTO_STUDIO_BUNDLE_MIN_TIME"  # YYYY-MM-DDTHH:MM:SSZ
 VERIFY_KEY_ENV_VAR = "LOTTO_STUDIO_BUNDLE_VERIFY_KEY"
 SECRET_NAMES = ("LOTTO_BUNDLE_KEY", "LOTTO_STUDIO_BUNDLE_REPO_TOKEN",
                 "LOTTO_STUDIO_BUNDLE_WRITE_TOKEN")
+TOKEN_PREFIXES = ("github_pat_", "ghp_")  # GitHub tokens, under whatever name
 HOLD_SECONDS = 12 * 3600
 MAX_LATE = 24 * 60  # minutes
 
-SECRETS_PRESENT = ("部署設定中有權杖、金鑰或登入密鑰，已停用遠端資料。請從 secrets 移除"
-                   f"（{'、'.join(SECRET_NAMES)}、[auth]）；曾放入的權杖與金鑰請更換。")
+SECRETS_PRESENT = ("部署設定中有權杖、金鑰或登入密鑰，已停用遠端資料。請從 secrets 移除（含各區段內的"
+                   f" {'、'.join(SECRET_NAMES)}、[auth] 與任何 GitHub 權杖）；曾放入的權杖與金鑰請更換。")
 BAD_SETTINGS = {  # by exception class name
     "BadRepoName": f"資料庫名稱（{REPO_ENV_VAR}）未設定或格式不符（應為「擁有者/名稱」），不載入。",
     "BadMinTime": (f"未設定資料包最低時間（{MIN_TIME_ENV_VAR}），"
@@ -214,10 +218,19 @@ def minimum_time() -> str:
     return _setting(MIN_TIME_ENV_VAR)
 
 
+def _holds_secret(value: object) -> bool:
+    """A secret's name or a GitHub token, however deep. Nothing found is kept or shown."""
+    if isinstance(value, str):
+        return value.strip().startswith(TOKEN_PREFIXES)
+    if isinstance(value, Mapping):
+        return any(name in (*SECRET_NAMES, "auth") or _holds_secret(item)
+                   for name, item in value.items())
+    return isinstance(value, (list, tuple)) and any(map(_holds_secret, value))
+
+
 def _secrets_present() -> bool:
     return any(map(_setting, SECRET_NAMES)) or (
-        st.secrets.load_if_toml_exists()
-        and any(name in st.secrets for name in (*SECRET_NAMES, "auth")))
+        st.secrets.load_if_toml_exists() and _holds_secret(st.secrets))
 
 
 def _settings() -> _Settings:
@@ -235,7 +248,11 @@ def _settings() -> _Settings:
 
 
 def _drop(why: str = "", gone: str = "") -> None:
-    """End this session's access: the bundle and every result computed from its draws."""
+    """End this session's access: the bundle and every result computed from its draws.
+
+    "backtest_runs" stays on purpose: it counts the settings compared in this session
+    (settings and period numbers, no drawn number), and clearing it would loosen the
+    back-test's multiple-comparison threshold."""
     state = st.session_state
     state.pop(_HELD, None)
     state[_SEEN], state[_GONE], state[_WHY] = "", gone, why

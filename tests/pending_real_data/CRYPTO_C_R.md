@@ -28,16 +28,20 @@
 | StoreTest.test_request_headers、test_a_redirect_is_never_followed | 靜態：單一主機、不跟轉址、授權標頭不隨轉址 | 實際請求 |
 | StoreTest 重試、等候、無回應、半個回應 | 無新增 | 需實際發生的服務回應 |
 | 不記錄秘密（SettingsTest.test_nothing_private_is_shown_or_logged、發布失敗訊息） | 部分：拒絕設定的畫面不含庫名、公鑰、金鑰；靜態：無日誌呼叫、錯誤訊息插值清單 | 成功載入後的畫面與伺服器日誌；平台日誌（需雲端） |
-| SettingsTest.test_a_secret_left_in_the_settings_stops_it | 部分：真實金鑰放環境變數 | Streamlit secrets 檔與權杖 |
+| SettingsTest.test_a_secret_left_in_the_settings_stops_it | 部分：真實金鑰放環境變數或 secrets 區段內（`AppTest` 注入）；各層名稱以函式驗；權杖開頭規則僅靜態 | 磁碟上的 secrets 檔、實際權杖 |
 | SettingsTest.test_all_three_settings_or_nothing、RemoteTest.test_the_local_directory_is_not_a_fallback | 部分：只設一項即停、不退回本機目錄 | 有效設定需實際私人庫名 |
-| 撤權清除（RemoteTest.test_when_access_ends_*、test_a_real_pass_ratio_entry_is_dropped_when_access_ends） | 靜態：各拒絕路徑呼叫清除、清除清單、瀏覽器端順序 | 需實際權杖撤銷、瀏覽器與雲端 |
+| 撤權清除（RemoteTest.test_when_access_ends_*、test_a_real_pass_ratio_entry_is_dropped_when_access_ends） | 靜態：各拒絕路徑呼叫清除、清除清單（收集直接、別名、屬性與 update 寫入）、瀏覽器端順序 | 需實際權杖撤銷、瀏覽器與雲端 |
 | ReceiveTest.test_twelve_hours_at_most | 靜態 | 12 小時實測 |
 | ReceiveTest.test_replay、FloorTest 兩項 | 部分：兩個實際時刻的包、多執行緒只進不退、缺最低時間被拒；靜態：驗章後才推進 | 早於 2026-12 的最低時間；瀏覽器端下限 |
 | ReceiveTest 其餘（偽造訊息、過大文字、延遲宣告、跨工作階段隔離） | 無新增 | 需實際瀏覽器工作階段 |
 | nas_check_store 各項 | 靜態：固定主機、不印權杖與金鑰 | 需實際簽發的唯讀與寫入權杖 |
 
-請 L-A07 覆核下列兩項可否列可執行，有疑義即撤除：設定拒絕檢查用 Streamlit 自帶的 `AppTest` 執行真實 APP（與 `test_ui_app.py` 相同），不是瀏覽器；大小上限檢查以全零的不透明位元組填到超限。
+L-A07 [PR #152](https://github.com/Wen-2027/LOTTO_STUDIO/pull/152) 覆核：`AppTest` 的設定拒絕可列可執行（執行真實 APP，但不是瀏覽器或雲端，不得記為實機通過）；只過長度閘門的全零位元組不算手造檔案內容。
 
-## 補核證時看到、未修改的行為
-- 撤權後，工作階段仍保留 `backtest_runs`（回測設定與首末期別）及期別下拉選單的值；不含開獎號碼。
-- 「部署設定含秘密」只檢查 Streamlit secrets 最上層鍵與環境變數，寫在 `[區段]` 內的權杖或金鑰不會被偵測（`[auth]` 除外）。
+## 靜態清除清單看不到的地方
+- 元件以 `key=` 建立的工作階段項目，以及改動既有項目的內容（如對 `records` 追加）。
+- 執行時才組出的鍵只按檔名與寫法逐一列出；它們是 `w_` 開頭的元件值，係讀碼得知。
+
+## 撤權與秘密檢查的既定行為
+- 撤權後保留 `backtest_runs`：多重比較計數（回測設定與首末期別），不含開獎號碼；清掉會使回測門檻變鬆。`records` 與期別下拉值同樣保留，不含開獎號碼。
+- 秘密檢查涵蓋 secrets 各區段的固定名稱、`auth`，以及以 `github_pat_`、`ghp_` 開頭的值。仍查不到：換名字的金鑰、其他開頭的權杖、夾在字串中段的權杖、環境變數中換名字的權杖。
