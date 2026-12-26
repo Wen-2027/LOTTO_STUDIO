@@ -58,7 +58,7 @@
 | D-051 | L-A00（Owner 轉達，2026-12-25） | 正式交付路徑：以 Streamlit Community Cloud 正式版為最終目標，不做 NAS 私人完整版分軌；NAS 作私人儲存、自動更新與內部驗收，可平行施工；2027-01-08 為目標日非期限，不得為趕期改架構或降標；優先資料授權、最新資料取得、雲端安全連線；PR #73 須 CI 與 L-A07 通過；維持 D-041；授權造成延期須回報原因、替代方案與修訂日期。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054426669) | ACTIVE |
 | D-052 | L-A00（Owner 轉達，2026-12-25） | 威力彩跨年度接合採甲案：新增「資料一致性佐證（非官方核實）」邊界等級，經期別、日期、年度筆數、重複、缺期、公告錨點核對後可供統計、選號、回測；保留 `GAP_UNVERIFIED` 與來源標記，不得宣稱官方完整驗證；保留公告後重核；工具與 APP 區段一致；重用 Owner 資料、補測一次且最小；T-75 立即以虛構資料施工、零傳輸；維持 D-051。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054793029) | PARTIALLY_SUPERSEDED：以虛構開獎資料施工的做法由 D-086 取代；其餘有效 |
 | D-053 | L-A00（Owner 轉達，2026-12-25） | 分層授權 v3.0（分級編號已由 D-054 取代）：D1 專業角色、D2 L-A04 工程自主（含過閘後併 `next`）、D3 L-A00、D4 Owner；升級須附問題、影響、已試、推薦、風險、最晚時間；已裁示不重問；獨立稽核與既有硬限制不得放寬；`CONSTITUTION` 僅 Owner 可改。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054917200) | PARTIALLY_SUPERSEDED：D1～D4 分級、上呈格式由 D-054 完全取代；資料授權／隱私與併入 `main` 屬 L-A00、問題紀錄欄位由 GOVERNANCE 沿用 |
-| D-054 | L-A00（Owner 轉達，2026-12-25） | 治理 v3.0 最終整合版：D0 專業 AI、D1 L-A04、D2 L-A00、D3 Owner；標準處理閉環與上呈必要條件；逾時不代表批准；L-A07 可直接通報重大違規；任務管理欄位與績效指標；威力彩接合演算法、補測、UI 標示屬 D1；安全底線與 D-051、D-041 不變。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054977157) | ACTIVE（整併於 GOVERNANCE 第 1 節） |
+| D-054 | L-A00（Owner 轉達，2026-12-25） | 治理 v3.0 最終整合版：D0 專業 AI、D1 L-A04、D2 L-A00、D3 Owner；標準處理閉環與上呈必要條件；逾時不代表批准；L-A07 可直接通報重大違規；任務管理欄位與績效指標；威力彩接合演算法、補測、UI 標示屬 D1；安全底線與 D-051、D-041 不變。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8054977157) | PARTIALLY_SUPERSEDED：例行併入 `main` 的 L-A00 核准由 D-103 取代（其餘整併於 GOVERNANCE 第 1 節） |
 | D-055 | L-A04（D1，L-A00／Owner 可改） | 雲端資料儲存端採私有 GitHub 庫只存密文：已由 D-063 裁定（帳號、金鑰、真實傳輸仍屬 D3）。以下維持 D1：不自動讀取未表示許可之來源；驗收工具與 App 暫不傳 `first_period`，`GAP_UNVERIFIED` 維持；NAS 403／Retry-After 拆為 T-77。[理由](https://github.com/Wen-2027/LOTTO_STUDIO/issues/77) | ACTIVE（儲存端經 D-063 裁定；其餘維持） |
 | D-056 | L-A00（Owner 轉達，2026-12-25） | CHECKPOINT 管理權（L-A04）與監督權（L-A00）分離；新任務須可追溯至規格、缺陷、安全或發布條件；非必要項列候選清單；正式交付後凍結任務池轉維運。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8055135872) | ACTIVE（整併於 GOVERNANCE 第 3 節） |
 | D-057 | L-A00（Owner 轉達，2026-12-25） | 現行治理整併：每主題只一套有效規則，原位取代；本檔設效力欄、不刪歷史；修復失敗上呈改依分級；任務准入八條件、防膨脹、結案與凍結；低層級指令不得覆蓋高層級規則。[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8055259397) | ACTIVE |
@@ -107,6 +107,7 @@
 | D-100 | L-A00（2026-12-26，Owner 轉達） | **增量巡檢與自主接續**：確認 D-097、D-098、D-099 成立；T-83 參數、研究方法、演算法及介面由 L-A03、L-A05、L-A06 自主決定；併入不等於啟用；不另增制度（[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8093137477)） | ACTIVE |
 | D-101 | L-A00 免憑證部署簡化評估（2026-12-26，Owner 轉達）；L-A04／L-A08 評估（[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8093612947)） | 建議**沿用現有 GitHub 與 Streamlit 帳號**：NAS 寫第二個私人庫、APP 以 Secrets 內專庫唯讀權杖讀取（`deploy/cloud/` 方案 A）；不需 NAS 升級、GitHub Actions Secrets 或私人庫授權。代價：條款要求密鑰至少每 90 天更換（D-077 不豁免），且可讀資料放主帳號私人庫（D-097 原批准為隔離帳號）。隔離帳號（D-097）留作免維護備案。採 A 即另改 D-076：APP 權杖由永久改為 90 天內更換。**2026-12-26 L-A00 增量巡檢**（[ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8094986682)）：Owner 既有要求是不定期人工換憑證，不得改為每 90 天輪替，故 A 不採；L-A04 建議方案 C，待 Owner 一次授權。確認前不轉移資料，舊 APP 保留 | **待 Owner 授權方案 C**；確認前不傳輸 |
 | D-102 | L-A00（2026-12-26，Owner 轉達）（[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8093612947)） | **功能補齊與 UI 分層**：順序 T-35→T-84→T-85→T-86→T-83；簡單模式首屏主要控制項最多 8 個、進階收合 14 項策略與排除法、專家功能移設定頁（改 UI_UX「直接展開」）；既有功能保留（SPEC 第 11 節）。必選號範圍預設「整組至少一次」為 L-A04 D1 解讀，L-A00 可改 | 生效 |
+| D-103 | L-A00（2026-12-26，Owner 轉達）（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8096316279)） | **發布治理採常設授權**（Q-20 甲案）：首次發布後的例行發布不需逐次 L-A00 核准；條件：L-A07 獨立發布稽核、CI 成功且最終 head 與受審版本一致、發布清單完整、資料權利及秘密掃描通過、保留前版 SHA 與回復方式；正式部署架構、資料權利、安全政策、重大產品規格仍屬 D2，Owner 專屬授權仍屬 D3。此前 7 次無發布稽核併入已[集中補稽核 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/pull/184#issuecomment-8096252887)，缺失紀錄保留 | 生效 |
 
 D-007 取代初始化指令中「支援 Windows、NAS」作為必要部署目標的要求。
 ## D-025 裁示原文（逐字）
@@ -295,6 +296,5 @@ D-007 取代初始化指令中「支援 Windows、NAS」作為必要部署目標
 
 ## D-044 裁示原文（逐字）
 [Issue #1 留言](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8035108899)（與原列內容逐行核對相同，2026-12-25 移出以符合行數上限）。
-
 ## D-045 裁示原文（逐字）
 [Issue #1 留言](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8035724727)（與原列內容逐行核對相同，2026-12-26 移出以符合行數上限）。
