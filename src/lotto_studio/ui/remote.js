@@ -121,6 +121,7 @@ function gone(code) {
   find("#setup").hidden = !fresh
     && !["token", "denied", "missing", "key", "kept", "unmarked"].includes(code);
   if (LOGOUTS.includes(code)) find("#ready").hidden = fresh;  // not cleared: log out again
+  if (fresh) find("#unproven").hidden = true;
   if (page.data.held || page.data.gone !== code) send({gone: code});
 }
 
@@ -130,6 +131,7 @@ async function read(force) {
   const auth = await get("auth");
   if (mine !== epoch) return;
   find("#ready").hidden = !auth;
+  find("#unproven").hidden = !auth?.unproven;
   if (!auth) throw new Stop("setup");
   if (page.data.floor > (await get("floor") || "")) await keep("floor", page.data.floor);
   let cache = await get("cache"), late = 0;
@@ -210,19 +212,17 @@ async function save() {
     if (answer.code !== "ok") throw new Stop(answer.code);
     // A write that can never succeed: no object has this id. A read-only token is turned
     // away before that is looked at. Not found is a refusal as well: the GET just worked.
+    // Only proof that the token can write stops here (D-082); without an answer either way
+    // it is kept, and the page says so for as long as it is.
     const probe = await ask(`/repos/${repo}/git/refs`, token, {
       probe: JSON.stringify({ref: "refs/heads/permission-check", sha: "0".repeat(40)})});
-    if (probe.code === "down") throw new Stop("down");
     if (probe.code === "writes")
       return tell("未保存：這把權杖可以寫入。它已進過瀏覽器頁面，建議到 GitHub 撤銷並更換"
         + "（NAS 若在使用，也要換成新的），再到這裡貼唯讀權杖。");
-    if (probe.code !== "reads")
-      return tell("未保存：無法確認這把權杖只能讀取。請稍後再貼一次唯讀權杖；若剛才貼的是 NAS 的"
-        + "寫入權杖，它已進過瀏覽器頁面，建議到 GitHub 撤銷並更換。");
     await decrypt(answer.blob, key);
     if (mine !== epoch) return;
     await store("readwrite", kv => {
-      kv.put({token, key}, "auth");
+      kv.put({token, key, unproven: probe.code !== "reads"}, "auth");
       kv.put({etag: answer.etag, blob: answer.blob, at: Date.now(), id: ""}, "cache");
       kv.delete("out");
     });

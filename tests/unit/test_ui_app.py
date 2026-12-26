@@ -16,7 +16,7 @@ from lotto_studio.domain import CONDITION_IDS, DEFAULT_RELAX_ORDER  # noqa: E402
 from lotto_studio.domain.conditions import default_conditions, param_bounds  # noqa: E402
 from lotto_studio.domain.games import GAMES  # noqa: E402
 from lotto_studio.engine import count_passes, generate as engine_generate  # noqa: E402
-from lotto_studio.ui import results  # noqa: E402
+from lotto_studio.ui import app as app_module, results  # noqa: E402
 from lotto_studio.ui.messages import shortfall  # noqa: E402
 from lotto_studio.ui.texts import BUSY_NOTE, FOOTER, NO_DATA_NOTICE, NOT_ENABLED  # noqa: E402
 
@@ -78,6 +78,17 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(app.session_state["relax_order"], list(DEFAULT_RELAX_ORDER))
         self.assertEqual(app.multiselect(key="w_L_previous").value, [])
         self.assertTrue(any("需要上一期號碼" in i.value for i in app.info))
+
+    def test_phone_buttons_are_tall_enough(self) -> None:
+        """The heights themselves need a browser; this keeps the rule on every page."""
+        app = start()
+        for page in app_module.PAGES:
+            app.session_state["w_page"] = page
+            app.run()
+            self.assert_clean(app)
+            sheets = [e.proto.body for e in app.get("html")]
+            self.assertEqual(sheets, [app_module.TOUCH_STYLE], page)
+        self.assertIn("min-height: 44px", sheets[0])
 
     def test_defaults_without_data_suspend_and_say_so(self) -> None:
         app = generate(start("P"))
