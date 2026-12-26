@@ -1,0 +1,161 @@
+"""The repository gate on real files of this repository and altered copies of them (D-089).
+
+No file name, secret, task record, comment or repository is made up; the checks that needed
+them are preserved, not run, under the pending register.
+"""
+from __future__ import annotations
+
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+from importlib import metadata
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import check_repo  # noqa: E402
+
+
+class GateTest(unittest.TestCase):
+    def test_the_real_settings_file_and_a_weakened_copy(self) -> None:
+        text = (ROOT / ".claude" / "settings.json").read_text("utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".claude" / "settings.json"
+            path.parent.mkdir()
+            path.write_text(text, "utf-8")
+            self.assertEqual(check_repo.check_settings(Path(tmp)), [])
+            for name in sorted(check_repo.REQUIRED_DENY):
+                with self.subTest(removed=name):
+                    path.write_text(text.replace(f'"{name}"', '""'), "utf-8")
+                    self.assertTrue(check_repo.check_settings(Path(tmp)))
+            path.write_text(re.sub(r'("sessionUrl"\s*:\s*)false', r"\1true", text), "utf-8")
+            self.assertTrue(check_repo.check_settings(Path(tmp)))
+
+
+class TaskRecordTest(unittest.TestCase):
+    def test_the_real_record_is_consistent_and_no_task_can_vanish(self) -> None:
+        text = (ROOT / "CHECKPOINT.md").read_text(encoding="utf-8")
+        self.assertEqual(check_repo.check_tasks(text)[0], [])
+        last = check_repo.LAST_TASK.search(text)[1]
+        head, tail = text.split("## 已完成", 1)
+        cut = head + "## 已完成" + tail.replace(f"T-{last}、", "", 1)
+        self.assertNotEqual(cut, text)
+        self.assertIn(f"T-{last}: missing", "\n".join(check_repo.check_tasks(cut)[0]))
+
+
+class PendingChecksTest(unittest.TestCase):
+    """The register and the freeze table (D-089)."""
+
+    def test_this_repository_is_consistent_and_the_runner_finds_no_original(self) -> None:
+        self.assertEqual(check_repo.check_pending(ROOT), [])
+        self.assertEqual(list((ROOT / check_repo.PENDING).rglob("test*.py")), [])
+
+    def test_an_altered_copy_of_the_real_files_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for folder in (check_repo.PENDING, "tests/unit"):
+                shutil.copytree(ROOT / folder, root / folder,
+                                ignore=shutil.ignore_patterns("__pycache__"))
+            table = (ROOT / check_repo.PENDING / "FREEZE.md").read_text("utf-8")
+            frozen = [row[1] for row in check_repo.FREEZE_ROW.finditer(table)]
+            for name in frozen:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, root / name)
+            self.assertEqual(check_repo.check_pending(root), [])
+
+            def refused(path: Path, content: bytes | None, words: str) -> None:
+                kept = path.read_bytes() if path.exists() else None
+                path.unlink() if content is None else path.write_bytes(content)
+                self.assertIn(words, "\n".join(check_repo.check_pending(root)))
+                path.unlink(missing_ok=True) if kept is None else path.write_bytes(kept)
+
+            product = root / next(n for n in frozen if n.startswith("src/") and n.endswith(".py")
+                                  and (root / n).stat().st_size)
+            original = root / next(n for n in frozen if n.startswith(check_repo.PENDING))
+            refused(product, product.read_bytes() + b"\n", "frozen file changed")
+            refused(original, None, "frozen file is missing")
+            refused(original.with_name(original.name.removeprefix(check_repo.ORIGINAL)),
+                    original.read_bytes(), "only frozen_")
+            register = root / check_repo.PENDING / "CHECKS_engine.md"
+            text = register.read_text("utf-8")
+            line = re.search(r"(?m)^- .*\n", text)[0]
+            refused(register, text.replace(line, "", 1).encode(), "listed exactly once")
+            self.assertEqual(check_repo.check_pending(root), [])
+
+
+class CiWorkflowTest(unittest.TestCase):
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+    def test_checkout_keeps_full_history_of_the_reviewed_head(self) -> None:
+        # A shallow checkout would hide older commit messages from scan_messages.
+        step = re.search(r"- uses: actions/checkout@.*?(?=\n {6}- |\Z)", self.text, re.DOTALL)
+        self.assertIsNotNone(step)
+        for line in ("fetch-depth: 0", "persist-credentials: false",
+                     "ref: ${{ github.event.pull_request.head.sha || github.sha }}"):
+            with self.subTest(line=line):
+                self.assertRegex(step.group(0), r"(?m)^ +" + re.escape(line) + "$")
+
+    def test_install_verifies_hashes(self) -> None:
+        installs = re.findall(r"(?m)^.*\bpip install\b.*$", self.text)
+        self.assertTrue(installs)
+        for line in installs:
+            with self.subTest(line=line):
+                self.assertIn("--require-hashes -r requirements.txt", line)
+
+    def test_actions_are_pinned_to_full_commit_sha(self) -> None:
+        uses = re.findall(r"uses:\s*(\S+)", self.text)
+        self.assertTrue(uses)
+        for action in uses:
+            with self.subTest(action=action):
+                self.assertRegex(action, r"@[0-9a-f]{40}$")
+
+
+class LockTest(unittest.TestCase):
+    entries = [
+        line for line in (ROOT / "requirements.txt").read_text(encoding="utf-8")
+        .replace("\\\n", " ").splitlines()
+        if line and not line.startswith("#")
+    ]
+    lines = [entry.split(" --hash=")[0].rstrip() for entry in entries]
+
+    def test_every_requirement_is_an_exact_pin(self) -> None:
+        for line in self.lines:
+            with self.subTest(line=line):
+                self.assertRegex(line, r"^[A-Za-z0-9._-]+==[0-9][0-9A-Za-z.+]*( ; .+)?$")
+
+    def test_every_requirement_has_only_sha256_hashes(self) -> None:
+        self.assertTrue(self.entries)
+        for entry, line in zip(self.entries, self.lines):
+            with self.subTest(line=line):
+                self.assertRegex(entry[len(line):], r"^( +--hash=sha256:[0-9a-f]{64})+ *$")
+
+    def test_lock_covers_installed_dependency_closure(self) -> None:
+        try:
+            from packaging.requirements import Requirement
+            from packaging.utils import canonicalize_name
+        except ImportError:
+            self.skipTest("requirements.txt is not installed")
+        pins = {canonicalize_name(r.name): r for r in map(Requirement, self.lines)}
+        todo = [(name, frozenset()) for name in
+                ("cryptography", "numpy", "pandas", "streamlit")]
+        seen = set()
+        while todo:
+            name, extras = todo.pop()
+            if (name, extras) in seen:
+                continue
+            seen.add((name, extras))
+            self.assertIn(name, pins)
+            try:
+                dist = metadata.distribution(name)
+            except metadata.PackageNotFoundError:
+                self.skipTest(f"{name} is not installed")
+            self.assertTrue(pins[name].specifier.contains(dist.version), f"{name} {dist.version}")
+            for req in map(Requirement, dist.requires or []):
+                if req.marker is None or any(req.marker.evaluate({"extra": e}) for e in {"", *extras}):
+                    todo.append((canonicalize_name(req.name), frozenset(req.extras)))
+
+
+if __name__ == "__main__":
+    unittest.main()

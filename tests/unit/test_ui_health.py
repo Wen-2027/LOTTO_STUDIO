@@ -1,0 +1,42 @@
+"""Data health page (T-55): what it shows without any draw (D-086).
+
+Files exist only in temporary directories.
+"""
+from __future__ import annotations
+
+import unittest
+from unittest import mock
+
+import test_ui_local_data as fixtures
+from test_ui_stats_page import PageBase
+from lotto_studio.ui import local_data
+from lotto_studio.ui.texts import NOT_ENABLED
+
+
+class HealthLoaderTest(fixtures.Base):
+    def test_problems_carry_nothing_else(self) -> None:
+        for content, reason in ((fixtures.HEADER_ONLY, "沒有任何期別"),):
+            with self.subTest(reason=reason):
+                fixtures.write(self.root, content)
+                health = local_data.load_health(str(self.root), "L")
+                self.assertIn(reason, health.problem)
+                self.assertEqual(health, local_data.Health(problem=health.problem))
+                self.assertNotIn(str(self.root), health.problem)
+
+
+class HealthPageTest(PageBase):
+    def test_no_figures_without_usable_data(self) -> None:
+        fixtures.write(self.root, fixtures.HEADER_ONLY)
+        for configured, address in ((False, "localhost"), (True, "localhost"), (True, "0.0.0.0")):
+            with self.subTest(configured=configured, address=address), \
+                    mock.patch.object(local_data, "_guarded",
+                                      wraps=local_data._guarded) as read:
+                app = self.open("資料健康", configured, address)
+                self.assertEqual((len(app.table), len(app.success)), (0, 0))  # never "normal"
+                self.assertTrue(any(i.value.startswith(NOT_ENABLED) for i in app.info))
+                if not configured or address == "0.0.0.0":
+                    read.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

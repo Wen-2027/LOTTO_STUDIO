@@ -1,0 +1,60 @@
+# NAS 更新工作（說明見 README.md）。由 install.py 以 -p lotto-studio-nas 呼叫；不開任何連接埠，
+# 只掛專用資料夾 ${LOTTO_ROOT}。須能由 Compose 1.28.5 讀取：不可有頂層 name。
+x-common: &common
+  # musl 版：Docker 20.10.10 以前的 seccomp 擋 clone3，glibc 2.34 以上的映像（slim）開不了執行緒。
+  image: python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc
+  user: "${LOTTO_UID:?}:${LOTTO_GID:?}"
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  mem_limit: 512m
+  cpu_shares: 256  # 相對權重；核心無 CFS quota 時，用 CPU 上限會使容器無法建立
+  pids_limit: 128
+
+services:
+  setup:  # 只在安裝或升級相依套件時手動執行一次
+    <<: *common
+    profiles: [setup]
+    environment:
+      HOME: /tmp
+    command:
+      - sh
+      - -c
+      - >-
+        python /app/deploy/nas/nas_run.py --data-requirements > /tmp/req.txt &&
+        python -m venv /deps/venv &&
+        /deps/venv/bin/pip install --no-cache-dir --only-binary=:all:
+        --require-hashes -r /tmp/req.txt
+    volumes:
+      - "${LOTTO_ROOT:?}/code/${LOTTO_CODE_SHA:?}:/app:ro"
+      - "${LOTTO_ROOT:?}/deps/${LOTTO_DEPS:?}:/deps"
+
+  updater:
+    <<: *common
+    restart: unless-stopped
+    command: ["/deps/venv/bin/python", "-I", "-B", "/app/deploy/nas/nas_run.py"]
+    environment:
+      HOME: /tmp
+      LOTTO_DATA_DIR: /data
+      # Owner 固定排程（D-049）：20:30 開獎 + 4 小時；每天 00:30（Asia/Taipei）檢查，有應到期期別才抓。
+      LOTTO_DRAW_TIME: "${LOTTO_DRAW_TIME:-20:30}"
+      LOTTO_DELAY_HOURS: "${LOTTO_DELAY_HOURS:-4}"
+      LOTTO_CODE_SHA: "${LOTTO_CODE_SHA:?}"
+      LOTTO_CODE_DIGEST: "${LOTTO_CODE_DIGEST:?}"
+      # 剛到期的期別仍缺時才重試；上限 6 次、間隔至少 30 分鐘。遭拒絕不重試。
+      LOTTO_RETRY_MAX: "${LOTTO_RETRY_MAX:-3}"
+      LOTTO_RETRY_MINUTES: "${LOTTO_RETRY_MINUTES:-60}"
+      # 匯入版面已內建（src/lotto_studio/data/layout.py）；要覆寫才設：
+      # LOTTO_IMPORT_PLAN: /data/import-plan.json
+      # 加密資料包發布（D-063；README「發布」）。REPO 留空＝不發布。值放在版本庫外的 .env。
+      LOTTO_STUDIO_BUNDLE_REPO: ${LOTTO_STUDIO_BUNDLE_REPO:-}
+      LOTTO_STUDIO_BUNDLE_WRITE_TOKEN: ${LOTTO_STUDIO_BUNDLE_WRITE_TOKEN:-}
+      LOTTO_BUNDLE_KEY: ${LOTTO_BUNDLE_KEY:-}
+    volumes:
+      - "${LOTTO_ROOT:?}/code/${LOTTO_CODE_SHA:?}:/app:ro"
+      - "${LOTTO_ROOT:?}/data:/data"
+      - "${LOTTO_ROOT:?}/deps/${LOTTO_DEPS:?}:/deps:ro"

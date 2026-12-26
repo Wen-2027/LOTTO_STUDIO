@@ -1,0 +1,36 @@
+"""First-zone statistics: empty data and the chi-square tail.
+
+No draw record or count of drawn numbers is built (D-089).
+"""
+from __future__ import annotations
+
+import math
+import unittest
+
+import test_engine_support  # noqa: F401  (puts src/ on the path)
+
+from lotto_studio.stats import chi2_sf, main_statistics
+
+
+class MainStatisticsTest(unittest.TestCase):
+    def test_bad_input_and_no_data(self) -> None:
+        """No data only; refused input is not made up."""
+        for game in ("L", "P"):
+            empty = main_statistics([], game)
+            self.assertEqual((empty.error.value, empty.periods, empty.messages),
+                             ("DATA_UNAVAILABLE", 0, ["no draws"]))
+            self.assertFalse(empty.frequency)
+
+
+class UniformityTest(unittest.TestCase):
+    def test_chi2_tail(self) -> None:
+        for x, df in ((3.841458820694124, 1), (5.991464547107979, 2), (52.19231973, 37),
+                      (65.17076890, 48)):                      # 5% critical values
+            self.assertAlmostEqual(chi2_sf(x, df), 0.05, places=7)
+        self.assertAlmostEqual(chi2_sf(7.0, 2), math.exp(-3.5))
+        self.assertEqual(chi2_sf(0.0, 5), 1.0)
+        self.assertLess(chi2_sf(2000.0, 48), 1e-12)
+
+
+if __name__ == "__main__":
+    unittest.main()

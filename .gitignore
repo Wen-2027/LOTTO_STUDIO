@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# LOTTO_STUDIO: draw data and user records stay local (root only; keeps src/**/data/).
+/data/

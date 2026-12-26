@@ -1,0 +1,102 @@
+"""Selection page: settings on the left, the last result and its analysis on the right.
+
+Only the button calls the engine. Its answer is kept with the exact request that made it,
+so a changed setting can neither recompute it nor pass as its origin.
+"""
+from __future__ import annotations
+
+import time
+from typing import Any, Mapping
+
+import streamlit as st
+
+from ..engine import generate
+from . import records_view, results
+from .analysis import analyse
+from .attribution import attribution_line
+from .messages import STATUS_NAMES
+from .panel import build_request
+from .records import from_result
+from .texts import GAME_NAMES, MODE_NAMES, condition_label
+
+RESULT, SETTINGS = "result", "settings"  # anchors used by the action bar
+_SETTING_NAMES = {"game": "彩種", "m": "注數", "mode": "模式", "h4_disjoint": "H4 跨組零重疊",
+                  "h6_second_disjoint": "H6 第二區跨組不重複", "previous_draw": "上期號碼",
+                  "relax_order": "放寬順序", "seed": "亂數種子", "history": "歷史資料"}
+
+
+def _save(rows: list) -> None:
+    records_view.add(rows)
+    st.session_state["saved_result"] = True
+
+
+def changed_settings(used: Mapping[str, Any], now: Mapping[str, Any]) -> list[str]:
+    """Names of what differs between two requests."""
+    if used["game"] != now["game"]:
+        return ["彩種"]
+    names = [name for key, name in _SETTING_NAMES.items() if used.get(key) != now.get(key)]
+    before, after = used.get("conditions", {}), now["conditions"]
+    return names + [condition_label(c) for c in after if before.get(c) != after[c]]
+
+
+def _run(request: dict[str, Any]) -> None:
+    started = time.perf_counter()
+    response = generate(request)
+    seconds = time.perf_counter() - started
+    st.session_state["last_result"] = (request, response, seconds, analyse(request, response))
+    st.session_state.pop("saved_result", None)
+
+
+def _bar(request: Mapping[str, Any]) -> tuple[bool, Any]:
+    """st.bottom keeps the button in reach on every screen; the links jump within the page."""
+    conditions = request["conditions"].values()
+    with st.bottom.container(horizontal=True, vertical_alignment="center", gap="small"):
+        clicked = st.button("產生號碼", type="primary", size="large", width=132)
+        status = st.container(width="stretch", gap="xxsmall")
+    with status:
+        st.markdown(f"{GAME_NAMES[request['game']]}｜{request['m']} 注｜"
+                    f"{MODE_NAMES[request['mode']]}｜策略 {sum(c['enabled'] for c in conditions)}／14")
+        return clicked, st.empty()
+
+
+def render() -> None:
+    left, right = st.columns([11, 10], gap="medium")
+    with left:
+        st.header("選號設定", anchor=SETTINGS)
+        request = build_request()
+    clicked, status = _bar(request)
+    with right:
+        st.header("選號結果", anchor=RESULT)
+        if clicked:
+            with st.spinner("計算中……"):
+                _run(request)
+        shown = _result(request, status)
+        st.divider()
+        records_view.render()
+    for game in shown:
+        attribution_line(game)
+
+
+def _result(request: dict[str, Any], status: Any) -> list[str]:
+    """Draws the kept result; returns the games whose data the page shows."""
+    drawn_from = [request["game"]]
+    if last := st.session_state.get("last_result"):
+        used, response, *extra = last
+        if "history" in used and used["game"] not in drawn_from:
+            drawn_from.append(used["game"])
+        changes = changed_settings(used, request)
+        if used != request:
+            st.warning("**依先前設定**　設定已變更；下面是上一次產生的結果，不是目前設定的結果。"
+                       "要套用新設定請再按一次「產生號碼」。\n\n"
+                       f"已變更：{'、'.join(changes)}")
+        old = "（依先前設定）" if used != request else ""
+        status.markdown(f"[結果：{STATUS_NAMES[response.status.value]} {len(response.tickets)} 注{old}]"
+                        f"(#{RESULT})　[回設定](#{SETTINGS})")
+        results.render(used, response, *extra, outdated=used != request)
+        if response.tickets:
+            st.button("存入我的紀錄", on_click=_save, args=(from_result(used, response),),
+                      disabled=st.session_state.get("saved_result", False))
+    else:
+        st.write("尚未產生。調整設定不會自動計算，按「產生號碼」才會計算。")
+        status.markdown(f"[尚未產生結果](#{RESULT})　[回設定](#{SETTINGS})")
+    return drawn_from

@@ -1,0 +1,30 @@
+"""Allocator tuning at import and after each request (see lotto_studio/__init__.py)."""
+from __future__ import annotations
+
+import platform
+import unittest
+from unittest import mock
+
+from test_engine_support import only
+
+import lotto_studio
+from lotto_studio.engine import api, count_passes, generate
+
+
+class AllocatorTest(unittest.TestCase):
+    @unittest.skipUnless(platform.libc_ver()[0] == "glibc", "glibc only")
+    def test_arenas_are_limited_on_glibc(self) -> None:
+        self.assertIs(lotto_studio.ARENAS_LIMITED, True)
+
+    def test_each_request_releases_free_memory(self) -> None:
+        payload = {"game": "P", "m": 1, "seed": 1, "conditions": only()}
+        for call in (generate, count_passes):
+            with self.subTest(call=call.__name__), \
+                    mock.patch.object(api, "release_free_memory",
+                                      wraps=api.release_free_memory) as release:
+                call(payload)
+                release.assert_called_once_with()
+
+
+if __name__ == "__main__":
+    unittest.main()
