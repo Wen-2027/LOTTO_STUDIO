@@ -14,10 +14,12 @@ from .messages import translate
 
 SCHEMA = "lotto-studio/profile"
 VERSION = 1
+MANUAL_VERSION = 2   # written only when numbers are included or excluded
 MAX_BYTES = 100_000
 _SETTINGS = ("game", "mode", "m", "h4_disjoint", "h6_second_disjoint", "conditions")
 _REQUIRED = frozenset({"schema", "version", *_SETTINGS})
 _ALLOWED = _REQUIRED | {"relax_order"}
+_MANUAL = ("include", "exclude", "include_second", "exclude_second", "include_scope")
 
 
 class ProfileError(ValueError):
@@ -25,11 +27,13 @@ class ProfileError(ValueError):
 
 
 def build_profile(game: str, mode: str, m: int, h4: bool, h6: bool,
-                  conditions: Mapping[str, Any], relax_order: Sequence[str]) -> str:
+                  conditions: Mapping[str, Any], relax_order: Sequence[str],
+                  manual: Mapping[str, Any] | None = None) -> str:
     return json.dumps({
-        "schema": SCHEMA, "version": VERSION, "game": game, "mode": mode, "m": m,
+        "schema": SCHEMA, "version": MANUAL_VERSION if manual else VERSION,
+        "game": game, "mode": mode, "m": m,
         "h4_disjoint": h4, "h6_second_disjoint": h6, "conditions": dict(conditions),
-        "relax_order": list(relax_order),
+        "relax_order": list(relax_order), **(manual or {}),
     }, ensure_ascii=False, indent=1)
 
 
@@ -54,13 +58,15 @@ def parse_profile(data: bytes) -> Request:
         raise ProfileError("不是有效的 JSON") from exc
     if not isinstance(raw, dict) or raw.get("schema") != SCHEMA:
         raise ProfileError("不是本工具的個人設定檔")
-    if type(raw.get("version")) is not int or raw["version"] != VERSION:
+    version = raw.get("version")
+    if type(version) is not int or version not in (VERSION, MANUAL_VERSION):
         raise ProfileError("設定檔版本不支援")
-    if set(raw) - _ALLOWED:
+    manual = _MANUAL if version == MANUAL_VERSION else ()
+    if set(raw) - _ALLOWED - set(manual):
         raise ProfileError("設定檔含有不接受的欄位")
     if _REQUIRED - set(raw):
         raise ProfileError("設定檔缺少欄位：" + "、".join(sorted(_REQUIRED - set(raw))))
-    payload = {key: raw[key] for key in (*_SETTINGS, "relax_order") if key in raw}
+    payload = {key: raw[key] for key in (*_SETTINGS, "relax_order", *manual) if key in raw}
     try:
         request = parse_request(payload)
     except RequestError as exc:

@@ -28,27 +28,27 @@
 產品檔：streamlit_app.py, src/lotto_studio/ui/app.py, src/lotto_studio/ui/pages.py, src/lotto_studio/ui/texts.py, src/lotto_studio/ui/messages.py, src/lotto_studio/ui/widgets.py, src/lotto_studio/ui/limits.py, src/lotto_studio/ui/panel.py, src/lotto_studio/ui/results.py, src/lotto_studio/ui/prize.py, src/lotto_studio/ui/prize_view.py, src/lotto_studio/ui/records_view.py, src/lotto_studio/ui/selection.py, src/lotto_studio/ui/profile.py, src/lotto_studio/ui/profile_view.py
 替代方式（擬，未執行）：擁有者私人電腦以真實資料開啟各頁人工核對（含缺期、過期、衝突的實際狀態）；不需資料的部分用靜態檢查
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
-- AppTestCase.test_loads_with_defaults
 - AppTestCase.test_phone_buttons_are_tall_enough
 - AppTestCase.test_defaults_without_data_suspend_and_say_so
 - AppTestCase.test_locked_condition_without_data_stops_the_request
-- AppTestCase.test_saved_records_and_settings_survive_page_switches
 - AppTestCase.test_ticket_cap_follows_the_switches
 - AppTestCase.test_partial_result_shows_numbers_count_and_reason
 - AppTestCase.test_relaxation_log_is_above_numbers_and_apart_from_suspensions
 - AppTestCase.test_strict_mode_without_solution_shows_no_numbers
 - AppTestCase.test_size_ratio_choices
-- AppTestCase.test_custom_window_and_order_reach_the_request
 - AppTestCase.test_no_generation_or_counting_without_a_button
-- AppTestCase.test_every_parameter_is_on_the_page_and_none_is_collapsed
 - AppTestCase.test_card_states_follow_the_settings_without_solving
 - AppTestCase.test_values_carry_the_ticket_number
 - AppTestCase.test_disabled_condition_shows_locked_out_controls
 - AppTestCase.test_other_pages_have_no_figures
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- AppTestCase.test_loads_with_defaults
+- AppTestCase.test_saved_records_and_settings_survive_page_switches
+- AppTestCase.test_custom_window_and_order_reach_the_request
 - AppTestCase.test_untouched_settings_are_the_engine_defaults
 - AppTestCase.test_result_reports_time_nodes_and_coverage
 ### 未驗：未執行；發布阻擋
+- AppTestCase.test_every_parameter_is_on_the_page_and_none_is_collapsed
 - AppTestCase.test_manual_previous_draw_is_used_and_labelled
 - AppTestCase.test_partial_previous_draw_is_refused_with_a_reason
 - AppTestCase.test_unproven_shortfall_is_reported_as_unproven
@@ -117,12 +117,13 @@ T-59（回測基準改精確計算）後：原檔使用的 `decidable`、`simula
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
 - StatusNoticeTest.test_notice_and_statement_come_before_the_controls
 - StatusNoticeTest.test_each_notice_states_its_setting_and_claims_no_release
-- StatusNoticeTest.test_history_conditions_are_marked_even_when_disabled
 - StatusNoticeTest.test_statistics_inputs_are_disabled_without_data
 - BusyNoticeTest.test_busy_engine_shows_the_notice
-- BusyNoticeTest.test_count_busy_shows_the_notice
 - BusyNoticeTest.test_normal_result_has_no_notice
 - OfflineTest.test_app_never_connects_or_loads_the_data_layer
+### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- StatusNoticeTest.test_history_conditions_are_marked_even_when_disabled
+- BusyNoticeTest.test_count_busy_shows_the_notice
 ### 未驗：未執行；發布阻擋
 - BusyNoticeTest.test_only_time_causes_count
 

@@ -1,11 +1,17 @@
-"""Selection settings. Returns the SPEC 5.1 request dict; validation is the engine's job."""
+"""Selection settings in three layers (SPEC 11, UI_UX): simple, advanced, settings page.
+
+Returns the SPEC 5.1 request dict; validation is the engine's job. The request is read from
+the session state, so a control the current layer does not draw keeps its value and stays
+in effect.
+"""
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Mapping
 
 import streamlit as st
 
-from ..domain.conditions import CONDITION_IDS, default_conditions, param_bounds
+from ..domain.conditions import CONDITION_IDS, Condition, default_conditions, param_bounds
 from ..domain.games import GAMES, PICK, GameSpec
 from ..domain.models import parse_request
 from ..engine.context import data_gaps
@@ -13,11 +19,16 @@ from . import local_data, order_view, pass_ratio, profile_view
 from .limits import DEFAULT_TICKETS, ticket_cap
 from .messages import translate
 from .profile import build_profile
-from .texts import (CONDITIONS, GAME_NAMES, MODE_NAMES, NEEDS_HISTORY, NEEDS_PREVIOUS, NOT_ENABLED,
-                    PARAM_NAMES, USER_INPUT, condition_label, ratio_name, segment_name)
+from .texts import (CONDITIONS, CUSTOM_WINDOW, GAME_NAMES, LAYER_NAMES, MANUAL_NAMES, MODE_NAMES,
+                    NEEDS_HISTORY, NEEDS_PREVIOUS, NOT_ENABLED, PARAM_NAMES, PRESET_NAMES,
+                    SCOPE_NAMES, USER_INPUT, condition_label, ratio_name, segment_name)
 from .widgets import corroborated_warning, init, window_input
 
 CARD_WIDTH, FIELD_WIDTH = 270, 120  # pixels below which the grids drop a column
+SHAPE_PRESET = ("S02", "S03", "S04", "S05")
+# request field -> suffix of its widget key
+MANUAL_KEYS = {"include": "include", "exclude": "exclude",
+               "include_second": "include2", "exclude_second": "exclude2"}
 
 
 def _param_widget(game: GameSpec, cid: str, name: str, default: Any, disabled: bool) -> Any:
@@ -103,62 +114,82 @@ def condition_card(game: GameSpec, cid: str, has_history: bool) -> tuple[dict[st
     return {"enabled": enabled, "locked": locked, "params": params}, state
 
 
-def _offer_daily(game: GameSpec, newer: Mapping[str, Any], manual: bool
-                 ) -> dict[str, list[int]] | None:
-    """A daily draw that does not continue the history is shown only (SPEC 8.5). It is the
-    previous draw only while its switch is on and nothing was typed. No number of it enters
-    the session state: each run takes it from the data at hand, so it goes with the data."""
+def _daily(game: GameSpec, newer: Mapping[str, Any]) -> dict[str, list[int]] | None:
+    """A daily draw that does not continue the history is the previous draw only while its
+    switch is on and nothing was typed. No number of it enters the session state: each run
+    takes it from the data at hand, so it goes with the data."""
     main = sorted(newer["main"])
-    what = f"每日來源較新一期（期別 {newer['period']}，{newer['date']}）"
-    st.caption(f"{what}：{'、'.join(map(str, main))}。取自發行機構每日結果頁，待年度檔核對，"
-               "不會自動使用。")
     if not (len(set(main)) == PICK and 1 <= main[0] and main[-1] <= game.n):
         return None
-    chosen = st.toggle("用這一期當上期", key=f"w_{game.code}_daily_{newer['period']}",
-                       disabled=manual, help="手動欄有號碼時以手動號碼為準。")
-    if manual or not chosen:
-        return None
-    st.caption(f"本次上期使用{what}。")
-    return {"main": main}
+    chosen = st.session_state.get(f"w_{game.code}_daily_{newer['period']}")
+    return {"main": main} if chosen and not st.session_state.get(f"w_{game.code}_previous") else None
 
 
-def _previous_draw(game: GameSpec, latest: local_data.LocalData | None,
-                   newer: Mapping[str, Any] | None, overdue: tuple[str, ...]
-                   ) -> dict[str, list[int]] | None:
-    numbers = st.multiselect(
-        f"上期第一區號碼（{USER_INPUT}，6 個）", list(range(1, game.n + 1)),
-        key=init(f"w_{game.code}_previous", []), max_selections=PICK,
-        placeholder="請自行查詢後選入 6 個號碼")
+def _offer_daily(game: GameSpec, newer: Mapping[str, Any]) -> None:
+    """Advanced layer: the newer daily draw is shown only, with its switch (SPEC 8.5)."""
+    main = sorted(newer["main"])
+    st.caption(f"每日來源較新一期（期別 {newer['period']}，{newer['date']}）："
+               f"{'、'.join(map(str, main))}。取自發行機構每日結果頁，待年度檔核對，不會自動使用。")
+    if len(set(main)) == PICK and 1 <= main[0] and main[-1] <= game.n:
+        st.toggle("用這一期當上期", key=f"w_{game.code}_daily_{newer['period']}",
+                  disabled=bool(st.session_state.get(f"w_{game.code}_previous")),
+                  help="手動欄（設定頁）有號碼時以手動號碼為準。")
+
+
+def _previous_value(game: GameSpec, newer: Mapping[str, Any] | None
+                    ) -> dict[str, list[int]] | None:
+    numbers = st.session_state.get(f"w_{game.code}_previous", [])
+    if numbers:
+        return {"main": sorted(numbers)}
+    return _daily(game, newer) if newer else None
+
+
+def _previous_notes(game: GameSpec, latest: local_data.LocalData | None,
+                    newer: Mapping[str, Any] | None, overdue: tuple[str, ...]) -> None:
+    """What is used as the previous draw and what is missing; shown in every layer."""
+    numbers = st.session_state.get(f"w_{game.code}_previous", [])
+    daily = _daily(game, newer) if newer else None
     needed = [c for c in NEEDS_PREVIOUS if st.session_state.get(f"w_{game.code}_{c}_enabled", True)]
     if overdue:
         st.warning(f"缺期：{GAME_NAMES[game.code]}有 {len(overdue):,} 期應入庫而未入庫"
                    f"（最近一個缺的開獎日 {overdue[-1]}）。")
-    daily = _offer_daily(game, newer, bool(numbers)) if newer else None
+    if daily:
+        st.caption(f"本次上期使用每日來源較新一期（期別 {newer['period']}，{newer['date']}）。")
     if latest is not None and not numbers and not daily:
         st.caption(f"未輸入時，使用{local_data.label()}末期（期別 {latest.last_period}，"
                    f"{latest.last_date}）的號碼。")
         if overdue and overdue[-1] > latest.last_date:
-            st.warning("上述末期不是最近一次開獎，請手動輸入"
-                       + ("或改用每日來源那一期。" if newer else "。"))
+            st.warning("上述末期不是最近一次開獎，請到「設定」頁手動輸入"
+                       + ("或在進階模式改用每日來源那一期。" if newer else "。"))
     elif needed and len(numbers) != PICK and not daily:
         names = "、".join(condition_label(c) for c in needed)
         empty = ("清空時本次會暫停這些條件，鎖定時則停止選號。本工具不會代填號碼。"
                  if latest is None else f"清空時改用{local_data.label()}末期的號碼。")
-        st.info(f"{names}需要上一期號碼（已選 {len(numbers)} 個，需剛好 6 個或全部清空）。{empty}")
-    return {"main": sorted(numbers)} if numbers else daily
+        st.info(f"{names}需要上一期號碼（已選 {len(numbers)} 個，需剛好 6 個或全部清空；"
+                f"在「設定」頁輸入）。{empty}")
+
+
+def _previous_input(game: GameSpec) -> None:
+    st.multiselect(f"上期第一區號碼（{USER_INPUT}，6 個）", list(range(1, game.n + 1)),
+                   key=init(f"w_{game.code}_previous", []), max_selections=PICK,
+                   placeholder="請自行查詢後選入 6 個號碼")
+
+
+def _seed_input() -> None:
+    st.text_input("亂數種子（選填）", key=init("w_seed", ""), max_chars=10,
+                  help="留空則自動產生。相同設定與種子會得到相同結果。")
 
 
 def _seed() -> Any:
-    text = st.text_input("亂數種子（選填）", key=init("w_seed", ""), max_chars=10,
-                         help="留空則自動產生。相同設定與種子會得到相同結果。").strip()
+    text = st.session_state.get("w_seed", "").strip()
     if not text:
         return None
     # anything that is not a plain integer is passed on for the engine to reject
     return int(text) if text.isascii() and text.isdigit() else text
 
 
-def _tickets_input(game: GameSpec) -> int:
-    # the switches are drawn below, but their values are already in the session state
+def _tickets_input(game: GameSpec) -> None:
+    # the switches may not be drawn, but their values are in the session state
     h4 = st.session_state.get("w_h4", True)
     h6 = st.session_state.get("w_h6", True)
     cap = ticket_cap(game, h4, h6)
@@ -166,17 +197,142 @@ def _tickets_input(game: GameSpec) -> int:
     if st.session_state[key] > cap:
         st.caption(f"注數已由 {st.session_state[key]} 調整為目前上限 {cap}。")
         st.session_state[key] = cap
-    return int(st.number_input(f"注數（目前上限 {cap}）", 1, cap, step=1, key=key))
+    st.number_input(f"注數（目前上限 {cap}）", 1, cap, step=1, key=key)
+
+
+def _value(game: GameSpec, cid: str, name: str, default: Any) -> Any:
+    """One parameter as its widget would report it, drawn in this run or not."""
+    prefix = f"w_{game.code}_{cid}_"
+    if cid == "S06" and name == "W":
+        choice = st.session_state.get(prefix + "Wsel", default)
+        return choice if choice != CUSTOM_WINDOW else int(
+            st.session_state.get(prefix + "Wcustom", default or 50))
+    value = st.session_state.get(prefix + name, default)
+    if name in ("beta", "beta_prev"):
+        return value
+    if name == "big":
+        return sorted(value)
+    return list(value) if name.endswith("range") else int(value)
+
+
+def all_cards(game: GameSpec) -> dict[str, dict[str, Any]]:
+    out = {}
+    for cid, default in default_conditions(game).items():
+        prefix = f"w_{game.code}_{cid}_"
+        out[cid] = {"enabled": st.session_state.get(prefix + "enabled", default.enabled),
+                    "locked": st.session_state.get(prefix + "locked", default.locked),
+                    "params": {name: _value(game, cid, name, value)
+                               for name, value in default.params.items()}}
+    return out
+
+
+def preset_conditions(game: GameSpec, preset: str) -> dict[str, Condition]:
+    """A named strategy preset. None of them claims a better chance of winning."""
+    defaults = default_conditions(game)
+    if preset == "default":
+        return dict(defaults)
+    keep = SHAPE_PRESET if preset == "shape" else ()
+    return {cid: replace(c, enabled=cid in keep, locked=False) for cid, c in defaults.items()}
+
+
+def preset_of(game: GameSpec, cards: Mapping[str, Mapping[str, Any]]) -> str:
+    for preset in ("default", "shape", "random"):
+        if all(card == wanted.to_dict() if wanted.enabled else not card["enabled"]
+               for card, wanted in ((cards[cid], w)
+                                    for cid, w in preset_conditions(game, preset).items())):
+            return preset
+    return "custom"
+
+
+def _apply_preset() -> None:
+    preset, code = st.session_state["w_preset"], st.session_state.get("w_game", "L")
+    if preset != "custom":
+        profile_view.write_conditions(code, preset_conditions(GAMES[code], preset))
+
+
+def manual_numbers(game: GameSpec) -> dict[str, Any]:
+    """The included / excluded numbers of the request; nothing when none is chosen."""
+    out: dict[str, Any] = {}
+    for field, suffix in MANUAL_KEYS.items():
+        if field.endswith("second") and not game.second_n:
+            continue
+        if numbers := st.session_state.get(f"w_{game.code}_{suffix}", []):
+            out[field] = sorted(numbers)
+    scope = st.session_state.get("w_include_scope", "set")
+    if scope != "set" and ("include" in out or "include_second" in out):
+        out["include_scope"] = scope
+    return out
+
+
+def _manual_inputs(game: GameSpec) -> None:
+    def pick(field: str, pool: int, placeholder: str) -> None:
+        st.multiselect(MANUAL_NAMES[field], list(range(1, pool + 1)),
+                       key=init(f"w_{game.code}_{MANUAL_KEYS[field]}", []),
+                       placeholder=placeholder)
+
+    pick("include", game.n, "不指定")
+    pick("exclude", game.n, "不排除")
+    if game.second_n:
+        with st.expander("第二區指定", key="second_box"):
+            pick("include_second", game.second_n, "不指定")
+            pick("exclude_second", game.second_n, "不排除")
+
+
+def read_request(game: GameSpec, loaded: local_data.LocalData | None,
+                 previous: Mapping[str, Any] | None) -> dict[str, Any]:
+    request: dict[str, Any] = {
+        "game": game.code, "m": int(st.session_state.get("w_m", DEFAULT_TICKETS)),
+        "mode": st.session_state.get("w_mode", "auto_relax"),
+        "h4_disjoint": st.session_state.get("w_h4", True),
+        "conditions": {cid: card if card["enabled"] else {"enabled": False}
+                       for cid, card in all_cards(game).items()},
+        "previous_draw": previous, "relax_order": list(order_view.current_order()),
+    }
+    if game.second_n:
+        request["h6_second_disjoint"] = st.session_state.get("w_h6", True)
+    if loaded is not None:
+        request["history"] = list(loaded.history)
+    if (seed := _seed()) is not None:
+        request["seed"] = seed
+    request.update(manual_numbers(game))
+    return request
+
+
+def summary(request: Mapping[str, Any]) -> str:
+    """The settings in effect, next to the button."""
+    game = GAMES[request["game"]]
+    cards = all_cards(game)
+    on = sum(card["enabled"] for card in cards.values())
+    locked = sum(card["enabled"] and card["locked"] for card in cards.values())
+    parts = [GAME_NAMES[game.code], f"{request['m']} 注", MODE_NAMES[request["mode"]],
+             f"{PRESET_NAMES[preset_of(game, cards)]}（策略 {on}／14）"]
+    for field, short in (("include", "必選"), ("exclude", "排除"),
+                         ("include_second", "二區必選"), ("exclude_second", "二區排除")):
+        if numbers := request.get(field):
+            parts.append(f"{short} {'、'.join(map(str, numbers))}")
+    if request.get("include_scope") == "each":
+        parts.append("每注都含")
+    if locked:
+        parts.append(f"鎖定 {locked}")
+    if not request["h4_disjoint"]:
+        parts.append("H4 關")
+    if request.get("h6_second_disjoint") is False:
+        parts.append("H6 關")
+    return "｜".join(parts)
+
+
+def _gaps(request: Mapping[str, Any]) -> dict[str, str]:
+    """Checks the settings only: nothing is solved here."""
+    try:
+        return data_gaps(parse_request(request))
+    except (ValueError, TypeError, OverflowError) as exc:
+        st.warning(f"目前設定不合法，產生號碼前需要修正：{translate(str(exc))}")
+    return {}
 
 
 def _states(slots: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]],
-            request: Mapping[str, Any]) -> None:
-    """State line of every card. Checks the settings only: nothing is solved here."""
-    gaps: dict[str, str] = {}
-    try:
-        gaps = data_gaps(parse_request(request))
-    except (ValueError, TypeError, OverflowError) as exc:
-        st.warning(f"目前設定不合法，產生號碼前需要修正：{translate(str(exc))}")
+            gaps: Mapping[str, str]) -> None:
+    """State line of every card."""
     for cid, card in cards.items():
         if not card["enabled"]:
             slots[cid].markdown(":gray-badge[停用]")
@@ -191,73 +347,96 @@ def _states(slots: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]],
                                                       else ""))
 
 
-def build_request() -> dict[str, Any]:
-    with st.grid(2, min_column_width=CARD_WIDTH, gap="xsmall"):
-        code = st.radio("彩種", list(GAMES), format_func=GAME_NAMES.__getitem__,
-                        horizontal=True, key=init("w_game", "L"))
-        mode = st.radio("模式", list(MODE_NAMES), format_func=MODE_NAMES.__getitem__,
-                        horizontal=True, key=init("w_mode", "auto_relax"))
-    game = GAMES[code]
-    data = local_data.current(code)
-    _data_status(data)
-    loaded = data if data is not None and not data.problem else None
-    grid = st.grid(2, min_column_width=CARD_WIDTH, gap="xsmall")
-    with grid.cell():
-        m = _tickets_input(game)
-    with grid.cell():
-        seed = _seed()
+def _advanced(game: GameSpec, newer: Mapping[str, Any] | None) -> None:
+    """Switches of the advanced layer that the request depends on."""
+    st.radio("模式", list(MODE_NAMES), format_func=MODE_NAMES.__getitem__, horizontal=True,
+             key=init("w_mode", "auto_relax"))
     st.caption("自動放寬：只有證明無解時，才依順序放寬未鎖定的條件並列出紀錄。嚴格：不更動任何條件。")
-    previous = _previous_draw(game, loaded, *_freshness(game, loaded))
-
-    st.subheader("硬性條件（永不放寬）")
-    st.caption(f"固定套用：號碼在 1～{game.n}、每注 {PICK} 個且不重複"
-               + (f"、第二區在 1～{game.second_n}。" if game.second_n else "。")
-               + "鎖定的策略也視同硬性。")
+    st.radio("必選號範圍", list(SCOPE_NAMES), format_func=SCOPE_NAMES.__getitem__,
+             horizontal=True, key=init("w_include_scope", "set"))
+    st.caption(f"固定套用（硬性條件，永不放寬）：號碼在 1～{game.n}、每注 {PICK} 個且不重複"
+               + (f"、第二區在 1～{game.second_n}" if game.second_n else "")
+               + "、必選與排除號。鎖定的策略也視同硬性。")
     grid = st.grid(2, min_column_width=CARD_WIDTH, gap="xsmall")
     with grid.cell():
-        h4 = st.toggle("H4 跨組零重疊", key=init("w_h4", True))
+        st.toggle("H4 跨組零重疊", key=init("w_h4", True))
         st.caption("各注的第一區號碼互不重複。關閉後仍不會出現完全相同的兩注。")
-    h6 = True
     if game.second_n:
         with grid.cell():
-            h6 = st.toggle("H6 第二區跨組不重複", key=init("w_h6", True))
+            st.toggle("H6 第二區跨組不重複", key=init("w_h6", True))
             st.caption("各注的第二區號碼互不重複。第二區為均勻抽樣，不受 14 項策略影響。")
+    if newer:
+        _offer_daily(game, newer)
 
-    st.subheader("14 項策略")
-    st.caption("預設全部啟用、全部未鎖定。鎖定：不放寬；缺資料時停止選號。")
-    summary = st.container(gap="xsmall")
-    cards: dict[str, dict[str, Any]] = {}
-    slots: dict[str, Any] = {}
-    with st.grid(2, min_column_width=CARD_WIDTH, gap="xsmall"):
-        for cid in CONDITION_IDS:
-            cards[cid], slots[cid] = condition_card(game, cid, loaded is not None)
-    conditions = {cid: card if card["enabled"] else {"enabled": False}
-                  for cid, card in cards.items()}
-    pass_ratio.render(code, conditions, previous, loaded)
-    order = order_view.render(cards, mode)
 
-    request: dict[str, Any] = {
-        "game": code, "m": m, "mode": mode, "h4_disjoint": h4,
-        "conditions": conditions, "previous_draw": previous, "relax_order": order,
-    }
-    if game.second_n:
-        request["h6_second_disjoint"] = h6
-    if loaded is not None:
-        request["history"] = list(loaded.history)
-    if seed is not None:
-        request["seed"] = seed
-
+def _strategies(game: GameSpec, request: Mapping[str, Any],
+                loaded: local_data.LocalData | None, gaps: Mapping[str, str]) -> None:
+    on = sum(c["enabled"] for c in request["conditions"].values())
+    with st.expander(f"14 項策略（啟用 {on}）", key="strategy_box"):
+        st.caption("預設全部啟用、全部未鎖定。鎖定：不放寬；缺資料時停止選號。")
+        note = st.container(gap="xsmall")
+        cards: dict[str, dict[str, Any]] = {}
+        slots: dict[str, Any] = {}
+        with st.grid(2, min_column_width=CARD_WIDTH, gap="xsmall"):
+            for cid in CONDITION_IDS:
+                cards[cid], slots[cid] = condition_card(game, cid, loaded is not None)
     off = [condition_label(c) for c, v in cards.items() if not v["enabled"]]
     locked = [condition_label(c) for c, v in cards.items() if v["enabled"] and v["locked"]]
-    with summary:
+    with note:
         st.caption(f"啟用 {len(cards) - len(off)} 項；停用：{'、'.join(off) or '無'}；"
                    f"鎖定：{'、'.join(locked) or '無'}")
         waiting = [condition_label(c) for c in NEEDS_HISTORY if cards[c]["enabled"]]
         if waiting and loaded is None:
             st.caption(f"{NOT_ENABLED}：{'、'.join(waiting)}。")
-        _states(slots, cards, request)
-        st.button("恢復預設值", on_click=profile_view.reset, args=(code,),
-                  help="還原這個彩種的 14 項策略、注數、模式、零重疊開關與放寬順序；"
-                       "手動輸入的上期號碼與種子不變。")
-    profile_view.render(build_profile(code, mode, m, h4, h6, cards, order))
+        _states(slots, cards, gaps)
+
+
+def build_request() -> dict[str, Any]:
+    """The selection page's settings: at most 8 main controls in the simple layer."""
+    layer = st.segmented_control("介面模式", list(LAYER_NAMES), format_func=LAYER_NAMES.__getitem__,
+                                 required=True, key=init("w_layer", "simple"))
+    code = st.radio("彩種", list(GAMES), format_func=GAME_NAMES.__getitem__,
+                    horizontal=True, key=init("w_game", "L"))
+    game = GAMES[code]
+    data = local_data.current(code)
+    _data_status(data)
+    loaded = data if data is not None and not data.problem else None
+    newer, overdue = _freshness(game, loaded)
+    _tickets_input(game)
+    st.session_state["w_preset"] = preset_of(game, all_cards(game))  # shows what is in effect
+    st.selectbox("策略預設", list(PRESET_NAMES), format_func=PRESET_NAMES.__getitem__,
+                 key="w_preset", on_change=_apply_preset,
+                 help="原始預設：14 項全開。形狀均衡：只開 S02～S05。純隨機：策略全停。"
+                      "任一種都不影響單注中獎機率。")
+    _manual_inputs(game)
+    if layer == "advanced":
+        _advanced(game, newer)
+    previous = _previous_value(game, newer)
+    _previous_notes(game, loaded, newer, overdue)
+    request = read_request(game, loaded, previous)
+    gaps = _gaps(request)          # outside any fold: an invalid setting is always visible
+    if layer == "advanced":
+        _strategies(game, request, loaded, gaps)
+        with st.expander("通過組合比例", key="ratio_box"):
+            pass_ratio.render(code, request["conditions"], previous, loaded,
+                              manual_numbers(game))
     return request
+
+
+def render_settings() -> None:
+    """Expert functions, for the game chosen on the selection page."""
+    st.header("設定")
+    code = st.session_state.get("w_game", "L")
+    game = GAMES[code]
+    st.caption(f"套用於{GAME_NAMES[code]}（在策略選號頁切換彩種）。")
+    _seed_input()
+    _previous_input(game)
+    mode = st.session_state.get("w_mode", "auto_relax")
+    order = order_view.render(all_cards(game), mode)
+    st.button("恢復預設值", on_click=profile_view.reset, args=(code,),
+              help="還原這個彩種的 14 項策略、注數、模式、零重疊開關、放寬順序與必選／排除號；"
+                   "手動輸入的上期號碼與種子不變。")
+    h4, h6 = st.session_state.get("w_h4", True), st.session_state.get("w_h6", True)
+    m = min(int(st.session_state.get("w_m", DEFAULT_TICKETS)), ticket_cap(game, h4, h6))
+    profile_view.render(build_profile(code, mode, m, h4, h6 if game.second_n else True,
+                                      all_cards(game), order, manual_numbers(game)))

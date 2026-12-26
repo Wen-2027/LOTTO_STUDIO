@@ -41,6 +41,23 @@ class ProfileFileTest(unittest.TestCase):
                 self.assertEqual(again, text)
                 self.assertEqual(json.loads(text)["relax_order"], ORDER)
 
+    def test_chosen_numbers_travel_in_a_version_2_file(self) -> None:
+        manual = {"include": [3, 17], "exclude": [1, 2], "include_second": [4],
+                  "include_scope": "each"}
+        request = parse_request({"game": "P", "m": 1, **manual})
+        conditions = {c: s.to_dict() for c, s in request.conditions.items()}
+        text = build_profile("P", request.mode, 1, True, True, conditions, request.relax_order,
+                             manual)
+        self.assertEqual(json.loads(text)["version"], 2)
+        back = parse_profile(text.encode("utf-8"))
+        self.assertEqual((back.include, back.exclude, back.include_second, back.include_scope),
+                         ((3, 17), (1, 2), (4,), "each"))
+        # nothing chosen: the file is the version 1 file of before; a version 1 file may not
+        # carry chosen numbers
+        self.assertEqual(json.loads(written())["version"], 1)
+        with self.assertRaises(ProfileError):
+            parse_profile(json.dumps({**json.loads(text), "version": 1}).encode("utf-8"))
+
     def test_an_altered_real_file_is_refused(self) -> None:
         data = written().encode()
         for name, altered in (("cut", data[:-2]), ("too big", data + b" " * MAX_BYTES),

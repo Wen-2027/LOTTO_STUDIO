@@ -27,10 +27,11 @@ def refuse(self, address):
 socket.socket.connect = socket.socket.connect_ex = refuse
 app = AppTest.from_file(sys.argv[1], default_timeout=180).run()
 app.radio(key="w_game").set_value("P").run()
+app.segmented_control(key="w_layer").set_value("advanced").run()
 for label in ("產生號碼", "計算通過比例"):
     next(b for b in app.button if b.label == label).click()
     app.run()
-for page in ("歷史統計", "策略回測", "歷史對獎", "資料健康"):
+for page in ("歷史統計", "策略回測", "歷史對獎", "資料健康", "設定"):
     app.segmented_control(key="w_page").set_value(page).run()
     assert not app.exception, page
 assert not attempts, attempts
@@ -47,6 +48,11 @@ def start() -> AppTest:
 def press(app: AppTest, label: str) -> None:
     next(b for b in app.button if b.label == label).click()
     app.run()
+
+
+def advanced(app: AppTest) -> AppTest:
+    """Strategies and pass ratios live in the advanced layer."""
+    return app.segmented_control(key="w_layer").set_value("advanced").run()
 
 
 def shown(app: AppTest) -> list[str]:
@@ -71,7 +77,7 @@ class StatusNoticeTest(unittest.TestCase):
                     self.assertNotIn(word, notice)
 
     def test_history_conditions_are_marked_even_when_disabled(self) -> None:
-        app = start()
+        app = advanced(start())
         marked = [c.value for c in app.caption if NOT_ENABLED in c.value]
         self.assertEqual(len(marked), 4)  # S06, S07, S13 and the summary line
         for cid in ("S06", "S07", "S13"):
@@ -102,7 +108,7 @@ class BusyNoticeTest(unittest.TestCase):
             return count_passes({**payload, "time_limit_ms": 100})
 
         with mock.patch("lotto_studio.ui.pass_ratio.count_passes", short_wait), api._COUNT_LOCK:
-            app = start()
+            app = advanced(start())
             press(app, "計算通過比例")
         self.assertIn(BUSY_NOTE, shown(app))
 

@@ -23,8 +23,18 @@ from lotto_studio.ui.texts import BUSY_NOTE, FOOTER, NO_DATA_NOTICE, NOT_ENABLED
 NEEDS_DATA = ["S01", "S06", "S07", "S13", "S14"]  # suspended while there is no data
 
 
-def start(game: str = "L") -> AppTest:
+def page(app: AppTest, name: str) -> AppTest:
+    return app.segmented_control(key="w_page").set_value(name).run()
+
+
+def layer(app: AppTest, name: str) -> AppTest:
+    return app.segmented_control(key="w_layer").set_value(name).run()
+
+
+def start(game: str = "L", mode: str = "advanced") -> AppTest:
     app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180).run()
+    if mode != "simple":
+        layer(app, mode)
     if game != "L":
         app.radio(key="w_game").set_value(game).run()
     return app
@@ -74,9 +84,11 @@ class AppTestCase(unittest.TestCase):
             self.assertFalse(app.checkbox(key=f"w_L_{cid}_locked").value, cid)
         self.assertEqual(app.number_input(key="w_L_S05_tau").value, 24)
         self.assertEqual(app.session_state["w_L_S05_big"], [2, 3, 4])
+        self.assertTrue(any("需要上一期號碼" in i.value for i in app.info))
+        page(app, "設定")
+        self.assert_clean(app)
         self.assertEqual(app.session_state["relax_order"], list(DEFAULT_RELAX_ORDER))
         self.assertEqual(app.multiselect(key="w_L_previous").value, [])
-        self.assertTrue(any("需要上一期號碼" in i.value for i in app.info))
 
     def test_phone_buttons_are_tall_enough(self) -> None:
         """The heights themselves need a browser; this keeps the rule on every page."""
@@ -115,7 +127,8 @@ class AppTestCase(unittest.TestCase):
     def test_saved_records_and_settings_survive_page_switches(self) -> None:
         app = start("P")
         app.number_input(key="w_m").set_value(2).run()
-        app.text_input(key="w_seed").set_value("1").run()
+        page(app, "設定").text_input(key="w_seed").set_value("1").run()
+        page(app, "策略選號")
         app.toggle(key="w_P_S09_enabled").set_value(False).run()
         generate(app)
         self.assertTrue(all("第二區" in line for line in ticket_lines(app)))
@@ -235,11 +248,12 @@ class AppTestCase(unittest.TestCase):
             app = start("P")
             app.selectbox(key="w_P_S06_Wsel").set_value(-1).run()
             app.number_input(key="w_P_S06_Wcustom").set_value(321).run()
-            app.selectbox(key="w_order_pick").set_value("S03").run()
+            page(app, "設定").selectbox(key="w_order_pick").set_value("S03").run()
             button(app, "移到最前").click()
             app.run()
             button(app, "下移").click()
             app.run()
+            page(app, "策略選號")
             self.assert_clean(app)
             self.assertEqual(engine.call_count, 0)  # settings alone never generate
             generate(app)
@@ -252,7 +266,7 @@ class AppTestCase(unittest.TestCase):
             self.assertIn("依先前設定", stale)
             self.assertIn("已變更：S06 冷熱號", stale)
             self.assertTrue(app.success[0].value.startswith("依先前設定｜"))
-            button(app, "還原原順序").click()
+            button(page(app, "設定"), "還原原順序").click()
             app.run()
             self.assertEqual(app.session_state["relax_order"], list(DEFAULT_RELAX_ORDER))
 
@@ -265,21 +279,81 @@ class AppTestCase(unittest.TestCase):
             app.segmented_control(key="w_page").set_value("策略選號").run()
             self.assertEqual((engine.call_count, count.call_count), (0, 0))
 
-    def test_every_parameter_is_on_the_page_and_none_is_collapsed(self) -> None:
+    def test_the_advanced_layer_holds_every_parameter_folded(self) -> None:
         for code, game in GAMES.items():
             app = start(code)
-            inside = {id(n) for box in app.expander for n in walk(box)}
-            shown = {n.key for n in walk(app.main)
-                     if id(n) not in inside and getattr(n, "key", None)}
+            folded = {n.key for box in app.expander for n in walk(box) if getattr(n, "key", None)}
             for cid, condition in default_conditions(game).items():
                 prefix = f"w_{code}_{cid}_"
                 for name in ("enabled", "locked", *condition.params):
                     key = prefix + ("Wsel" if (cid, name) == ("S06", "W") else name)
-                    self.assertIn(key, shown)
+                    self.assertIn(key, folded)
                 for name, (low, high) in param_bounds(game, cid).items():
                     boxes = [b for b in [*app.number_input, *app.slider] if b.key == prefix + name]
                     for box in boxes:
                         self.assertEqual((box.min, box.max), (low, high), prefix + name)
+
+    def test_the_simple_layer_has_at_most_eight_main_controls(self) -> None:
+        """Page navigation is not counted; the second zone is one folded control."""
+        kinds = ("segmented_control", "radio", "number_input", "selectbox", "multiselect",
+                 "toggle", "checkbox", "slider", "text_input", "button")
+        for code in GAMES:
+            app = start(code, "simple")
+            self.assert_clean(app)
+            folded = {id(n) for box in app.expander for n in walk(box)}
+            settings_file = {n.key for box in app.expander if "設定檔" in box.label
+                             for n in walk(box) if getattr(n, "key", None)}
+            shown = [n for n in walk(app._tree) if n.type in kinds and id(n) not in folded
+                     and n.key != "w_page" and n.key not in settings_file]
+            keys = [n.key or n.label for n in shown if not str(n.key).startswith("w_bt")]
+            second = 1 if code == "P" else 0      # the folded second zone
+            self.assertLessEqual(len([k for k in keys if k not in ("import_file",)]) + second, 8,
+                                 keys)
+
+    def test_a_setting_stays_in_effect_when_its_layer_is_not_drawn(self) -> None:
+        with mock.patch("lotto_studio.ui.selection.generate", wraps=engine_generate) as engine:
+            app = start("P")
+            app.toggle(key="w_P_S09_enabled").set_value(False).run()
+            app.radio(key="w_mode").set_value("strict").run()
+            app.toggle(key="w_h6").set_value(False).run()
+            layer(app, "simple")
+            self.assert_clean(app)
+            generate(app)
+            sent = engine.call_args.args[0]
+            self.assertEqual((sent["conditions"]["S09"], sent["mode"], sent["h6_second_disjoint"]),
+                             ({"enabled": False}, "strict", False))
+            self.assertNotIn("include", sent)
+            self.assertEqual(app.selectbox(key="w_preset").value, "custom")
+            self.assertTrue(any("嚴格" in m.value and "H6 關" in m.value for m in app.markdown))
+
+    def test_presets_apply_and_are_named_from_what_is_in_effect(self) -> None:
+        app = start("P", "simple")
+        self.assertEqual(app.selectbox(key="w_preset").value, "default")
+        for preset, on in (("shape", ["S02", "S03", "S04", "S05"]), ("random", []),
+                           ("default", list(CONDITION_IDS))):
+            app.selectbox(key="w_preset").set_value(preset).run()
+            self.assert_clean(app)
+            generate(app)
+            used = app.session_state["last_result"][0]["conditions"]
+            self.assertEqual([c for c, v in used.items() if v["enabled"]], on, preset)
+            self.assertEqual(app.selectbox(key="w_preset").value, preset)
+
+    def test_included_and_excluded_numbers_reach_the_tickets(self) -> None:
+        app = start("P", "simple")
+        app.multiselect(key="w_P_include").set_value([3, 17]).run()
+        app.multiselect(key="w_P_exclude").set_value([1, 2]).run()
+        app.multiselect(key="w_P_include2").set_value([4]).run()
+        generate(app)
+        self.assert_clean(app)
+        used, response = app.session_state["last_result"][:2]
+        drawn = {x for t in response.tickets for x in t.main}
+        self.assertEqual((used["include"], used["exclude"], used["include_second"]),
+                         ([3, 17], [1, 2], [4]))
+        self.assertTrue({3, 17} <= drawn and not {1, 2} & drawn)
+        self.assertIn(4, [t.second for t in response.tickets])
+        self.assertTrue(any("必選 3、17" in m.value for m in app.markdown))
+        app.multiselect(key="w_P_exclude").set_value([3]).run()
+        self.assertTrue(any("不能同時必選與排除" in w.value for w in app.warning))
 
     def test_untouched_settings_are_the_engine_defaults(self) -> None:
         with mock.patch("lotto_studio.ui.selection.generate",
@@ -299,16 +373,17 @@ class AppTestCase(unittest.TestCase):
         app.slider(key="w_P_S03_range").set_range(100, 120).run()
         app.toggle(key="w_P_S09_enabled").set_value(False).run()
         app.checkbox(key="w_P_S02_locked").set_value(True).run()
-        app.text_input(key="w_seed").set_value("5").run()
+        page(app, "設定").text_input(key="w_seed").set_value("5").run()
         button(app, "恢復預設值").click()
         app.run()
         self.assert_clean(app)
+        self.assertEqual(app.text_input(key="w_seed").value, "5")
+        page(app, "策略選號")
         self.assertEqual((app.number_input(key="w_m").value, app.radio(key="w_mode").value,
                           app.toggle(key="w_h6").value), (5, "auto_relax", True))
         self.assertEqual(app.slider(key="w_P_S03_range").value, GAMES["P"].sum_default)
         self.assertTrue(app.toggle(key="w_P_S09_enabled").value)
         self.assertFalse(app.checkbox(key="w_P_S02_locked").value)
-        self.assertEqual(app.text_input(key="w_seed").value, "5")
 
     def test_card_states_follow_the_settings_without_solving(self) -> None:
         with mock.patch("lotto_studio.ui.selection.generate", wraps=engine_generate) as engine:
