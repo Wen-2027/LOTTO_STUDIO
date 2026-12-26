@@ -70,7 +70,8 @@ ABOUT: dict[str, tuple[str, str, str]] = {
     "D6": ("A1", "同批年度檔在拋棄式副本重匯，列不增不減不改",
            "不含新年度檔或每日來源的首次匯入；衝突時不覆寫未驗"),
     "E1a": ("A3", "真實歷史上產生的票由本工具另行複核 14 項條件與零重疊",
-            "抽樣期別與設定；加權分布、節點與時間上限分支未驗"),
+            "抽樣期別與設定；加權分布、節點與時間上限分支未驗；沒有產生號碼的請求只計數"
+            "（without_tickets）、不判失敗，PASS 不排除誤報無解"),
     "E1b": ("A3", "歷史相依條件（S06、S07、S13、S14）與聯合通過數，全組合比對",
             "抽樣兩個歷史切點、預設參數；不依歷史的單項通過數另由 A05 核證"),
     "B1": ("A2", "走步回測只讀過去：交給策略的資料、截掉後段", "抽樣期別；時間受限的期別不可比"),
@@ -106,7 +107,7 @@ NOT_CHECKED: tuple[tuple[str, str, str], ...] = (
 )
 STATUSES = ("PASS", "FAIL", "SKIP", "ERROR")
 REASONS = frozenset({"no_data", "no_raw", "no_archive", "insufficient_history", "no_cases",
-                     "time_limit", "no_result", "not_run"})
+                     "time_limit", "no_result", "not_run", "files_rejected"})
 CODE = re.compile(r"[a-z][a-z0-9_]{0,39}")
 ERROR_NAME = re.compile(r"[A-Za-z_]{1,60}")
 HEX = re.compile(r"[0-9a-f]{64}")

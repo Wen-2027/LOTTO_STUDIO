@@ -6,10 +6,16 @@
     py -3.12 -I -B scripts\real_data_check.py --data-dir <資料目錄> --report <報告.json>
         [--resume <上次報告.json>] [--expect-digest <受核程式雜湊>] [--python <有 numpy、pandas 的 Python>]
 
+- D5、D6 只要有年度檔被產品拒收（`files_rejected` 大於 0）而其他項目沒有失敗，即記未驗（`files_rejected`），不記 PASS。
 - 需要 numpy、pandas。目前的 Python 沒有時，依序找本庫 `.venv`、`C:\ls-nas\restore-venv`；都沒有就直接停止（結束碼 2）。工具不安裝任何套件。
 - 時間：檢查階段上限 28 分鐘（另有前後兩次雜湊與一次複製；真實資料上未實測）。慢電腦上抽樣類檢查會少做並記為未驗（`time_limit`、`cases_left_out`）。
 - 結束碼：0 無 FAIL／ERROR；1 有 FAIL／ERROR，或資料目錄前後不一致、暫存副本刪不掉；2 無法開始；3 沒有任何項目可驗。
 - 接續：`--resume` 只沿用上次 PASS 的項目，其餘重跑；程式雜湊（`src`、`scripts`、`deploy` 的 .py 等）或資料雜湊任一不同即全部重跑並記 `refused_*`。
+
+## 定版方式（請 Owner 執行前）
+1. 給固定的 commit SHA，不給分支名稱；取得該 commit 的程式後執行。
+2. 指令帶 `--expect-digest <L-A07 核過的程式雜湊>`，不符即不執行。之後任何併入改到 `src`、`scripts`、`deploy` 的 .py 等檔案都會改變雜湊，須重算並重新受核。
+3. `--data-dir` 用含 `raw/` 與 `manifest.jsonl` 的完整資料目錄；只由密文包還原的目錄，D1、D5、D6、K1 會全部未驗。
 
 ## 操作範圍（供稽核）
 - 資料目錄只讀（前後逐檔雜湊比對）。只把 `raw`、`observations`、`canonical`、`quarantine`、`daily` 與 `*.jsonl` 紀錄複製到系統暫存目錄的 `lotto-realcheck-*`，結束即刪；資料雜湊也只算這些；強制關閉視窗可能留下，需手動刪除。執行期間不要同時更新資料。

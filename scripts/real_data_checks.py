@@ -1111,14 +1111,16 @@ CHECKS: dict[str, Callable[[Path, str, Path], Result]] = {
 
 def run(check: str, game: str, data: Path, work: Path,
         seconds: float = math.inf) -> dict[str, Any]:
-    """A check with no case to run, or with cases left out, is SKIP, never PASS."""
+    """A check with no case to run, or with cases left out or refused, is SKIP, never PASS."""
     Budget.until, Budget.left_out = time.monotonic() + 0.7 * seconds, 0
     try:
         executed, bad, info = CHECKS[check](data, game, work)
     except Skip as exc:
         return {"status": "SKIP", "reason": str(exc)}
     failures = {code: int(count) for code, count in bad.items() if count}
-    reason = "time_limit" if Budget.left_out else None if executed else "no_cases"
+    # D5, D6: a yearly file the product refused was not checked
+    reason = ("time_limit" if Budget.left_out else "files_rejected" if info.get("files_rejected")
+              else None if executed else "no_cases")
     status = "FAIL" if failures else "SKIP" if reason else "PASS"
     counts = {code: int(count) for code, count in info.items()}
     if Budget.left_out:
