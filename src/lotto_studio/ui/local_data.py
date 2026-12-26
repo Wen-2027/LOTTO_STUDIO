@@ -1,21 +1,15 @@
-"""Private draw data for the pages: on this computer (T-45) or a stored bundle (T-81).
+"""Private draw data for the pages: on this computer (T-45) or a remote bundle (T-81).
 
 Local: ENV_VAR names a data directory (the --data-dir of scripts/data_cli.py);
 no default path is ever looked at. Even then nothing is read unless the server is
 bound to a loopback address (server.address), so other machines cannot see it.
 
-Bundle: an encrypted bundle takes the place of the local directory, which is then
-never read. It is in the directory BUNDLE_ENV_VAR names, or in the private GitHub
-repository REPO_ENV_VAR names (D-063; never both). Nothing is opened, and no request
-is made, unless owner_gate passes. KEY_ENV_VAR holds the key; decrypted data stays
-in memory. Directory: FLOOR_ENV_VAR names the not_before file, the only thing ever
-written. Repository: TOKEN_ENV_VAR holds a read-only token and MIN_TIME_ENV_VAR the
-fixed minimum time of a bundle; nothing is written.
+Remote: the bundle this session's browser brought (remote.py) takes the place of the
+local directory, which is then never read.
 
-All checks are the data and domain modules' own. Nothing read is cached here (the
-repository store keeps ciphertext for a while), and every failure becomes "no data"
-plus a reason. The reason never contains a path, the key, the token, the repository
-name or file contents.
+All checks are the data and domain modules' own. Nothing read is cached here, and
+every failure becomes "no data" plus a reason. The reason never contains a path, a
+secret, the repository name or file contents.
 """
 from __future__ import annotations
 
@@ -31,40 +25,9 @@ from typing import Any, Callable
 import streamlit as st
 
 from ..domain.models import Draw, RequestError, history_hash, parse_request
-from . import owner_gate
+from . import remote as remote_data
 
 ENV_VAR = "LOTTO_STUDIO_DATA_DIR"
-BUNDLE_ENV_VAR = "LOTTO_STUDIO_BUNDLE_DIR"
-KEY_ENV_VAR = "LOTTO_BUNDLE_KEY"  # the name scripts/data_cli.py publish uses
-FLOOR_ENV_VAR = "LOTTO_STUDIO_BUNDLE_FLOOR"
-REPO_ENV_VAR = "LOTTO_STUDIO_BUNDLE_REPO"  # "owner/name"
-TOKEN_ENV_VAR = "LOTTO_STUDIO_BUNDLE_REPO_TOKEN"
-MIN_TIME_ENV_VAR = "LOTTO_STUDIO_BUNDLE_MIN_TIME"  # YYYY-MM-DDTHH:MM:SSZ
-# by exception class name of data.bundle and data.reader
-REFUSALS = {
-    "BadKey": "未設定資料包金鑰，或金鑰格式不符。",
-    "NoFloor": "資料包時間下限（not_before）未設定或無法讀寫，不載入。",
-    "NoBundle": "找不到資料包。",
-    "AuthenticationFailed": "資料包驗證失敗：金鑰錯誤或內容遭改動。",
-    "StaleBundle": "資料包早於已接受的版本，拒絕載入。",
-    "FutureBundle": "資料包建立時間超前目前時間，拒絕載入。",
-}
-# the private repository says more about some of these, and has refusals of its own
-REPO_REFUSALS = {
-    "BadRepoName": "資料庫名稱設定格式不符（應為「擁有者/名稱」），不載入。",
-    "BadCredential": "未設定資料庫讀取權杖，或格式不符。",
-    "BadMinTime": (f"未設定資料包最低時間（{MIN_TIME_ENV_VAR}），"
-                   "格式不是 YYYY-MM-DDTHH:MM:SSZ，或早於 2026-12（年份須為西元），不載入。"),
-    "NoBundle": "找不到資料包（尚未發布，或權杖無權讀取該資料庫）。",
-    "StaleBundle": "資料包早於固定最低時間或本次執行已接受的版本，拒絕載入。",
-    "StoreRefused": "資料庫拒絕讀取權杖（錯誤、過期、已撤銷或權限不足），不載入。",
-    "StoreBusy": "資料庫要求暫緩請求，請稍後再試。",
-    "StoreRedirected": "資料庫回應要求轉址，基於安全不跟隨，不載入。",
-    "StoreUnavailable": "無法連線資料庫或其服務異常，請稍後再試。",
-    "StoreAnsweredNo": "資料庫回應異常，不載入。",
-}
-BOTH_SOURCES = f"{BUNDLE_ENV_VAR} 與 {REPO_ENV_VAR} 不可同時設定，不載入。"
-FLOOR_IN_STORE = "時間下限檔不可放在資料包目錄內，拒絕載入。"
 LOOPBACK = ("localhost", "127.0.0.1", "::1")
 NOT_LOOPBACK = ("只在伺服器限定本機位址時載入（server.address 須為 localhost、127.0.0.1 或 ::1）。"
                 "請用 `streamlit run streamlit_app.py --server.address localhost` 啟動。")
@@ -122,7 +85,7 @@ class Health:
     late: bool = False            # one of them has been due for more than a day
     run_missing: bool = False     # the last daily update left no record here
     next_update: str = ""         # UTC
-    unconfirmed: int = 0          # minutes the kept bundle has gone without confirmation
+    unconfirmed: int = 0          # minutes without contact to GitHub, as the browser reports
     packed_at: str = ""           # bundle only: when it was made (UTC) ...
     packed_by: str = ""           # ... and by which commit
     problem: str = ""
@@ -153,18 +116,18 @@ def _setting(name: str) -> str:
 
 
 def remote() -> bool:
-    """True when the data comes from an encrypted bundle, behind the owner gate."""
-    return bool(_setting(BUNDLE_ENV_VAR) or _setting(REPO_ENV_VAR))
+    """True when the data comes from the bundle the browser brings."""
+    return remote_data.configured()
 
 
-def configured() -> str:
-    """The bundle or data source named by the user, or "" when both features are off."""
-    return _setting(BUNDLE_ENV_VAR) or _setting(REPO_ENV_VAR) or _setting(ENV_VAR)
+def configured() -> bool:
+    """False when both features are off."""
+    return remote() or bool(_setting(ENV_VAR))
 
 
 def minimum_time() -> str:
-    """The fixed minimum time when the bundle comes from the private repository, else ""."""
-    return _setting(MIN_TIME_ENV_VAR) if _setting(REPO_ENV_VAR) else ""
+    """The fixed minimum time of a remote bundle, else ""."""
+    return remote_data.minimum_time()
 
 
 def label() -> str:
@@ -174,8 +137,7 @@ def label() -> str:
 
 def current(game: str) -> LocalData | None:
     """None when not configured. Reads the file again on every call."""
-    root = configured()
-    if not root:
+    if not configured():
         return None
     if remote():
         result, problem = _from_bundle(
@@ -186,13 +148,12 @@ def current(game: str) -> LocalData | None:
         return replace(data, notes=(unconfirmed_text(minutes), *data.notes)) if minutes else data
     if st.get_option("server.address") not in LOOPBACK:  # unset means all interfaces
         return LocalData(problem=NOT_LOOPBACK)
-    return load(root, game)
+    return load(_setting(ENV_VAR), game)
 
 
 def current_health(game: str) -> Health | None:
     """Same rules as current()."""
-    root = configured()
-    if not root:
+    if not configured():
         return None
     if remote():
         result, problem = _from_bundle(lambda opened, minutes: replace(_read_health(
@@ -202,7 +163,7 @@ def current_health(game: str) -> Health | None:
         return Health(problem=problem) if result is None else result
     if st.get_option("server.address") not in LOOPBACK:
         return Health(problem=NOT_LOOPBACK)
-    return load_health(root, game)
+    return load_health(_setting(ENV_VAR), game)
 
 
 def load(root: str, game: str) -> LocalData:
@@ -225,55 +186,15 @@ def load_health(root: str, game: str) -> Health:
 
 
 def unconfirmed_text(minutes: int) -> str:
-    return (f"同步失敗：目前連不上私人資料庫，顯示的是 {minutes:,} 分鐘前讀到的最後有效資料。")
+    return (f"同步失敗：瀏覽器回報目前連不上私人資料庫，顯示的是 {minutes:,} 分鐘前確認過的最後有效資料。")
 
 
 def _from_bundle(read: Callable[[Any, int], Any]) -> tuple[Any, str]:
-    """_guarded() on the opened bundle and its unconfirmed minutes. The owner gate comes
-    before anything is read."""
-    problem = owner_gate.reason()
-    if not problem:
-        opened, problem = _guarded(_open_bundle)
-        if opened is not None:
-            return _guarded(lambda: read(*opened))
-    _forget()
-    return None, problem
-
-
-def _open_bundle() -> tuple[Any, int]:
-    from ..data import blobstore, bundle, githubstore, reader
-
-    directory, repo = _setting(BUNDLE_ENV_VAR), _setting(REPO_ENV_VAR)
-    if directory and repo:
-        raise _Unusable(BOTH_SOURCES)
-    try:
-        if repo:  # both settings are checked before anything goes online
-            floor = reader.MemoryFloor(_setting(MIN_TIME_ENV_VAR))
-            store = githubstore.GitHubReader(repo, os.environ.get(TOKEN_ENV_VAR, ""))
-        else:
-            root = Path(directory).expanduser()
-            floor_path = Path(_setting(FLOOR_ENV_VAR)).expanduser()
-            if floor_path.resolve().is_relative_to(root.resolve()):
-                raise _Unusable(FLOOR_IN_STORE)  # restoring the store would roll back both
-            store = blobstore.DirectoryStore(root)
-            floor = reader.FloorFile(floor_path)
-        opened = reader.open_bundle(store, os.environ.get(KEY_ENV_VAR, ""), floor)
-        seconds = getattr(store, "unconfirmed", 0.0)
-        return opened, max(1, round(seconds / 60)) if seconds else 0
-    except bundle.BundleError as exc:
-        texts = REFUSALS | REPO_REFUSALS if repo else REFUSALS
-        raise _Unusable(texts.get(type(exc).__name__, "資料包格式不符，拒絕載入。")) from None
-
-
-def _forget() -> None:
-    """Without the bundle, drop this session's results computed from its draws."""
-    last = st.session_state.get("last_result")
-    if last and "history" in last[0]:
-        del st.session_state["last_result"]
-    st.session_state.pop("backtest_result", None)
-    cache = st.session_state.get("pass_cache", {})
-    for key in [k for k in cache if not k.endswith("}")]:  # settings JSON + data hash
-        del cache[key]
+    """_guarded() on this session's bundle and its unconfirmed minutes."""
+    opened, minutes, problem = remote_data.current()
+    if opened is None:
+        return None, problem
+    return _guarded(lambda: read(opened, minutes))
 
 
 def _guarded(work: Callable[[], Any]) -> tuple[Any, str]:

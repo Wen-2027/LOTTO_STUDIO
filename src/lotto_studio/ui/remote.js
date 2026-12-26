@@ -1,0 +1,230 @@
+// The browser's half of remote.py (T-81, D-081): reads the ciphertext from GitHub and
+// decrypts it here. The token goes to API alone; token and key are never part of a
+// message to the server, a URL, a log line or an error text. What is kept: the token, a
+// key that cannot be exported, the ciphertext. What is sent: the decrypted, signed bundle.
+const API = "https://api.github.com";
+const HEADER = "LSBUNDLE\x04", NONCE = 12, SIGNATURE = 64;
+const RECHECK = 600e3;  // ciphertext this young is used without asking again (ms)
+const KEEP = 24 * 3600e3;  // ... and this old while GitHub cannot be reached
+const HOLD = 60e3;  // no request this soon after a failed one
+const TIMEOUT = 60e3, RESEND = 30e3;
+
+class Stop extends Error {
+  constructor(code) { super(code); this.code = code; }
+}
+
+function database() {
+  return new Promise((done, fail) => {
+    const open = indexedDB.open("lotto-remote", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("kv");
+    open.onsuccess = () => done(open.result);
+    open.onerror = open.onblocked = () => fail(new Stop("browser"));
+  });
+}
+
+async function store(mode, work) {
+  const db = await database();
+  try {
+    return await new Promise((done, fail) => {
+      const change = db.transaction("kv", mode), request = work(change.objectStore("kv"));
+      change.oncomplete = () => done(request?.result);
+      change.onerror = change.onabort = () => fail(new Stop("browser"));
+    });
+  } finally { db.close(); }
+}
+const get = name => store("readonly", kv => kv.get(name));
+const drop = name => store("readwrite", kv => { kv.delete(name); });
+// only while the device is set up: a read that ends after a logout leaves nothing behind
+const keep = (name, value) => store("readwrite", kv => {
+  kv.getKey("auth").onsuccess = event => { if (event.target.result) kv.put(value, name); };
+});
+
+async function ask(path, token, {etag, probe} = {}) {
+  const headers = {Authorization: `Bearer ${token}`, Accept: "application/vnd.github.raw+json"};
+  if (etag) headers["If-None-Match"] = etag;
+  if (probe) headers["Content-Type"] = "application/json";
+  let answer, limited = false;
+  try {
+    answer = await fetch(API + path, {
+      method: probe ? "POST" : "GET", body: probe, headers, redirect: "manual", cache: "no-store",
+      credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(TIMEOUT)});
+    if (answer.status === 200)
+      return {code: "ok", etag: answer.headers.get("ETag") || "",
+              blob: new Uint8Array(await answer.arrayBuffer())};
+    if (answer.status === 403)
+      limited = answer.headers.get("x-ratelimit-remaining") === "0"
+        || /rate limit/i.test(await answer.text());
+  } catch { return {code: "down"}; }
+  const status = answer.status;
+  if (answer.type === "opaqueredirect") return {code: "redirect"};
+  if (status === 429 || status >= 500 || limited) return {code: "down"};
+  return {code: {304: "same", 401: "token", 403: "denied", 404: "missing"}[status] || "odd"};
+}
+
+async function decrypt(blob, key) {
+  const head = blob.subarray(0, HEADER.length), start = HEADER.length + NONCE;
+  if (String.fromCharCode(...head) !== HEADER) throw new Stop("version");
+  try {
+    return new Uint8Array(await crypto.subtle.decrypt(
+      {name: "AES-GCM", iv: blob.subarray(HEADER.length, start), additionalData: head},
+      key, blob.subarray(start)));
+  } catch { throw new Stop("key"); }
+}
+
+function base64(bytes) {
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 32768)
+    text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(text);
+}
+const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+function createdAt(plain) {
+  const size = new DataView(plain.buffer).getUint32(SIGNATURE), start = SIGNATURE + 4;
+  return JSON.parse(new TextDecoder().decode(plain.subarray(start, start + size))).created_at;
+}
+
+let page = null;  // what the last run of the script handed over
+let busy = false, again = false, epoch = 0, timer = 0;
+let failed = {code: "", at: 0}, sent = {id: "", at: 0};
+const others = "BroadcastChannel" in globalThis ? new BroadcastChannel("lotto-remote") : null;
+
+const find = id => page.parentElement.querySelector(id);
+const say = text => { find("#status").textContent = text; };
+const send = message => page.setTriggerValue("message", message);
+
+function gone(code) {
+  if (code === "setup" && page.data.gone === "logout") code = "logout";
+  say(page.data.texts[code]);
+  find("#setup").hidden = code === "down";
+  if (page.data.held || page.data.gone !== code) send({gone: code});
+}
+
+async function read(force) {
+  const mine = epoch, path = `/repos/${page.data.repo}/contents/${page.data.file}?ref=main`;
+  const auth = await get("auth");
+  find("#ready").hidden = !auth;
+  if (!auth) throw new Stop("setup");
+  if (page.data.floor > (await get("floor") || "")) await keep("floor", page.data.floor);
+  let cache = await get("cache"), late = 0;
+  const now = Date.now(), age = cache ? now - cache.at : NaN;  // a clock set back: negative
+  if (force || !(age >= 0 && age < RECHECK)) {
+    const wait = !force && failed.code && now >= failed.at && now - failed.at < HOLD;
+    const answer = wait ? failed : await ask(path, auth.token, {etag: cache?.etag});
+    if (mine !== epoch) return;
+    if (answer.code === "ok") cache = {etag: answer.etag, blob: answer.blob, at: now, id: ""};
+    else if (answer.code === "same" && cache) cache.at = now;
+    else {
+      if (!wait) failed = {code: answer.code, at: now};
+      if (answer.code !== "down" || !(age >= 0 && age < KEEP)) {
+        await drop("cache");  // withdrawn: only a new answer shows data again
+        throw new Stop(answer.code === "same" ? "odd" : answer.code);
+      }
+      late = Math.max(1, Math.round(age / 60e3));
+    }
+    if (!late) { failed = {code: "", at: 0}; await keep("cache", cache); }
+  }
+  find("#setup").hidden = true;
+  if (force || !cache.id || cache.id !== page.data.seen) {
+    if (cache.blob.length > page.data.max) throw new Stop("odd");
+    let plain;
+    try {
+      plain = await decrypt(cache.blob, auth.key);
+      if (createdAt(plain) < (await get("floor") || "")) throw new Stop("old");
+    } catch (error) { await drop("cache"); throw error; }
+    cache.id = hex(plain.subarray(0, SIGNATURE));
+    await keep("cache", cache);
+    if (mine !== epoch) return;
+    if (!force && sent.id === cache.id && Date.now() - sent.at < RESEND) return;
+    sent = {id: cache.id, at: Date.now()};
+    setTimeout(() => sync(), RESEND + 1e3);  // in case the message was lost
+    say("已解密，等待伺服器驗證簽章。");
+    send({plain: base64(plain), late});
+  } else {
+    say(!page.data.held ? "伺服器未接受此資料包，原因見頁面說明。"
+      : late ? `連不上 GitHub，沿用 ${late} 分鐘前確認的資料。` : "已載入。");
+    if (page.data.held && Boolean(late) !== page.data.late) send({late});
+  }
+}
+
+async function sync(force = false) {
+  if (busy) { again = true; return; }
+  busy = true;
+  const mine = epoch;
+  try { await read(force); } catch (error) {
+    if (mine === epoch) gone(error instanceof Stop ? error.code : "browser");
+  } finally {
+    busy = false;
+    if (again) { again = false; sync(); }
+  }
+}
+
+async function save() {
+  const [tokenBox, keyBox] = [find("#token"), find("#key")];
+  const token = tokenBox.value.trim(), text = keyBox.value.trim();
+  tokenBox.value = keyBox.value = "";
+  const {repo, file, texts} = page.data, mine = ++epoch;
+  if (!/^github_pat_\w{20,244}$/.test(token))
+    return say("未保存：這不是 fine-grained 權杖（應以 github_pat_ 開頭）。");
+  let raw;
+  try { raw = Uint8Array.from(atob(text), c => c.charCodeAt(0)); } catch { raw = []; }
+  if (raw.length !== 32) return say("未保存：金鑰格式不符。");
+  find("#save").disabled = true;
+  try {
+    const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+    raw.fill(0);
+    say("檢查權杖與金鑰…");
+    const answer = await ask(`/repos/${repo}/contents/${file}?ref=main`, token);
+    if (answer.code !== "ok") throw new Stop(answer.code);
+    // A write that can never succeed: no object has this id. A read-only token is turned
+    // away before that is looked at; any other answer means it may write, or is unclear.
+    const probe = await ask(`/repos/${repo}/git/refs`, token, {
+      probe: JSON.stringify({ref: "refs/heads/permission-check", sha: "0".repeat(40)})});
+    if (probe.code === "down") throw new Stop("down");
+    if (probe.code !== "denied" && probe.code !== "missing")
+      return say("未保存：無法確認這把權杖只能讀取。請勿使用 NAS 的寫入權杖，改貼唯讀權杖。");
+    await decrypt(answer.blob, key);
+    if (mine !== epoch) return;
+    await store("readwrite", kv => {
+      kv.put({token, key}, "auth");
+      kv.put({etag: answer.etag, blob: answer.blob, at: Date.now(), id: ""}, "cache");
+    });
+    failed = {code: "", at: 0};
+    navigator.storage?.persist?.();  // asks the browser not to evict it; may be refused
+    sync();
+  } catch (error) {
+    say(`未保存：${texts[error instanceof Stop ? error.code : "browser"]}`);
+  } finally { find("#save").disabled = false; }
+}
+
+async function logout() {
+  epoch += 1;
+  send({gone: "logout"});  // first: the server forgets even if the browser cannot
+  others?.postMessage("logout");
+  sent = {id: "", at: 0};
+  try {
+    await store("readwrite", kv => { kv.clear(); });
+    find("#ready").hidden = true;
+    find("#setup").hidden = false;
+    say(page.data.texts.logout);
+  } catch { say("無法清除此裝置的保存內容，請改由瀏覽器清除網站資料。"); }
+}
+if (others) others.onmessage = () => { epoch += 1; if (page) sync(); };
+const wake = () => { if (page && !document.hidden) sync(); };
+
+export default function (component) {
+  page = component;
+  if (page.data.seen && page.data.seen === sent.id) sent = {id: "", at: 0};
+  find("#save").onclick = save;
+  find("#again").onclick = () => sync(true);
+  find("#out").onclick = logout;
+  if (!timer) {
+    timer = setInterval(() => sync(), 60e3);
+    document.addEventListener("visibilitychange", wake);
+  }
+  sync();
+  return () => {
+    clearInterval(timer);
+    timer = 0;
+    document.removeEventListener("visibilitychange", wake);
+  };
+}

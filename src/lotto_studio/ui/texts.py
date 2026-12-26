@@ -11,8 +11,8 @@ NO_DATA_NOTICE = ("**未設定開獎資料來源**　可用：策略選號、手
 # shown instead when the user has named a private data directory
 LOCAL_DATA_NOTICE = ("**已指定本機資料目錄**　S06、S07、S13、歷史統計、策略回測、批次對獎、資料健康"
                      "依各彩種實際載入情形使用；其餘功能不需資料。")
-# shown instead when the data comes from an encrypted bundle (owner only)
-REMOTE_DATA_NOTICE = ("**已設定遠端資料，僅限擁有者**　擁有者登入且資料包通過檢查後，S06、S07、S13、"
+# shown instead when the data comes from the bundle the browser brings
+REMOTE_DATA_NOTICE = ("**已設定遠端資料，僅限擁有者**　在此裝置設定權杖與金鑰，且資料包通過檢查後，S06、S07、S13、"
                       "歷史統計、策略回測、批次對獎、資料健康依各彩種實際載入情形使用；其餘功能不需資料。")
 BUSY_NOTE = ("多人同時使用時，時間上限內可能只取得部分結果，或完全取不到號碼；"
              "回傳的號碼仍遵守全部硬性與鎖定條件，可稍後再試。")
