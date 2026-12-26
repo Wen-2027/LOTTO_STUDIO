@@ -63,7 +63,7 @@
 | src/lotto_studio/ui/batch_prize.py | 6cc658e16d544e7691e7364148856905277f8087b98d2e9c07046e9603cbe57e | 凍結於 D-089：ui_batch_prize檢查待驗 |
 | src/lotto_studio/ui/batch_view.py | 4fd3c6260ed9c6080498c69b5e7c22bca8949df508aa10e3d8d8a6391c6f2b8b | T-59：頁首加「尚未完成核證」說明（D-093、L-A00 確認），不改比對。ui_batch_prize 檢查待驗 |
 | src/lotto_studio/ui/charts.py | fd43dae4e950369a649ed3b80ceb1ba1cb5d0b790111ab0fb4b4d6cc6042bcab | 凍結於 D-089：ui_analysis檢查待驗 |
-| src/lotto_studio/ui/health_view.py | ba11ec61cb3377d62bfbb18a34842febeedd14c6609f44020f6573cdfd6a82a6 | D-094：私人部署的說明文字。原理由：T-59：雲端模式加已知缺陷 F4 提示，不改判定。原理由：凍結於 D-089：data_daily 等 4 組檢查待驗；D-101：說明與讀取方式文字 |
+| src/lotto_studio/ui/health_view.py | 82cc6a6d8d677fedb21b12306e8d197b86384d7881e1a08bb475197c08b26e33 | D-094：私人部署的說明文字。原理由：T-59：雲端模式加已知缺陷 F4 提示，不改判定。原理由：凍結於 D-089：data_daily 等 4 組檢查待驗；D-101：說明與讀取方式文字；T-31：年度檔失敗與每日來源分開顯示 |
 | src/lotto_studio/ui/limits.py | 09079db44f632f323039589be496cc0e9dd8fedf29f9b84a8c1c6359c6a75cc6 | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/local_data.py | 97a45d8f24c5dddf9a249ed6a0814383cca8fe33855406310c85a16d015eff7d | T-31：每日來源停止狀態隨資料包帶到健康頁（只在停止時寫入）。原理由：D-094：加私人部署資料來源（不持有憑證）。原理由：凍結於 D-089：data_daily 等 10 組檢查待驗；D-101：註解 |
 | src/lotto_studio/ui/main_stats_view.py | 788b399bc74168609b3da8cc67c1958e5f3cb1dd8c78ec5643ef35e0d206b778 | 凍結於 D-089：ui_stats_page檢查待驗 |
