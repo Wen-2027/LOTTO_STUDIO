@@ -6,12 +6,12 @@
 依賴單向：`ui → engine / backtest / stats → data → domain`；另 `backtest → engine`。UI 不含業務邏輯。
 套件根 `src/lotto_studio/`；`data/` 不入庫。
 
-| 模組 | `next` 現況（2026-12-24 快照，即時狀態見 [CHECKPOINT](CHECKPOINT.md)） |
+| 模組 | `next` 現況（2026-12-26 更新，即時狀態見 [CHECKPOINT](CHECKPOINT.md)） |
 |---|---|
 | engine、domain | v1.2 範圍已實作；v1.3 為 engine-3；精修定界修正後 `rng_version` 為 engine-4（T-71） |
-| ui | 選號頁等 v1.2 範圍已實作；v1.3 項目見 [UI_UX](UI_UX.md) |
+| ui | 五頁 UI V2 已實作（[UI_UX](UI_UX.md)），本機驗收 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/pull/120#issuecomment-8070432379)；雲端與實體手機未驗 |
 | data（含 `scripts/data_cli.py`） | 含 `single_source`、衝突隔離、版本化開獎日程（登記表空白）與區段切分（SPEC 第 8 節）；真實開獎檔驗收 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501) |
-| stats | 主號統計與特別號／第二區統計（SPEC 4.1）純函式已實作；主號統計未接 UI |
+| stats | 主號統計與特別號／第二區統計（SPEC 4.1）純函式已實作，並已接上歷史統計頁 |
 | backtest | 走步與隨機對照純函式已實作，真實資料驗收 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501)；頁面見 UI_UX |
 
 目前鎖定相依見 [requirements.txt](requirements.txt)。
@@ -85,7 +85,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 匯入流程：索引解析與主機分類（平台索引是快照；新年度尚未列入時，先讀 robots 再向國庫署 API `restful/D423F` 查該年度連結，查不到不影響既有年度）→ 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
 
-更新排程（D-035、D-049，SPEC 8.5；NAS 版已實作、未實機驗收）：資料取得、加密與發布由 NAS 負責（D-063）。下列 GitHub Actions 事實保留備查：`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/4810584f/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-25 重讀）。
+更新排程（D-035、D-049，SPEC 8.5；NAS 版已實機安裝，定時取得新期別未驗，T-31）：資料取得、加密與發布由 NAS 負責（D-063）。下列 GitHub Actions 事實保留備查：`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/4810584f/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-25 重讀）。
 - 雲端啟用前置：①私人資料庫、權杖、金鑰，以及 L-A07 對權限、資料範圍、來源使用條件與安全的核證（Owner 授權見 D-068） ②來源自動存取依據與更新及時性實測。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
 - 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端為只存密文的獨立私人 GitHub 庫（D-063，[#90](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90)）；放行清單只含官方年度檔的兩個來源 ID（D-068），L-A07 核證完成前不傳輸。
 - 雲端讀取（T-81）：設定資料包來源後只走資料包模式，任一步失敗即不顯示資料（唯一例外：連不上私人庫時沿用行程內最後的密文至多 24 小時並警示，SPEC 8.5）；擁有者閘門通過前不讀取、不連線。兩種來源不可同時設定：
