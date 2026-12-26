@@ -22,7 +22,8 @@
                              cloud transfer rights are confirmed. --github writes
                              to the private repository LOTTO_STUDIO_BUNDLE_REPO
                              (token in LOTTO_STUDIO_BUNDLE_WRITE_TOKEN) and skips
-                             unchanged data unless --force
+                             unchanged data unless --force. Prints verify_key, the
+                             public key for the app's settings (not a secret)
   unpack --bundle FILE --to NEW_DIR
                              decrypt a bundle (key in LOTTO_BUNDLE_KEY) and restore its
                              observations: recovery and drills
