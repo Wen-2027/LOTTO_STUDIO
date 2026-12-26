@@ -324,7 +324,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 
 ## 發布加密資料包到私人庫（D-063）
 
-**現況：第一階段（NAS → 私人庫）已啟用並取回比對（2026-12-26）。Streamlit 讀取依 [D-093](../../DECISION_LOG.md)：正式 APP 建立、確認未登入開不了之後，即可在 APP 頁面貼讀取權杖與金鑰；雲端行為上線後補驗。** 放行清單 `CLOUD_TRANSFER_ALLOWED` 只含官方年度檔的兩個來源 ID（NAS 下載、Owner 匯入）；每日資料檔另用 `DAILY_TRANSFER_ALLOWED`，只含 `ctbc:result-page`；兩者不互通，其他來源一律拒絕。**L-A07 完成權限、資料範圍及安全核證（來源風險已由 D-069 裁定），並由 L-A04 通知之前，不要執行 `publish-on`**：沒有發布設定就不會傳送，資料更新照常。
+**現況：第一階段（NAS → 私人庫）已啟用並取回比對（2026-12-26）。Streamlit 讀取依 [D-093](../../DECISION_LOG.md)：正式 APP 建立、確認未登入開不了之後，即可在 APP 頁面貼讀取權杖與金鑰；雲端行為上線後補驗。** 放行清單 `CLOUD_TRANSFER_ALLOWED` 只含官方年度檔的兩個來源 ID（NAS 下載、Owner 匯入）；每日資料檔另用 `DAILY_TRANSFER_ALLOWED`，只含 `ctbc:result-page`；兩者不互通，其他來源一律拒絕。沒有發布設定就不會傳送，資料更新照常；要停止傳送即移除發布設定。
 
 - **會傳**：加密後的開獎事實（彩種、期別、日期、號碼、來源 ID、取得時間、雜湊）與來源紀錄（網址、SHA-256、時間）。加密在 NAS 上完成。
 - **不傳**：官方原始 ZIP、CSV、每日結果頁原始頁、完整原始文件、每日來源的執行紀錄與停止原因，以及銷售額、獎金。
