@@ -23,12 +23,13 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "deploy" / "nas"))
 
+import install  # noqa: E402
 import nas_run  # noqa: E402
 import owner_pc  # noqa: E402
 import owner_report  # noqa: E402
 from test_data_bundle import KEY, L_NAME, P_NAME, made_up_csv  # noqa: E402
 
-from lotto_studio.data import bundle  # noqa: E402
+from lotto_studio.data import bundle, fetch  # noqa: E402
 from lotto_studio.data.store import now_utc  # noqa: E402
 
 SHA, OLD = "a" * 40, "b" * 40
@@ -131,8 +132,10 @@ class RunTest(unittest.TestCase):
         return {"steps": steps, "old": OLD, "now": SHA, "problems": ["stale_L"],
                 "games": {g: {"rows": 2, "date": "2000-01-03", "sha256": h}
                           for g, h in self.hashes.items()},
-                "updates": [["2000-01-01T16:30:05Z", "ok"]],
-                "monitor": ["2000-01-01T08:00:01", 1], **changes}
+                "updates": [["2000-01-01T16:30:05Z", "failed", "data.gov.tw", 503]],
+                "daily": ["2000-01-01T17:45:05Z", "ok", None],
+                "held": {"L": [1, "2000-01-03", "2000-01-01T17:45:05Z"], "P": None},
+                "monitor": ["2000-01-01T08:00:01", 1], "watch": ["same", 1], **changes}
 
     def answer(self, facts: object = "good", code: int = 0, name: str = "answer") -> None:
         (self.root / name).write_text(json.dumps(
@@ -173,7 +176,9 @@ class RunTest(unittest.TestCase):
         self.assertIn("結果 OK 0", text)
         self.assertIn("步驟 前置=通過 傳送=通過 升級=通過 發布=通過 收集=通過 取回=通過 比對=通過", text)
         self.assertIn(f"L 2 2000-01-03 {self.hashes['L']}", text)
-        self.assertIn("監看 2000-01-01T08:00:01 1\n備份工作 2000-01-01T12:00:01 0\n"
+        self.assertIn("更新 2000-01-01T16:30:05Z failed data.gov.tw 503\n每日 2000-01-01T17:45:05Z ok "
+                      "L 1 2000-01-03 2000-01-01T17:45:05Z P -\n", text)
+        self.assertIn("監看 2000-01-01T08:00:01 1\n監看指令=相符 監看重跑=1\n備份工作 2000-01-01T12:00:01 0\n"
                       "備份 2000-01-01T04:00:20Z failed", text)
         self.assertEqual(self.asked, 3)
         calls = (self.root / "calls").read_text().splitlines()
@@ -307,7 +312,8 @@ class RunTest(unittest.TestCase):
 
 class ReportTest(unittest.TestCase):
     FIELDS = ("result", "code", "at", "target", "old", "now", "steps", "service", "others", "games",
-              "problems", "updates", "monitor", "task", "backups")
+              "problems", "updates", "daily", "held", "monitor", "watch", "task",
+              "backups")
     PLANTED = (PASSWORD, READ, KEY_TEXT, REPO, LOGIN, "192.0.2.7", "192.0.2.7:2299", "/volume1/x",
                "C:\\Users\\made-up", "container-x", "07,11,13,17,19,23,29", "07 11 13 17 19 23",
                "2000-01-01T00:00:00Z container-x", "OK container-x", "stale_L container-x",
@@ -317,17 +323,22 @@ class ReportTest(unittest.TestCase):
     def full(self) -> dict:
         at = now_utc()
         return {"result": "OK", "code": 4294967295, "at": at, "target": SHA, "old": OLD, "now": SHA,
-                "steps": dict.fromkeys(owner_report.STEPS, "off"), "service": "unknown",
+                "steps": {step: "off" if step in ("publish", "fetch", "compare") else "fail"
+                          for step in owner_report.STEPS}, "service": "unknown",
                 "others": [999, 999, 999],
                 "games": {g: {"rows": 99999, "date": "2000-01-03", "sha256": "0" * 64} for g in "LP"},
                 "problems": ["last_run_wait_requested", "publish_failed", "stale_L", "stale_P",
                              "daily_skipped_L_unreadable", "daily_skipped_P_unreadable",
                              "daily_not_updated"],
-                "updates": [[at, "wait_requested"]] * 9, "monitor": ["2000-01-01T08:00:01", 255],
+                "updates": [[at, "wait_requested", "cdn.taiwanlottery.com.tw", 503]] * 9,
+                "daily": [at, "not_updated", 503],
+                "held": {g: [99999, "2000-01-03", at] for g in "LP"}, "monitor": ["2000-01-01T08:00:01", 255], "watch": ["unread", "fail"],
                 "task": ["2000-01-01T08:00:01", 4294967295], "backups": [[at, "failed"]] * 9}
 
     def test_the_longest_report_fits_into_the_address(self) -> None:
-        text = owner_report.text(self.full())
+        facts = self.full()
+        del facts["service"], facts["steps"]["rollback"]  # after going back nothing is collected
+        text = owner_report.text(facts)
         link, whole = owner_report.address(text, self.full()["at"])
         self.assertTrue(whole)
         self.assertLessEqual(len(link), owner_report.MAX_URL)
@@ -336,6 +347,17 @@ class ReportTest(unittest.TestCase):
         self.assertFalse(whole)
         self.assertLessEqual(len(link), owner_report.MAX_URL)
         self.assertIn("剪貼簿", urllib.parse.unquote_plus(link))
+
+    def test_why_the_task_of_dsm_was_not_read(self) -> None:
+        def told(monitor: object, watch: object) -> str:
+            return owner_report.text({"monitor": monitor, "watch": watch}).partition("監看 ")[2]
+
+        for name in install.NO_TASK:
+            self.assertEqual(told(name, ["unread", "fail"]), f"{name}\n監看指令=讀不到 監看重跑=失敗\n")
+        self.assertEqual(told(["bad_format"] * 2, ["other", 0]), "bad_format bad_format\n監看指令=不符 監看重跑=0\n")
+        self.assertEqual(told(["2000-01-01T08:00:01", "bad_format"], None),
+                         "2000-01-01T08:00:01 bad_format\n監看指令=? 監看重跑=?\n")
+        self.assertEqual(told("container-x", ["container-x", "container-x"]), "?\n監看指令=? 監看重跑=?\n")
 
     def test_every_problem_of_the_daily_page_has_a_name(self) -> None:
         source = (ROOT / "src/lotto_studio/data/daily.py").read_text("utf-8")
@@ -347,6 +369,9 @@ class ReportTest(unittest.TestCase):
             f"daily_skipped_{g}_{why}" for g in "LP" for why in bundle.SKIPPED] + [
             f"daily_mismatch_{g}" for g in "LP"]
         self.assertEqual([c for c in codes if c not in owner_report.PROBLEMS], [])
+        self.assertLessEqual(ends - {"unreadable"}, set(owner_report.DAILY))  # log entries
+        self.assertEqual(set(owner_report.SITES), set(install.SITES))
+        self.assertEqual(set(owner_report.SITES), fetch.ALLOWED_HOSTS)
 
     def test_nothing_planted_comes_out(self) -> None:
         allowed = set(re.findall(r"\S+", owner_report.text(self.full()))) | {"?", "-"}

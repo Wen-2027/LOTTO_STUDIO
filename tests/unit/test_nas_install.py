@@ -42,6 +42,7 @@ class FakeNas(install.Nas):
         self.docker, self.compose_bin = DOCKER, COMPOSE
         self.calls: list = []
         self.fail = ""        # words of the command that shall fail
+        self.exit_code = 1    # exit code of what the last answer came from
         # running, paused, started at, Compose project
         self.boxes = {"id1": ["true", "false", "2000-01-01T00:00:00Z", "other"],
                       "id2": ["false", "false", "2000-01-01T00:00:00Z", ""],
@@ -59,6 +60,7 @@ class FakeNas(install.Nas):
 
     def run(self, command, ok=(0,), show=False, extra=None):
         self.calls.append(command)
+        self.ended = self.exit_code
         text = " ".join(command)
         if self.fail and self.fail in text:
             raise install.Stop("pretended failure")
@@ -705,7 +707,9 @@ class AutoTest(PublishingTest):
                 return self.tasks
             if "status" in command:
                 return json.dumps({"problems": ["stale_L"], "observations_sha256":
-                                   {"L": "1" * 64, "P": "2" * 64}, "games": "not passed on"})
+                                   {"L": "1" * 64, "P": "2" * 64}, "games": "not passed on",
+                                   "daily": {"at": "2000-01-13T16:30:05Z", "status": "stopped", "detail":
+                                             "HTTP 403 at lotto.ctbcbank.com/result_all.htm; private"}})
             return answer
 
         self.nas.run = run
@@ -742,14 +746,23 @@ class AutoTest(PublishingTest):
         log = self.root / "data" / "update_log.jsonl"
         log.write_text("".join(json.dumps({"at": f"2000-01-0{n}T00:00:00Z", "status": "ok",
                                            "detail": "private"}) + "\n" for n in range(1, 7)))
+        daily = self.root / "data" / "daily"
+        daily.mkdir()
+        (daily / "draws_L.csv").write_text(
+            "game,period,draw_date,m1,retrieved_at\nL,4,2000-01-13,7,2000-01-13T16:30:05Z\n"
+            "L,3,2000-01-10,7,2000-01-10T17:45:05Z\n", "utf-8")
+        (daily / "draws_P.csv").write_bytes(b"\xffprivate")
         found = self.auto("drill")
+        self.assertEqual(found["held"], {"L": [2, "2000-01-13", "2000-01-13T16:30:05Z"], "P": None})
+        self.assertEqual(found["daily"], ["2000-01-13T16:30:05Z", "stopped", 403])
         self.assertEqual(found["steps"], dict.fromkeys(
             ("check", "upgrade", "drill", "publish", "collect"), "ok"))
         self.assertEqual((found["old"], found["now"], self.version()), (SHA, self.NEW, self.NEW))
         self.assertEqual(found["games"]["L"], {"rows": 2, "date": "2000-01-06", "sha256": "1" * 64})
-        self.assertEqual([at[:10] for at, _ in found["updates"]],
+        self.assertEqual([at[:10] for at, *_ in found["updates"]],
                          [f"2000-01-0{n}" for n in range(3, 7)])
         self.assertEqual(found["monitor"], ["2000-01-01T08:00:01", 1])
+        self.assertEqual(found["watch"], ["other", 1])
         for secret in (self.TOKEN, self.STORE, "not passed on", "private"):
             self.assertNotIn(secret, json.dumps(found))
         self.nas.calls.clear()
@@ -759,20 +772,94 @@ class AutoTest(PublishingTest):
                                           "collect": "ok"})
         self.assertFalse([c for c in self.nas.calls if "up" in c or "pull" in c])
 
+    def test_the_site_and_status_of_a_failure(self) -> None:
+        for detail, *want in (
+                ("1 attempts failed at /qc_download/dq_download_json.php, last: HTTP 503",
+                 "data.gov.tw", 503),  # as versions before T-31 wrote it
+                ("HTTP 403 at gaze.nta.gov.tw/ntaOpenApi/restful/D423F; stopping", "gaze.nta.gov.tw", 403),
+                ("1 attempts failed at cdn.taiwanlottery.com.tw/robots.txt, last: TimeoutError: x",
+                 "cdn.taiwanlottery.com.tw", None),
+                ("1 attempts failed at /robots.txt, last: HTTP 5031", None, None),
+                ("private HTTP x", None, None), ({"import": "HTTP 503 data.gov.tw"}, None, None),
+                (None, None, None)):
+            with self.subTest(detail=detail):
+                self.assertEqual(install.outcome({"at": "t", "status": "s", "detail": detail}),
+                                 ["t", "s", *want])
+
+    def test_a_damaged_daily_file_is_named_with_the_way_out(self) -> None:
+        told = "daily/draws_L.csv: row hash mismatch at lines [2]"
+
+        def broken(command) -> bool:
+            if "--expect" in command and f"/code/{self.NEW}/" in " ".join(command):
+                raise install.Stop(f"指令失敗，結束碼 1\n{told}\nchanged: daily/draws_P.csv")
+            return False
+
+        self.breaks = broken
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaisesRegex(install.Stop, "已自動回到原版本"):
+            self.nas.auto()
+        self.assertIn(f"sudo mv {self.root}/data/daily/draws_L.csv {self.root}/data/draws_L.bad，再重貼",
+                      out.getvalue())
+        self.assertNotIn("draws_P.bad", out.getvalue())  # the copy is damaged there, not the file
+        told = "raw/x.bin: changed"
+        out.truncate(0)
+        with contextlib.redirect_stdout(out), self.assertRaises(install.Stop):
+            self.nas.auto()
+        self.assertNotIn("sudo mv", out.getvalue())
+
     def test_publishing_stays_off(self) -> None:
         self.assertEqual(self.auto()["steps"]["publish"], "off")
         self.assertFalse([c for c in self.nas.calls if "publish" in c])
 
     def test_other_answers_of_dsm(self) -> None:
-        good = self.tasks
+        def read() -> object:
+            task = self.nas.task()
+            return self.nas.monitored(task), self.nas.watched(task)[0]
+
+        good, bad = self.tasks, "bad_format"
         for text in ("", "nonsense", good.replace("LOTTO_STUDIO_monitor", "x"),
-                     good.replace("Sat Jan  1", "someday")):
+                     good.replace("LOTTO_STUDIO_monitor", "LOTTO_STUDIO_monitor2")):
             self.tasks = text
-            self.assertIsNone(self.nas.monitored())
-        self.tasks = good.replace("Error(1)", "Success")
-        self.assertEqual(self.nas.monitored()[1], 0)
+            self.assertEqual(read(), ("no_task", "unread"))
+        when = "2000-01-01T08:00:01"
+        for old, new, want in (
+                ("Error(1)", "Success", [when, 0]), ("[Error(1)]", "Interrupted (127)", [when, 127]),
+                ("Status: [Error(1)]", "Last Run Result: 1", [when, 1]),
+                ("Status: [Error(1)]\n   ID: [8]", "Status: [private]\n   ID: [8]", [when, bad]),
+                ("Sat Jan  1 08:00:01 2000", "[2000/01/01 08:00:01]", [when, 1]),
+                ("Sat Jan  1", "someday", [bad, 1]), ("Last Run Time", "private", [bad, 1])):
+            self.tasks = good.replace(old, new)
+            self.assertEqual(read(), (want, "other"), new)
         self.nas.fail = "synoschedtask"
-        self.assertIsNone(self.nas.monitored())
+        self.assertEqual(read(), ("no_answer", "unread"))
+
+    def test_the_command_of_the_task(self) -> None:
+        documented = re.search(r"代表這個前綴：\n\n```bash\nsudo (.+)\n",
+                               (ROOT / "deploy/nas/README.md").read_text("utf-8"))[1]
+        self.assertEqual(install.WATCH, f"{documented} status")
+        watch, name = install.WATCH, f"Name: [{install.MONITOR}]\n"
+        for told, want in (
+                (f"Command: [{watch}]", "same"), (f"Command: {watch}  \nStatus: x", "same"),
+                (f"Command: [#!/bin/sh\n{watch}\n]", "same"),
+                ('App Args: [{"script":"%s"}]' % watch.replace("/", "\\/"), "same"),
+                (f"Command: [{watch} x]", "other"), (f"Command: [echo {watch}]", "other"),
+                (f"Command: [{documented} due]", "other"), ("Command: [/bin/true]", "other"),
+                ('"script": "%s"' % documented, "other"), ("Command: [L3Vzci9sb2NhbA==]", "unread"),
+                ("Command: []", "unread"), (f"\nID: [9]\nCommand: [{watch}]", "unread")):
+            with self.subTest(told=told):
+                self.tasks = name + told + "\n"
+                self.assertEqual(self.nas.watched(self.nas.task())[0], want)
+
+    def test_the_command_of_the_task_is_run_again(self) -> None:
+        for answer, code, want in (('{"problems": ["private"]}', 1, 1), ('{"problems": []}', 0, 0),
+                                   ("private", 1, "fail"), ('{"x": 1}', 0, "fail"), ("", 1, "fail"),
+                                   ("[]", 0, "fail"), ('{"problems": 1}', 1, "fail")):
+            with self.subTest(answer=answer):
+                self.nas.exit_code = code
+                self.garbage, self.garbles = answer, lambda command: command == install.WATCH.split()
+                self.assertEqual(self.nas.watched(""), ["unread", want])
+        self.garbles, self.nas.fail = None, "docker exec"
+        self.assertEqual(self.nas.watched(""), ["unread", "fail"])
 
     def test_nothing_starts_in_the_reserved_hours(self) -> None:
         self.nas.calls.clear()

@@ -29,6 +29,11 @@ PROBLEMS = ("never_ran", "publish_failed", "stale_L", "stale_P",
                 *(f"mismatch_{game}" for game in ("L", "P")),
                 *(f"skipped_{game}_{why}" for game in ("L", "P")
                   for why in ("source", "unreadable", "size")))))
+DAILY = ("started", "ok", "not_updated", "failed", "stopped", "resumed")  # daily_log.jsonl
+SITES = ("data.gov.tw", "gaze.nta.gov.tw", "cdn.taiwanlottery.com.tw", "lotto.ctbcbank.com")
+NO_TASK = ("no_answer", "no_task")  # words of install.py about the DSM task
+UNREAD = ("bad_format",)
+WATCHED = {"same": "相符", "other": "不符", "unread": "讀不到"}
 PASTE = "報告已在剪貼簿：請在這裡按 Ctrl+A、Ctrl+V 貼上，再按送出。"
 
 
@@ -52,9 +57,16 @@ def moment(value: object, form: str = "%Y-%m-%dT%H:%M:%SZ") -> str:
         return "?"
 
 
-def _pairs(value: object, most: int) -> list[tuple[object, object]]:
+def _rows(value: object, most: int, size: int = 2) -> list[tuple]:
     rows = value if isinstance(value, list) else []
-    return [tuple(row) for row in rows[-most:] if isinstance(row, (list, tuple)) and len(row) == 2]
+    return [tuple(row) for row in rows[-most:] if isinstance(row, (list, tuple)) and len(row) == size]
+
+
+def _outcome(row: tuple, words: tuple[str, ...]) -> str:
+    """Time and result word; for a failure also the site and the HTTP status, if they are known."""
+    at, end, site, code = row
+    return (f"{moment(at)} {word(end, words)}" + ("" if site is None else f" {word(site, SITES)}")
+            + ("" if code is None else f" {number(code, 599)}"))
 
 
 def text(facts: Mapping[str, object]) -> str:
@@ -85,15 +97,34 @@ def text(facts: Mapping[str, object]) -> str:
                          f"{moment(one.get('date'), '%Y-%m-%d')} {digest(one.get('sha256'), 64)}")
     if isinstance(facts.get("problems"), list):
         lines.append("問題 " + (" ".join(word(p, PROBLEMS) for p in facts["problems"][:8]) or "-"))
-    lines += [f"更新 {moment(at)} {word(end, RUNS)}" for at, end in _pairs(facts.get("updates"), 4)]
-    for name, label in (("monitor", "監看"), ("task", "備份工作")):
-        if name in facts:
-            found = _pairs([facts[name]], 1)
-            lines.append(f"{label} " + (f"{moment(found[0][0], local)} {number(found[0][1])}"
-                                        if found else "-"))
+    lines += [f"更新 {_outcome(row, RUNS)}" for row in _rows(facts.get("updates"), 4, 4)]
+    if "daily" in facts:  # the last read of the daily page, then the draws held from it
+        found = _rows([facts["daily"]], 1, 3)
+        line = f"每日 {_outcome((*found[0][:2], None, found[0][2]), DAILY) if found else '-'}"
+        for game in ("L", "P"):
+            found = _rows([part("held").get(game)], 1, 3)
+            line += f" {game} " + (
+                f"{number(found[0][0], 99999)} {moment(found[0][1], '%Y-%m-%d')} {moment(found[0][2])}"
+                if found else "-")
+        lines.append(line)
+    if "monitor" in facts:  # a word instead of a value: why DSM's answer could not be used
+        found = _rows([facts["monitor"]], 1)
+        lines.append("監看 " + (" ".join(
+            word(value, UNREAD) if isinstance(value, str) and value in UNREAD else form
+            for value, form in zip(found[0], (moment(found[0][0], local), number(found[0][1]))))
+            if found else word(facts["monitor"], NO_TASK)))
+    if "watch" in facts:
+        same, code = (_rows([facts["watch"]], 1) or [("", "")])[0]
+        lines.append(f"監看指令={WATCHED.get(str(same), '?')} "
+                     f"監看重跑={'失敗' if code == 'fail' else number(code, 1)}")
+    if "task" in facts:
+        found = _rows([facts["task"]], 1)
+        lines.append("備份工作 " + (f"{moment(found[0][0], local)} {number(found[0][1])}"
+                                    if found else "-"))
     if "backups" in facts:
-        kept = _pairs(facts["backups"], 3)
-        lines += [f"備份 {moment(at)} {word(end, ('ok', 'failed'))}" for at, end in kept] or ["備份 -"]
+        kept = _rows(facts["backups"], 3)
+        lines.append("備份 " + (" ".join(
+            f"{moment(at)} {word(end, ('ok', 'failed'))}" for at, end in kept) or "-"))
     return "\n".join(lines) + "\n"
 
 
@@ -101,7 +132,7 @@ def address(report: str, at: object) -> tuple[str, bool]:
     """The page of a new Issue, filled in but not sent; False: the report did not fit."""
     def link(body: str) -> str:
         return ISSUE + "?" + urllib.parse.urlencode(
-            {"title": f"NAS 驗收報告 {moment(at)}", "body": body})
+            {"title": f"NAS 驗收報告 {moment(at)}", "body": body}, safe=":=")
 
     whole = link(report)
     return (whole, True) if len(whole) <= MAX_URL else (link(PASTE), False)
