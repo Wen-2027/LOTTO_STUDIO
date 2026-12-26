@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from lotto_studio.data import (blobstore, bundle, draws, publish, quality,  # noqa: E402
-                               daily)
+                               daily, runs)
 
 # as deploy/nas/README.md makes a key; a new one each run, kept nowhere
 KEY_TEXT = base64.b64encode(os.urandom(32)).decode()
@@ -188,6 +188,27 @@ class PublishTest(unittest.TestCase):
             with self.assertRaisesRegex(publish.TransferDenied, "no rows"):
                 publish.publish(data, store, KEY_TEXT, SHA)
             self.assertIsNone(store.get())
+
+
+class DailyHaltedTest(unittest.TestCase):
+    """The state comes from the machine itself (a log that cannot be opened), not from a
+    written record."""
+
+    def test_carried_only_while_halted(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder)
+            clear = runs.to_json(runs.read_run(data))
+            self.assertNotIn("daily_halted", clear)  # an older app can still read this
+            self.assertEqual(runs.from_json(clear).daily_halted, "")
+            (data / daily.LOG_FILE).mkdir()
+            halted = runs.read_run(data)
+            self.assertEqual(halted.daily_halted, "unreadable")
+            floor = bundle.now_utc()
+            opened = bundle.unpack(bundle.pack(MEMBERS, SHA, KEY, run=halted), KEY, floor)
+            self.assertEqual(opened.run.daily_halted, "unreadable")
+        for word in ("", "fine", ["stopped"]):
+            with self.assertRaises(ValueError):
+                runs.from_json(clear | {"daily_halted": word})
 
 
 if __name__ == "__main__":
