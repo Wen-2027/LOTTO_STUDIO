@@ -353,11 +353,12 @@ class AccessTest(Base):
 
 
 class ReleaseTest(unittest.TestCase):
-    def test_read_and_analysed_but_not_transferred_until_approved(self) -> None:
+    def test_sent_encrypted_in_its_own_file_but_not_published(self) -> None:
         source = quality.SOURCES[daily.SOURCE_ID]
         self.assertTrue(source.download_confirmed)
         self.assertFalse(source.redistribution_confirmed)
         self.assertNotIn(daily.SOURCE_ID, publish.CLOUD_TRANSFER_ALLOWED)
+        self.assertEqual(publish.DAILY_TRANSFER_ALLOWED, {daily.SOURCE_ID})
 
 
 class ReconcileTest(Base):
@@ -613,6 +614,17 @@ class CommandTest(Base):
         self.assertEqual(self.cli("due")[0], 5)  # held, but still to be confirmed
         text = self.cli("status")[1]
         self.assertFalse([p for p in json.loads(text)["problems"] if "daily" in p or "stale" in p])
+
+    def test_status_names_a_damaged_daily_file(self) -> None:
+        self.read(Site())
+        path = self.data / "daily" / "draws_L.csv"
+        for content, why in ((path.read_bytes()[:-9], "unreadable"),
+                             (bytes(daily.MAX_DAILY + 1), "size")):
+            path.write_bytes(content)
+            code, text = self.cli("status")
+            with self.subTest(why=why):
+                self.assertEqual(code, 1)
+                self.assertIn(f"daily_skipped_L_{why}", json.loads(text)["problems"])
 
     def nights(self, site: Site, until: str, restarts: int = 0) -> tuple[list[str], int]:
         """The container's loop from Friday noon on. (times of the reads, yearly requests)"""

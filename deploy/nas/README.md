@@ -272,8 +272,8 @@ echo '{"L": {"added": ["2027-02-05"], "cancelled": []}, "P": {"added": [], "canc
 - `daily_skipped_L_…`（或 `P`）：每日資料檔損壞（`unreadable`）、過大（`size`）或含其他來源（`source`），已略過該檔，年度檔照常使用；期間不再讀每日頁。把 `data/daily/draws_L.csv` 移走即恢復，缺少的期別由年度檔補回。`daily_unreadable`：`daily_log.jsonl` 無法讀取，排除前不讀每日頁。
 - **權利人主張權利時的下架**：
   1. 立即停止請求：`sudo touch /volume1/LOTTO_STUDIO/data/daily_stop.json`（資料夾不同時改成實際路徑），不執行 `daily-resume`，並通知 L-A04。
-  2. L-A04 發布把 `quality.SOURCES` 中 `ctbc:result-page` 的 `download_confirmed` 改為 `False` 的版本，照「升級」安裝：不再請求，**已存的每日列也不再用於統計、回測、畫面與缺期判定**，那些期別改列為未入庫，等年度檔補回。
-  3. 要刪除已存內容時，刪除 NAS 的 `data/daily/`、`data/raw/` 內 `manifest.jsonl` 記為 `ctbc:result-page` 的檔案，以及含有它們的快照與電腦備份。先由 L-A07 確認範圍；刪除無法復原。
+  2. L-A04 發布把 `quality.SOURCES` 中 `ctbc:result-page` 的 `download_confirmed` 改為 `False` 的版本，照「升級」安裝：不再請求，**已存的每日列也不再用於統計、回測、畫面與缺期判定**，那些期別改列為未入庫，等年度檔補回；下一次發布的資料包也不再含每日資料檔。
+  3. 要刪除已存內容時，刪除 NAS 的 `data/daily/`、`data/raw/` 內 `manifest.jsonl` 記為 `ctbc:result-page` 的檔案，以及含有它們的快照與電腦備份；已發布過的加密資料包留在私人庫的 git 歷史，須刪除該庫後重建。先由 L-A07 確認範圍；刪除無法復原。
 
 ## 日常指令
 在 SSH 內執行（避開 19:45～20:15；更新服務須在執行中）。下表的 `cli` 代表這個前綴：
@@ -324,11 +324,12 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 
 ## 發布加密資料包到私人庫（D-063）
 
-**現況：Owner 已有條件授權（[D-068](../../DECISION_LOG.md)），先只到私人庫（D-069）；真實資料尚未傳輸。Streamlit 讀取真實資料待 L-A07 核證後啟用（D-070），收到通知前不要把讀取權杖或金鑰放進 APP。** 放行清單 `CLOUD_TRANSFER_ALLOWED` 只含官方年度檔的兩個來源 ID（NAS 下載、Owner 匯入）；其他來源一律拒絕。**L-A07 完成權限、資料範圍及安全核證（來源風險已由 D-069 裁定），並由 L-A04 通知之前，不要執行 `publish-on`**：沒有發布設定就不會傳送，資料更新照常。
+**現況：Owner 已有條件授權（[D-068](../../DECISION_LOG.md)），先只到私人庫（D-069）；真實資料尚未傳輸。Streamlit 讀取真實資料待 L-A07 核證後啟用（D-070），收到通知前不要把讀取權杖或金鑰放進 APP。** 放行清單 `CLOUD_TRANSFER_ALLOWED` 只含官方年度檔的兩個來源 ID（NAS 下載、Owner 匯入）；每日資料檔另用 `DAILY_TRANSFER_ALLOWED`，只含 `ctbc:result-page`；兩者不互通，其他來源一律拒絕。**L-A07 完成權限、資料範圍及安全核證（來源風險已由 D-069 裁定），並由 L-A04 通知之前，不要執行 `publish-on`**：沒有發布設定就不會傳送，資料更新照常。
 
 - **會傳**：加密後的開獎事實（彩種、期別、日期、號碼、來源 ID、取得時間、雜湊）與來源紀錄（網址、SHA-256、時間）。加密在 NAS 上完成。
-- **不傳**：官方原始 ZIP、CSV、完整原始文件，以及銷售額、獎金。
-- 有任何一列不在清單內，該次整批不送，`status` 列 `publish_failed`。
+- **不傳**：官方原始 ZIP、CSV、每日結果頁原始頁、完整原始文件、每日來源的執行紀錄與停止原因，以及銷售額、獎金。
+- 年度觀測檔有任何一列不在清單內，該次整批不送，`status` 列 `publish_failed`。
+- 每日資料檔（`daily/`）檢查不過時只略過該檔，年度檔照常送；原因代碼隨資料包傳送，APP 的「更新結果」會列出，`status` 列 `daily_skipped_…`（見「每日來源」）。
 
 順序：建立下列五項 → `check-store` 權限檢查 → L-A07 核證 → NAS 升級到通知的版本 → `publish-on` 並發布第一份 → 電腦取回、還原並比對。
 
@@ -524,7 +525,7 @@ LOTTO_STUDIO_BUNDLE_VERIFY_KEY = "<NAS 發布結果的 verify_key，以 ed25519:
 }
 ```
 
-預期 15/15 項通過、「已用讀取權杖取回加密資料包」、「與 NAS 逐位元組相同」與 `UNPACK-OK`；摘要、套件雜湊、權限、金鑰、內容或 NAS 比對任一不符即停止，可直接重貼。兩個觀測檔的 SHA-256 由 NAS 自動比對（與 `cli status` 的 `observations_sha256` 同一算法、同一檔案），相同即期數與內容都相同，不必自行核對；不符且期間 NAS 有更新時，重送後再貼一次。NAS 已毀而只要還原時，把 `$me` 改成 `''` 即不比對（`$port` 可不填）。權杖已撤銷或只剩先前取回的檔案時，把 `$saved` 改成該檔路徑（例如 `'C:\ls-nas\draws-….lsbundle'`）：不連 GitHub、不問權杖，`$repo` 可不填；這只證明該檔可還原，不算取回驗收，且檔案較舊時與 NAS 比對不符是正常的。輸出不含號碼，可直接回傳。每次還原到新的 `restored-…` 資料夾，內為**未加密**的觀測檔，核對後可自行刪除。只還原兩個觀測檔，不含原始年度檔。
+預期 15/15 項通過、「已用讀取權杖取回加密資料包」、「與 NAS 逐位元組相同」與 `UNPACK-OK`；摘要、套件雜湊、權限、金鑰、內容或 NAS 比對任一不符即停止，可直接重貼。兩個觀測檔的 SHA-256 由 NAS 自動比對（與 `cli status` 的 `observations_sha256` 同一算法、同一檔案），相同即期數與內容都相同，不必自行核對；不符且期間 NAS 有更新時，重送後再貼一次。NAS 已毀而只要還原時，把 `$me` 改成 `''` 即不比對（`$port` 可不填）。權杖已撤銷或只剩先前取回的檔案時，把 `$saved` 改成該檔路徑（例如 `'C:\ls-nas\draws-….lsbundle'`）：不連 GitHub、不問權杖，`$repo` 可不填；這只證明該檔可還原，不算取回驗收，且檔案較舊時與 NAS 比對不符是正常的。輸出不含號碼，可直接回傳。每次還原到新的 `restored-…` 資料夾，內為**未加密**的觀測檔，核對後可自行刪除。還原兩個觀測檔；第 4 版資料包若含每日資料檔，另還原到 `daily\`（不與 NAS 比對）。不含原始年度檔。
 
 ### 撤銷與更換（沒有定期輪替，D-076）
 權杖為永久，平時不需維護。**發現洩漏、異常存取或權限變更時必須立即更換**：懷疑洩漏先照「停止傳輸」刪除權杖，再做：

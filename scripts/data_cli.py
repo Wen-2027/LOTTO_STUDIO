@@ -424,7 +424,7 @@ def unpack_cmd(args: argparse.Namespace) -> int:
         (target / name).parent.mkdir(parents=True, exist_ok=True)
         write_atomic(target / name, content)
     print(json.dumps({"created_at": opened.created_at, "code_sha": opened.code_sha,
-                      "rows": rows}))
+                      "rows": rows, "daily_skipped": opened.daily_skipped}))
     return 0
 
 

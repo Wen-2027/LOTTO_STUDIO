@@ -1,6 +1,9 @@
-"""Send the observation files, encrypted, to a remote store (T-75, D-052, D-068).
+"""Send the draw files, encrypted, to a remote store (T-75, D-052, D-068).
 
-A row may leave this machine only if its source id is in CLOUD_TRANSFER_ALLOWED.
+A row may leave this machine only if its source id is allowed for that file:
+CLOUD_TRANSFER_ALLOWED for the observations, DAILY_TRANSFER_ALLOWED for the rows of the
+daily result page. A refused row in the observations stops the whole transfer; a daily
+file that fails any check is only left out, and the bundle says why.
 That is a right of its own: permission to download or analyse (quality.SOURCES)
 does not imply it. Every other source is refused, test data included; adding an id
 needs a ruling that confirms the right. Never sent: source files (ZIP, CSV, documents).
@@ -17,11 +20,12 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .bundle import MAX_MEMBER, MEMBERS, BundleError, pack, parse_key, verify_key
+from .bundle import DAILY, MAX_MEMBER, MEMBERS, BundleError, pack, parse_key, verify_key
+from .daily import NAMES, check_rows, enabled
 from .draws import load_canonical
 from .provenance import INDEX_SOURCE, read_facts
 from .runs import read_run, to_json
-from .store import write_atomic
+from .store import MAX_DAILY, write_atomic
 
 if TYPE_CHECKING:  # blobstore imports this module
     from .blobstore import BlobStore
@@ -31,6 +35,10 @@ if TYPE_CHECKING:  # blobstore imports this module
 # claims no right of a third party and does not allow publishing (quality.SOURCES).
 CLOUD_TRANSFER_ALLOWED: frozenset[str] = frozenset({
     "tlc:72921-linked-zip", "tlc:72921-linked-zip:owner_supplied"})
+
+# Draw facts of the issuer's daily result page (T-31), under the same limits. L-A07:
+# https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8084552090
+DAILY_TRANSFER_ALLOWED: frozenset[str] = frozenset({"ctbc:result-page"})
 
 
 class TransferDenied(RuntimeError):
@@ -74,6 +82,31 @@ def _checked(data_dir: Path, name: str) -> tuple[bytes, set[str]]:
     return content, used
 
 
+def _checked_daily(data_dir: Path) -> tuple[dict[str, bytes], dict[str, str]]:
+    """(daily files that may be sent, why the others are left out). Never raises: the
+    observations do not wait for these. No file, no row, or a source that is switched off
+    is no reason."""
+    members: dict[str, bytes] = {}
+    skipped: dict[str, str] = {}
+    for game, name in zip(NAMES, DAILY) if enabled() else ():
+        try:
+            with (data_dir / name).open("rb") as handle:
+                content = handle.read(MAX_DAILY + 1)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            skipped[name] = "unreadable"
+            continue
+        rows, why = check_rows(content, game)
+        if rows is None:
+            skipped[name] = why
+        elif not set(rows["source_id"]) <= DAILY_TRANSFER_ALLOWED:
+            skipped[name] = "source"
+        elif len(rows):
+            members[name] = content
+    return members, skipped
+
+
 def _last_sent(state: Path) -> object:
     """The mark of the last successful call; None if the file holds nothing usable."""
     try:
@@ -83,8 +116,8 @@ def _last_sent(state: Path) -> object:
 
 
 def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str,
-            state: Path | None = None, target: str = "") -> dict[str, int | str]:
-    """Check every row of both files, then encrypt exactly the checked bytes and store.
+            state: Path | None = None, target: str = "") -> dict[str, object]:
+    """Check every row of each file, then encrypt exactly the checked bytes and store.
 
     For attribution, the facts of manifest.jsonl (URL, SHA-256, time) go along for
     the sources of the rows sent and for the link list; other records stay here. The
@@ -95,22 +128,27 @@ def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str,
     ``target`` are those of the last successful call. Encryption is random, so the plaintext files
     are compared, by a keyed hash.
 
-    The result names the public key for the app's LOTTO_STUDIO_BUNDLE_VERIFY_KEY.
+    The result names the daily files that were left out, with the reason, and the public
+    key for the app's LOTTO_STUDIO_BUNDLE_VERIFY_KEY.
     """
     checked = {name: _checked(data_dir, name) for name in MEMBERS}
-    members = {name: content for name, (content, _) in checked.items()}
+    daily, skipped_daily = _checked_daily(data_dir)
+    members = {name: content for name, (content, _) in checked.items()} | daily
     key = parse_key(key_text)
     public = {"verify_key": verify_key(key)}
     run = read_run(data_dir)
-    mark = hmac.new(key, json.dumps([code_sha, target, to_json(run), *(
-        hashlib.sha256(members[n]).hexdigest() for n in MEMBERS)]).encode(), "sha256").hexdigest()
+    mark = hmac.new(key, json.dumps([code_sha, target, to_json(run), skipped_daily, *(
+        [n, hashlib.sha256(members[n]).hexdigest()] for n in members)]).encode(),
+        "sha256").hexdigest()
     if state is not None and _last_sent(state) == mark:
         return {"unchanged": 1} | public
+    left_out = {"daily_skipped": skipped_daily} if skipped_daily else {}
     wanted = {INDEX_SOURCE}.union(*(used for _, used in checked.values()))
     facts, skipped = read_facts(data_dir)
     sources = tuple(fact for fact in facts if fact.source_id in wanted)
-    blob = pack(members, code_sha, key, sources=sources, sources_skipped=skipped, run=run)
+    blob = pack(members, code_sha, key, sources=sources, sources_skipped=skipped, run=run,
+                daily_skipped=skipped_daily)
     store.put(ClearedBundle(blob, _SEAL))
     if state is not None:
         write_atomic(state, json.dumps({"ok": True, "sent": mark}).encode())
-    return {"bytes": len(blob), "members": len(members)} | public
+    return {"bytes": len(blob), "members": len(members)} | left_out | public

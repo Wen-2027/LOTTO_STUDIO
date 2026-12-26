@@ -145,7 +145,8 @@ def current(game: str) -> LocalData | None:
         return None
     if remote():
         result, problem = _from_bundle(
-            lambda opened, minutes: (_read(opened.members[_member(game)], game), minutes))
+            lambda opened, minutes: (_read(opened.members[_member(game)], game,
+                                           _daily_member(opened, game)[0]), minutes))
         if result is None:
             return LocalData(problem=problem)
         data, minutes = result
@@ -162,7 +163,8 @@ def current_health(game: str) -> Health | None:
     if remote():
         result, problem = _from_bundle(lambda opened, minutes: replace(_read_health(
             opened.members[_member(game)],
-            lambda: (opened.sources, opened.sources_skipped), game, opened.run),
+            lambda: (opened.sources, opened.sources_skipped), game, opened.run,
+            *_daily_member(opened, game)),
             packed_at=opened.created_at, packed_by=opened.code_sha, unconfirmed=minutes))
         return Health(problem=problem) if result is None else result
     if st.get_option("server.address") not in LOOPBACK:
@@ -183,10 +185,9 @@ def load_health(root: str, game: str) -> Health:
         from ..data import daily, provenance, runs
 
         path = Path(root).expanduser()
-        rows, skipped = _daily(path, game)
         return replace(_read_health(_file(path, game), lambda: provenance.read_facts(path), game,
-                                    runs.read_run(path), rows),
-                       daily_skipped=skipped, daily_halted=daily.halted(path))
+                                    runs.read_run(path), *_daily(path, game)),
+                       daily_halted=daily.halted(path))
 
     result, problem = _guarded(work)
     return Health(problem=problem) if result is None else result
@@ -238,10 +239,22 @@ def _file(root: Path, game: str) -> bytes:
 
 
 def _daily(root: Path, game: str) -> tuple[Any, str]:
-    """(usable rows of the daily result page or None, why not). Local only."""
+    """(usable rows of the daily result page or None, why not)."""
     from ..data import daily
 
     return daily.read(root, game)
+
+
+def _daily_member(opened: Any, game: str) -> tuple[Any, str]:
+    """The same from a bundle, whose sender may have left the file out."""
+    from ..data import daily
+
+    name = f"daily/draws_{game}.csv"
+    if not daily.enabled():
+        return None, ""
+    if name not in opened.members:
+        return None, opened.daily_skipped.get(name, "")
+    return daily.check_rows(opened.members[name], game)
 
 
 def _assess(content: bytes, game: str, daily_rows: Any = None
@@ -322,7 +335,7 @@ def _draw(row: Any) -> dict[str, Any]:
 
 
 def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: str,
-                 run: Any, daily_rows: Any = None) -> Health:
+                 run: Any, daily_rows: Any = None, daily_skipped: str = "") -> Health:
     from ..data import quality
 
     observations, resolved, report, waiting = _assess(content, game, daily_rows)
@@ -362,7 +375,7 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
         calendar_version=str(report["calendar_version"]), notes=tuple(report["notes"]),
         digest=hashlib.sha256(content).hexdigest(), **_latest(observations, resolved.clean),
         daily_draw={} if newest is None else _draw(newest),
-        daily_mismatch=tuple(map(str, wrong)),
+        daily_mismatch=tuple(map(str, wrong)), daily_skipped=daily_skipped,
         daily_used=newest is not None and newest["period"] in set(observations["period"]),
         **_update_facts(resolved.clean["draw_date"],
                         () if waiting is None else waiting["draw_date"], game, run))
