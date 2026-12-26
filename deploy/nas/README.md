@@ -269,7 +269,7 @@ echo '{"L": {"added": ["2027-02-05"], "cancelled": []}, "P": {"added": [], "canc
 - 結果寫在 `data/daily_log.jsonl`，含主機名稱、頁面最後修改時間（`page_modified`，UTC）與結果：`started`（已送出請求；沒有下一筆結果表示中途中斷，仍計次）、`ok`、`not_updated`（頁面還沒有該期）、`failed`、`stopped`。年度檔仍記在 `update_log.jsonl`，失敗原因也含主機名稱。
 - 遭拒絕、限流、轉址、出現條款或權利字樣、版面或期別不符時寫入 `data/daily_stop.json` 並停止，重啟後仍有效；該檔寫不進去時以紀錄的 `stopped` 為準。`cli status` 列 `daily_stopped`，資料健康頁也會顯示。先看原因：`sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 cat /data/daily_stop.json`，確認可以恢復後才執行 `cli daily-resume`。臨時加開、停開造成的期別不符，先登錄上面的公告日期再解除。條款或禁止字樣須先交 L-A07 判定，不自行解除。
 - 只由每日來源取得的期別列在 `due` 的 `awaiting_yearly`，等年度檔核對。`status` 出現 `daily_mismatch_L` 或 `daily_mismatch_P` 表示兩來源不符：每日來源那一列已隔離、不採用，年度檔資料與發布照常；年度檔日後更正為相同內容時自動解除。
-- `daily_skipped_L_…`（或 `P`）：每日資料檔損壞（`unreadable`）、過大（`size`）或含其他來源（`source`），已略過該檔，年度檔照常使用；期間不再讀每日頁。把 `data/daily/draws_L.csv` 移走即恢復，缺少的期別由年度檔補回。`daily_unreadable`：`daily_log.jsonl` 無法讀取，排除前不讀每日頁。
+- `daily_skipped_L_…`（或 `P`）：每日資料檔損壞（`unreadable`）、過大（`size`）或含其他來源（`source`），已略過該檔，年度檔照常使用；期間不再讀每日頁，快照驗證也不會通過（升級、`verify`、電腦備份會停下）。把 `data/daily/draws_L.csv` 移走即恢復，缺少的期別由年度檔補回。`daily_unreadable`：`daily_log.jsonl` 無法讀取，排除前不讀每日頁。
 - **權利人主張權利時的下架**：
   1. 立即停止請求：`sudo touch /volume1/LOTTO_STUDIO/data/daily_stop.json`（資料夾不同時改成實際路徑），不執行 `daily-resume`，並通知 L-A04。
   2. L-A04 發布把 `quality.SOURCES` 中 `ctbc:result-page` 的 `download_confirmed` 改為 `False` 的版本，照「升級」安裝：不再請求，**已存的每日列也不再用於統計、回測、畫面與缺期判定**，那些期別改列為未入庫，等年度檔補回；下一次發布的資料包也不再含每日資料檔。
