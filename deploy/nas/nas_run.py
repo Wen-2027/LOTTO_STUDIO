@@ -189,6 +189,15 @@ def retry_settings(env: Mapping[str, str]) -> tuple[int, float]:
     return retries, minutes
 
 
+def _due_code(env: Mapping[str, str], root: Path, run: Callable) -> int | None:
+    """Exit code of the due check; None if it did not end in time."""
+    try:
+        return run(_due(env, root), timeout=_run_timeout(env)).returncode
+    except subprocess.SubprocessError as exc:
+        print(f"due check failed: {exc}", file=sys.stderr, flush=True)
+        return None
+
+
 def run_scheduled(
     env: Mapping[str, str], root: Path = ROOT, run: Callable = subprocess.run,
     sleep: Callable[[float], None] = time.sleep,
@@ -200,9 +209,8 @@ def run_scheduled(
     draw_time = env.get("LOTTO_DRAW_TIME", DRAW_TIME)
     delay = float(env.get("LOTTO_DELAY_HOURS", "4"))
     deadline = next_run(clock(), draw_time, delay)
-    due = _due(env, root)
     # Skip only on a clear "nothing due": if the check itself fails, update anyway.
-    if run(due, timeout=_run_timeout(env)).returncode == NOTHING_DUE:
+    if _due_code(env, root, run) == NOTHING_DUE:
         print("no draw is due or missing; nothing to fetch", flush=True)
         return publish(env, root, run, sha)  # only if an earlier transfer failed
     for attempt in range(retries + 1):
@@ -213,7 +221,7 @@ def run_scheduled(
             code = 1
         if code == REFUSED or attempt == retries:
             break
-        if run(due, timeout=_run_timeout(env)).returncode != RETRY_USEFUL:
+        if _due_code(env, root, run) != RETRY_USEFUL:  # a failed check asks for no more
             break
         # Update, snapshot, publish and the due check each have their own timeout.
         commands = 4 if _publishes(env) else 3

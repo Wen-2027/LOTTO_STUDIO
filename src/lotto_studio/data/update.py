@@ -265,7 +265,7 @@ def _record_hold(data_dir: Path, exc: FetchError) -> None:
 
 
 @contextmanager
-def _request_hold(data_dir: Path) -> Iterator[None]:
+def request_hold(data_dir: Path) -> Iterator[None]:
     """Around every request: refuse while on hold, and start one when told to."""
     path = data_dir / HOLD_FILE
     if path.exists():
@@ -324,7 +324,7 @@ def run_update(
     """Raises on the first refusal or failure; what was already stored is kept."""
     if not quality.SOURCES[SOURCE_ID].download_confirmed:
         raise AccessDenied("yearly files: download not confirmed in quality.SOURCES")
-    with _request_hold(data_dir):
+    with request_hold(data_dir):
         raw_index = fetcher.get(PLATFORM_INDEX_URL)
     frame = parse_index(raw_index)
     save_raw(data_dir, raw_index, "data.gov.tw:72921:index", PLATFORM_INDEX_URL)
@@ -342,17 +342,17 @@ def run_update(
         except (FetchError, ValueError) as exc:
             new_year = f"{year}: {type(exc).__name__}: {exc}"
             refusal = exc if isinstance(exc, FetchError) else None
-    wanted = sorted(wanted or available, reverse=True)  # newest first
-    absent = [y for y in wanted if y not in available]
-    if absent:
-        raise ValueError(f"index offers no authorised link for years {absent}")
-    latest = max(available)
-    failed_file = data_dir / "import_failures.json"
-    failed = _failed_years(failed_file)
-    behind = years_with_gaps(data_dir, latest) | _unfinished_year(data_dir, latest)
-    refresh = {latest} | (behind - {int(y) for y in failed})
-    try:
-        with _request_hold(data_dir):
+    try:  # whatever fails from here on, a refusal by the agency is still recorded
+        wanted = sorted(wanted or available, reverse=True)  # newest first
+        absent = [y for y in wanted if y not in available]
+        if absent:
+            raise ValueError(f"index offers no authorised link for years {absent}")
+        latest = max(available)
+        failed_file = data_dir / "import_failures.json"
+        failed = _failed_years(failed_file)
+        behind = years_with_gaps(data_dir, latest) | _unfinished_year(data_dir, latest)
+        refresh = {latest} | (behind - {int(y) for y in failed})
+        with request_hold(data_dir):
             items = download_years(fetcher, {str(y): available[y] for y in wanted}, data_dir,
                                    frozenset(str(y) for y in refresh))
     finally:

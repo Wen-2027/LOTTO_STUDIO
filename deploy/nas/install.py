@@ -381,7 +381,8 @@ class Nas:
     def switch(self, env: Path) -> None:
         self.compose(env, "up", "-d", "--no-deps", "updater")
         if self.config.exists() and self.code(self.config) != self.code(env):
-            os.replace(str(self.config), str(self.previous))
+            # a copy: cut off here or later, the settings in use (with publishing) are still there
+            self.save(self.previous, self.settings(self.config))
         code = self.code(env)
         os.replace(str(env), str(self.config))
         link = self.root / "current.new"

@@ -35,7 +35,7 @@
   verify --snapshot DIR [--expect SUMS_SHA256]
   restore --snapshot DIR [--to NEW_DIR]
                              without --to: drill in a temporary directory
-  probe                      test that the official endpoints answer (saves nothing)
+  probe                      test that the official endpoints answer (saves no data)
   index [--source platform|agency] [--file PATH]
                              download (or read) the 72921 index; default is the
                              data.gov.tw converted copy
@@ -53,6 +53,8 @@ The same ``import`` command does the first load and every incremental update.
 --data-dir may be outside the repository or under its git-ignored data/ only.
 Year boundaries stay GAP_UNVERIFIED until an official draw calendar is
 registered. Conflicting periods are quarantined, never overwritten.
+probe, index and years ask nothing while a source's refusal or wait is running
+(request_hold.json), and a refusal they get starts one, as in update.
 Commands that write data take an exclusive lock (--lock-timeout seconds).
 Exit codes: 0 ok, 1 failed, 2 refused or asked to wait (do not retry),
 4 updated, but some files could not be imported (the rest is stored).
@@ -91,10 +93,10 @@ def check_data_dir(path: Path, root: Path = ROOT) -> Path:
     return target
 
 
-def probe() -> int:
+def probe(data_dir: Path) -> int:
     """One request per endpoint (robots.txt first at the agency), no retries."""
     from lotto_studio.data.due import TAIPEI
-    from lotto_studio.data.update import ask_agency
+    from lotto_studio.data.update import ask_agency, request_hold
 
     fetcher, code = Fetcher(attempts=1), 0
     year = datetime.now(TAIPEI).year - 1911
@@ -104,7 +106,8 @@ def probe() -> int:
                 "listed" if ask_agency(fetcher, year)[0] else "not listed"))):
         start = time.monotonic()
         try:
-            text = f"OK, {ask()}"
+            with request_hold(data_dir):
+                text = f"OK, {ask()}"
         except AccessDenied as exc:
             text, code = f"DENIED, {exc}", 2
         except (FetchError, ValueError) as exc:
@@ -115,9 +118,14 @@ def probe() -> int:
 
 def index(args: argparse.Namespace) -> int:
     from lotto_studio.data.index import parse_index
+    from lotto_studio.data.update import request_hold
 
     url = INDEX_URL if args.source == "agency" else PLATFORM_INDEX_URL
-    raw = args.file.read_bytes() if args.file else Fetcher().get(url)
+    if args.file:
+        raw = args.file.read_bytes()
+    else:
+        with request_hold(args.data_dir):
+            raw = Fetcher().get(url)
     frame = parse_index(raw)  # validate before saving
     save_raw(args.data_dir, raw, "data.gov.tw:72921:index", str(args.file or url))
     print(frame[["資料所屬年度", "檔案名稱", "host", "downloadable"]].to_string(index=False))
@@ -129,19 +137,23 @@ def years(args: argparse.Namespace) -> int:
     from lotto_studio.data import quality
     from lotto_studio.data.download import MIN_INTERVAL, SOURCE_ID, download_years
     from lotto_studio.data.index import parse_index
-    from lotto_studio.data.update import parse_years
+    from lotto_studio.data.update import parse_years, request_hold
 
     if not quality.SOURCES[SOURCE_ID].download_confirmed:
         raise AccessDenied("yearly files: download not confirmed in quality.SOURCES")
 
     wanted = parse_years(args.years)
-    frame = parse_index(Fetcher().get(PLATFORM_INDEX_URL))
+    with request_hold(args.data_dir):
+        raw = Fetcher().get(PLATFORM_INDEX_URL)
+    frame = parse_index(raw)
     rows = frame[frame["資料所屬年度"].isin([str(y) for y in wanted])]
     if len(rows) != len(wanted) or not rows["downloadable"].all():
         raise ValueError("index does not offer an authorised link for every requested year")
     links = dict(zip(rows["資料所屬年度"], rows["下載連結"]))
-    for item in download_years(Fetcher(min_interval=MIN_INTERVAL), links, args.data_dir,
-                               frozenset(args.refresh)):
+    with request_hold(args.data_dir):
+        items = download_years(Fetcher(min_interval=MIN_INTERVAL), links, args.data_dir,
+                               frozenset(args.refresh))
+    for item in items:
         print(json.dumps(item, ensure_ascii=False))
     return 0
 
@@ -543,9 +555,9 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
     try:
-        if args.command == "probe":
-            return probe()
         args.data_dir = check_data_dir(args.data_dir)  # before any network or write
+        if args.command == "probe":
+            return probe(args.data_dir)
         commands = {"index": index, "years": years, "register": register,
                     "import": import_draws, "update": update, "snapshot": snapshot_cmd,
                     "verify": verify_cmd, "restore": restore_cmd, "accept": accept,
