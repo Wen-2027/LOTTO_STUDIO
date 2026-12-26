@@ -680,10 +680,10 @@ class Nas:
             text = self.run([SCHEDULER, "--get"])
         except Stop:
             return "no_answer"
-        found = re.search(rf"(?mi)^\s*Name\s*:\s*\W?{MONITOR}\W?\s*$", text)
+        found = re.search(rf"(?mi)^\s*(?:Task\s+)?Name\s*:\s*\W?{MONITOR}\W?\s*$", text)
         if not found:
             return "no_task"
-        return re.split(r"(?mi)^\s*(?:ID|Name)\s*:", text[found.end():])[0]  # up to the next one
+        return re.split(r"(?mi)^\s*(?:Task\s+)?(?:ID|Name)\s*:", text[found.end():])[0]  # to the next
 
     @staticmethod
     def monitored(task: str) -> str | list:
