@@ -21,7 +21,7 @@
 已驗證的歷史區段內，缺期、隔離、完整性錯誤皆 0；區段之後已到期而未取得的 15 期另計，見本段末。**G-DATA（SPEC 8.3）逐區段 PASS**（大樂透一段、威力彩四段及佐證接合段），合計 4,159 期；不含公開、散布、雲端傳輸。兩款皆 `STALE`（資料止於 11 月底）與 `GAP_UNVERIFIED`（大樂透 096 年以前無資料；驗收工具與 App 也未傳入 `first_period`（T-37）；威力彩年界為佐證接合）。**12 月應到期未取得 15 期**（至 12-25：大樂透 8、威力彩 7），不屬上述歷史區段；每日來源只有最新一期、補不了，待年度檔或其他已核證的合法來源補齊。年度檔更新：資料集 72921 標示不定期；「每月 5 日更新至前一個月」為搜尋摘錄與資料佐證，未直接核實。下載主機 `robots.txt` 於工程環境仍 503（2026-12-26），NAS 的 503 端點待其紀錄確認。
 
 ## 任務池（唯一）
-統計（自動產生）：DONE 63、LEASED 0、REWORK 0、REVIEW 0、READY 0、WAIT 11、BLOCKED 5；有效 79（另併入或取消 3）；完成率 79.7%，不代表產品可用程度。待審（任務與 PR 去重）0、MERGE_READY 0。
+統計（自動產生）：DONE 63、LEASED 0、REWORK 0、REVIEW 0、READY 0、WAIT 11、BLOCKED 5；有效 79（另併入或取消 3）；完成率 79.7%，不代表產品可用程度。待審（任務與 PR 去重）1、MERGE_READY 0。
 任務編號：T-01～T-82（只增不減，任務不得刪列；新增任務時一併更新）。任務狀態、依賴、負責人、租約、阻塞只以本檔為準（[D-078](DECISION_LOG.md)）；改任務後執行 `python3 tools/status.py --push`，統計不得手填。T-05、T-68 併入，T-49 依 D-043 取消；T-73、T-74 為 D-048 新增，T-75 依 D-051，T-76 依 D-052，T-77 依 D-055 拆出，T-78～T-82 依 D-057 准入條件新增。管理欄位定義見 [GOVERNANCE](GOVERNANCE.md) 6.1。問題與決策登錄：[#77](https://github.com/Wen-2027/LOTTO_STUDIO/issues/77)。
 
 發布順序：T-31、T-57（可並行；T-41、T-42、T-81 已完成）→ T-08 → T-59 → T-60（進 `main`）→ T-29 → T-35、T-50、T-58 → T-79 → T-80。下表依此排列，末段五項不擋發布。「程式完成」不等於「實機驗收」，兩者分開寫。
@@ -52,16 +52,15 @@
 由 [`tools/status.py`](tools/status.py) 依 GitHub 上的 `CLAIM`／`RELEASE`、鎖、開啟中 PR、CI 與稽核留言產生（[D-083](DECISION_LOG.md)）；未列者無有效租約。`WAIT`、`BLOCKED` 任務的租約只做不受阻的提前子工作，完成不等於父任務 `DONE`。`MERGE_READY`＝已可併入，不計待審。
 
 <!-- 以下由 tools/status.py 產生，不手改 -->
-產生時的 `next`：`3b8a57816009eee94ed48a103257727541246fc3`。
+產生時的 `next`：`ca9ea3b47478d98b847bce0233b084ddcef8df4a`。
 
 | ID | 代次 | 租約到期（UTC） | 施工者 |
 |---|---|---|---|
-| T-29 | g6 | 2026-12-26T07:59Z | L-A08（L-A04 代理派工，獨立子代理） |
-| T-31 | g8 | 2026-12-26T07:41Z | L-A02（L-A04 代理派工，獨立子代理） |
-| T-35 | g6 | 2026-12-26T07:59Z | L-A06（L-A04 代理派工，獨立子代理） |
+| T-31 | g9 | 2026-12-26T07:58Z | L-A02（L-A04 代理派工，獨立子代理） |
 
 | 待審與待整合 | 任務 | 稽核分級 | 狀態 | 送審（UTC） | 退修 |
 |---|---|---|---|---|---|
+| PR 135 | T-35 | 核心 | REVIEW | 2026-12-26T06:35:03Z | 0 |
 <!-- 產生結束 -->
 
 ## 已完成（保留證據，不重做）
@@ -79,7 +78,7 @@
 | M6 | T-81、T-77、T-74 |
 | 併入或取消 | T-05、T-49、T-68 |
 
-T-41 實機安裝 [L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8062873530)（2026-12-25；部署版本 `a0283d9`，續工 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/pull/102#issuecomment-8062795297)）。證據為 Owner 彙整回報，非逐字輸出；**實機 `rollback` 未演練**，升級時實測；升級前該版 `verify`／`rollback` 須補 `PATH`（[README](deploy/nas/README.md)）。
+T-41 實機安裝 [L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8062873530)（2026-12-25；部署版本 `a0283d9`，續工 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/pull/102#issuecomment-8062795297)）。證據為 Owner 彙整回報，非逐字輸出；**當時實機 `rollback` 未演練**（原驗收限制保留）；2026-12-26 已以 `aa02f2c`↔`a0283d9` 實機回復演練通過（[L-A07](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90#issuecomment-8085856336)，依轉述，見上方 T-81 段）。原升級時實測的要求已完成；升級前該版 `verify`／`rollback` 須補 `PATH`（[README](deploy/nas/README.md)）。
 
 T-81 第一階段 [L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90#issuecomment-8085856336)（2026-12-26，依 L-A00 彙整之轉述；`aa02f2c`、第 3 版資料包）：補驗與回復演練、加密發布、以唯讀權杖取回並與 NAS 逐位元組相同。**結案不代表**第 4 版資料包、每日來源、一鍵包、APP 載入、Streamlit 第二階段，以上皆未驗，由 T-31、T-35 承接。核證限 `aa02f2c` 與現有權杖，改版或權限變更須重核（[D-068](DECISION_LOG.md) 第 9 點）；權杖永久，洩漏、異常存取或權限變更即更換（[D-076](DECISION_LOG.md)）；原始 ZIP、CSV、完整原始文件不得上傳。來源使用條件兩階段的[判定](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8065457168)**不是第三方授權**。
 
