@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from lotto_studio.data import (blobstore, bundle, draws, githubstore, publish,  # noqa: E402
                                reader, store)
-from lotto_studio.ui import app as app_module, local_data, remote  # noqa: E402
+from lotto_studio.ui import app as app_module, deploy_data, local_data, remote  # noqa: E402
 
 SHA = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, capture_output=True,
                      text=True).stdout.strip()
@@ -429,7 +429,11 @@ class AccessEndsTest(unittest.TestCase):
             keys, others = session_uses(path.read_text("utf-8"))
             written |= keys
             unnamed += [f"{path.name}: {other}" for other in others]
-        dropped = {"last_result", "backtest_result", "pass_cache", remote._HELD}
+        dropped = {"last_result", "backtest_result", "pass_cache", remote._HELD, deploy_data.KEPT}
+        fetched = ast.unparse(function(SRC / "ui" / "deploy_data.py", "_fetched"))
+        self.in_order(fetched, "kept[1] is not None", "remote._drop()")
+        forgot = ast.unparse(function(SRC / "ui" / "deploy_data.py", "forget"))
+        self.in_order(forgot, "st.session_state.pop(KEPT, None)", "remote._drop()")
         reset = {remote._SEEN, remote._GONE, remote._WHY}  # a signature, a code, a message
         kept = {"records", "import_report", "saved_result", "relax_order", "profile_report",
                 "backtest_runs"}  # settings and period ids stay, with no drawn number

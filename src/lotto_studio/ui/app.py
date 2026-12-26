@@ -38,7 +38,7 @@ def main() -> None:
     st.title("LOTTO STUDIO")
     st.caption(FOOTER)  # also at the foot; here so that it is on the first screen
     if deploy_data.configured():
-        st.caption("開獎資料已隨私人部署自動載入。")
+        st.caption("開獎資料由私人來源自動載入，不需輸入。")
     elif local_data.remote():
         remote.panel()
     else:
