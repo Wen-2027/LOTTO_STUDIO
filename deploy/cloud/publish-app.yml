@@ -1,0 +1,80 @@
+# 放在私人資料庫的 .github/workflows/publish-app.yml（D-094、D-096）。本公開庫只保存範本。
+# 未經批准不得啟用（見 README）。需要：
+#   密鑰 LOTTO_BUNDLE_KEY（資料包解密金鑰）、LOTTO_DEPLOY_KEY（部署庫的寫入部署金鑰，私鑰）
+#   變數 LOTTO_DEPLOY_REPO（部署庫「帳號/名稱」，在隔離帳號下）
+name: publish-app
+on:
+  push:
+    branches: [main]
+    paths: [draws.lsbundle]
+  schedule:
+    - cron: "23 21 * * *"   # 台灣時間 05:23：帶入 APP 程式更新
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publish-app
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with: {path: data, persist-credentials: false}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with: {repository: Wen-2027/LOTTO_STUDIO, ref: main, path: app, persist-credentials: false}
+      # 解密與驗證程式固定版本：拿得到金鑰的只有這一版
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with: {repository: Wen-2027/LOTTO_STUDIO, ref: TOOL_SHA, path: tool, persist-credentials: false}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with: {python-version: "3.12"}
+      - run: pip install --require-hashes -r tool/requirements.txt
+      - name: 確認部署庫私有，取回現行版本
+        env:
+          DEPLOY_KEY: ${{ secrets.LOTTO_DEPLOY_KEY }}
+          DEPLOY_REPO: ${{ vars.LOTTO_DEPLOY_REPO }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 本庫的權杖看不到隔離帳號的私有庫：404 以外（含公開的 200）一律停止
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+                 "https://api.github.com/repos/${DEPLOY_REPO}")
+          [ "$code" = 404 ] || { echo "deploy repository is not private (HTTP $code)"; exit 1; }
+          ssh_dir="$RUNNER_TEMP/ssh"
+          install -d -m 700 "$ssh_dir"
+          (umask 077; printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/deploy")
+          curl -fsS https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > "$ssh_dir/known_hosts"
+          echo "GIT_SSH_COMMAND=ssh -i $ssh_dir/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts" >> "$GITHUB_ENV"
+          export GIT_SSH_COMMAND="ssh -i $ssh_dir/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts"
+          remote="git@github.com:${DEPLOY_REPO}.git"
+          found=0
+          git ls-remote --exit-code "$remote" refs/heads/main >/dev/null || found=$?
+          case $found in
+            0) git clone -q --depth 1 --branch main "$remote" prev ;;
+            2) echo "deploy repository is empty" ;;
+            *) exit 1 ;;
+          esac
+      - name: 解密、驗證、組出部署內容
+        env:
+          LOTTO_BUNDLE_KEY: ${{ secrets.LOTTO_BUNDLE_KEY }}
+        run: |
+          previous=()
+          if [ -f prev/private_data/bundle.signed ]; then previous=(--previous prev/private_data/bundle.signed); fi
+          python -I -B tool/deploy/cloud/build.py --bundle data/draws.lsbundle --app app --out site "${previous[@]}"
+      - name: 有變更才提交到部署庫（不強制推送）
+        env:
+          DEPLOY_REPO: ${{ vars.LOTTO_DEPLOY_REPO }}
+        run: |
+          if [ -d prev/.git ]; then mv prev/.git site/.git; else git init -q -b main site; fi
+          cd site
+          git config user.name publish-app
+          git config user.email actions@users.noreply.github.com
+          git add -A -f
+          if git rev-parse -q --verify HEAD >/dev/null && git diff --cached --quiet; then
+            echo "unchanged"
+          else
+            git commit -qm "app and data"
+            git push -q "git@github.com:${DEPLOY_REPO}.git" HEAD:main
+          fi
+      - name: 移除部署金鑰
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ssh"

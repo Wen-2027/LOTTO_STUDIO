@@ -8,7 +8,7 @@ from typing import Mapping, Sequence
 import streamlit as st
 
 from ..domain.games import GAMES
-from . import local_data
+from . import deploy_data, local_data
 from .attribution import (DATASET_NAME, LICENCE_URL, PROVIDER,  # noqa: F401 (re-exported)
                           VERIFIED_ON, attribution_lines)
 from .main_stats_view import data_problem
@@ -286,7 +286,8 @@ def _attribution(health: local_data.Health) -> None:
 
 def render() -> None:
     """Call only when local_data.configured()."""
-    st.caption("瀏覽器讀取並解密資料包，伺服器驗證簽章與內容；解密內容只留在本次連線的記憶體，不落地。" if local_data.remote()
+    st.caption("資料隨私人部署提供，伺服器驗證簽章與內容；APP 不持有權杖或金鑰。" if deploy_data.configured()
+               else "瀏覽器讀取並解密資料包，伺服器驗證簽章與內容；解密內容只留在本次連線的記憶體，不落地。" if local_data.remote()
                else "只讀取本機私人資料檔並即時檢查，不寫入、不下載、不上傳。")
     if local_data.remote():
         st.info("雲端版不顯示「每日來源已停止」（已知缺陷）；資料是否更新請以最新期別日期判斷。")

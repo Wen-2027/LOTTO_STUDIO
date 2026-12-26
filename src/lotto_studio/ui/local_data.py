@@ -24,6 +24,7 @@ from typing import Any, Callable
 import streamlit as st
 
 from ..domain.models import Draw, RequestError, history_hash, parse_request
+from . import deploy_data
 from . import remote as remote_data
 
 ENV_VAR = "LOTTO_STUDIO_DATA_DIR"
@@ -121,7 +122,7 @@ def _setting(name: str) -> str:
 
 def remote() -> bool:
     """True when the data comes from the bundle the browser brings."""
-    return remote_data.configured()
+    return deploy_data.configured() or remote_data.configured()
 
 
 def configured() -> bool:
@@ -199,7 +200,10 @@ def unconfirmed_text(minutes: int) -> str:
 
 def _from_bundle(read: Callable[[Any, int], Any]) -> tuple[Any, str]:
     """_guarded() on this session's bundle and its unconfirmed minutes."""
-    opened, minutes, problem = remote_data.current()
+    if deploy_data.configured():  # beside the app: no browser, no credential (D-094)
+        (opened, problem), minutes = deploy_data.current(), 0
+    else:
+        opened, minutes, problem = remote_data.current()
     if opened is None:
         return None, problem
     return _guarded(lambda: read(opened, minutes))
