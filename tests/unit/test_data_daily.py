@@ -15,7 +15,8 @@ for extra in ("src", "deploy/nas"):
 
 import nas_run  # noqa: E402
 
-from lotto_studio.data import daily, due, publish, quality  # noqa: E402
+from lotto_studio.data import daily, due, publish, quality, routine  # noqa: E402
+from lotto_studio.data.schedule import CALENDARS  # noqa: E402
 
 
 class ReleaseTest(unittest.TestCase):
@@ -27,7 +28,25 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(publish.DAILY_TRANSFER_ALLOWED, {daily.SOURCE_ID})
 
 
+class ReadWindowTest(unittest.TestCase):
+    """The calendar and the real clock only: no draw row, page or log."""
+
+    def test_a_draw_stays_on_the_page_until_the_next_one_of_its_game_is_held(self) -> None:
+        now, none = datetime.now(due.TAIPEI), routine.Exceptions()
+        today = now.date()
+        for game, calendar in CALENDARS.items():
+            held = [day for day in (today - timedelta(n) for n in range(30))
+                    if routine.expects_draw(game, calendar, day, none)
+                    and due.due_at(day, routine.DRAW_TIME, 0) <= now]
+            self.assertTrue(daily.on_page(game, held[0], now, none, routine.DRAW_TIME))
+            self.assertFalse(daily.on_page(game, held[1], now, none, routine.DRAW_TIME))
+
+
 class CommandTest(unittest.TestCase):
+    def test_a_read_by_hand_still_needs_the_audited_code(self) -> None:
+        with self.assertRaisesRegex(ValueError, "LOTTO_CODE_SHA"):
+            nas_run.main(["--daily"])
+
     def test_the_times_are_shared_and_avoid_the_reserved_hour(self) -> None:
         self.assertEqual(nas_run.READ_HOURS, daily.READ_HOURS)
         # the next scheduled update, from the real clock and the shipped settings
