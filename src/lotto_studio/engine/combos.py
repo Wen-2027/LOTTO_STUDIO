@@ -31,31 +31,44 @@ def iter_blocks(n: int, chunk_rows: int = CHUNK_ROWS) -> Iterator[tuple[np.ndarr
 
     For a prefix (a1, a2) the remaining four numbers come from a2+1..n, which is
     exactly a suffix of the lexicographic 4-subset table. Block boundaries depend
-    only on (n, chunk_rows), so per-block bitmaps can be cached.
+    only on (n, chunk_rows), so per-block bitmaps can be cached. The numbers are in
+    column-major order: the filters work column by column, and only contiguous
+    columns are vectorised.
     """
     size = n - 2
     tails, tail_masks = _tails(size)
-    shift = np.uint64(n - size)
-    parts: list[np.ndarray] = []
-    masks: list[np.ndarray] = []
+    numbers = np.asfortranarray(tails, dtype=np.int16) + (n - size + 1)
+    shifted = np.left_shift(tail_masks, np.uint64(n - size))
+    for prefixes, rows in _block_prefixes(n, chunk_rows):
+        chunk = np.empty((rows, 6), dtype=np.int16, order="F")
+        masks = np.empty(rows, dtype=np.uint64)
+        start = 0
+        for a1, a2, count in prefixes:
+            stop = start + count
+            chunk[start:stop, 0] = a1
+            chunk[start:stop, 1] = a2
+            chunk[start:stop, 2:] = numbers[-count:]
+            np.bitwise_or(shifted[-count:], np.uint64(1 << (a1 - 1) | 1 << (a2 - 1)),
+                          out=masks[start:stop])
+            start = stop
+        yield chunk, masks
+
+
+def _block_prefixes(n: int, chunk_rows: int
+                    ) -> Iterator[tuple[list[tuple[int, int, int]], int]]:
+    """((a1, a2, rows) of each prefix in a block, rows of the block)."""
+    prefixes: list[tuple[int, int, int]] = []
     rows = 0
     for a1 in range(1, n - 4):
         for a2 in range(a1 + 1, n - 3):
             count = comb(n - a2, 4)
-            part = np.empty((count, 6), dtype=np.int16)
-            part[:, 0] = a1
-            part[:, 1] = a2
-            part[:, 2:] = tails[-count:]
-            part[:, 2:] += n - size + 1
-            parts.append(part)
-            prefix = np.uint64(1 << (a1 - 1) | 1 << (a2 - 1))
-            masks.append(np.left_shift(tail_masks[-count:], shift) | prefix)
+            prefixes.append((a1, a2, count))
             rows += count
             if rows >= chunk_rows:
-                yield np.concatenate(parts), np.concatenate(masks)
-                parts, masks, rows = [], [], 0
-    if parts:
-        yield np.concatenate(parts), np.concatenate(masks)
+                yield prefixes, rows
+                prefixes, rows = [], 0
+    if prefixes:
+        yield prefixes, rows
 
 
 def iter_chunks(n: int, chunk_rows: int = CHUNK_ROWS) -> Iterator[np.ndarray]:

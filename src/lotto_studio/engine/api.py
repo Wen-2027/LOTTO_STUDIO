@@ -19,8 +19,8 @@ from .combos import from_mask
 from .context import Context, build_context, data_gaps, gap_message
 from .proofs import capacity, proof_counting, proof_sum
 from .relax import relax_sequence, relaxation_steps
-from .sampler import (Candidate, CandidateBuilder, LimitHit, Search, SharedBitmaps,
-                      check_deadline, iter_filtered, size)
+from .sampler import (PROCESS_BITMAPS, Candidate, CandidateBuilder, LimitHit, Search,
+                      SharedBitmaps, check_deadline, iter_filtered, size)
 from .verify import verify_tickets
 
 RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-4"
@@ -77,9 +77,10 @@ def generate(payload: Mapping[str, Any], *,
              shared_bitmaps: SharedBitmaps | None = None) -> Response:
     """Produce tickets for a request. Never raises on bad input.
 
-    `shared_bitmaps` is internal (back-test only), not part of the request contract: a
-    dict the caller keeps between calls so history-independent filters are evaluated
-    once. Within the time limits the response is the same with or without it.
+    `shared_bitmaps` is internal, not part of the request contract: a dict kept between
+    calls so history-independent filters are evaluated once. The back-test keeps its
+    own; without one the process-wide PROCESS_BITMAPS is used. Within the time limits
+    the response is the same with or without it.
     """
     try:
         request = parse_request(payload)
@@ -112,7 +113,8 @@ def generate(payload: Mapping[str, Any], *,
         response.diagnostics.messages.append("engine busy with another request")
         return response
     try:
-        _Solver(request, response, conditions, deadline, turn, shared_bitmaps).run()
+        shared = PROCESS_BITMAPS if shared_bitmaps is None else shared_bitmaps
+        _Solver(request, response, conditions, deadline, turn, shared).run()
     except MemoryError:
         response.status, response.tickets = Status.UNKNOWN, []
         response.shortfall_reason = None

@@ -5,17 +5,16 @@ faster than indexing per column.
 """
 from __future__ import annotations
 
-from itertools import combinations
 from typing import Callable
 
 import numpy as np
 
 from ..domain.conditions import Condition
 from ..domain.games import PICK
+from .combos import to_masks
 from .context import Context
 
 Predicate = Callable[[np.ndarray, np.ndarray], np.ndarray]
-_PAIRS = tuple(combinations(range(PICK), 2))
 
 
 def _within(values: np.ndarray, bounds: object) -> np.ndarray:
@@ -40,10 +39,18 @@ def short_runs(masks: np.ndarray, c: int) -> np.ndarray:
     return run == 0
 
 
-def ac_value(chunk: np.ndarray) -> np.ndarray:
-    seen = np.zeros(len(chunk), dtype=np.uint64)
-    for i, j in _PAIRS:
-        seen |= np.left_shift(np.uint64(1), (chunk[:, j] - chunk[:, i]).astype(np.uint64))
+def ac_value(chunk: np.ndarray, masks: np.ndarray | None = None) -> np.ndarray:
+    """`masks` are the rows of `chunk` as bit masks, built here when not given.
+
+    Shifting a row's mask down by one of its numbers a leaves bit d-1 set for every
+    difference d to a larger number, so the union over the numbers is the set of all
+    differences.
+    """
+    if masks is None:
+        masks = to_masks(chunk)
+    seen = masks >> chunk[:, 0].astype(np.uint64)
+    for i in range(1, PICK - 1):
+        seen |= masks >> chunk[:, i].astype(np.uint64)
     return np.bitwise_count(seen).astype(np.int8) - 5
 
 
@@ -51,10 +58,13 @@ def _same_tail(n: int, limit: int) -> Predicate:
     digits = [mask_of(np.arange(d or 10, n + 1, 10)) for d in range(10)]
 
     def predicate(chunk: np.ndarray, masks: np.ndarray) -> np.ndarray:
-        keep = np.ones(len(masks), dtype=bool)
+        held = np.empty_like(masks)          # one buffer for every digit
+        count = np.empty(len(masks), dtype=np.uint8)
+        most = np.zeros(len(masks), dtype=np.uint8)
         for digit in digits:
-            keep &= _hits(masks, digit) <= limit
-        return keep
+            np.bitwise_and(masks, digit, out=held)
+            np.maximum(most, np.bitwise_count(held, out=count), out=most)
+        return most <= limit
     return predicate
 
 
@@ -63,13 +73,16 @@ def _sections(n: int, u: int, v: int) -> Predicate:
     sections = [mask_of(numbers[np.minimum((numbers - 1) // 10, 4) == s]) for s in range(5)]
 
     def predicate(chunk: np.ndarray, masks: np.ndarray) -> np.ndarray:
-        keep = np.ones(len(masks), dtype=bool)
+        held = np.empty_like(masks)
+        count = np.empty(len(masks), dtype=np.uint8)
+        most = np.zeros(len(masks), dtype=np.uint8)
         used = np.zeros(len(masks), dtype=np.uint8)
         for section in sections:
-            count = _hits(masks, section)
-            keep &= count <= u
+            np.bitwise_and(masks, section, out=held)
+            np.bitwise_count(held, out=count)
+            np.maximum(most, count, out=most)
             used += count > 0
-        return keep & (used >= v)
+        return (most <= u) & (used >= v)
     return predicate
 
 
@@ -79,9 +92,11 @@ def _cooccurrence(bad: np.ndarray) -> Predicate:
                                for i in range(1, len(bad))], dtype=np.uint64)
 
     def predicate(chunk: np.ndarray, masks: np.ndarray) -> np.ndarray:
-        hit = np.zeros(len(masks), dtype=np.uint64)
-        for i in range(PICK):
-            hit |= partners[chunk[:, i]] & masks
+        # every number is in 1..n, so clipping never applies; it only skips the check
+        hit = partners.take(chunk[:, 0], mode="clip")
+        for i in range(1, PICK):
+            hit |= partners.take(chunk[:, i], mode="clip")
+        hit &= masks
         return hit == 0
     return predicate
 
@@ -114,7 +129,7 @@ def build_predicate(cid: str, condition: Condition, ctx: Context) -> Predicate:
     if cid == "S07":
         return counted(category(ctx.missing), p["range"])
     if cid == "S08":
-        return lambda c, m: _within(ac_value(c), p["range"])
+        return lambda c, m: _within(ac_value(c, m), p["range"])
     if cid == "S09":
         return _same_tail(ctx.n, int(p["M"]))
     if cid == "S10":
