@@ -152,6 +152,7 @@ class Fetcher:
         self._open, self._sleep, self._clock = opener, sleep, clock
         self.min_interval, self.timeout, self.attempts = min_interval, timeout, attempts
         self._last: float | None = None
+        self.last_modified: str | None = None  # header of the last complete reply
 
     def _throttle(self) -> None:
         if self._last is not None:
@@ -162,6 +163,7 @@ class Fetcher:
 
     def get(self, url: str) -> bytes:
         check_url(url)
+        self.last_modified = None
         parts = urllib.parse.urlsplit(url)
         where = f"{parts.hostname}{parts.path}"  # so that a log entry names the site
         error, status, wait = "", None, None
@@ -170,7 +172,9 @@ class Fetcher:
             delay = 2.0 ** (attempt + 1)
             try:
                 with self._open(url, self.timeout) as response:
-                    return _read_complete(response)
+                    body = _read_complete(response)
+                    self.last_modified = response.headers.get("Last-Modified")
+                    return body
             except urllib.error.HTTPError as exc:
                 if exc.code in (401, 403, 407, 451):
                     raise AccessDenied(f"HTTP {exc.code} at {where}; stopping") from exc

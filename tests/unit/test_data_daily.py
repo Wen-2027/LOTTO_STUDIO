@@ -13,6 +13,7 @@ import tempfile
 import unittest
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -63,7 +64,7 @@ def page(lotto: str | None = None, power: str | None = None, tail: str = "") -> 
 class Site:
     """Fake opener under the real Fetcher. ``answers``: URL part -> status or body."""
 
-    def __init__(self, body: bytes = b"", **answers: object) -> None:
+    def __init__(self, body: bytes | Callable[[], bytes] = b"", **answers: object) -> None:
         self.body, self.answers = body or page(), {"robots": 404, "page": 200} | answers
         self.calls: list[str] = []
 
@@ -75,8 +76,11 @@ class Site:
         if answer != 200 and not isinstance(answer, bytes):
             headers = {"Retry-After": self.answers["wait"]} if "wait" in self.answers else {}
             raise urllib.error.HTTPError(url, answer, "x", headers, None)
-        reply = io.BytesIO(answer if isinstance(answer, bytes) else self.body)
+        body = self.body() if callable(self.body) else self.body
+        reply = io.BytesIO(answer if isinstance(answer, bytes) else body)
         reply.headers = {"Content-Length": str(len(reply.getvalue()))}
+        if self.answers.get("modified"):
+            reply.headers["Last-Modified"] = self.answers["modified"]
         return reply
 
 
@@ -194,23 +198,41 @@ class AccessTest(Base):
             self.assertEqual(self.read(site)["status"], "idle")
         self.assertEqual(len(site.calls), 2)
 
-    def test_three_repeats_an_hour_apart(self) -> None:
+    def test_four_reads_at_the_set_times(self) -> None:
         for site in (Site(page=503), Site(robots=503), Site(page=ConnectionResetError("x")),
                      Site(page(panel("L", 1, "01-04")))):  # the last: not updated yet
             with self.subTest(answers=site.answers):
-                self.now, seen = datetime.fromisoformat(SATURDAY), []
-                for minutes in (0, 59, 1, 60, 60, 60, 60):
-                    self.now += timedelta(minutes=minutes)
+                start, seen = datetime.fromisoformat(SATURDAY).replace(minute=30), []
+                for minutes in range(0, 24 * 60, 5):
+                    self.now = start + timedelta(minutes=minutes)
                     before = len(site.calls)
                     self.read(site)
-                    seen.append(len(site.calls) > before)
-                self.assertEqual(seen, [True, False, True, True, True, False, False])
+                    if len(site.calls) > before:
+                        seen.append(self.now.strftime("%H:%M"))
+                self.assertEqual(seen, ["00:30", "01:45", "07:30", "13:00"])
                 self.assertFalse((self.data / daily.STOP_FILE).exists())
                 (self.data / daily.LOG_FILE).unlink()
                 (self.data / "daily" / "draws_P.csv").unlink(missing_ok=True)
 
+    def test_reads_are_never_closer_than_an_hour(self) -> None:
+        site = Site(page=503)
+        self.now = datetime.fromisoformat("2000-01-08T07:20:00+08:00")  # the first came late
+        for minutes, status in ((0, "failed"), (10, "idle"), (49, "idle"), (1, "failed")):
+            self.now += timedelta(minutes=minutes)
+            self.assertEqual(self.read(site)["status"], status)
+
+    def test_the_page_time_is_logged(self) -> None:
+        for header, logged in (("Fri, 07 Jan 2000 16:00:01 GMT", "2000-01-07T16:00:01Z"),
+                               ("yesterday", None), (None, None)):
+            with self.subTest(header=header):
+                self.read(Site(modified=header))
+                self.assertEqual(daily.read_log(self.data)[-1]["page_modified"], logged)
+                (self.data / daily.LOG_FILE).unlink()
+                for game in NAMES:
+                    (self.data / "daily" / f"draws_{game}.csv").unlink()
+
     def test_a_longer_wait_is_kept(self) -> None:
-        site = Site(page=503, wait="7200")
+        site = Site(page=503, wait="7200")  # longer than until the second read
         self.read(site)
         self.now += timedelta(minutes=119)
         self.assertEqual(self.read(site)["status"], "idle")
@@ -410,31 +432,79 @@ class CommandTest(Base):
         self.assertEqual(len(self.asked), 1)
 
     def test_due_and_status_follow_the_daily_page(self) -> None:
-        self.assertEqual(self.cli("due")[0], 3)
+        self.assertEqual(self.cli("due")[0], 6)
         self.cli("update", site=Site(page=403))
         self.assertEqual(self.cli("due")[0], 5)  # stopped: no repeat, the files are still asked
         code, text = self.cli("status")
         self.assertEqual(code, 1)
         self.assertIn("daily_stopped", json.loads(text)["problems"])
         self.assertIn("resumed", self.cli("daily-resume")[1])
-        self.now += timedelta(hours=1)
+        self.now += timedelta(hours=2)
         self.assertEqual(self.cli("update")[0], 0)
         self.assertEqual(self.cli("due")[0], 5)  # held, but still to be confirmed
         text = self.cli("status")[1]
         self.assertFalse([p for p in json.loads(text)["problems"] if "daily" in p or "stale" in p])
 
-    def test_the_scheduler_marks_repeats(self) -> None:
-        env = {"LOTTO_CODE_SHA": "a" * 40, "LOTTO_CODE_DIGEST": nas_run.code_digest(ROOT)}
-        seen: list[bool] = []
+    def nights(self, site: Site, until: str, restarts: int = 0) -> tuple[list[str], int]:
+        """The container's loop from Friday noon on. (times of the reads, yearly requests)"""
+        env = {"LOTTO_CODE_SHA": "a" * 40, "LOTTO_CODE_DIGEST": nas_run.code_digest(ROOT),
+               "LOTTO_DATA_DIR": str(self.data)}
+        reads, yearly, end = [], 0, datetime.fromisoformat(until + "+08:00")
 
         def run(command: list[str], timeout: float) -> mock.Mock:
-            if "update" in command:
-                seen.append("--retry" in command)
-            return mock.Mock(returncode=3 if "due" in command else 0)
+            nonlocal yearly
+            before = len(site.calls)
+            code = self.cli(*command[6:], site=site)[0]
+            yearly += len(self.asked)
+            if len(site.calls) > before:
+                reads.append(self.now.strftime("%d %H:%M"))
+            return mock.Mock(returncode=code)
 
-        with contextlib.redirect_stdout(io.StringIO()):
-            nas_run.run_scheduled(env, ROOT, run, lambda s: None, lambda: self.now)
-        self.assertEqual(seen, [False, True, True, True])
+        self.now = datetime.fromisoformat("2000-01-07T12:00:00+08:00")
+        while True:
+            self.now, full = nas_run.next_wake(self.now, "20:30", 4)
+            if self.now > end:
+                return reads, yearly
+            for _ in range(1 + restarts):  # a restart at the same moment runs it once more
+                with contextlib.redirect_stdout(io.StringIO()):
+                    (nas_run.run_scheduled if full else nas_run.run_daily)(env, ROOT, run)
+
+    def test_a_draw_first_shown_at_the_fourth_read_is_stored(self) -> None:
+        self.yearly("P", (2, "2000-01-06"))
+        reads, yearly = self.nights(Site(
+            lambda: page() if self.now.hour >= 12 else page(panel("L", 1, "01-04"))),
+            "2000-01-09T00:00")
+        self.assertEqual(reads, ["08 00:30", "08 01:45", "08 07:30", "08 13:00"])
+        self.assertEqual((self.stored("L"), yearly), (["089000002"], 1))
+        self.assertTrue((self.data / "releases").is_dir())
+        self.assertEqual([e["status"] for e in daily.read_log(self.data)],
+                         ["not_updated"] * 3 + ["ok"])
+
+    def test_restarts_add_no_reads_and_four_are_all(self) -> None:
+        self.yearly("P", (2, "2000-01-06"))
+        reads, _ = self.nights(Site(page=503), "2000-01-09T12:00", restarts=2)
+        self.assertEqual(reads, ["08 00:30", "08 01:45", "08 07:30", "08 13:00"])
+
+    def test_status_reports_only_when_no_read_is_left(self) -> None:
+        self.yearly("P", (2, "2000-01-06"))
+        site = Site(page(panel("L", 1, "01-04")))
+        for until, named in (("2000-01-08T08:00", False), ("2000-01-08T14:00", True)):
+            with self.subTest(until=until):
+                (self.data / daily.LOG_FILE).unlink(missing_ok=True)
+                self.nights(site, until)
+                self.now = datetime.fromisoformat(until + "+08:00")
+                problems = json.loads(self.cli("status")[1])["problems"]
+                self.assertEqual("daily_not_updated" in problems, named)
+
+    def test_the_times_are_shared_and_avoid_the_reserved_hour(self) -> None:
+        self.assertEqual(nas_run.READ_HOURS, daily.READ_HOURS)
+        due_time = datetime.fromisoformat("2000-01-08T00:30:00+08:00")
+        times = [due_time + timedelta(hours=h) for h in daily.READ_HOURS]
+        self.assertTrue(all(b - a >= daily.MIN_WAIT for a, b in zip(times, times[1:])))
+        for moment in times:
+            minute = moment.hour * 60 + moment.minute
+            self.assertFalse(19 * 60 + 15 <= minute <= 20 * 60 + 15)
+            self.assertLess(moment - due_time, due.FRESH)
 
 
 if __name__ == "__main__":

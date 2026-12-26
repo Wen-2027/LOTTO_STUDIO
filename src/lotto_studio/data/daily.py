@@ -6,7 +6,8 @@ that directly continue the yearly data may be calculated with (``extend``); a ro
 yearly file contradicts is set aside and reported (``mismatched``), the yearly data stay.
 
 Conditions of use (L-A07, https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8084552090):
-one read per draw, after it is due, with at most MAX_RETRIES repeats MIN_WAIT apart;
+one read per draw, after it is due, and at most three repeats, at least MIN_WAIT apart
+(READ_HOURS; a page without the draw counts as a failed read);
 robots.txt first; only period, date and numbers are taken. A refusal, a rate limit, a
 challenge, wording about rights or automated reading, or a page that is not exactly as
 expected writes STOP_FILE: nothing is requested again until a person removes it with
@@ -14,6 +15,7 @@ expected writes STOP_FILE: nothing is requested again until a person removes it 
 """
 from __future__ import annotations
 
+import email.utils
 import html
 import json
 import math
@@ -37,7 +39,10 @@ from .store import now_utc, recorded, save_raw, write_atomic
 SOURCE_ID = "ctbc:result-page"
 LOG_FILE = "daily_log.jsonl"
 STOP_FILE = "daily_stop.json"
-MAX_RETRIES = 3
+# Hours after a draw falls due: 00:30, 01:45, 07:30 and 13:00 with the fixed schedule.
+# When the page is updated is not known; it was seen to change around noon the next day
+# (2026-12-26), so the reads are spread out. The second leaves the first time to finish.
+READ_HOURS = (0.0, 1.25, 7.0, 12.5)
 MIN_WAIT = timedelta(minutes=60)
 NAMES = {"L": "大樂透", "P": "威力彩"}
 # Not on the page when it was read for the audit (2026-12-26). Any of them: stop.
@@ -188,18 +193,28 @@ def wanted(data_dir: Path, now: datetime, draw_time: str, delay_hours: float) ->
     return out
 
 
-def may_ask(data_dir: Path, now: datetime, days: Mapping[str, date], draw_time: str,
-            delay_hours: float) -> bool:
+def next_read(data_dir: Path, days: Mapping[str, date], draw_time: str,
+              delay_hours: float) -> datetime | None:
+    """The earliest time the page may be read for ``days``; None if not again."""
     if not enabled() or not days or (data_dir / STOP_FILE).exists():
-        return False
+        return None
     since = min(due_at(day, draw_time, delay_hours) for day in days.values())
     tries = [e for e in read_log(data_dir)
              if "for" in e and datetime.fromisoformat(str(e["at"])) >= since]
-    if not tries:
-        return True
-    last = datetime.fromisoformat(str(tries[-1]["at"]))
-    return (len(tries) <= MAX_RETRIES and now - last >= MIN_WAIT
-            and now.timestamp() >= float(str(tries[-1].get("until", 0))))
+    if len(tries) >= len(READ_HOURS):
+        return None
+    earliest = since + timedelta(hours=READ_HOURS[len(tries)])
+    if tries:
+        last = datetime.fromisoformat(str(tries[-1]["at"]))
+        asked = datetime.fromtimestamp(float(str(tries[-1].get("until", 0))), timezone.utc)
+        earliest = max(earliest, last + MIN_WAIT, asked)
+    return earliest
+
+
+def may_read(data_dir: Path, now: datetime, draw_time: str, delay_hours: float) -> bool:
+    earliest = next_read(data_dir, wanted(data_dir, now, draw_time, delay_hours), draw_time,
+                         delay_hours)
+    return earliest is not None and earliest <= now
 
 
 def _stop(data_dir: Path, reason: str) -> None:
@@ -216,6 +231,15 @@ def resume(data_dir: Path) -> bool:
     return True
 
 
+def _utc(header: str | None) -> str | None:
+    """A Last-Modified header as a UTC time; None if there is none or it is unreadable."""
+    try:
+        when = email.utils.parsedate_to_datetime(header or "")
+        return when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 def _fetch(fetcher: Fetcher) -> bytes:
     rules = robots_rules(fetcher, DAILY_URL)
     if rules.crawl_delay > MAX_CRAWL_DELAY or not rules.can_fetch(DAILY_URL):
@@ -227,9 +251,10 @@ def _fetch(fetcher: Fetcher) -> bytes:
 
 def run(fetcher: Fetcher, data_dir: Path, now: datetime, draw_time: str = routine.DRAW_TIME,
         delay_hours: float = routine.DELAY_HOURS) -> dict[str, object]:
-    """At most one read. ``status``: idle, ok, not_updated, failed (may repeat), stopped."""
+    """At most one read. ``status``: idle, ok, not_updated or failed (READ_HOURS), stopped."""
     days = wanted(data_dir, now, draw_time, delay_hours)
-    if not may_ask(data_dir, now, days, draw_time, delay_hours):
+    earliest = next_read(data_dir, days, draw_time, delay_hours)
+    if earliest is None or earliest > now:
         return {"status": "idle", "stored": []}
     changes = routine.load_exceptions(data_dir)
     known = {game: _known(data_dir, game) for game in NAMES}
@@ -237,6 +262,7 @@ def run(fetcher: Fetcher, data_dir: Path, now: datetime, draw_time: str = routin
     stored: list[str] = []
     try:
         raw = _fetch(fetcher)
+        asked["page_modified"] = _utc(fetcher.last_modified)  # to learn when it is updated
         check_wording(raw)
         if not recorded(data_dir, raw, SOURCE_ID, DAILY_URL):
             save_raw(data_dir, raw, SOURCE_ID, DAILY_URL)

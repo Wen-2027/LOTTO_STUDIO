@@ -9,8 +9,9 @@
   daily-resume               allow requests to the daily page again after a stop
                              (`status`: daily_stopped); read the reason first
   due [--draw-time 20:30] [--delay-hours 4]
-                             overdue draw dates; exit 3 if a retry is useful,
-                             5 if only older draws are missing, 0 if none
+                             overdue draw dates; exit 6 if the daily page may be
+                             read now, 3 if a retry is useful (only without the daily
+                             page), 5 if something is missing or unconfirmed, 0 if none
   status                     last update and overdue draws; exit 1 if it needs a look
   accept --zips DIR --decision ISSUE_COMMENT_URL [--backtest-periods N] [--report FILE]
                              register, import and analyse yearly ZIPs; writes an
@@ -263,10 +264,10 @@ def due_cmd(args: argparse.Namespace) -> int:
     now, settings = datetime.now(TAIPEI), (args.draw_time, args.delay_hours)
     result = report(args.data_dir, now, *settings)
     print(json.dumps(result, ensure_ascii=False))
-    if any(game["retry_useful"] for game in result.values()) and (
-            not daily.enabled() or daily.may_ask(  # only the daily page is asked again
-                args.data_dir, now + daily.MIN_WAIT,
-                daily.wanted(args.data_dir, now, *settings), *settings)):
+    if daily.enabled():  # it has its own times; the yearly files are not asked every hour
+        if daily.may_read(args.data_dir, now, *settings):
+            return 6
+    elif any(game["retry_useful"] for game in result.values()):
         return 3
     return 5 if any(game["overdue"] or game["awaiting_yearly"] for game in result.values()) else 0
 
@@ -285,7 +286,8 @@ def status_cmd(args: argparse.Namespace) -> int:
     from lotto_studio.data.update import last_run
 
     last = last_run(args.data_dir)
-    games = report(args.data_dir, datetime.now(TAIPEI), args.draw_time, args.delay_hours)
+    now, settings = datetime.now(TAIPEI), (args.draw_time, args.delay_hours)
+    games = report(args.data_dir, now, *settings)
     problems = ["never_ran"] if last is None else []
     if last is not None and last["status"] != "ok":
         problems.append(f"last_run_{last['status']}")
@@ -303,7 +305,9 @@ def status_cmd(args: argparse.Namespace) -> int:
     if daily.enabled():
         if (args.data_dir / daily.STOP_FILE).exists():
             problems.append("daily_stopped")
-        elif asked and asked["status"] not in ("ok", "resumed"):
+        elif asked and asked["status"] not in ("ok", "resumed") and daily.next_read(
+                args.data_dir, daily.wanted(args.data_dir, now, *settings), *settings) is None:
+            # no read left for this draw; before that, the page may simply not be updated yet
             problems.append(f"daily_{asked['status']}")
     files = {}  # to compare with the health page: equal hashes mean equal draws
     for game in games:
