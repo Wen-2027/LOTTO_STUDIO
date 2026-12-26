@@ -59,6 +59,22 @@ def _data_status(data: local_data.LocalData | None) -> None:
         st.caption(note)
 
 
+def _freshness(game: GameSpec, latest: local_data.LocalData | None
+               ) -> tuple[dict[str, Any] | None, tuple[str, ...]]:
+    """(daily draw later than the history's end or None, draw days due and not stored).
+
+    Both come from the health report, so this page and the health page cannot disagree.
+    """
+    if latest is None:
+        return None, ()
+    health = local_data.current_health(game.code)
+    if health is None or health.problem:
+        return None, ()
+    draw = health.daily_draw
+    newer = draw if draw and draw["period"] > latest.last_period else None
+    return newer, health.overdue
+
+
 def condition_card(game: GameSpec, cid: str, has_history: bool) -> tuple[dict[str, Any], Any]:
     """(all three fields, slot for the state line). Nothing is hidden while it is off."""
     default = default_conditions(game)[cid]
@@ -87,21 +103,49 @@ def condition_card(game: GameSpec, cid: str, has_history: bool) -> tuple[dict[st
     return {"enabled": enabled, "locked": locked, "params": params}, state
 
 
-def _previous_draw(game: GameSpec, latest: local_data.LocalData | None) -> dict[str, list[int]] | None:
+def _offer_daily(game: GameSpec, newer: Mapping[str, Any], manual: bool
+                 ) -> dict[str, list[int]] | None:
+    """A daily draw that does not continue the history is shown only (SPEC 8.5). It is the
+    previous draw only while its switch is on and nothing was typed. No number of it enters
+    the session state: each run takes it from the data at hand, so it goes with the data."""
+    main = sorted(newer["main"])
+    what = f"每日來源較新一期（期別 {newer['period']}，{newer['date']}）"
+    st.caption(f"{what}：{'、'.join(map(str, main))}。取自發行機構每日結果頁，待年度檔核對，"
+               "不會自動使用。")
+    if not (len(set(main)) == PICK and 1 <= main[0] and main[-1] <= game.n):
+        return None
+    chosen = st.toggle("用這一期當上期", key=f"w_{game.code}_daily_{newer['period']}",
+                       disabled=manual, help="手動欄有號碼時以手動號碼為準。")
+    if manual or not chosen:
+        return None
+    st.caption(f"本次上期使用{what}。")
+    return {"main": main}
+
+
+def _previous_draw(game: GameSpec, latest: local_data.LocalData | None,
+                   newer: Mapping[str, Any] | None, overdue: tuple[str, ...]
+                   ) -> dict[str, list[int]] | None:
     numbers = st.multiselect(
         f"上期第一區號碼（{USER_INPUT}，6 個）", list(range(1, game.n + 1)),
         key=init(f"w_{game.code}_previous", []), max_selections=PICK,
         placeholder="請自行查詢後選入 6 個號碼")
     needed = [c for c in NEEDS_PREVIOUS if st.session_state.get(f"w_{game.code}_{c}_enabled", True)]
-    if latest is not None and not numbers:
+    if overdue:
+        st.warning(f"缺期：{GAME_NAMES[game.code]}有 {len(overdue):,} 期應入庫而未入庫"
+                   f"（最近一個缺的開獎日 {overdue[-1]}）。")
+    daily = _offer_daily(game, newer, bool(numbers)) if newer else None
+    if latest is not None and not numbers and not daily:
         st.caption(f"未輸入時，使用{local_data.label()}末期（期別 {latest.last_period}，"
                    f"{latest.last_date}）的號碼。")
-    elif needed and len(numbers) != PICK:
+        if overdue and overdue[-1] > latest.last_date:
+            st.warning("上述末期不是最近一次開獎，請手動輸入"
+                       + ("或改用每日來源那一期。" if newer else "。"))
+    elif needed and len(numbers) != PICK and not daily:
         names = "、".join(condition_label(c) for c in needed)
         empty = ("清空時本次會暫停這些條件，鎖定時則停止選號。本工具不會代填號碼。"
                  if latest is None else f"清空時改用{local_data.label()}末期的號碼。")
         st.info(f"{names}需要上一期號碼（已選 {len(numbers)} 個，需剛好 6 個或全部清空）。{empty}")
-    return {"main": sorted(numbers)} if numbers else None
+    return {"main": sorted(numbers)} if numbers else daily
 
 
 def _seed() -> Any:
@@ -163,7 +207,7 @@ def build_request() -> dict[str, Any]:
     with grid.cell():
         seed = _seed()
     st.caption("自動放寬：只有證明無解時，才依順序放寬未鎖定的條件並列出紀錄。嚴格：不更動任何條件。")
-    previous = _previous_draw(game, loaded)
+    previous = _previous_draw(game, loaded, *_freshness(game, loaded))
 
     st.subheader("硬性條件（永不放寬）")
     st.caption(f"固定套用：號碼在 1～{game.n}、每注 {PICK} 個且不重複"

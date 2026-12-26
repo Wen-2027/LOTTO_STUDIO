@@ -252,7 +252,9 @@ def _drop(why: str = "", gone: str = "") -> None:
 
     "backtest_runs" stays on purpose: it counts the settings compared in this session
     (settings and period numbers, no drawn number), and clearing it would loosen the
-    back-test's multiple-comparison threshold."""
+    back-test's multiple-comparison threshold.
+    Records the user saved themselves also stay, with the previous draw used (SPEC: saved
+    together so a result can be reproduced)."""
     state = st.session_state
     state.pop(_HELD, None)
     state[_SEEN], state[_GONE], state[_WHY] = "", gone, why
