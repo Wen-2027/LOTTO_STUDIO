@@ -106,9 +106,10 @@ def run_missing(overdue_days: Iterable[date], attempt: datetime | None, now: dat
         attempt is None or attempt < slot)
 
 
-def stored_dates(data_dir: Path, game: str) -> list[date]:
-    """Draw dates in the canonical file (quarantined periods are not in it)."""
-    path = data_dir / "canonical" / f"draws_{game}.csv"
+def stored_dates(data_dir: Path, game: str, folder: str = "canonical") -> list[date]:
+    """Draw dates in the canonical file (quarantined periods are not in it), or in the
+    ``daily`` or ``observations`` one."""
+    path = data_dir / folder / f"draws_{game}.csv"
     if not path.is_file():
         return []
     return [date.fromisoformat(d) for d in draws.load_canonical(path.read_bytes())["draw_date"]]
@@ -121,7 +122,10 @@ def report(
     out: dict[str, dict[str, object]] = {}
     changes = routine.load_exceptions(data_dir)
     for game, calendar in CALENDARS.items():
-        due = overdue(calendar, stored_dates(data_dir, game), now, draw_time, delay_hours,
+        daily = set(stored_dates(data_dir, game, "daily"))
+        waiting = daily - set(stored_dates(data_dir, game, "observations"))
+        due = overdue(calendar, daily.union(stored_dates(data_dir, game)), now, draw_time,
+                      delay_hours,
                       expects=partial(routine.expects_draw, game, calendar,
                                       changes=changes[game]))
         out[game] = {
@@ -134,5 +138,7 @@ def report(
                 d.isoformat() for d in due.overdue if not calendar.is_draw_day(d)],
             "unverified_days": len(due.unverified), "retry_useful": due.fresh,
             "late": due.late,
+            # held from the daily page only, not confirmed by the yearly file yet
+            "awaiting_yearly": sorted(d.isoformat() for d in waiting),
         }
     return out

@@ -22,9 +22,15 @@ from typing import Callable
 # a data-rights decision, not a code tweak. CDN_HOST: D-031（私人下載、保存、
 # 驗證、分析；授權未完全核實）；never commit or publish.
 CDN_HOST = "cdn.taiwanlottery.com.tw"
-ALLOWED_HOSTS: frozenset[str] = frozenset({"data.gov.tw", "gaze.nta.gov.tw", CDN_HOST})
+# The issuer's result page (T-31, daily.py): latest draws only, that one page.
+DAILY_HOST = "lotto.ctbcbank.com"
+DAILY_URL = f"https://{DAILY_HOST}/result_all.htm"
+ALLOWED_HOSTS: frozenset[str] = frozenset(
+    {"data.gov.tw", "gaze.nta.gov.tw", CDN_HOST, DAILY_HOST})
 # On the CDN only the files dataset 72921 links to (and robots.txt).
-_CDN_PATH = re.compile(r"/robots\.txt|/app/FilesForDownload/Download/LottoResult/[0-9]{4}\.zip")
+_PATHS = {
+    CDN_HOST: re.compile(r"/robots\.txt|/app/FilesForDownload/Download/LottoResult/[0-9]{4}\.zip"),
+    DAILY_HOST: re.compile(r"/robots\.txt|/result_all\.htm")}
 INDEX_URL = "https://gaze.nta.gov.tw/dntmb/OpenData/csvDw?ntaCode=D423F"
 # The agency's API (its answer for 2026 was handed over by the Owner, T-72): the
 # download link of one ROC year, not draws. Its gameType holds the issuing bank.
@@ -35,6 +41,7 @@ METADATA_URL = "https://data.gov.tw/api/v2/rest/dataset/72921"
 PLATFORM_INDEX_URL = ("https://data.gov.tw/qc_download/dq_download_json.php"
                       "?nid=72921&md5_url=40557756e985e1f69a29a825f5cde93f")
 USER_AGENT = "lotto-studio-data/0.1"
+DAILY_USER_AGENT = "draw-result-reader/0.1"  # condition of use: names no project or person
 MAX_BYTES = 20_000_000
 RETRY_STATUS: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 
@@ -79,21 +86,29 @@ def check_url(url: str) -> str:
     parts = urllib.parse.urlsplit(url)
     if parts.scheme != "https" or parts.hostname not in ALLOWED_HOSTS:
         raise AccessDenied(f"host or scheme not authorised: {parts.scheme}://{parts.hostname}")
-    if parts.hostname == CDN_HOST and (
-            parts.netloc != CDN_HOST or parts.query or not _CDN_PATH.fullmatch(parts.path)):
-        raise AccessDenied(f"path not authorised on {CDN_HOST}: {parts.path}")
+    paths = _PATHS.get(parts.hostname)
+    if paths and (parts.netloc != parts.hostname or parts.query
+                  or not paths.fullmatch(parts.path)):
+        raise AccessDenied(f"path not authorised on {parts.hostname}: {parts.path}")
     return url
+
+
+def user_agent(url: str) -> str:
+    return DAILY_USER_AGENT if urllib.parse.urlsplit(url).hostname == DAILY_HOST else USER_AGENT
 
 
 class _GuardedRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
         check_url(newurl)
+        hosts = {urllib.parse.urlsplit(url).hostname for url in (req.full_url, newurl)}
+        if DAILY_HOST in hosts and len(hosts) > 1:
+            raise AccessDenied(f"redirect to or from {DAILY_HOST} not followed")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _default_open(url: str, timeout: float):  # type: ignore[no-untyped-def]
     opener = urllib.request.build_opener(_GuardedRedirect)
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    request = urllib.request.Request(url, headers={"User-Agent": user_agent(url)})
     return opener.open(request, timeout=timeout)
 
 
@@ -147,6 +162,8 @@ class Fetcher:
 
     def get(self, url: str) -> bytes:
         check_url(url)
+        parts = urllib.parse.urlsplit(url)
+        where = f"{parts.hostname}{parts.path}"  # so that a log entry names the site
         error, status, wait = "", None, None
         for attempt in range(self.attempts):
             self._throttle()
@@ -156,13 +173,13 @@ class Fetcher:
                     return _read_complete(response)
             except urllib.error.HTTPError as exc:
                 if exc.code in (401, 403, 407, 451):
-                    raise AccessDenied(f"HTTP {exc.code}; stopping") from exc
+                    raise AccessDenied(f"HTTP {exc.code} at {where}; stopping") from exc
                 wait = parse_retry_after((exc.headers or {}).get("Retry-After"))
                 if exc.code not in RETRY_STATUS:
-                    raise FetchError(f"HTTP {exc.code}", exc.code, wait) from exc
+                    raise FetchError(f"HTTP {exc.code} at {where}", exc.code, wait) from exc
                 if wait is not None:
                     if wait > 60:
-                        raise FetchError(f"server asks to wait {wait:.0f}s; stopping",
+                        raise FetchError(f"{where} asks to wait {wait:.0f}s; stopping",
                                          exc.code, wait) from exc
                     delay = max(delay, wait)
                 error, status = f"HTTP {exc.code}", exc.code
@@ -173,5 +190,4 @@ class Fetcher:
                 error, status, wait = f"{type(exc).__name__}: {exc}", None, None
             if attempt + 1 < self.attempts:
                 self._sleep(delay)
-        where = urllib.parse.urlsplit(url).path
         raise FetchError(f"{self.attempts} attempts failed at {where}, last: {error}", status, wait)

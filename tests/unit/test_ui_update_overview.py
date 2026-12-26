@@ -186,6 +186,19 @@ class LocalOverviewTest(OverviewBase, PageBase):
         self.assertEqual([e.value.split("，")[0] for e in app.error], ["驗證失敗：大樂透有缺期"])
         self.assertEqual(len(app.success), 0)
 
+    def test_a_daily_draw_is_shown_as_unconfirmed(self) -> None:
+        """L follows the yearly rows, P leaves a gap."""
+        self.clock("2001-03-05T12:00")
+        (self.root / "daily").mkdir()
+        for game, seq in (("L", 61), ("P", 62)):
+            fixtures.abstract_frame([seq], game, source="ctbc:result-page").to_csv(
+                self.root / "daily" / f"draws_{game}.csv", index=False)
+        table, _ = self.shown(self.open("資料健康"))
+        self.assertEqual(table["每日來源最新期別（待年度檔核對）"], ("999000061", "999000062"))
+        self.assertEqual(table["最新期別"], ("999000061", "999000060"))
+        self.assertEqual([text[:3] for text in table["每日來源是否納入統計與回測"]], ["已納入", "未納入"])
+        self.assertEqual(table["累計入庫期數"], ("61", "60"))
+
     def test_one_unreadable_game_is_not_normal(self) -> None:
         self.clock("2001-03-03T12:00")
         fixtures.write(self.root, b"broken", "P")

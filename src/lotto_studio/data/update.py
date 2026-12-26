@@ -36,6 +36,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import pandas as pd
+
 from . import draws, quality, routine
 from .archive import ArchiveError, read_members
 from .download import (
@@ -109,18 +111,24 @@ def import_csv(
     """
     incoming = draws.normalise(draws.read_csv(raw), game, mapping, date_format,
                                source_id, now_utc())
-    name = f"draws_{game}.csv"
-    log = data_dir / "observations" / name
+    log = data_dir / "observations" / f"draws_{game}.csv"
     existing = draws.load_canonical(log.read_bytes()) if log.exists() else None
     observations = quality.union(existing, incoming)
     # May reject the arguments, so it runs before any write.
-    resolved, report = quality.assess(observations, first_period=first_period)
+    _, report = quality.assess(observations, first_period=first_period)
     if not recorded(data_dir, raw, source_id, origin):
         save_raw(data_dir, raw, source_id, origin)
+    store_observations(data_dir, game, observations)
+    return report, len(observations) - (0 if existing is None else len(existing))
+
+
+def store_observations(data_dir: Path, game: str, observations: pd.DataFrame) -> None:
+    """Write one game's observations and the two files derived from them."""
+    resolved = quality.resolve(observations)
     for folder, frame in (("observations", observations), ("quarantine", resolved.quarantine),
                           ("canonical", resolved.clean[list(draws.CANONICAL)])):
-        write_atomic(data_dir / folder / name, frame.to_csv(index=False).encode("utf-8"))
-    return report, len(observations) - (0 if existing is None else len(existing))
+        write_atomic(data_dir / folder / f"draws_{game}.csv",
+                     frame.to_csv(index=False).encode("utf-8"))
 
 
 def _observations(data_dir: Path, game: str):  # type: ignore[no-untyped-def]
@@ -225,10 +233,15 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def timing() -> tuple[str, float]:
+    """(draw time, delay hours): the NAS settings, if set."""
+    return (os.environ.get("LOTTO_DRAW_TIME", routine.DRAW_TIME),
+            float(os.environ.get("LOTTO_DELAY_HOURS", routine.DELAY_HOURS)))
+
+
 def _next_period(data_dir: Path, now: datetime) -> datetime:
-    """When the next draw of either game falls due (the NAS settings, if set)."""
-    draw_time = os.environ.get("LOTTO_DRAW_TIME", routine.DRAW_TIME)
-    delay = float(os.environ.get("LOTTO_DELAY_HOURS", routine.DELAY_HOURS))
+    """When the next draw of either game falls due."""
+    draw_time, delay = timing()
     try:
         changes = routine.load_exceptions(data_dir)
     except ValueError:  # a bad hand entry must not lose the hold

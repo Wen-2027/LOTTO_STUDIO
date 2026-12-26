@@ -131,6 +131,16 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
         "成功入庫時間（以來源檔取得時間計）": lambda h: _taipei(h.stored_at),
         "下次預定更新": lambda h: _taipei(h.next_update),
     }
+    if any(h.daily_draw for h in good.values()):
+        rows |= {
+            "每日來源最新期別（待年度檔核對）": lambda h: _plain(h.daily_draw.get("period", "無")),
+            "每日來源開獎日期": lambda h: _plain(h.daily_draw.get("date", "無")),
+            "每日來源號碼": lambda h: " ".join(map(number, h.daily_draw.get("main", ()))) or "無",
+            "每日來源特別號／第二區": lambda h: (
+                number(h.daily_draw["extra"]) if h.daily_draw else "無"),
+            "每日來源是否納入統計與回測": lambda h: "無" if not h.daily_draw else (
+                "已納入：與年度檔資料連續" if h.daily_used else "未納入：與年度檔資料不連續"),
+        }
     left, right = st.columns(2, gap="medium")
     left.table([{"項目": name} | {GAME_NAMES[game]: value(h) for game, h in good.items()}
                 for name, value in rows.items()], hide_index=True)
@@ -147,7 +157,9 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
     right.table([{"更新狀態": name, "內容": value} for name, value in facts], hide_index=True)
     st.caption("時間為台灣時間。號碼取自未隔離的最新一期；缺期與來源標示見下方明細。"
                "下載成功不代表有新期別：是否入庫以最新期別為準。"
-               "下次更新依固定開獎日程推算，是最早嘗試時間，不保證當時已有新資料。")
+               "下次更新依固定開獎日程推算，是最早嘗試時間，不保證當時已有新資料。"
+               + ("每日來源為發行機構中國信託商業銀行的開獎結果頁（lotto.ctbcbank.com）。"
+                  if any(h.daily_draw for h in good.values()) else ""))
 
 
 def _summary(health: local_data.Health) -> None:

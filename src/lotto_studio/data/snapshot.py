@@ -15,8 +15,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-TREES = ("raw", "observations", "canonical", "quarantine")
-LOGS = ("manifest.jsonl", "update_log.jsonl")
+TREES = ("raw", "observations", "canonical", "quarantine", "daily")
+LOGS = ("manifest.jsonl", "update_log.jsonl", "daily_log.jsonl")
 SUMS_NAME = "SHA256SUMS"
 META_NAME = "META.json"
 # Same columns and order as the row hash written by the importer.

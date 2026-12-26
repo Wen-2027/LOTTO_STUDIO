@@ -70,6 +70,20 @@ SOURCES: dict[str, Source] = {
             "唯一例外：加密的開獎事實傳至 Owner 私人庫（D-068，有條件）。"
         ),
     ),
+    # Daily result page (daily.py). download_confirmed is its switch: off until the
+    # code audit; cloud transfer is a separate decision (publish.CLOUD_TRANSFER_ALLOWED).
+    "ctbc:result-page": Source(
+        origin="ctbc",
+        official=True,
+        analysis_confirmed=True,
+        redistribution_confirmed=False,
+        download_confirmed=False,
+        basis=(
+            "發行機構中國信託商業銀行的開獎結果頁（lotto.ctbcbank.com）。L-A07 附條件核證"
+            "（#96 留言 8084552090）：只取期別、日期、號碼，限私人保存與分析；沒有明示授權，"
+            "依據為開獎事實與未見禁止。原始頁不得入庫、匯出或傳至雲端；開獎事實傳至私人庫另案核准。"
+        ),
+    ),
 }
 
 
@@ -127,7 +141,7 @@ def integrity_errors(clean: pd.DataFrame) -> list[str]:
     return clean.loc[bad, "period"].tolist()
 
 
-def _follows(previous: tuple[str, str], current: tuple[str, str],
+def follows(previous: tuple[str, str], current: tuple[str, str],
              calendar: DrawCalendar) -> bool:
     """Is ``current`` (period, date) proven to be the draw right after ``previous``?
 
@@ -161,7 +175,7 @@ def segments(clean: pd.DataFrame, calendar: DrawCalendar,
             previous = None
             continue
         current = (period, day)
-        if previous is not None and _follows(previous, current, calendar):
+        if previous is not None and follows(previous, current, calendar):
             runs[-1].append(current)
         elif (previous is not None and int(previous[0][:3]) in corroborated
                 and int(period) // 1_000_000 == int(previous[0][:3]) + 1
@@ -242,7 +256,7 @@ def unverified_boundaries(clean: pd.DataFrame, calendar: DrawCalendar) -> list[i
     first = ordered.groupby(year).head(1)
     ends = list(zip(last["period"], last["draw_date"]))[:-1]
     starts = list(zip(first["period"], first["draw_date"]))[1:]
-    return [int(e[0][:3]) for e, s in zip(ends, starts) if not _follows(e, s, calendar)]
+    return [int(e[0][:3]) for e, s in zip(ends, starts) if not follows(e, s, calendar)]
 
 
 def assess(

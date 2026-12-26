@@ -10,8 +10,9 @@ If a draw that just became due is still missing, the run is repeated at most
 ``LOTTO_RETRY_MAX`` times, ``LOTTO_RETRY_MINUTES`` apart. A retry starts only if
 the delay plus every command's timeout still ends before the next scheduled run.
 Not retried: a refusal (403, robots.txt, rate limit) and a server asking to wait
-longer than the retry delay. A snapshot is taken even if some files failed to
-import; the exit code then stays non-zero. A publish refused because cloud
+longer than the retry delay. Where the daily result page is in use, only that page is
+asked again; the yearly files are requested once per scheduled day. A snapshot is
+taken even if some files failed to import; the exit code then stays non-zero. A publish refused because cloud
 transfer is not authorised is reported and does not fail the run; any other publish
 failure does. Publishing also runs after a failed update, to report that failure with
 the last good data, and on a day with nothing due, to repeat a transfer that failed.
@@ -124,7 +125,7 @@ def _run_timeout(env: Mapping[str, str]) -> float:
 
 def run_once(
     env: Mapping[str, str], root: Path = ROOT, run: Callable = subprocess.run,
-    retry_minutes: float | None = None,
+    retry_minutes: float | None = None, again: bool = False,
 ) -> int:
     sha = check_code(env, root)
     base = _cli(env, root)
@@ -133,6 +134,8 @@ def run_once(
     # The timeout ends a hung run; the kernel then releases its lock.
     if retry_minutes is not None:
         update += ["--retry-minutes", f"{retry_minutes:g}"]
+    if again:
+        update.append("--retry")
     timeout = _run_timeout(env)
     code = run(update, timeout=timeout).returncode
     stored = code in (0, PARTIAL)
@@ -189,7 +192,7 @@ def run_scheduled(
         return publish(env, root, run, sha)  # only if an earlier transfer failed
     for attempt in range(retries + 1):
         try:
-            code = run_once(env, root, run, retry_minutes=minutes)
+            code = run_once(env, root, run, retry_minutes=minutes, again=attempt > 0)
         except subprocess.SubprocessError as exc:  # timed out; the lock is released
             print(f"attempt failed: {exc}", file=sys.stderr, flush=True)
             code = 1

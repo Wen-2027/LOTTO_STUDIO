@@ -77,6 +77,8 @@ class Health:
     latest_draw: dict[str, Any] = field(default_factory=dict)  # newest one outside quarantine
     stored_at: str = ""           # when the file with that draw was fetched (UTC)
     digest: str = ""              # SHA-256 of the observation file; `status` prints the same
+    daily_draw: dict[str, Any] = field(default_factory=dict)  # newest one no yearly file has
+    daily_used: bool = False      # it continues the yearly data, so it is calculated with
     attempt_at: str = ""          # last automatic update (UTC), "" if none was logged ...
     attempt: str = ""             # ... how it ended (data.runs.WORDS) ...
     download_at: str = ""         # ... the last one whose files arrived ...
@@ -168,7 +170,8 @@ def current_health(game: str) -> Health | None:
 
 def load(root: str, game: str) -> LocalData:
     """Never raises."""
-    result, problem = _guarded(lambda: _read(_file(Path(root).expanduser(), game), game))
+    path = Path(root).expanduser()
+    result, problem = _guarded(lambda: _read(_file(path, game), game, _daily(path, game)))
     return LocalData(problem=problem) if result is None else result
 
 
@@ -179,7 +182,7 @@ def load_health(root: str, game: str) -> Health:
 
         path = Path(root).expanduser()
         return _read_health(_file(path, game), lambda: provenance.read_facts(path), game,
-                            runs.read_run(path))
+                            runs.read_run(path), _daily(path, game))
 
     result, problem = _guarded(work)
     return Health(problem=problem) if result is None else result
@@ -230,8 +233,17 @@ def _file(root: Path, game: str) -> bytes:
     return path.read_bytes()
 
 
-def _assess(content: bytes, game: str) -> tuple[Any, Any, dict[str, Any]]:
-    """(observations, resolved, health report) of one game's observation file."""
+def _daily(root: Path, game: str) -> Any:
+    """Rows of the daily result page, None if there are none (data.daily). Local only."""
+    from ..data import daily
+
+    return daily.load(root, game)
+
+
+def _assess(content: bytes, game: str, daily_rows: Any = None
+            ) -> tuple[Any, Any, dict[str, Any], Any]:
+    """(observations, resolved, health report) of one game's observation file, continued
+    by the daily rows that directly follow, and all daily rows still unconfirmed."""
     from ..data import draws, quality
 
     observations = draws.load_canonical(content)  # verifies every row hash
@@ -239,8 +251,15 @@ def _assess(content: bytes, game: str) -> tuple[Any, Any, dict[str, Any]]:
         raise _Unusable("資料檔沒有任何期別。")
     if set(observations["game"]) != {game}:
         raise _Unusable("壞檔：資料檔含有其他彩種的列。")
+    waiting = None
+    if daily_rows is not None:
+        if set(daily_rows["game"]) != {game}:
+            raise _Unusable("壞檔：每日來源的資料檔內容不符。")
+        from ..data import daily
+
+        observations, waiting = daily.extend(observations, daily_rows)
     resolved, report = quality.assess(observations)
-    return observations, resolved, report
+    return observations, resolved, report, waiting
 
 
 def _source_files(facts: Any) -> tuple[tuple[SourceFile, ...], SourceFile | None]:
@@ -284,27 +303,31 @@ def _update_facts(dates: Any, game: str, run: Any) -> dict[str, Any]:
 
 
 def _latest(observations: Any, clean: Any) -> dict[str, Any]:
-    import pandas as pd
-
-    from ..data import draws
-
     if clean.empty:
         return {}
     row = clean.loc[clean["period"].astype(str).idxmax()]
     stored = observations.loc[observations["period"] == row["period"], "retrieved_at"]
     times = sorted(t for t in stored.astype("string").fillna("") if _UTC_TIME.fullmatch(t))
-    return {"latest_draw": {
-        "period": str(row["period"]), "date": str(row["draw_date"]),
-        "main": [int(row[m]) for m in draws.MAIN],
-        "extra": None if pd.isna(row["extra"]) else int(row["extra"])},
-        "stored_at": times[0] if times else ""}
+    return {"latest_draw": _draw(row), "stored_at": times[0] if times else ""}
+
+
+def _draw(row: Any) -> dict[str, Any]:
+    import pandas as pd
+
+    from ..data import draws
+
+    return {"period": str(row["period"]), "date": str(row["draw_date"]),
+            "main": [int(row[m]) for m in draws.MAIN],
+            "extra": None if pd.isna(row["extra"]) else int(row["extra"])}
 
 
 def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: str,
-                 run: Any) -> Health:
+                 run: Any, daily_rows: Any = None) -> Health:
     from ..data import quality
 
-    observations, resolved, report = _assess(content, game)
+    observations, resolved, report, waiting = _assess(content, game, daily_rows)
+    held = {*resolved.clean["draw_date"], *(() if daily_rows is None else daily_rows["draw_date"])}
+    newest = None if waiting is None or waiting.empty else waiting.iloc[-1]
     sources = observations["source_id"].astype("string").fillna("").value_counts()
     years = {int(p[:-6]) for p in observations["period"].astype("string").fillna("")
              if len(p) == 9 and p.isascii() and p.isdigit()}
@@ -338,15 +361,17 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
         files=files, index_file=index_file, manifest_skipped=skipped,
         calendar_version=str(report["calendar_version"]), notes=tuple(report["notes"]),
         digest=hashlib.sha256(content).hexdigest(), **_latest(observations, resolved.clean),
-        **_update_facts([date.fromisoformat(d) for d in resolved.clean["draw_date"]], game, run))
+        daily_draw={} if newest is None else _draw(newest),
+        daily_used=newest is not None and newest["period"] in set(observations["period"]),
+        **_update_facts([date.fromisoformat(d) for d in held], game, run))
 
 
-def _read(content: bytes, game: str) -> LocalData:
+def _read(content: bytes, game: str, daily_rows: Any = None) -> LocalData:
     import pandas as pd
 
     from ..data import draws
 
-    observations, resolved, report = _assess(content, game)
+    observations, resolved, report, waiting = _assess(content, game, daily_rows)
     if not report["segments"]:
         raise _Unusable("沒有已驗證的連續區段。")
     segment = report["segments"][-1]
@@ -362,11 +387,15 @@ def _read(content: bytes, game: str) -> LocalData:
     # the request contract is the final check, so the engine cannot reject this history
     parsed = parse_request({"game": game, "m": 1, "history": history})
     newer = (observations["period"] > last) | (observations["draw_date"] > segment["last_date"])
+    unconfirmed = 0 if waiting is None else int(waiting["period"].isin(rows["period"]).sum())
     corroborated = tuple(y for y in report.get("corroborated_boundaries", ())
                          if int(first[:-6]) <= y < int(last[:-6]))
+    notes = tuple(report["notes"]) + (
+        (f"最新 {unconfirmed:,} 期取自發行機構每日結果頁，待年度檔核對。",) if unconfirmed else ())
     return LocalData(
         history=tuple(history), draws=parsed.history,
         history_hash=history_hash(parsed.history),
         first_period=first, last_period=last, last_date=segment["last_date"],
-        stale="STALE" in report["status"], newer_unverified=bool(newer.any()),
-        notes=tuple(report["notes"]), corroborated_boundaries=corroborated)
+        stale="STALE" in report["status"],
+        newer_unverified=bool(newer.any()) or (waiting is not None and len(waiting) > unconfirmed),
+        notes=notes, corroborated_boundaries=corroborated)

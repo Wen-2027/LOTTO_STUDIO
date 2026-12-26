@@ -3,7 +3,11 @@
   update [--years 96-115] [--import-plan JSON] [--retry-minutes N]
                              one run: index, yearly ZIPs (latest and gappy years
                              again), then import (official layout unless a plan
-                             is given)
+                             is given). If the daily result page is in use, it is
+                             read as well, once per draw; the two do not affect
+                             each other
+  daily-resume               allow requests to the daily page again after a stop
+                             (`status`: daily_stopped); read the reason first
   due [--draw-time 20:30] [--delay-hours 4]
                              overdue draw dates; exit 3 if a retry is useful,
                              5 if only older draws are missing, 0 if none
@@ -61,7 +65,7 @@ import os
 import sys
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -183,6 +187,41 @@ def import_draws(args: argparse.Namespace) -> int:
 
 
 def update(args: argparse.Namespace) -> int:
+    """The daily page and the yearly files, neither waiting for the other."""
+    from lotto_studio.data import daily
+    from lotto_studio.data.download import MIN_INTERVAL
+    from lotto_studio.data.update import timing
+
+    if args.years or not daily.enabled():
+        return _update_yearly(args)
+    codes = []
+    try:
+        result = daily.run(Fetcher(attempts=1, min_interval=MIN_INTERVAL), args.data_dir,
+                           datetime.now(timezone.utc), *timing())
+        print(json.dumps({"daily": result}, ensure_ascii=False))
+        if result["status"] != "idle":
+            codes.append({"failed": 1, "stopped": 2}.get(str(result["status"]), 0))
+    except (OSError, ValueError) as exc:
+        daily.log(args.data_dir, "failed", detail=str(exc))
+        codes.append(_failed(exc))
+    if not args.retry:  # within one night only the daily page can have changed
+        try:
+            codes.append(_update_yearly(args))
+        except (FetchError, OSError, ValueError) as exc:
+            codes.append(_failed(exc))
+    daily.reconcile(args.data_dir)
+    if len(set(codes)) < 2:
+        return codes[0] if codes else 0
+    return 4 if {0, 4} & set(codes) else 1
+
+
+def _failed(exc: Exception) -> int:
+    refused = isinstance(exc, AccessDenied)
+    print(f"{'DENIED' if refused else 'FAILED'}: {exc}", file=sys.stderr)
+    return 2 if refused else 1
+
+
+def _update_yearly(args: argparse.Namespace) -> int:
     from lotto_studio.data.download import MIN_INTERVAL
     from lotto_studio.data.update import (
         load_plan, log_run, official_plan, parse_years, run_update)
@@ -219,17 +258,30 @@ def update(args: argparse.Namespace) -> int:
 
 
 def due_cmd(args: argparse.Namespace) -> int:
+    from lotto_studio.data import daily
     from lotto_studio.data.due import TAIPEI, report
 
-    result = report(args.data_dir, datetime.now(TAIPEI), args.draw_time, args.delay_hours)
+    now, settings = datetime.now(TAIPEI), (args.draw_time, args.delay_hours)
+    result = report(args.data_dir, now, *settings)
     print(json.dumps(result, ensure_ascii=False))
-    if any(game["retry_useful"] for game in result.values()):
+    if any(game["retry_useful"] for game in result.values()) and (
+            not daily.enabled() or daily.may_ask(  # only the daily page is asked again
+                args.data_dir, now + daily.MIN_WAIT,
+                daily.wanted(args.data_dir, now, *settings), *settings)):
         return 3
-    return 5 if any(game["overdue"] for game in result.values()) else 0
+    return 5 if any(game["overdue"] or game["awaiting_yearly"] for game in result.values()) else 0
+
+
+def daily_resume(args: argparse.Namespace) -> int:
+    from lotto_studio.data import daily
+
+    print("resumed" if daily.resume(args.data_dir) else "the daily source was not stopped")
+    return 0
 
 
 def status_cmd(args: argparse.Namespace) -> int:
     """For a task scheduler: a non-zero exit is the notification. Sends nothing."""
+    from lotto_studio.data import daily
     from lotto_studio.data.due import TAIPEI, report
     from lotto_studio.data.update import last_run
 
@@ -246,13 +298,21 @@ def status_cmd(args: argparse.Namespace) -> int:
         problems.append("publish_failed")
     # A draw that became due within the last day may simply not be published yet.
     problems += [f"stale_{game}" for game, result in games.items() if result["late"]]
+    problems += [f"daily_mismatch_{game}" for game in games
+                 if daily.mismatched(args.data_dir, game)]
+    asked = next(iter(daily.read_log(args.data_dir)[-1:]), None)
+    if daily.enabled():
+        if (args.data_dir / daily.STOP_FILE).exists():
+            problems.append("daily_stopped")
+        elif asked and asked["status"] not in ("ok", "resumed"):
+            problems.append(f"daily_{asked['status']}")
     files = {}  # to compare with the health page: equal hashes mean equal draws
     for game in games:
         path = args.data_dir / "observations" / f"draws_{game}.csv"
         if path.is_file():
             files[game] = hashlib.sha256(path.read_bytes()).hexdigest()
     print(json.dumps({"problems": problems, "last_run": last, "games": games,
-                      "observations_sha256": files},
+                      "daily": asked, "observations_sha256": files},
                      ensure_ascii=False))
     return 1 if problems else 0
 
@@ -382,7 +442,7 @@ def restore_cmd(args: argparse.Namespace) -> int:
 
 # Commands that change the data directory, or must read it unchanged, and so lock it.
 WRITERS = frozenset({"index", "years", "register", "import", "update", "snapshot", "accept",
-                     "publish"})
+                     "publish", "daily-resume"})
 
 
 def _locked(args: argparse.Namespace, command) -> int:  # type: ignore[no-untyped-def]
@@ -423,6 +483,10 @@ def main(argv: list[str] | None = None) -> int:
     upd.add_argument("--import-plan", type=Path)
     upd.add_argument("--retry-minutes", type=float,
                      help="the caller's retry delay; a longer server wait exits 2")
+    upd.add_argument("--retry", action="store_true",
+                     help="a repeat within the same night: if the daily page is in use, "
+                          "ask only that")
+    sub.add_parser("daily-resume")
     for name in ("due", "status"):
         command = sub.add_parser(name)
         command.add_argument("--draw-time", default=DRAW_TIME)
@@ -475,7 +539,7 @@ def main(argv: list[str] | None = None) -> int:
                     "import": import_draws, "update": update, "snapshot": snapshot_cmd,
                     "verify": verify_cmd, "restore": restore_cmd, "accept": accept,
                     "recheck": recheck,
-                    "due": due_cmd, "status": status_cmd,
+                    "due": due_cmd, "status": status_cmd, "daily-resume": daily_resume,
                     "publish": publish_cmd, "unpack": unpack_cmd}
         if args.command not in WRITERS:
             return commands[args.command](args)
