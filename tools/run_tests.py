@@ -15,6 +15,8 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from check_repo import pending_summary
+
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "tests" / "unit"
 
@@ -57,6 +59,7 @@ def main() -> int:
                 failed.append(f"{module}: exit {code}, ran {ran} of {expected[module]}")
     print(f"ran {total} of {sum(expected.values())} tests in {len(order)} files, {skips} skipped")
     print("\n".join(failed) if failed else "OK")
+    print(pending_summary(ROOT))
     return 1 if failed else 0
 
 

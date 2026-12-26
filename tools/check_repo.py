@@ -1,6 +1,7 @@
 """Repository gate: file allowlist, document limits, local links, secrets, session links/IDs.
 
 Standard library only. Checks git-tracked files; exit code 1 on any violation.
+It also holds the D-089 freeze: see tests/pending_real_data/README.md.
 It is a safety net, not a secret scanner: only commit messages are read from
 history, and draw data pasted into an allowed text file is not detected.
 
@@ -12,6 +13,8 @@ python3 tools/check_repo.py --lease [T-NN] ; python3 tools/check_repo.py --insta
 """
 from __future__ import annotations
 
+import ast
+import hashlib
 import json
 import re
 import subprocess
@@ -107,6 +110,13 @@ TASK_BRANCH = re.compile(r"claude/t(\d{2,})-")
 HOOK = "#!/bin/sh\nexec python3 tools/check_repo.py --lease\n"
 MAX_BYTES = 200_000
 MAX_TOTAL_BYTES = 5_000_000
+# D-089: checks that need real data are kept here, never run; their product files are frozen.
+PENDING = "tests/pending_real_data"
+ORIGINAL = "frozen_"
+FREEZE_ROW = re.compile(r"\| (\S+) \| ([0-9a-f]{64}) \|([^|]*)\|")
+REPLACED = "已有替代"
+UNVERIFIED = ("protection is unverified (D-089); change the hash only with a stated reason "
+              "and an independent audit")
 
 
 def tracked_files(root: Path) -> list[Path]:
@@ -407,6 +417,115 @@ def install_hook(root: Path) -> int:
     return 0
 
 
+def checks_of(path: Path) -> dict[str, str]:
+    """Class.test -> the method without its docstring; empty if there is no such file."""
+    found: dict[str, str] = {}
+    if not path.is_file():
+        return found
+    for node in ast.parse(path.read_text("utf-8")).body:
+        for item in node.body if isinstance(node, ast.ClassDef) else ():
+            if isinstance(item, ast.FunctionDef) and item.name.startswith("test"):
+                if ast.get_docstring(item) is not None:
+                    item.body = item.body[1:]
+                found[f"{node.name}.{item.name}"] = ast.dump(item)
+    return found
+
+
+def register(root: Path) -> tuple[list[tuple[str, str, bool, str]], set[str]]:
+    """(entries (original file, check, replaced, replacement), product files) of CHECKS*.md."""
+    entries: list[tuple[str, str, bool, str]] = []
+    products: set[str] = set()
+    for doc in sorted((root / PENDING).glob("CHECKS*.md")):
+        section, replaced = "", False
+        for line in doc.read_text("utf-8").splitlines():
+            if line.startswith("## "):
+                section, replaced = line[3:], False
+            elif line.startswith("### "):
+                replaced = line[4:].startswith(REPLACED)
+            elif line.startswith("產品檔："):
+                products |= set(line[4:].split(", ")) - {"無"}
+            elif section and line.startswith("- "):
+                check, _, target = line[2:].partition(" → ")
+                entries.append((section, check, replaced, target.strip("`")))
+    return entries, products
+
+
+def check_frozen(root: Path) -> tuple[list[str], set[str]]:
+    """Every file named in FREEZE.md is there, unchanged, with a reason."""
+    table = root / PENDING / "FREEZE.md"
+    if not table.is_file():
+        return [f"{PENDING}/FREEZE.md: missing; {UNVERIFIED}"], set()
+    errors: list[str] = []
+    named: set[str] = set()
+    for line in table.read_text("utf-8").splitlines():
+        if not line.startswith("| ") or line.startswith("| 檔案 "):
+            continue
+        row = FREEZE_ROW.fullmatch(line)
+        if not row or row[3].strip() in NOTHING:
+            errors.append(f"FREEZE.md: a row needs file, SHA-256 and reason: {line[:80]}")
+            continue
+        name, path = row[1], root / row[1]
+        if name in named:
+            errors.append(f"FREEZE.md: {name} is listed twice")
+        named.add(name)
+        if not path.is_file():
+            errors.append(f"{name}: frozen file is missing; its {UNVERIFIED}")
+        elif hashlib.sha256(path.read_bytes()).hexdigest() != row[2]:
+            errors.append(f"{name}: frozen file changed; its {UNVERIFIED}")
+    return errors, named
+
+
+def check_pending(root: Path) -> list[str]:
+    """D-089: originals kept and listed once, product files frozen, nothing runs them."""
+    errors, named = check_frozen(root)
+    folder = root / PENDING
+    originals: dict[str, Path] = {}
+    for path in sorted(folder.rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        rel = path.relative_to(root).as_posix()
+        if path.parent == folder and path.name.startswith(ORIGINAL) and path.suffix == ".py":
+            originals[path.name] = path
+            if rel not in named:
+                errors.append(f"{rel}: not listed in FREEZE.md")
+        elif path.suffix != ".md":
+            errors.append(f"{rel}: only {ORIGINAL}*.py and .md belong here")
+    entries, products = register(root)
+    errors += [f"{name}: named in the register but not in FREEZE.md"
+               for name in sorted(products - named)]
+    for name in sorted({entry[0] for entry in entries} - set(originals)):
+        errors.append(f"register: {name} is not in {PENDING}")
+    for name, path in originals.items():
+        kept = checks_of(path)
+        listed = [entry for entry in entries if entry[0] == name]
+        if sorted(entry[1] for entry in listed) != sorted(kept):
+            errors.append(f"register: {name}: each preserved check must be listed exactly once")
+        unit = checks_of(root / "tests" / "unit" / name.removeprefix(ORIGINAL))
+        for _, check, replaced, target in listed:
+            if not replaced:
+                continue
+            file, _, other = target.partition("::")
+            if (other not in checks_of(root / "tests" / "unit" / file) if target
+                    else unit.get(check) != kept.get(check)):
+                errors.append(f"register: {name}: {check} is called replaced, "
+                              "but the replacement is not in tests/unit")
+    banned = re.compile(rf"{PENDING.rpartition('/')[2]}|{ORIGINAL}test_|"
+                        rf"(?m:^\s*(?:from|import)\s+{ORIGINAL})")
+    for path in sorted((root / "tests" / "unit").rglob("*.py")):
+        if banned.search(path.read_text("utf-8", "replace")):
+            errors.append(f"tests/unit/{path.name}: refers to the pending originals (D-089)")
+    return errors
+
+
+def pending_summary(root: Path) -> str:
+    """What run_tests.py says after its result."""
+    entries, _ = register(root)
+    replaced = sum(entry[2] for entry in entries)
+    return (f"D-089：原檢查 {len(entries)} 項，{replaced} 項原樣執行或有可執行替代，"
+            f"{len(entries) - replaced} 項原版保存但未執行、未驗（發布阻擋）。"
+            "上面的 OK 不表示這些防護已驗證。")
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     if sys.argv[1:2] == ["--lease"]:
@@ -420,6 +539,7 @@ def main() -> int:
     present = {f.relative_to(root).as_posix() for f in files}
     errors += [f"{name}: required file missing" for name in REQUIRED if name not in present]
     errors += check_settings(root)
+    errors += check_pending(root)
     task_errors, stats = check_tasks((root / "CHECKPOINT.md").read_text(encoding="utf-8"))
     errors += task_errors
     errors += scan_messages(commit_log(root))
