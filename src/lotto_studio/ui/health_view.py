@@ -288,6 +288,8 @@ def render() -> None:
     """Call only when local_data.configured()."""
     st.caption("瀏覽器讀取並解密資料包，伺服器驗證簽章與內容；解密內容只留在本次連線的記憶體，不落地。" if local_data.remote()
                else "只讀取本機私人資料檔並即時檢查，不寫入、不下載、不上傳。")
+    if local_data.remote():
+        st.info("雲端版不顯示「每日來源已停止」（已知缺陷）；資料是否更新請以最新期別日期判斷。")
     reports = {game: local_data.current_health(game) for game in GAMES}
     if any(h is None for h in reports.values()):
         return
