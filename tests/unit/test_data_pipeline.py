@@ -107,13 +107,16 @@ class NoRedistributionTest(unittest.TestCase):
 
         local_data is for the local machine only: it needs an environment variable and a
         loopback server.address (see test_ui_local_data). remote takes what the visitor's
-        own browser brings, for that session only (see test_ui_remote_data).
+        own browser brings, for that session only (see test_ui_remote_data). deploy_data reads
+        the signed bundle beside the app, which only the private deployment has (D-094, see
+        test_deploy_cloud).
         """
         pattern = re.compile(r"lotto_studio\.data\b|from \.+data\b|from \.+ import [^\n]*\bdata\b")
         files = [ROOT / "streamlit_app.py", *(ROOT / "src" / "lotto_studio").rglob("*.py")]
         users = [f.relative_to(ROOT).as_posix() for f in files
                  if f.parent.name != "data" and pattern.search(f.read_text("utf-8"))]
-        self.assertEqual(sorted(users), ["src/lotto_studio/ui/local_data.py",
+        self.assertEqual(sorted(users), ["src/lotto_studio/ui/deploy_data.py",
+                                         "src/lotto_studio/ui/local_data.py",
                                          "src/lotto_studio/ui/remote.py"])
 
 

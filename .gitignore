@@ -224,3 +224,5 @@ __marimo__/
 
 # LOTTO_STUDIO: draw data and user records stay local (root only; keeps src/**/data/).
 /data/
+# 只存在於私人部署庫（D-094）
+private_data/
