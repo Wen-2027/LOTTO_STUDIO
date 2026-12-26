@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from . import deploy_data, local_data, pages, prize_view, remote, selection
+from . import deploy_data, local_data, pages, panel, prize_view, remote, selection
 from .texts import FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE
 from .widgets import init
 
@@ -13,6 +13,7 @@ PAGES = {
     "策略回測": pages.backtest,
     "歷史對獎": prize_view.render,
     "資料健康": pages.data_health,
+    "設定": panel.render_settings,
 }
 
 # Streamlit's tallest button is 2.5rem, 37.5 px here. The rule holds no input and only adds

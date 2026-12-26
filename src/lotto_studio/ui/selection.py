@@ -15,14 +15,15 @@ from . import records_view, results
 from .analysis import analyse
 from .attribution import attribution_line
 from .messages import STATUS_NAMES
-from .panel import build_request
+from .panel import build_request, summary
 from .records import from_result
-from .texts import GAME_NAMES, MODE_NAMES, condition_label
+from .texts import GAME_NAMES, MANUAL_NAMES, condition_label
 
 RESULT, SETTINGS = "result", "settings"  # anchors used by the action bar
 _SETTING_NAMES = {"game": "彩種", "m": "注數", "mode": "模式", "h4_disjoint": "H4 跨組零重疊",
                   "h6_second_disjoint": "H6 第二區跨組不重複", "previous_draw": "上期號碼",
-                  "relax_order": "放寬順序", "seed": "亂數種子", "history": "歷史資料"}
+                  "relax_order": "放寬順序", "seed": "亂數種子", "history": "歷史資料",
+                  "include_scope": "必選號範圍", **MANUAL_NAMES}
 
 
 def _save(rows: list) -> None:
@@ -49,13 +50,11 @@ def _run(request: dict[str, Any]) -> None:
 
 def _bar(request: Mapping[str, Any]) -> tuple[bool, Any]:
     """st.bottom keeps the button in reach on every screen; the links jump within the page."""
-    conditions = request["conditions"].values()
     with st.bottom.container(horizontal=True, vertical_alignment="center", gap="small"):
         clicked = st.button("產生號碼", type="primary", size="large", width=132)
         status = st.container(width="stretch", gap="xxsmall")
     with status:
-        st.markdown(f"{GAME_NAMES[request['game']]}｜{request['m']} 注｜"
-                    f"{MODE_NAMES[request['mode']]}｜策略 {sum(c['enabled'] for c in conditions)}／14")
+        st.markdown(summary(request))
         return clicked, st.empty()
 
 

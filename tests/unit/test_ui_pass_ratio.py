@@ -20,6 +20,7 @@ BUTTON = "計算通過比例"
 
 def start() -> AppTest:
     app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180).run()
+    app.segmented_control(key="w_layer").set_value("advanced").run()
     app.radio(key="w_game").set_value("P").run()  # the smaller pool keeps the test quick
     return app
 

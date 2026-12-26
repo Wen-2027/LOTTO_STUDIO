@@ -7,7 +7,7 @@
 |---|---|---|
 | deploy/nas/compose.yml | 10a979b6179f4acd88caee7de17c74d704eb249c82c9e50f69c32c77b158e7b3 | 凍結於 D-089：data_github_store 等 5 組檢查待驗；D-097：傳入部署庫兩項設定 |
 | deploy/nas/install.py | 825d5d74d185aacd149b70180ce544668ab50a128611b3389dbc4fc3801ea21c | T-59 C2 F5：切換時改為複製舊設定到 previous，使用中設定不再移走。僅靜態核證；nas_install 等 3 組檢查仍待驗，未在實機驗過；D-097：deploy-on，publish-off 一併清除部署設定；deploy-on 拒絕資料庫與公開庫（L-A07 P3） |
-| deploy/nas/nas_run.py | 344514acffa1260c1c081ee1a61337cb2b2602d32f236ffda4382e00330df615 | T-59 C2 F2：due 檢查逾時視為檢查失敗（照常更新、不加重試）。只驗逾時回傳值；nas_install 等 3 組檢查仍待驗，未在實機驗過 |
+| deploy/nas/nas_run.py | 1ec0130bf432dcb5460490994fe6684131e4d4e6e6e2f424f56efb4013be1b4b | T-31：漏讀期別在下一期前補讀、分期計次；`--daily` 手動入口。原理由：T-59 C2 F2：due 檢查逾時視為檢查失敗（照常更新、不加重試）。只驗逾時回傳值；nas_install 等 3 組檢查仍待驗，未在實機驗過 |
 | deploy/nas/owner_pc.py | b49a4e408e5e4767e29d64973a5be217fcfa7ab9a58f3fbebb2978cdc63c0d45 | 凍結於 D-089：nas_install 等 3 組檢查待驗 |
 | deploy/nas/owner_report.py | 166e3710337ca4d332f5a8772fcfff2e330ff37dbfbfb77b457e7d4ff454bdfa | 凍結於 D-089：nas_install 等 3 組檢查待驗 |
 | scripts/acceptance_checks.py | 9ac9e4ef6b62c7b33c94e17f233353ac0f04967253630cc628064261b5a8b810 | T-59：random_control 改用精確組合分布的 99.9% 區間，移除模擬（D-089、SPEC 6.2/6.3）。data_acceptance 檢查仍待驗，真實資料未核證 |
@@ -19,7 +19,7 @@
 | src/lotto_studio/data/archive.py | eabc71cdb50f4760b8b4f4fc384c74e33feb07cb9ddd503e93b109d1c1ea18de | 凍結於 D-089：data_official_format 等 2 組檢查待驗 |
 | src/lotto_studio/data/blobstore.py | 26d330c84fc0b19d5b5ba1d504559abbc17d5d4b2a5287e5f6b489e5b0617558 | 凍結於 D-089：data_bundle 等 2 組檢查待驗 |
 | src/lotto_studio/data/bundle.py | 49a66db155fdabc14c0e30902b17de3aff2b601a2a7e1c7cb250e8525671cb45 | 凍結於 D-089：data_bundle 等 5 組檢查待驗；D-097：部署資料檔（公鑰＋簽章明文）的產生與開啟 |
-| src/lotto_studio/data/daily.py | a9c10ca61a6b694586ce6d6d0b32b505944812edeff4986a947de0c3ec2b3e1a | 凍結於 D-089：data_bundle 等 4 組檢查待驗 |
+| src/lotto_studio/data/daily.py | 907f343a4286c0b4578cf98865973a7985cd7752f136aeb6a4d2f55c3a9dd375 | T-31：漏讀期別在下一期前補讀、分期計次；`--daily` 手動入口。原理由：凍結於 D-089：data_bundle 等 4 組檢查待驗 |
 | src/lotto_studio/data/download.py | e72e26c1e2e985639854c53075da177e1848a63baa638e5e89bdc9173f37f027 | 凍結於 D-089：data_pipeline檢查待驗 |
 | src/lotto_studio/data/draws.py | fe034a13fb9ffa0340c24b9ac91b38900658fa355a9c44ae0d33cd453de24be6 | 凍結於 D-089：data_corroboration 等 4 組檢查待驗 |
 | src/lotto_studio/data/due.py | a6ffa8fcd82233e600c68380a6be46ac35ae6e8e5a88ea0ef18ba5f82911d3f3 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
@@ -42,24 +42,24 @@
 | src/lotto_studio/domain/__init__.py | 0b3912fa125d442df6b3b5cba9b95f4a6abdf947ca59f7f5f23a44c949929718 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
 | src/lotto_studio/domain/conditions.py | 95eb66e66c8c4ae9f37e9a5b88ce63a3925dce549c4b490d89cc8a27c0440dab | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
 | src/lotto_studio/domain/games.py | e8454157f208e7ff7969cdb75378fe27a215ce85d332362f3b0a76afcea8ccba | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
-| src/lotto_studio/domain/models.py | ca0f98b4b79010808ec88cf434676064a0b6331aedc623dd34f400c2d26aa98e | 凍結於 D-089：backtest_walk 等 8 組檢查待驗 |
+| src/lotto_studio/domain/models.py | af6c3b3c0a6704cacebd9c0caa73f980b62d6040943d15c0ef659cea3c625a63 | 凍結於 D-089：backtest_walk 等 8 組檢查待驗；T-84：請求新增必選／排除號五欄與驗證 |
 | src/lotto_studio/domain/prizes.py | 2878433ad416004d00aed2af96bcc88407212d858d525aeaf8e39ba0d7663027 | 凍結於 D-089：backtest_walk 等 4 組檢查待驗 |
 | src/lotto_studio/engine/__init__.py | ddd5a6ecfb0af44b7af7f15b4bfa79c9d323afddfea7879231e750d49f56be00 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
-| src/lotto_studio/engine/api.py | 4c70eacc6fe30323f4ca4425cfcbfb7638a59213be7e4e68e7481ee961c84e1e | 凍結於 D-089：backtest_walk 等 8 組檢查待驗 |
+| src/lotto_studio/engine/api.py | c7466cd67f597b4d24f6a2789adee4f5e8c5b74ff1c2c47b533fada94b6492a7 | PR 180 L-A07 P2：set 範圍加覆蓋上界（精確列舉）。原理由：凍結於 D-089：backtest_walk 等 8 組檢查待驗；T-84：必選／排除號、第二區、engine-5、通過數套用 |
 | src/lotto_studio/engine/combos.py | 5effdbaa5cc12ae7d5d32351185c600ce4bf35ceeafcb96cb7a6593b6203d157 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
 | src/lotto_studio/engine/context.py | cb637dfad498eb7330160a14c61f28fea95a1fd4ebd2b312f54a58dd19342d88 | 凍結於 D-089：engine_concurrency 等 8 組檢查待驗 |
 | src/lotto_studio/engine/filters.py | 016a752e606d9fabf26f5a74f58d7475eb002bc4ee21d54ba3ed85a2ea1808b7 | 凍結於 D-089：engine_concurrency 等 8 組檢查待驗 |
-| src/lotto_studio/engine/proofs.py | ab671d906e1277063fb09067e82ac33941e383d19021e930ca8445d37afda931 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
+| src/lotto_studio/engine/proofs.py | 8e3d1c564e7d4807dd1b7574b7eff2bbf5346b54d679401ab1041299a86a8c42 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗；T-84：容量與計數證明計入必選／排除號 |
 | src/lotto_studio/engine/relax.py | 58b27a89b6947bf730396ae5e6b18f7ad034b38a0f580e51d77a73c40e94ea67 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
-| src/lotto_studio/engine/sampler.py | 6fc81a2f3a52c43574c6e0f317bbc82aefa977efe36abaf5bd761ace1fa6e0ad | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
-| src/lotto_studio/engine/verify.py | 9764dff30c2cbe0959ef9ec7601700ad509c2fae06aef3962ba8e19163503c37 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
+| src/lotto_studio/engine/sampler.py | 2af3800035d2f4411d1850bbef9d54d783ad6913e4900b7e5f206fabf9a40c98 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗；T-84：候選遮罩與覆蓋搜尋；未指定時路徑不變 |
+| src/lotto_studio/engine/verify.py | f8bfb869868e593887a1d87389a7c143233a918cd3b47831ef038bde215c10a8 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗；T-84：獨立複核必選／排除號 |
 | src/lotto_studio/stats/__init__.py | 4f4022dc33885db7e5d2f9e4eec1bfa5a82467a07bed374b424acda7abfc6cb6 | 凍結於 D-089：stats_extra 等 2 組檢查待驗 |
 | src/lotto_studio/stats/extra.py | d4df9d75f9fa52a0b29137b075f4fa71ab825ea9a172bbc839d329a7c4c3d8f2 | 凍結於 D-089：stats_extra檢查待驗 |
 | src/lotto_studio/stats/main.py | 81c8714e0d848b58564c632ab317c4cffae76fa59f25e7c2f31fb98f6eb92f9b | 凍結於 D-089：data_acceptance 等 2 組檢查待驗 |
 | src/lotto_studio/ui/analysis.py | 33d2b3a31aaa2e794410bf4db46915833bf1413e048a45a686bf4d10699de958 | 凍結於 D-089：ui_analysis檢查待驗 |
-| src/lotto_studio/ui/app.py | a30fcc3480f8a319e093952ea9b1ef013a660407818be0575d4d35e754c0185f | D-094：私人部署時不掛瀏覽器憑證元件。原理由：凍結於 D-089：ui_app檢查待驗；D-101：自動載入的說明文字 |
+| src/lotto_studio/ui/app.py | 92dbd6bbe2f3a6e17494a93d29bb698861f27acccfd3d1295dd8140530d85b29 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：D-094：私人部署時不掛瀏覽器憑證元件。原理由：凍結於 D-089：ui_app檢查待驗；D-101：自動載入的說明文字 |
 | src/lotto_studio/ui/attribution.py | 00c9c6ebfaa89f25d36b0e4b1f9c867ded756e75292c30d07e0e1ea8c0bea648 | 凍結於 D-089：ui_attribution檢查待驗 |
-| src/lotto_studio/ui/backtest_view.py | f7275611c4412560503aef82f4c8dd89cbd6bf45ff68a1d1baddd84974a4e0c4 | T-59：頁首加「部分未核證」說明（D-093、L-A00 確認），不改計算。先前改精確基準（D-089）後 ui_backtest 檢查仍待驗，畫面結果表未核證 |
+| src/lotto_studio/ui/backtest_view.py | 2acea4907e056a9187d60fef594db2a7af7f7b18237410b1d6a5cbd014f36a27 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：T-59：頁首加「部分未核證」說明（D-093、L-A00 確認），不改計算。先前改精確基準（D-089）後 ui_backtest 檢查仍待驗，畫面結果表未核證 |
 | src/lotto_studio/ui/batch_prize.py | 6cc658e16d544e7691e7364148856905277f8087b98d2e9c07046e9603cbe57e | 凍結於 D-089：ui_batch_prize檢查待驗 |
 | src/lotto_studio/ui/batch_view.py | 4fd3c6260ed9c6080498c69b5e7c22bca8949df508aa10e3d8d8a6391c6f2b8b | T-59：頁首加「尚未完成核證」說明（D-093、L-A00 確認），不改比對。ui_batch_prize 檢查待驗 |
 | src/lotto_studio/ui/charts.py | fd43dae4e950369a649ed3b80ceb1ba1cb5d0b790111ab0fb4b4d6cc6042bcab | 凍結於 D-089：ui_analysis檢查待驗 |
@@ -67,21 +67,21 @@
 | src/lotto_studio/ui/limits.py | 09079db44f632f323039589be496cc0e9dd8fedf29f9b84a8c1c6359c6a75cc6 | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/local_data.py | a0719203b45f877874608bd5b948454d1fea8a1e55e007fbac3a9c7229374b3f | D-094：加私人部署資料來源（不持有憑證）。原理由：凍結於 D-089：data_daily 等 10 組檢查待驗；D-101：註解 |
 | src/lotto_studio/ui/main_stats_view.py | 788b399bc74168609b3da8cc67c1958e5f3cb1dd8c78ec5643ef35e0d206b778 | 凍結於 D-089：ui_stats_page檢查待驗 |
-| src/lotto_studio/ui/messages.py | 8849a865376fefef11fb6b3d10d0918265217a1aa5bd1f7a16237065047f342e | 凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/messages.py | 4e36f09498512b462feb7fb8b8d45fa945b3d0b73814fc5fcb0b7ed1d723db8f | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/pages.py | e0ac63599c4138bf6ed1a25985c4929001e3f49ec1488cdc532095e5c0cd1e8c | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
-| src/lotto_studio/ui/panel.py | 3154c5bb7b7e4f77773a618671b608c84c5a2de120f17cae20b363f19e3d19c4 | T-35：選號頁顯示缺期、每日來源較新一期只顯示、開關取用（號碼不入工作階段狀態）（有資料的分支未實測）。原理由：凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/panel.py | c06120038a509691d522f0d1604f3ba95ed466bee204a3e0cd3aa6a308fc68e6 | PR 181 L-A07 P2／P3：摘要列出設定頁的值與鎖定、停用項。原理由：T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：T-35：選號頁顯示缺期、每日來源較新一期只顯示、開關取用（號碼不入工作階段狀態）（有資料的分支未實測）。原理由：凍結於 D-089：ui_app檢查待驗；手動上期未滿 6 個時不顯示「使用手動輸入」 |
 | src/lotto_studio/ui/prize.py | d496710463d033ee98c02323f228c4e86482f30e77e2050979d572d25abfbd07 | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/prize_view.py | 9704f8d10f63f965e85b17f7830064845444437e89814e47092a4b315448dd3a | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
-| src/lotto_studio/ui/profile.py | 32c5d46169f13dfcd07d829bf5f2f3499d7a5bf82a991755b202430b650e0447 | 凍結於 D-089：ui_app檢查待驗 |
-| src/lotto_studio/ui/profile_view.py | 67bd9a467e58527d2cfeb45603e7128d4880c1d6bfe4790309608130d919d8b0 | 凍結於 D-089：ui_app檢查待驗 |
-| src/lotto_studio/ui/records.py | 61e5c11016359aac1e35b185055884ee80d12c757ba181d8afcd73a31371ad93 | 凍結於 D-089：ui_records檢查待驗 |
+| src/lotto_studio/ui/profile.py | 3c4e8db1356798cb815b721a83c6b308dd407a02b8d0745abd502b86e731c1da | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/profile_view.py | ecb96b4ef37e733f4939d40655798cd3803459180caf9553a4e6c700d3e899be | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/records.py | 9853a3a5080ddc37c0537bd69e96e3e24e47f4f0a9f7ca790dc4469f852362e1 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_records檢查待驗 |
 | src/lotto_studio/ui/records_view.py | 88c901a7e765dc656392f36ba150df2805d8bf5a0765bb47405d925ca5f7cc43 | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/remote.js | 41afe129e08acdc893e7605c9e8e0988aa2cf39cb53f42629e8929a8940f0337 | 凍結於 D-089：ui_remote_data檢查待驗 |
 | src/lotto_studio/ui/remote.py | 3b18e74f39163e74163414034531efedf268d6c821ced8d73320d0e4e131e636 | T-35：_drop 說明補記使用者存的紀錄保留（僅註解，L-A07 PR 168 P3）。原理由：T-35（PR #152 稽核 P3-2）：部署設定的秘密檢查擴及 secrets 各區段名稱，並拒絕 GitHub 權杖開頭的值；_drop 註明撤權後保留 backtest_runs。ui_remote_data 檢查仍待驗，前綴規則僅靜態核證 |
-| src/lotto_studio/ui/results.py | 5ad823b4058f2c2c56e991f0968703b858d3d7daed61e487a2ab9f74c6e2ffc0 | 凍結於 D-089：ui_app檢查待驗 |
-| src/lotto_studio/ui/selection.py | e1e5230e9cf34910d982fffa8a5b7bd2f842aa64b3efa4d41922483ac90b9c4d | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
+| src/lotto_studio/ui/results.py | 401905d116a53eb3ea8859d489bd337009c91d1221288ddd765c1897d089e773 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/selection.py | 38d5ec67a52b53e6705baa58346845781bf40d337f71a931aef93b5f6a5ee5c9 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/stats_view.py | ef07e4164759e224998f1b37c898777888c9c771ecaa45cd13477550238d28c9 | 凍結於 D-089：ui_stats 等 2 組檢查待驗 |
-| src/lotto_studio/ui/texts.py | 863001a5f567b7b06ec9742c710a61c527f5e4e13edb1f7b274b3d72b835fb4e | T-35（D-087）：只改 USER_INPUT 一個字串為「使用者輸入、未驗證」；原凍結原因（ui_app 等 2 組檢查待驗）不變 |
+| src/lotto_studio/ui/texts.py | 1e28bd4f3c05e4b1d11154f291ebcb23d1cbd5a335b1faf0f8812067e0ab2b20 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：T-35（D-087）：只改 USER_INPUT 一個字串為「使用者輸入、未驗證」；原凍結原因（ui_app 等 2 組檢查待驗）不變 |
 | src/lotto_studio/ui/widgets.py | 532f84b13275491fd40743d51531bd7f66fee4d0d824b3c1bdcd77a1283e271e | 凍結於 D-089：ui_app檢查待驗 |
 | streamlit_app.py | ac4ab35dd6465c656327121e551ea1a43ccb535da042a5500f94b3f377463464 | 凍結於 D-089：ui_app檢查待驗 |
 | tests/pending_real_data/frozen_test_backtest_walk.py | 135f1a0191bc9b70f43cf20a842b79d5505f1eb302d28c1bfcc1b80ec62b9cd1 | 原檢查原文，不得改動或刪除 |
@@ -125,7 +125,7 @@
 | tools/check_repo.py | 386164566b5bba7f721242b35bcbcb76f2928d559aecae22b53637ca76f26b77 | 凍結於 D-089 第二輪：閘門、任務紀錄與租約檢查大多停跑；本次同時修改：清冊支援第二份保存檔 frozen_g8_ |
 | tools/status.py | 164ff289d63e776305dd3ba970ce98bd3bc0a151d28ad6f5802aad06408759ff | 凍結於 D-089 第二輪：稽核結論與狀態推送檢查大多停跑 |
 | src/lotto_studio/__init__.py | 156f551ca72afc1902adc686ba021d5b5bfe193db19de594b3311e9f71e56fd1 | 凍結於 D-089 第二輪：配置器失敗分支檢查停跑 |
-| src/lotto_studio/ui/pass_ratio.py | cfb0b7ffec44166825c81b03b75249e4cc60bb7f7b809cac9d2243918591526d | 凍結於 D-089：撤權清除的快取鍵格式檢查待驗（L-A07 PR 146 P2）；第二輪失敗訊息檢查停跑 |
+| src/lotto_studio/ui/pass_ratio.py | 9124c9da617d2815d43a30ce7fc60b6f9f1b570bb0360fe74e82ff32a4ae6386 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：撤權清除的快取鍵格式檢查待驗（L-A07 PR 146 P2）；第二輪失敗訊息檢查停跑 |
 | src/lotto_studio/ui/upload_guard.py | 9e02d0944fe2092478cd5f19900e54670362111b5279b4ab141907683fc4e25d | 凍結於 D-089 第二輪：上傳總量檢查全部停跑 |
 | tests/pending_real_data/frozen_g8_test_backtest_walk.py | 10d50d42bf050e6bac7de88b224a3d58a1f7d54907f33954f15dc7572f20aa15 | 第二輪保存原檔（D-089）：停止執行前的版本 |
 | tests/pending_real_data/frozen_g8_test_data_acceptance.py | fd2706209329f22ba1a88262be8983686b3e6eb49eb362d16272976992374fe3 | 第二輪保存原檔（D-089）：停止執行前的版本 |

@@ -15,15 +15,17 @@ from ..domain.conditions import Condition
 from ..domain.games import PICK
 from ..domain.models import (PassCounts, RelaxationEntry, Request, RequestError, Response,
                              Status, Suspension, Ticket, history_hash, parse_request)
-from .combos import from_mask
+from .combos import from_mask, to_masks
 from .context import Context, build_context, data_gaps, gap_message
-from .proofs import capacity, proof_counting, proof_sum
+from .proofs import capacity, proof_counting, proof_included, proof_sum
 from .relax import relax_sequence, relaxation_steps
 from .sampler import (PROCESS_BITMAPS, Candidate, CandidateBuilder, LimitHit, Search,
                       SharedBitmaps, check_deadline, iter_filtered, size)
 from .verify import verify_tickets
 
 RNG_VERSION = f"numpy-{np.__version__}/PCG64/engine-4"
+# a request with included or excluded numbers; without them engine-4 draws are unchanged
+RNG_VERSION_MANUAL = f"numpy-{np.__version__}/PCG64/engine-5"
 _PARSE_ERRORS = (RequestError, ValueError, TypeError, OverflowError, RecursionError)
 _SECOND_STREAM = 2  # second zone uses its own stream: independent of the first-zone search
 # added to shortfall_reason when the least relaxed stage could not be confirmed
@@ -94,7 +96,7 @@ def generate(payload: Mapping[str, Any], *,
         applied_conditions=dict(request.conditions),
         previous_source=request.previous_source,
         seed=request.seed if request.seed is not None else secrets.randbits(32),
-        rng_version=RNG_VERSION,
+        rng_version=RNG_VERSION_MANUAL if request.manual else RNG_VERSION,
         history_hash=history_hash(request.history),
         requested=request.m,
     )
@@ -147,8 +149,14 @@ def count_passes(payload: Mapping[str, Any]) -> PassCounts:
     try:
         ctx = build_context(request, conditions)
         counts: dict[str, int] = {}
-        joint = sum(int(np.count_nonzero(keep)) for _, keep in
-                    iter_filtered(conditions, ctx, deadline, counts))
+        banned = np.uint64(_mask(request.exclude))
+        required = np.uint64(_mask(request.include) if request.include_scope == "each" else 0)
+        joint = 0
+        for chunk, keep in iter_filtered(conditions, ctx, deadline, counts):
+            if banned or required:        # each filter alone ignores the chosen numbers
+                masks = to_masks(chunk)
+                keep &= ((masks & banned) == 0) & ((masks & required) == required)
+            joint += int(np.count_nonzero(keep))
     except LimitHit as hit:
         return PassCounts(Status.UNKNOWN, messages=[f"stopped by {hit.limit}"])
     except MemoryError:
@@ -157,6 +165,10 @@ def count_passes(payload: Mapping[str, Any]) -> PassCounts:
         _COUNT_LOCK.release()
         release_free_memory()
     return PassCounts(None, comb(request.game.n, PICK), counts, joint, suspended=suspended)
+
+
+def _mask(numbers: tuple[int, ...]) -> int:
+    return sum(1 << (x - 1) for x in numbers)
 
 
 class _Turn:
@@ -214,7 +226,10 @@ class _Solver:
         self.request, self.response, self.deadline = request, response, deadline
         self.turn = turn
         self.ctx: Context = build_context(request, conditions)
-        self.builder = CandidateBuilder(self.ctx, shared_bitmaps)
+        each = request.include_scope == "each"
+        self.builder = CandidateBuilder(self.ctx, shared_bitmaps, _mask(request.exclude),
+                                        _mask(request.include) if each else 0)
+        self.cover = 0 if each else _mask(request.include)
         self.over = capacity(request)            # proof 2: never relaxed
         self.target = self.over[0] if self.over else request.m
         self.nodes = 0
@@ -235,6 +250,8 @@ class _Solver:
         request, state = self.request, self.state
         conditions = state.conditions
         check_deadline(self.deadline)
+        if reason := proof_included(request, m):
+            return 2, reason
         if reason := proof_counting(request, conditions, self.ctx, m):
             return 3, reason
         if reason := proof_sum(request, conditions, m):
@@ -248,6 +265,19 @@ class _Solver:
         candidate = self.candidate
         if not state.feasible_count:
             return 1, "no combination passes the enabled conditions"
+        if self.cover:
+            held = 0
+            for rows in candidate.buckets:
+                held |= int(np.bitwise_or.reduce(rows)) if len(rows) else 0
+            if absent := from_mask(self.cover & ~held):
+                return 1, f"no combination that passes holds included number {absent[0]}"
+        if self.cover:  # m tickets hold at most m times the best row's share of them
+            wanted = np.uint64(self.cover)
+            most = max(int(np.bitwise_count(rows & wanted).max())
+                       for rows in candidate.buckets if len(rows))
+            if self.cover.bit_count() > m * most:
+                return 3, (f"one ticket holds at most {most} of the included numbers, "
+                           f"{m} tickets hold {m * most}")
         impossible = 5, "exhaustive search found no solution"
         if m == self.target and self.exhausted is not None and candidate.same_rows(self.exhausted):
             return impossible  # the step did not change F, which is already exhausted
@@ -257,7 +287,9 @@ class _Solver:
             on_node=lambda: self.turn.between_nodes(rows),
             m=m, disjoint=request.h4_disjoint, weights=candidate.weights,
             rng=np.random.Generator(np.random.PCG64(self.response.seed)),
-            node_limit=node_limit or request.node_limit, deadline=self.deadline, nodes=self.nodes)
+            node_limit=node_limit or request.node_limit, deadline=self.deadline, nodes=self.nodes,
+            cover=self.cover,
+            at_least=0 if request.include_scope == "each" else len(request.include_second))
         try:
             masks = search.run(candidate.buckets)
         finally:
@@ -367,6 +399,12 @@ class _Solver:
         request = self.request
         if self.state.conditions["S07"].enabled and self.ctx.never_seen:
             self.response.diagnostics.messages.append(f"never_seen: {list(self.ctx.never_seen)}")
+        # the hard constraints alone allow no ticket at all: nothing to search or relax
+        if reason := (self.over[1] if not self.target else proof_included(request, self.target)):
+            diag = self.response.diagnostics
+            diag.proof, diag.messages = 2, [*diag.messages, reason]
+            self.response.status = Status.INFEASIBLE
+            return
         steps: Iterator[tuple[str, Condition, Condition]] = iter(())
         if request.mode == "auto_relax" and not self.over:
             steps = relaxation_steps(request.game, self.state.conditions,
@@ -456,8 +494,24 @@ def _attach_second(request: Request, mains: list[tuple[int, ...]], seed: int) ->
     if not pool:
         return [Ticket(a, None) for a in mains]
     rng = np.random.default_rng([seed, _SECOND_STREAM])
-    if request.h6_second_disjoint:
+    wanted = np.array(request.include_second, dtype=np.int64)
+    if request.include_second or request.exclude_second:
+        seconds = _chosen_seconds(request, len(mains), rng, wanted)
+    elif request.h6_second_disjoint:
         seconds = rng.permutation(pool)[:len(mains)] + 1
     else:
         seconds = rng.integers(1, pool + 1, size=len(mains))
     return [Ticket(a, int(b)) for a, b in zip(mains, seconds)]
+
+
+def _chosen_seconds(request: Request, count: int, rng: np.random.Generator,
+                    wanted: np.ndarray) -> np.ndarray:
+    """Second-zone numbers honouring include_second / exclude_second (capacity checked)."""
+    if request.include_scope == "each" and len(wanted):
+        return np.repeat(wanted[:1], count)
+    allowed = np.setdiff1d(np.arange(1, request.game.second_n + 1), request.exclude_second)
+    if request.h6_second_disjoint:
+        others = rng.permutation(np.setdiff1d(allowed, wanted))[:count - len(wanted)]
+    else:
+        others = rng.choice(allowed, size=count - len(wanted))
+    return rng.permutation(np.concatenate([wanted, others]))

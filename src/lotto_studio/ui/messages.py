@@ -39,6 +39,11 @@ _FIXED = {
     "out of memory": "伺服器記憶體不足，這次沒有完成。",
     "verification failed": "產生的號碼未通過獨立複核，已全部捨棄。",
     "previous draw missing": "缺少上期號碼。",
+    "every second-zone number is excluded": "第二區號碼全部被排除。",
+    "H4 forbids the same included number in two tickets":
+        "「每注都含」必選號與跨組零重疊（H4）衝突，最多 1 注。",
+    "H6 forbids the same second-zone number in two tickets":
+        "「每注都含」第二區必選號與第二區不重複（H6）衝突，最多 1 注。",
     "no period in the window has a value": "統計範圍內沒有任何期別有資料。",
 }
 
@@ -85,7 +90,33 @@ def _translate_invalid(message: str) -> str | None:
     return None
 
 
+_CHOSEN = (
+    (r"one ticket holds at most (\d+) of the included numbers, (\d+) tickets hold (\d+)",
+     "符合條件的組合一注最多含 {0} 個必選號，{1} 注最多含 {2} 個。"),
+    (r"only (\d+) numbers are not excluded, a ticket needs 6",
+     "排除後只剩 {0} 個號碼，一注需要 6 個。"),
+    (r"(\d+) included numbers, one ticket holds 6", "必選 {0} 個號碼，「每注都含」時一注最多 6 個。"),
+    (r"(\d+) included second-zone numbers, one ticket holds 1",
+     "第二區必選 {0} 個，「每注都含」時只能 1 個。"),
+    (r"(\d+) included numbers, (\d+) tickets hold (\d+)",
+     "必選 {0} 個號碼，{1} 注最多容納 {2} 個。"),
+    (r"(\d+) included second-zone numbers for (\d+) tickets", "第二區必選 {0} 個，但只有 {1} 注。"),
+    (r"no combination that passes holds included number (\d+)",
+     "必選號 {0} 不在任何符合條件的組合中。"),
+    (r"a number cannot be both included and excluded", "同一號碼不能同時必選與排除。"),
+)
+
+
 def translate(message: str) -> str:
+    for pattern, text in _CHOSEN:
+        if found := re.fullmatch(pattern, message):
+            return text.format(*found.groups())
+    if found := re.fullmatch(
+            r"(S\d\d) (non-)?(\w+): (\d+) tickets need (\d+) numbers, "
+            r"included numbers leave room for (\d+)", message):
+        kind = ("非" if found[2] else "") + _CATEGORY.get(found[3], found[3])
+        return (f"{condition_label(found[1])}：{found[4]} 注合計至少需要 {found[5]} 個{kind}，"
+                f"扣掉必選號後最多只能放 {found[6]} 個。")
     if found := re.fullmatch(r"(S\d\d): previous draw missing.*", message):
         return (f"{condition_label(found[1])}需要上一期號碼，目前沒有。"
                 f"可輸入上期第一區 6 個號碼（{USER_INPUT}）。")
@@ -158,8 +189,8 @@ def suggestions(response: Response) -> list[str]:
                 "「未能判定」不代表無解，自動放寬在此情況不會放寬任何條件。"]
     proof = response.diagnostics.proof
     by_proof = {
-        1: ["放寬、解除鎖定或關閉部分軟性條件。"],
-        2: ["減少注數，或關閉跨組零重疊（H4）／第二區跨組不重複（H6）。"],
+        1: ["放寬、解除鎖定或關閉部分軟性條件；有必選號或排除號時，也可減少它們。"],
+        2: ["減少注數、必選號或排除號，或關閉跨組零重疊（H4）／第二區跨組不重複（H6）。"],
         3: ["減少注數、降低該條件要求的個數，或關閉跨組零重疊（H4）。"],
         4: ["調整和值範圍、減少注數，或關閉跨組零重疊（H4）。"],
         5: ["減少注數、放寬部分條件，或關閉跨組零重疊（H4）。"],

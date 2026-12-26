@@ -7,7 +7,9 @@ yearly file contradicts is set aside and reported (``mismatched``), the yearly d
 
 Conditions of use (L-A07, https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8084552090):
 one read per draw, after it is due, and at most three repeats, at least MIN_WAIT apart
-(READ_HOURS; a page without the draw counts as a failed read);
+(READ_HOURS; a page without the draw counts as a failed read). A draw stays wanted while
+the page may still show it, that is until the next draw of its game is held, so a read
+that was missed is made at a later wake; the count is per draw and does not start again;
 robots.txt first; only period, date and numbers are taken. A refusal, a rate limit, a
 challenge, wording about rights or automated reading, or a page that is not exactly as
 expected writes STOP_FILE and a "stopped" log entry; either is enough: nothing is
@@ -34,7 +36,7 @@ import pandas as pd
 
 from . import draws, quality, routine
 from .download import MAX_CRAWL_DELAY, robots_rules
-from .due import FRESH, awaiting_dates, check, due_at, stored_dates
+from .due import TAIPEI, awaiting_dates, check, due_at, stored_dates
 from .fetch import DAILY_HOST, DAILY_URL, AccessDenied, FetchError, Fetcher
 from .schedule import CALENDARS
 from .store import MAX_DAILY, now_utc, recorded, save_raw, write_atomic
@@ -245,14 +247,25 @@ def halted(data_dir: Path) -> str:
     return "stopped" if last[-1:] == ["stopped"] else ""
 
 
+def on_page(game: str, day: date, now: datetime, changes: routine.Exceptions,
+            draw_time: str) -> bool:
+    """Whether the page may still show the draw of ``day``: no later draw of the game has
+    been held since (the page holds the newest one only)."""
+    today = now.astimezone(TAIPEI).date()
+    return not any(
+        routine.expects_draw(game, CALENDARS[game], later, changes)
+        and due_at(later, draw_time, 0) <= now
+        for later in (day + timedelta(n) for n in range(1, (today - day).days + 1)))
+
+
 def wanted(data_dir: Path, now: datetime, draw_time: str, delay_hours: float) -> dict[str, date]:
-    """Games whose newest draw fell due within the last day and is held nowhere yet."""
+    """Games whose newest due draw is held nowhere yet and may still be on the page."""
     changes, out = routine.load_exceptions(data_dir), {}
     for game in CALENDARS:
         due = check(game, stored_dates(data_dir, game), awaiting_dates(data_dir, game), now,
                     changes[game], draw_time, delay_hours)
-        if not due.no_data and due.overdue and (
-                due_at(due.overdue[-1], draw_time, delay_hours) > now - FRESH):
+        if not due.no_data and due.overdue and on_page(
+                game, due.overdue[-1], now, changes[game], draw_time):
             out[game] = due.overdue[-1]
     return out
 
@@ -266,15 +279,20 @@ def next_read(data_dir: Path, days: Mapping[str, date], draw_time: str,
     entries = read_log(data_dir)
     if halted(data_dir):
         return None
-    since = min(due_at(day, draw_time, delay_hours) for day in days.values())
-    recent = [e for e in entries if datetime.fromisoformat(str(e["at"])) >= since]
-    tries = sum("for" in e for e in recent)
-    if tries >= len(READ_HOURS):
+    times = []
+    for game, day in days.items():  # counted per draw: one game's reads are not the other's
+        tries = sum(isinstance(e.get("for"), dict) and e["for"].get(game) == day.isoformat()
+                    for e in entries)
+        if tries < len(READ_HOURS):
+            times.append(due_at(day, draw_time, delay_hours)
+                         + timedelta(hours=READ_HOURS[tries]))
+    if not times:
         return None
-    earliest = since + timedelta(hours=READ_HOURS[tries])
-    if tries:  # counted from the end of the last read, if it has one
-        last = [e for e in recent if e["status"] != "resumed"][-1]
-        earliest = max(earliest, datetime.fromisoformat(str(last["at"])) + MIN_WAIT)
+    earliest = min(times)
+    reads = [e for e in entries if e["status"] != "resumed"]
+    if reads and datetime.fromisoformat(str(reads[-1]["at"])) >= earliest - MIN_WAIT:
+        # counted from the end of the last read, whichever draw it was for
+        earliest = datetime.fromisoformat(str(reads[-1]["at"])) + MIN_WAIT
     # what the server asked for holds for later draws too
     return max([earliest, *(_moment(e["until"]) for e in entries if "until" in e)])
 
