@@ -1,0 +1,19 @@
+瀏覽器直讀元件（T-81 g11）瀏覽器檢查。供獨立稽核重跑。
+
+執行：./run.sh [工作樹路徑] [t1 t2 ...]     省略時＝../../wt-direct、全部
+環境變數：PY（須有 streamlit、playwright、cryptography、pandas；預設 ../pv/bin/python）
+          CHROME（無頭 Chromium；預設 /opt/pw-browsers/chromium_headless_shell）
+          KEEP=1 保留 run.XXXXXX（截圖、APP 日誌；測試金鑰與憑證私鑰仍會刪除）
+結果：每檔 PASS/FAIL 數；全過時最後一行 ALL PASS、結束碼 0。逐項在 t*.out。約 3 分鐘。
+
+不連外：APP 與假 GitHub（gh.py）只綁 localhost；瀏覽器不用代理，api.github.com 對映到 gh.py，其餘網域一律解析失敗。
+資料包金鑰、TLS 憑證每次現產；權杖、庫名、開獎列都是虛構。
+t1 會掃描磁碟找解密內容：請勿同時跑單元測試，否則會誤報單元測試自己的暫存檔。t_v3.py 需要 git 物件 aa02f2c。
+
+t1  設定拒收、流量／記憶體／日誌／網址無權杖與金鑰、360px、重啟、竄改、舊版、撤銷、登出、磁碟
+t2  GitHub 中斷 2／23／25 小時、時鐘倒退、限流、清除網站資料
+t3  兩分頁登出 10 次、開著頁面時斷線與撤銷、三種故意洩漏（須被抓到）
+t4  實際大小的資料包
+t5  寫入探測各種回應、保存內容（金鑰不可匯出）、清除失敗的登出、裝置落後於伺服器、三種故意改壞的登出（須被抓到）
+
+模擬所不能證明：真實 GitHub 的回應與 CORS、Community Cloud 的 CSP、Safari、實體手機。
