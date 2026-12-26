@@ -16,7 +16,7 @@ REMOTE_DATA_NOTICE = ("僅限擁有者。設定一次，此裝置之後會自動
                       "策略回測、批次對獎、資料健康依各彩種實際載入情形使用；其餘功能不需資料，現在就能用。")
 BUSY_NOTE = ("多人同時使用時，時間上限內可能只取得部分結果，或完全取不到號碼；"
              "回傳的號碼仍遵守全部硬性與鎖定條件，可稍後再試。")
-USER_INPUT = "使用者輸入"
+USER_INPUT = "使用者輸入、未驗證"
 
 # D-052: year boundaries joined on the data's own consistency, never an official check
 CORROBORATED = "資料一致性佐證（非官方核實）"

@@ -233,7 +233,7 @@ T-59（回測基準改精確計算）後：原檔使用的 `decidable`、`simula
 
 ## frozen_test_ui_remote_data.py
 防護：雲端版顯示與本機一致、存取結束即清除、版本下限
-產品檔：src/lotto_studio/ui/remote.py, src/lotto_studio/ui/local_data.py, src/lotto_studio/ui/remote.js, src/lotto_studio/data/reader.py, src/lotto_studio/data/bundle.py
+產品檔：src/lotto_studio/ui/remote.py, src/lotto_studio/ui/local_data.py, src/lotto_studio/ui/remote.js, src/lotto_studio/data/reader.py, src/lotto_studio/data/bundle.py, src/lotto_studio/ui/pass_ratio.py
 替代方式（擬，未執行）：正式部署以真實加密包實測（傳輸須先獲許可）
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
 - ScriptTest.test_one_host_and_nothing_loaded_from_elsewhere

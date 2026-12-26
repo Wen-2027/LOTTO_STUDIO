@@ -81,7 +81,7 @@
 | src/lotto_studio/ui/results.py | 5ad823b4058f2c2c56e991f0968703b858d3d7daed61e487a2ab9f74c6e2ffc0 | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/selection.py | e1e5230e9cf34910d982fffa8a5b7bd2f842aa64b3efa4d41922483ac90b9c4d | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/stats_view.py | ef07e4164759e224998f1b37c898777888c9c771ecaa45cd13477550238d28c9 | 凍結於 D-089：ui_stats 等 2 組檢查待驗 |
-| src/lotto_studio/ui/texts.py | eadd98a3ebd6a06285cdcc51c89b1d3f753e4b99796dc8a293662609feafbe9c | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
+| src/lotto_studio/ui/texts.py | 863001a5f567b7b06ec9742c710a61c527f5e4e13edb1f7b274b3d72b835fb4e | T-35（D-087）：只改 USER_INPUT 一個字串為「使用者輸入、未驗證」；原凍結原因（ui_app 等 2 組檢查待驗）不變 |
 | src/lotto_studio/ui/widgets.py | 532f84b13275491fd40743d51531bd7f66fee4d0d824b3c1bdcd77a1283e271e | 凍結於 D-089：ui_app檢查待驗 |
 | streamlit_app.py | ac4ab35dd6465c656327121e551ea1a43ccb535da042a5500f94b3f377463464 | 凍結於 D-089：ui_app檢查待驗 |
 | tests/pending_real_data/frozen_test_backtest_walk.py | 135f1a0191bc9b70f43cf20a842b79d5505f1eb302d28c1bfcc1b80ec62b9cd1 | 原檢查原文，不得改動或刪除 |
@@ -125,7 +125,7 @@
 | tools/check_repo.py | 386164566b5bba7f721242b35bcbcb76f2928d559aecae22b53637ca76f26b77 | 凍結於 D-089 第二輪：閘門、任務紀錄與租約檢查大多停跑；本次同時修改：清冊支援第二份保存檔 frozen_g8_ |
 | tools/status.py | 164ff289d63e776305dd3ba970ce98bd3bc0a151d28ad6f5802aad06408759ff | 凍結於 D-089 第二輪：稽核結論與狀態推送檢查大多停跑 |
 | src/lotto_studio/__init__.py | 156f551ca72afc1902adc686ba021d5b5bfe193db19de594b3311e9f71e56fd1 | 凍結於 D-089 第二輪：配置器失敗分支檢查停跑 |
-| src/lotto_studio/ui/pass_ratio.py | cfb0b7ffec44166825c81b03b75249e4cc60bb7f7b809cac9d2243918591526d | 凍結於 D-089 第二輪：失敗訊息檢查停跑 |
+| src/lotto_studio/ui/pass_ratio.py | cfb0b7ffec44166825c81b03b75249e4cc60bb7f7b809cac9d2243918591526d | 凍結於 D-089：撤權清除的快取鍵格式檢查待驗（L-A07 PR 146 P2）；第二輪失敗訊息檢查停跑 |
 | src/lotto_studio/ui/upload_guard.py | 9e02d0944fe2092478cd5f19900e54670362111b5279b4ab141907683fc4e25d | 凍結於 D-089 第二輪：上傳總量檢查全部停跑 |
 | tests/pending_real_data/frozen_g8_test_backtest_walk.py | 10d50d42bf050e6bac7de88b224a3d58a1f7d54907f33954f15dc7572f20aa15 | 第二輪保存原檔（D-089）：停止執行前的版本 |
 | tests/pending_real_data/frozen_g8_test_data_acceptance.py | fd2706209329f22ba1a88262be8983686b3e6eb49eb362d16272976992374fe3 | 第二輪保存原檔（D-089）：停止執行前的版本 |
