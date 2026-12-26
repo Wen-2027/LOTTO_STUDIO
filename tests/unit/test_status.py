@@ -16,6 +16,18 @@ sys.path.insert(0, str(ROOT / "tools"))
 import status  # noqa: E402
 
 HEAD = "ab12cd3" + "0" * 33
+RECORD = f"""更新：2026-12-26 UTC。現況
+發布順序：甲
+{status.check_repo.STATS}數
+| T-04 | M | P | D0 | 名 | L-A02 | WAIT | 依賴：無。條件：甲。另需乙核准 | 徑 | L-A07 稽核 | 否 |
+| T-05 | M | P | D0 | 名 | L-A02 | BLOCKED | 依賴：無。原因：甲。解除：乙。方案：丙。下一步：丁。背景：戊 | 徑 | 證 | 否 |
+{status.START}
+{status.END}
+"""
+
+
+def changed(word: str) -> str:
+    return RECORD.replace("原因：甲。", f"原因：{word}。")
 
 
 def said(line: str, number: int = 1, by: str = "OWNER") -> dict[str, object]:
@@ -32,7 +44,11 @@ class RiskTest(unittest.TestCase):
                 *((status.CORE, "README.md", path) for path in (
                     "src/lotto_studio/engine/api.py", "src/lotto_studio/domain/prizes.py",
                     "src/lotto_studio/backtest/walk.py", "src/lotto_studio/data/bundle.py",
-                    "src/lotto_studio/ui/remote.js", "src/lotto_studio/ui/local_data.py",
+                    *(f"src/lotto_studio/ui/{name}" for name in (
+                        "remote.js", "remote.py", "local_data.py", "prize.py", "batch_prize.py",
+                        "analysis.py", "panel.py", "selection.py", "limits.py", "pass_ratio.py",
+                        "upload_guard.py", "profile.py", "records.py", "app.py", "new.py")),
+                    "CHECKPOINT.md",
                     "src/lotto_studio/stats/main.py", "scripts/data_cli.py", "requirements.txt",
                     "deploy/nas/README.md", "tools/status.py", ".github/workflows/ci.yml",
                     "GOVERNANCE.md", "SPEC.md", "DECISION_LOG.md", "new/README.md", "x")),
@@ -58,6 +74,8 @@ class VerdictTest(unittest.TestCase):
                 ([said(good.replace(HEAD, "f" * 40))], ("", 0)),  # an earlier head
                 ([said(good.replace("**PASS", "PASS"))], ("", 0)),
                 ([said(good), said(good.replace("PASS", "FAIL"), 2)], ("FAIL", 1)),
+                ([said(good.replace("PASS", "FAIL")), said(good, 2)], ("FAIL", 1)),  # new head first
+                ([said(good), said(good + "撤回｜本次 **FAIL**", 2)], ("NOT VERIFIED", 1)),
                 ([said(good.replace("PASS", "NOT VERIFIED")), said(good, 2)], ("PASS", 1)),
                 ([said(good, 2), said(good.replace("PASS", "BLOCKED"), 1)], ("PASS", 1))):
             with self.subTest(comments=comments):
@@ -101,7 +119,7 @@ class GitTest(unittest.TestCase):
             self.git("config", name, value)
         (self.root / "tools").mkdir()
         (self.root / "tools/check_repo.py").write_text("", encoding="utf-8")
-        self.write("CHECKPOINT.md", "一\n")
+        self.write("CHECKPOINT.md", RECORD)
         self.commit("甲\n\nCo-Authored-By: A <a@example.test>")
         self.git("push", "-q", "origin", "HEAD:next")
         for patch in (mock.patch.object(status, "ROOT", self.root),
@@ -129,28 +147,54 @@ class GitTest(unittest.TestCase):
     def test_a_status_change_travels_alone(self) -> None:
         before = self.next()
         self.assertEqual(status.push(), 0)  # nothing to send
-        self.write("CHECKPOINT.md", "二\n")
+        self.write("CHECKPOINT.md", changed("二"))
         self.write("app.py", "x = 1\n")
         self.assertEqual(status.push(), 1)  # not even an untracked program file beside it
         self.assertEqual(self.next(), before)
         (self.root / "app.py").unlink()
         self.assertEqual(status.push(), 0)
-        self.assertEqual(self.next("CHECKPOINT.md"), "二")
+        self.assertEqual(self.next("CHECKPOINT.md"), changed("二").strip())
         self.assertEqual(self.git("diff", "--name-only", before, "origin/next"), "CHECKPOINT.md")
         self.assertIn("Co-Authored-By: A", self.git("log", "-1", "--format=%B", "origin/next"))
+
+        self.assertEqual(self.git("status", "--porcelain"), "")  # ready for the next one
+        self.write("CHECKPOINT.md", changed("三"))
+        self.assertEqual(status.push(), 0)
+
+    def test_an_older_copy_cannot_undo_what_another_one_wrote(self) -> None:
+        old = self.next()
+        self.write("CHECKPOINT.md", changed("二"))
+        self.assertEqual(status.push(), 0)
+        self.git("checkout", "-q", "--detach", old)
+        for text in (RECORD, changed("三")):
+            self.write("CHECKPOINT.md", text)
+            self.assertEqual(status.push(), 1)
+        with mock.patch.object(status, "rewrite") as rewrite:
+            self.assertEqual(status.main(["--push"]), 1)
+        rewrite.assert_not_called()
+        self.assertEqual(self.next("CHECKPOINT.md"), changed("二").strip())
+
+    def test_a_condition_is_not_sent_without_an_audit(self) -> None:
+        before = self.next()
+        self.write("CHECKPOINT.md", RECORD.replace("L-A07 稽核", "免稽核"))
+        self.assertEqual(status.push(), 1)
+        self.assertEqual(self.next(), before)
 
     def test_a_record_that_fails_the_checks_is_not_sent(self) -> None:
         self.write("tools/check_repo.py", "raise SystemExit(1)\n")
         self.commit("乙")
         self.git("push", "-q", "origin", "HEAD:next")
         before = self.next()
-        self.write("CHECKPOINT.md", "二\n")
+        self.write("CHECKPOINT.md", changed("二"))
         self.assertEqual(status.push(), 1)
         self.assertEqual(self.next(), before)
 
+    pull: dict[str, object] = {}
+
     def merge(self, head: str, state: str = "MERGE_READY", level: str = status.CORE) -> int:
         pull = {"number": 7, "state": "open", "title": "題", "base": {"ref": "next"},
-                "head": {"sha": head}}
+                "draft": False, "head": {"sha": head, "repo": {"id": 1}}} | self.pull
+        pull["base"]["repo"] = {"id": 1}
         real = status.run
 
         def run(*command: str, **more: object) -> str:
@@ -170,13 +214,18 @@ class GitTest(unittest.TestCase):
         self.git("push", "-q", "origin", "HEAD:claude/t01-x")
         for state in ("REVIEW", "REWORK"):
             self.assertEqual(self.merge(head, state), 1)
+        for self.pull in ({"draft": True}, {"state": "closed"}, {"base": {"ref": "main"}},
+                          {"head": {"sha": head, "repo": {"id": 2}}},
+                          {"head": {"sha": head, "repo": None}}):
+            self.assertEqual(self.merge(head, level=status.LOW), 1)
+        self.pull = {}
         self.assertEqual(self.next(), start)
 
         self.git("checkout", "-q", "--detach", start)  # a status change meanwhile
-        self.write("CHECKPOINT.md", "二\n")
+        self.write("CHECKPOINT.md", changed("二"))
         self.assertEqual(status.push(), 0)
         self.assertEqual(self.merge(head), 0)
-        self.assertEqual((self.next("app.py"), self.next("CHECKPOINT.md")), ("x = 1", "二"))
+        self.assertEqual((self.next("app.py"), self.next("CHECKPOINT.md")), ("x = 1", changed("二").strip()))
         message = self.git("log", "-1", "--format=%B", "origin/next")
         for part in (f"Audited head: {head} (L-A07 PASS)", "題 (#7)", "Co-Authored-By: B"):
             self.assertIn(part, message)
@@ -186,14 +235,14 @@ class GitTest(unittest.TestCase):
 
     def test_a_pull_request_that_edits_the_record_does_not_undo_a_newer_one(self) -> None:
         start = self.next()
-        self.write("CHECKPOINT.md", "丁\n")
+        self.write("CHECKPOINT.md", changed("丁"))
         head = self.commit("丁")
         self.git("push", "-q", "origin", "HEAD:claude/t01-y")
         self.git("checkout", "-q", "--detach", start)
-        self.write("CHECKPOINT.md", "二\n")
+        self.write("CHECKPOINT.md", changed("二"))
         self.assertEqual(status.push(), 0)
         self.assertEqual(self.merge(head), 1)
-        self.assertEqual(self.next("CHECKPOINT.md"), "二")
+        self.assertEqual(self.next("CHECKPOINT.md"), changed("二").strip())
 
 
 class TextTest(unittest.TestCase):
@@ -206,6 +255,31 @@ class TextTest(unittest.TestCase):
         for bad in ("前", text + status.START, f"{status.END}{status.START}"):
             with self.assertRaises(ValueError):
                 status.replaced(bad, block)
+
+    def test_only_status_travels_without_an_audit(self) -> None:
+        for old, new in (
+                ("原因：甲", "原因：換"), ("下一步：丁", "下一步：換"), ("2026-12-26", "2026-12-27"),
+                ("STATS數", "STATS別"), (status.START, status.START + "\n| T-04 | g1 | 時 | 人 |"),
+                ("| WAIT | 依賴：無。條件：甲。", "| READY | 依賴：無。"),
+                ("| BLOCKED | 依賴：無。原因：甲。解除：乙。方案：丙。下一步：丁。", "| LEASED | 依賴：無。"),
+                ("| WAIT | 依賴：無。條件：甲。",
+                 "| BLOCKED | 依賴：無。原因：甲。解除：乙。方案：丙。下一步：丁。條件：甲。")):
+            old, new = (x.replace("STATS", status.check_repo.STATS) for x in (old, new))
+            with self.subTest(sent=new):
+                self.assertIn(old, RECORD)
+                self.assertEqual(status.beyond_status(RECORD, RECORD.replace(old, new)), "")
+        for old, new in (
+                ("條件：甲", "條件：換"), ("解除：乙", "解除：換"), ("方案：丙", "方案：換"),
+                ("依賴：無", "依賴：T-01"), ("另需乙核准", ""), ("L-A07 稽核", "免稽核"),
+                ("背景：戊", "背景：換"), ("| 徑 | 證", "| 換 | 證"), ("L-A02", "L-A04"),
+                ("| 否 |", "| 是 |"), ("發布順序：甲", "發布順序：換"), ("現況", "換"),
+                ("原因：甲。", "原因：甲。免稽核。"), ("原因：甲。", "原因：甲。原因：免稽核。"),
+                ("條件：甲。", ""), ("解除：乙。", ""), ("| WAIT | 依賴：無。條件：甲", "| READY | 依賴：無。條件：換"),
+                ("| WAIT | 依賴：無。", "| READY | 依賴：T-01。"),
+                ("發布順序：甲\n", ""), (status.END, status.END + "\n免稽核")):
+            with self.subTest(kept=new):
+                self.assertIn(old, RECORD)
+                self.assertNotEqual(status.beyond_status(RECORD, RECORD.replace(old, new)), "")
 
     def test_the_real_record_has_the_part(self) -> None:
         text = (ROOT / status.NAME).read_text(encoding="utf-8")

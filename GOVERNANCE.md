@@ -78,9 +78,9 @@ L-A04 每個里程碑彙整一次記於 Issue #1。「工程問題」指屬 D1 �
 ## 3. 任務與租約
 狀態：`READY → LEASED → REVIEW → DONE`；另有 `REWORK`、`BLOCKED`、`WAIT`（等待前置：依賴未滿足，不得領取整項；不受阻的提前子工作可取租約，範圍記於 CHECKPOINT，完成不等於父任務 `DONE`；滿足後改 `READY`）。
 - 任務定義唯一出處是 [CHECKPOINT](CHECKPOINT.md)；每項須有可寫路徑、依賴、驗收條件。
-- **唯一狀態來源**（[D-078](DECISION_LOG.md)）：任務狀態、依賴、負責人、租約、阻塞與解除條件只以 CHECKPOINT 為準，不依過期任務表派工；Issue、PR、CI、鎖是原始證據，不另建平行任務表。變更後立即以 `python3 tools/status.py --push` 同步到 `next`：租約、待審 PR、`MERGE_READY` 由 GitHub 紀錄產生，只准改 CHECKPOINT，夾帶其他檔案即拒送，不開 PR（[D-083](DECISION_LOG.md)）；標 `DONE` 須附他人驗收連結與證據，L-A07 事後抽查。`main` 不適用。任務轉 `READY` 時由 L-A04 建立工作 Issue。
+- **唯一狀態來源**（[D-078](DECISION_LOG.md)）：任務狀態、依賴、負責人、租約、阻塞與解除條件只以 CHECKPOINT 為準，不依過期任務表派工；Issue、PR、CI、鎖是原始證據，不另建平行任務表。變更後立即以 `python3 tools/status.py --push` 同步到 `next`：租約、待審 PR、`MERGE_READY` 由 GitHub 紀錄產生，不開 PR（[D-083](DECISION_LOG.md)）。只送純狀態：產生區、統計、日期、任務列的狀態、`原因`、`下一步`；狀態改變時可整段增刪解除條件等欄位但不得改寫。須以最新 `next` 為底，夾帶其他檔案即拒送。其餘（依賴、條件與驗收措辭、可寫範圍、角色、Owner 行動、發布順序，及標 `DONE` 移入已完成）一律隨 PR 稽核，`DONE` 須附他人驗收連結與證據。`main` 不適用。任務轉 `READY` 時由 L-A04 建立工作 Issue。
 - **統計由工具產生**：數量與完成率由工具依任務列計算，禁止手填；CI 檢查重複、遺漏、無效狀態、依賴衝突、阻塞欄位、租約與統計，並攔下常見的手填寫法（無法涵蓋所有說法）。完成率不代表產品可用程度。
-- **稽核分級**（[D-083](DECISION_LOG.md)）：級別由 `tools/status.py --risk` 依改動路徑判定，施工者不得自行降級；L-A07 可隨時改列更高級。**低風險**（`README.md`、`BLUEPRINT.md`）：CI 通過即可併入，L-A07 事後抽查。**一般**（介面、測試、架構與介面說明）：L-A07 重點稽核受影響範圍。**核心**（選號、統計、回測、獎級、資料、安全、憑證、部署、工具、治理、規格、裁定，及未列名的路徑）：完整獨立稽核，施工者不得簽核。
+- **稽核分級**（[D-083](DECISION_LOG.md)）：級別由 `tools/status.py --risk` 依改動路徑判定，施工者不得自行降級；L-A07 可隨時改列更高級。**低風險**（`README.md`、`BLUEPRINT.md`）：CI 通過即可併入，L-A07 事後抽查。**一般**（純顯示的介面檔、測試、架構與介面說明）：L-A07 重點稽核受影響範圍。**核心**（選號、統計、回測、獎級、資料、上傳防護、安全、憑證、部署、工具、治理、規格、裁定、CHECKPOINT 非純狀態部分，及未列名的路徑）：完整獨立稽核，施工者不得簽核。
 - **待審背壓**（[D-083](DECISION_LOG.md)）：待審達 3 件或最早待審逾 60 分鐘，L-A04 即加派第二稽核者：未參與該項施工的獨立會話，結論同樣以 `[L-A07]` 首行寫明 head 與判定，並載明是第二稽核者；不得由施工者換角色。`MERGE_READY` 不計待審。
 - 領取：在工作 Issue 留言 `[L-Axx][CLAIM] 施工者 T-NN gen=N base=<SHA> until=<UTC>`（期限 2 小時內；`CLAIM` 與 `RELEASE` 都須寫在留言首行並寫明任務編號），重讀後以**最早且未過期**者得標。順序固定：取鎖 → `CLAIM` → `python3 tools/check_repo.py --lease` 確認 → 才可寫檔；每個複本先執行一次 `--install-hook`，無有效租約即擋下提交（只擋一般提交，寫檔當下、`--no-verify`、未安裝者擋不到；各角色共用帳號，工具無法辨識持有者，須核對印出的 `CLAIM` 是自己的）；漏發者停工、記為缺失並重新領取，不補登成事前已領取（[D-071](DECISION_LOG.md)）。
 - 同一工作一個租約；同一路徑同時一位寫入者；平行施工線上限 3。
@@ -122,7 +122,7 @@ L-A04 每個里程碑彙整一次記於 Issue #1。「工程問題」指屬 D1 �
 | G-PR（進 `next`） | CI 全過＋獨立稽核對**指定 head SHA** 判 PASS（低風險只需 CI）；以 `tools/status.py --merge <PR>` 併入，條件不符即拒絕 |
 | G-REL（進 `main`） | G-PR 全部＋發布清單（資料權利、秘密掃描、回復方式）＋L-A07 發布稽核＋L-A00 核准（D-054）；里程碑另需 L-A00 驗收 |
 
-判定：`PASS`／`FAIL`／`BLOCKED`／`NOT VERIFIED`。head 變動後原 PASS 失效；base 只多了狀態同步（只改 CHECKPOINT）者沿用，其他前進須更新 head 並複核。有略過項不得判 PASS。PR 送審時列出核心主張；任一核心主張未驗證即判 `NOT VERIFIED`，不得以 PASS 加註代替，補證後對同一 head 重判；只認單一 `PASS` 才可併入。僅能在併入後取得的驗收（實機、Owner 操作、雲端實測）不屬核心主張，須於送審時明列未驗，任務不得因此標 `DONE`；不得以此規避原本可在併入前完成的核心驗證（[D-072](DECISION_LOG.md)）。純文件 PR 依 CI 規則未執行單元測試者不算略過項，惟稽核須註明單元測試未於該 head 執行。
+判定：`PASS`／`FAIL`／`BLOCKED`／`NOT VERIFIED`。`FAIL` 須換 head 才可重判。head 變動後原 PASS 失效；base 只多了狀態同步（只改 CHECKPOINT）者沿用，其他前進須更新 head 並複核。有略過項不得判 PASS。PR 送審時列出核心主張；任一核心主張未驗證即判 `NOT VERIFIED`，不得以 PASS 加註代替，補證後對同一 head 重判；只認單一 `PASS` 才可併入。僅能在併入後取得的驗收（實機、Owner 操作、雲端實測）不屬核心主張，須於送審時明列未驗，任務不得因此標 `DONE`；不得以此規避原本可在併入前完成的核心驗證（[D-072](DECISION_LOG.md)）。純文件 PR 依 CI 規則未執行單元測試者不算略過項，惟稽核須註明單元測試未於該 head 執行。
 
 併入 `next`：含既有連結提交（3e30a74、c6a8c57）的分支，以單一壓縮提交併入，其檔案樹須與受審 head 完全相同（`git rev-parse <sha>^{tree}`），PR 註記後關閉。之後的短期分支一律由 `next` 開出。
 
