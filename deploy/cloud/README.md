@@ -27,7 +27,7 @@ GitHub 條款允許每人一個免費 machine account，「used exclusively for 
     $ErrorActionPreference = 'Stop'
     $sha = '<SHA>'
     $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $share = '/volume1/<共用資料夾>'
-    $send = '/usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data publish --github'
+    $send = '/usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data publish --github --force | grep deployed'
     $do = "python3 -I -B install.py deploy-on && $send"
     try {
         if ("$sha $me $port $share" -match '<') { throw '尚有 <…> 沒有換成實際值' }
