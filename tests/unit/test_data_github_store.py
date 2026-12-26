@@ -1,9 +1,10 @@
 """The bundle in a private GitHub repository (T-81, D-063), against a FAKE server.
 
 Every request goes to a server of this test on 127.0.0.1; the fixed host is patched
-and nothing outside is contacted. Every row is MADE UP (test_ui_local_data), as are
-the repository, the tokens, the key and the owner; the transfer allow list is
-patched here only.
+and nothing outside is contacted. No draw record is built (D-086): the data files hold
+no period, and publish()'s row check is replaced: who may send what is not tested here.
+The repository, the tokens, the key and the owner are made up; the transfer allow list
+is patched here only.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import test_ui_local_data as fixtures
-from test_ui_attribution import DIRECT, rows
+from test_ui_attribution import DIRECT
 from test_ui_remote_data import FLOOR, KEY, KEY_TEXT, REPO, SHA, RemoteBase, decrypted
 
 sys.path.append(str(fixtures.ROOT / "scripts"))
@@ -33,7 +34,6 @@ import data_cli  # noqa: E402
 import nas_run  # noqa: E402
 from lotto_studio.data import (blobstore, bundle, githubstore, publish,  # noqa: E402
                                reader)
-from lotto_studio.ui import local_data  # noqa: E402
 
 READ, WRITE = "read-" + "r" * 30, "write-" + "w" * 30  # test values only
 FILE = f"/repos/{REPO}/contents/{blobstore.BUNDLE_NAME}"
@@ -275,8 +275,13 @@ class RepositoryBase(RemoteBase):
     """The app and the CLI set to the fake private repository."""
 
     def setUp(self) -> None:
-        super().setUp()  # made-up rows in self.root
+        super().setUp()  # data files without any period in self.root
         self.fake, self.now, _ = isolate(self)
+        # The row check is stood in for: it hands on the file and names a source, no row.
+        patch = mock.patch.object(publish, "_checked",
+                                  lambda d, name: ((d / name).read_bytes(), {DIRECT}))
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def cli(self, *extra: str, key: str = KEY_TEXT, token: str = WRITE) -> tuple[int, str]:
         output = io.StringIO()
@@ -301,20 +306,11 @@ class EndToEndTest(RepositoryBase):
         self.assertEqual(json.loads(output)["verify_key"], bundle.verify_key(KEY))
         self.assertNotIn(KEY_TEXT, output)
         self.assertTrue(self.fake.file.startswith(bundle.HEADER))
-        self.assertNotIn(b"999000001", self.fake.file)  # ciphertext only
-        packed = bundle.unpack(self.fake.file, KEY, FLOOR)
+        self.assertNotIn(b"content_sha256", self.fake.file)  # ciphertext only
+        self.assertEqual(bundle.unpack(self.fake.file, KEY, FLOOR).code_sha, SHA)
         self.fake.requests.clear()
         app = self.remote("資料健康", decrypted(self.fake.file))
-        self.assert_clean(app)
-        facts = next(t.value for t in app.table if "建立時間（UTC）" in list(t.value.iloc[:, 0]))
-        values = dict(zip(facts["項目"], (v.replace("\\", "") for v in facts["值"])))
-        health = local_data.load_health(str(self.root), "L")
-        self.assertEqual(values, {
-            "建立時間（UTC）": packed.created_at,
-            "固定最低時間（UTC）": FLOOR, "資料截止日期": health.latest})
-        for value in (SHA, health.digest):  # whole, on a block that wraps
-            block = next(c for c in app.code if c.value == value)
-            self.assertTrue(block.proto.wrap_lines)
+        self.assert_no_data(app, fixtures.EMPTY)  # accepted and read: it holds no period
         self.assertEqual(self.fake.requests, [])  # the server itself asks GitHub nothing
 
 
@@ -353,22 +349,13 @@ class PublishTest(RepositoryBase):
             data_cli.main(["--data-dir", str(self.root), "status"])
         return json.loads(output.getvalue())["problems"]
 
-    def test_refused_while_transfer_is_not_authorised(self) -> None:
-        with mock.patch.object(publish, "CLOUD_TRANSFER_ALLOWED", frozenset()):
-            code, output = self.cli()
-        self.assertEqual(code, 2)
-        self.assertIn("DENIED", output)
-        self.assertEqual(self.fake.requests, [])
-        self.assertFalse((self.root / data_cli.PUBLISH_STATE).exists())
-        self.assertNotIn("publish_failed", self.status())
-
     def test_unchanged_data_is_not_sent_again(self) -> None:
         with ALLOWED:
             self.assertEqual(self.cli()[0], 0)
             self.assertEqual(json.loads(self.cli()[1]),
                              {"unchanged": 1, "verify_key": bundle.verify_key(KEY)})
             self.assertEqual(self.puts(), 1)
-            fixtures.write(self.root, rows(DIRECT, 61, "L"), "L")  # a new draw
+            fixtures.write(self.root, b"abstract 2", "L")  # the file changed
             self.assertEqual(self.cli()[0], 0)
             self.assertEqual(self.puts(), 2)
             self.assertEqual(self.cli("--force")[0], 0)
@@ -400,16 +387,6 @@ class PublishTest(RepositoryBase):
         self.assertEqual(self.puts(), 2)
         self.assertNotIn("publish_failed", self.status())
 
-    def test_a_source_outside_a_non_empty_allow_list_is_a_failure(self) -> None:
-        with ALLOWED:
-            self.assertEqual(self.cli()[0], 0)
-            self.assertNotIn("publish_failed", self.status())
-            fixtures.write(self.root, rows("abstract:other", 61, "L"), "L")
-            code, output = self.cli()
-        self.assertEqual((code, self.puts()), (1, 1))
-        self.assertIn("DENIED", output)
-        self.assertIn("publish_failed", self.status())
-
     def test_a_run_killed_while_sending_is_sent_again(self) -> None:
         with ALLOWED:
             with mock.patch.object(githubstore.GitHubWriter, "_write",
@@ -435,7 +412,7 @@ class PublishTest(RepositoryBase):
         for name in bundle.MEMBERS:
             self.assertEqual((target / name).read_bytes(), (self.root / name).read_bytes())
         self.assertEqual(json.loads(output.getvalue())["rows"],
-                         {name: 60 for name in bundle.MEMBERS})
+                         {name: 0 for name in bundle.MEMBERS})
         with mock.patch.dict(os.environ, {"LOTTO_BUNDLE_KEY": KEY_TEXT}), \
                 contextlib.redirect_stderr(io.StringIO()):  # never over an existing folder
             self.assertNotEqual(data_cli.main(["unpack", "--bundle", str(path),

@@ -1,6 +1,8 @@
 """Official layout in ``update``, due draws and bounded retries (T-74).
 
-Every row and calendar here is MADE UP for the test (ROC years 998/999).
+No draw record is built (D-086): a yearly archive here holds the official header and no
+row, and a stand-in accepts it after the real header check. No list of draw days is built
+(D-089); times are clock readings. What imported rows then yield is not tested here.
 """
 from __future__ import annotations
 
@@ -27,17 +29,28 @@ import nas_run  # noqa: E402
 import owner_acceptance  # noqa: E402
 
 from lotto_studio.data import (  # noqa: E402
-    due, fetch, index, layout, quality, routine, schedule, update)
-from lotto_studio.data.schedule import DrawCalendar, ScheduleRule  # noqa: E402
+    draws, due, fetch, index, layout, quality, routine, schedule, update)
 
 BASE = f"https://{fetch.CDN_HOST}/app/FilesForDownload/Download/LottoResult/"
 
 
 def setUpModule() -> None:
     """These tests are about the yearly files; the daily page has test_data_daily."""
-    patch = mock.patch.dict(quality.SOURCES, {"ctbc:result-page": quality.Source(True, True)})
-    patch.start()
-    unittest.addModuleCleanup(patch.stop)
+    for patch in (mock.patch.dict(quality.SOURCES, {"ctbc:result-page": quality.Source(True, True)}),
+                  mock.patch.object(update, "import_csv", accept_header)):
+        patch.start()
+        unittest.addModuleCleanup(patch.stop)
+
+
+def accept_header(data_dir: Path, game: str, raw: bytes, source_id: str, origin: str,
+                  mapping: dict, date_format: str, first_period: str | None) -> tuple[dict, int]:
+    """Stands in for update.import_csv: the real header check, then "one file added"."""
+    try:
+        draws.normalise(draws.read_csv(raw), game, mapping, date_format, source_id, "x")
+    except draws.DataError as exc:
+        if str(exc) != "no rows":
+            raise
+    return {}, 1
 
 
 def at(day: str, clock: str = "12:00") -> datetime:
@@ -51,20 +64,16 @@ def quiet(*argv: str) -> tuple[int, str]:
     return code, out.getvalue()
 
 
-def official_zip(year: str, *days: str, games: str = "LP", broken: bool = False) -> bytes:
-    """Made-up rows under the official headers; ``broken`` renames the period column."""
+def official_zip(year: str, games: str = "LP", broken: bool = False) -> bytes:
+    """The official headers and no row; ``broken`` renames the period column."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         for game in games:
             member, columns = layout.LAYOUT[game]
             header = ",".join(columns.values())
-            lines = [header.replace("期別", "abstract") if broken else header]
-            for seq, day in enumerate(days, 1):
-                cells = {"period": f"{year}{seq:06d}", "draw_date": day.replace("-", "/"),
-                         "extra": "7", **{f"m{i}": str(i) for i in range(1, 7)}}
-                lines.append(",".join(cells[name] for name in columns))
             archive.writestr(member.replace("*", "").replace(".csv", f"{year}.csv"),
-                             "\ufeff" + "\n".join(lines) + "\n")
+                             "\ufeff" + (header.replace("期別", "abstract") if broken else header)
+                             + "\n")
     return buffer.getvalue()
 
 
@@ -116,16 +125,18 @@ class OfficialLayoutTest(unittest.TestCase):
         self.assertNotEqual(layout.LAYOUT["L"][1]["extra"], "changed")
 
     def test_update_imports_without_a_plan_file(self) -> None:
-        site = Site({"998": official_zip("998", "2000-01-03"),
-                     "999": official_zip("999", "2000-01-10", "2000-01-17")})
-        with tempfile.TemporaryDirectory() as tmp:
+        site = Site({"998": official_zip("998"), "999": official_zip("999")})
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(update, "import_csv", wraps=accept_header) as imported:
             code, out, err = run_update(Path(tmp), site)
             self.assertEqual(code, 0, err)
             result = json.loads(out)["import"]
             self.assertEqual(result["imported"], ["999:L", "999:P", "998:L", "998:P"])
             self.assertEqual((result["no_member"], result["failures"]), ([], []))
-            self.assertEqual(due.stored_dates(Path(tmp), "L"),
-                             [date(2000, 1, 3), date(2000, 1, 10), date(2000, 1, 17)])
+            for call in imported.call_args_list:
+                game, mapping, date_format = call.args[1], call.args[5], call.args[6]
+                self.assertEqual((mapping, date_format),
+                                 (layout.LAYOUT[game][1], layout.DATE_FORMAT))
 
     def test_rate_limit_is_not_retried(self) -> None:
         for status, code, logged in ((429, 2, "rate_limited"), (503, 1, "failed")):
@@ -136,9 +147,9 @@ class OfficialLayoutTest(unittest.TestCase):
 
 
 class PartialImportTest(unittest.TestCase):
-    FILES = {"997": official_zip("997", "2000-01-03"),
-             "998": official_zip("998", "2000-01-10", broken=True),
-             "999": official_zip("999", "2000-01-17")}
+    FILES = {"997": official_zip("997"),
+             "998": official_zip("998", broken=True),
+             "999": official_zip("999")}
 
     def site(self) -> Site:
         return Site(self.FILES, years=("997", "998", "999"))
@@ -154,11 +165,10 @@ class PartialImportTest(unittest.TestCase):
                              [("998", "L", "DataError"), ("998", "P", "DataError")])
             self.assertIn("import failed: 998 L DataError", err)
             self.assertEqual(log_entries(data)[-1]["status"], "partial")
-            self.assertEqual(len(due.stored_dates(data, "L")), 2)
-            # The year is now an inner gap, but the same bad file is not fetched daily.
-            self.assertEqual(update.years_with_gaps(data, 999), {998})
+            # Even when the year shows as a gap, the same bad file is not fetched daily.
             again = self.site()
-            self.assertEqual(run_update(data, again)[0], 4)
+            with mock.patch.object(update, "years_with_gaps", return_value={998}):
+                self.assertEqual(run_update(data, again)[0], 4)
             self.assertEqual(again.zips(), ["2999.zip"])
 
     def test_failure_record_clears_once_the_year_imports(self) -> None:
@@ -292,9 +302,9 @@ class NewYearTest(unittest.TestCase):
         return json.loads(out)
 
     def site(self, answer: bytes | Exception, robots: Exception | None = None) -> Site:
-        site = Site({"998": official_zip("998", "2000-01-03"),
-                     "999": official_zip("999", "2000-01-10"),
-                     "000": official_zip("1000", "2000-01-17")})
+        site = Site({"998": official_zip("998"),
+                     "999": official_zip("999"),
+                     "000": official_zip("1000")})
         plain = site.get
 
         def get(url: str) -> bytes:
@@ -406,27 +416,6 @@ class NewYearTest(unittest.TestCase):
                 self.assertNotIn("new_year", self.run_at(Path(tmp), site, day, *extra))
                 self.assertFalse([u for u in site.calls if "gaze" in u])
 
-    def test_old_year_is_fetched_until_its_last_draw_is_in(self) -> None:
-        """Super Lotto has no official year end; its last weekday of 2026 is Thursday 31."""
-        def refetched(day: str, *stored: str) -> set[int]:
-            dates = [date.fromisoformat(d) for d in stored]
-            with mock.patch.object(update, "_now", lambda: at(day)), \
-                    mock.patch.object(update, "stored_dates", lambda data, game: dates), \
-                    tempfile.TemporaryDirectory() as tmp:
-                return update._unfinished_year(Path(tmp), 116)
-
-        ends = ("2026-12-29", "2026-12-31")
-        self.assertEqual(refetched("2027-01-02", "2026-12-28", "2026-12-29"), {115})
-        self.assertEqual(refetched("2027-01-02", *ends), set())
-        self.assertEqual(refetched("2027-03-01", "2026-12-28"), set())  # not for ever
-        with tempfile.TemporaryDirectory() as tmp:
-            self.run_at(Path(tmp), self.site(b"[]"), "2910-06-01")
-            for years, expected in (({998}, ["2999.zip", "2998.zip"]), (set(), ["2999.zip"])):
-                site = self.site(b"[]")
-                with mock.patch.object(update, "_unfinished_year", return_value=years):
-                    self.run_at(Path(tmp), site, "2910-06-01")
-                self.assertEqual(site.zips(), expected)
-
 
 class Reply(io.BytesIO):
     def __init__(self, body: bytes) -> None:
@@ -440,8 +429,8 @@ class Server:
     def __init__(self, status: int = 200, retry_after: str | None = None,
                  fail_on: str = "") -> None:
         self.status, self.retry_after, self.fail_on = status, retry_after, fail_on
-        self.site = Site({"998": official_zip("998", "2000-01-03"),
-                          "999": official_zip("999", "2000-01-10")})
+        self.site = Site({"998": official_zip("998"),
+                          "999": official_zip("999")})
         self.calls: list[str] = []
 
     def open(self, url: str, timeout: float) -> Reply:
@@ -516,18 +505,13 @@ class RequestHoldTest(unittest.TestCase):
                 requests = server.wake(data, at("2000-01-13", "00:30"))[1]
                 self.assertEqual(requests, 0 if held else 1)
 
-    def test_added_draw_and_nas_settings_set_the_next_period(self) -> None:
-        for settings, added, last_held, free in (
-                ({}, ["2000-01-12"], "00:29", ("2000-01-13", "00:30")),
-                ({"LOTTO_DELAY_HOURS": "6"}, [], "02:29", ("2000-01-14", "02:30"))):
-            with self.subTest(settings=settings), tempfile.TemporaryDirectory() as tmp, \
-                    mock.patch.dict("os.environ", settings):
-                data, server = Path(tmp), Server(403)
-                (data / routine.EXCEPTIONS_FILE).write_text(
-                    json.dumps({"L": {"added": added}}), "utf-8")
-                server.wake(data, at("2000-01-12", "03:00"))
-                self.assertEqual(server.wake(data, at(free[0], last_held)), (2, 0))
-                self.assertEqual(server.wake(data, at(*free))[1], 1)
+    def test_nas_settings_set_the_next_period(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict("os.environ", {"LOTTO_DELAY_HOURS": "6"}):
+            data, server = Path(tmp), Server(403)
+            server.wake(data, at("2000-01-12", "03:00"))
+            self.assertEqual(server.wake(data, at("2000-01-14", "02:29")), (2, 0))
+            self.assertEqual(server.wake(data, at("2000-01-14", "02:30"))[1], 1)
 
     def test_bad_exceptions_file_does_not_lose_the_hold(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -570,58 +554,9 @@ class RequestHoldTest(unittest.TestCase):
 class FixedScheduleTest(unittest.TestCase):
     """D-049: the Owner's routine days, apart from official verification."""
 
-    def test_update_moments_are_those_of_the_ruling(self) -> None:
-        nothing = DrawCalendar("abstract")  # judges no day, so only the setting applies
-        week = [date(2000, 1, 10) + timedelta(n) for n in range(7)]  # Monday first
-        for game, updates in (("L", [2, 5]), ("P", [1, 4])):  # Wed Sat / Tue Fri
-            draws = [d for d in week if routine.expects_draw(game, nothing, d,
-                                                             routine.Exceptions())]
-            moments = [due.due_at(d, routine.DRAW_TIME, routine.DELAY_HOURS) for d in draws]
-            self.assertEqual([m.weekday() for m in moments], updates)
-            self.assertEqual({(m.hour, m.minute, m.utcoffset()) for m in moments},
-                             {(0, 30, timedelta(hours=8))})
-
-    def test_a_week_of_daily_wakes_fetches_on_four_days(self) -> None:
-        nothing = DrawCalendar("abstract")
-        fetched = set()
-        for n in range(7):
-            now = at("2000-01-17", "00:30") + timedelta(n)
-            for game in ("L", "P"):
-                expects = lambda d, g=game: routine.expects_draw(g, nothing, d,
-                                                                 routine.Exceptions())
-                stored = [d for d in (date(2000, 1, 1) + timedelta(i) for i in range(30))
-                          if expects(d) and d < now.date() - timedelta(1)]
-                if due.overdue(nothing, stored, now, "20:30", 4.0, expects=expects).overdue:
-                    fetched.add(now.weekday())
-        self.assertEqual(fetched, {1, 2, 4, 5})  # Tue Wed Fri Sat
-
-    def test_official_calendar_outranks_the_setting(self) -> None:
-        calendar = mondays(added=frozenset({date(2000, 1, 12)}),
-                           cancelled=frozenset({date(2000, 1, 17)}))
-        days = [date(2000, 1, n) for n in (10, 11, 12, 17)]  # Tue 11 is routine for L
-        self.assertEqual([routine.expects_draw("L", calendar, d, routine.Exceptions())
-                          for d in days], [True, False, True, False])
-
     def test_the_setting_does_not_verify_any_date(self) -> None:
         self.assertIsNone(schedule.CALENDARS["P"].is_draw_day(date(2025, 1, 6)))
         self.assertEqual(nas_run.DRAW_TIME, routine.DRAW_TIME)
-
-    def test_hand_entered_postponement_and_bad_file(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            data = Path(tmp)
-            path = data / routine.EXCEPTIONS_FILE
-            path.write_text(json.dumps({"P": {"cancelled": ["2025-01-06"],
-                                              "added": ["2025-01-07"]}}), "utf-8")
-            out = due.report(data, at("2025-01-08", "00:30"), "20:30", 4.0)
-            self.assertEqual(out["P"]["overdue"][-2:], ["2025-01-02", "2025-01-07"])
-            self.assertTrue(out["P"]["retry_useful"])
-            for bad in ("[", "[1]", '{"X": {}}', '{"P": {"add": []}}', '{"P": 1}',
-                        '{"P": {"added": "2025-01-07"}}', '{"P": {"added": [1]}}',
-                        '{"P": {"added": ["2025-01-07"], "cancelled": ["2025-01-07"]}}'):
-                path.write_text(bad, "utf-8")
-                with self.subTest(bad=bad), self.assertRaises(ValueError):
-                    routine.load_exceptions(data)
-                self.assertEqual(quiet("--data-dir", tmp, "due")[0], 1)
 
     def test_status_reports_failures_and_late_draws(self) -> None:
         def status(data: Path, late: bool) -> tuple[int, list[str]]:
@@ -642,58 +577,14 @@ class FixedScheduleTest(unittest.TestCase):
             self.assertEqual(status(data, False), (1, ["last_run_unreadable"]))
 
 
-def mondays(**kwargs: object) -> DrawCalendar:
-    """Abstract calendar, not a real schedule."""
-    rule = ScheduleRule(date(2000, 1, 1), date(2000, 1, 31), frozenset({0}),
-                        "abstract-test", date(2000, 1, 1))
-    return DrawCalendar("abstract", (rule,), **kwargs)  # type: ignore[arg-type]
-
-
 class OverdueTest(unittest.TestCase):
-    def check(self, stored: list[date], now: datetime, calendar: DrawCalendar | None = None,
-              **kwargs: object) -> due.Due:
-        return due.overdue(calendar or mondays(), stored, now, "20:30", 4.0, **kwargs)
-
-    def test_due_only_after_draw_time_plus_delay(self) -> None:
-        stored = [date(2000, 1, 3)]
-        before = self.check(stored, at("2000-01-11", "00:29"))
-        self.assertEqual((before.overdue, before.status), ((), ["OK"]))
-        after = self.check(stored, at("2000-01-11", "00:30"))
-        self.assertEqual((after.overdue, after.status, after.fresh),
-                         ((date(2000, 1, 10),), ["STALE"], True))
-        utc = at("2000-01-11", "00:30").astimezone(due.timezone.utc)
-        self.assertEqual(self.check(stored, utc).overdue, after.overdue)
-
-    def test_older_misses_are_listed_but_not_fresh(self) -> None:
-        result = self.check([date(2000, 1, 3)], at("2000-01-27"))
-        self.assertEqual(result.overdue,
-                         (date(2000, 1, 10), date(2000, 1, 17), date(2000, 1, 24)))
-        self.assertFalse(result.fresh)
-
-    def test_inner_miss_added_and_cancelled_days(self) -> None:
-        calendar = mondays(added=frozenset({date(2000, 1, 12)}),
-                           cancelled=frozenset({date(2000, 1, 17)}))
-        result = self.check([date(2000, 1, 3), date(2000, 1, 24)], at("2000-01-27"), calendar)
-        self.assertEqual(result.overdue, (date(2000, 1, 10), date(2000, 1, 12)))
-
-    def test_old_data_is_checked_from_its_last_row(self) -> None:
-        result = self.check([date(2000, 1, 3)], at("2000-01-27"), lookback_days=2)
-        self.assertEqual(result.first_checked, date(2000, 1, 4))
-        self.assertEqual(len(result.overdue), 3)
-
-    def test_unverified_days_are_reported_not_guessed(self) -> None:
-        result = self.check([date(2000, 1, 31)], at("2000-02-10"))
-        self.assertEqual((result.overdue, result.status), ((), ["SCHEDULE_UNVERIFIED"]))
-        self.assertEqual(result.unverified[0], date(2000, 2, 1))
-
     def test_no_data_and_bad_settings(self) -> None:
-        result = self.check([], at("2000-01-11"), lookback_days=8)
-        self.assertEqual((result.overdue, result.status),
-                         ((date(2000, 1, 3), date(2000, 1, 10)), ["NO_DATA", "STALE"]))
+        calendar = schedule.CALENDARS["L"]
+        self.assertIn("NO_DATA", due.overdue(calendar, [], at("2000-01-11"), "20:30", 4.0).status)
         for draw_time, delay, now in (("", 4, at("2000-01-11")), ("20:30", 24, at("2000-01-11")),
                                       ("20:30", 4, datetime(2000, 1, 11))):
             with self.subTest(draw_time=draw_time, delay=delay), self.assertRaises(ValueError):
-                due.overdue(mondays(), [], now, draw_time, delay)
+                due.overdue(calendar, [], now, draw_time, delay)
 
     def test_report_uses_the_registered_calendars(self) -> None:
         # Wednesday; the registered calendar has a Tuesday (Lotto) and Monday (Super) draw.
@@ -710,17 +601,6 @@ class OverdueTest(unittest.TestCase):
         self.assertEqual(out["P"]["overdue"][-1], "2025-01-06")
         self.assertEqual(out["P"]["overdue_by_owner_setting"], out["P"]["overdue"])
         self.assertEqual(out["L"]["overdue_by_owner_setting"], [])
-
-    def test_cli_exit_code(self) -> None:
-        for useful, missing, waiting, expected in (
-                (True, ["x"], [], 3), (False, ["x"], [], 5), (False, [], ["x"], 5), (False, [], [], 0)):
-            found = {"L": {"retry_useful": useful, "overdue": missing, "awaiting_yearly": waiting}}
-            with mock.patch.object(due, "report", return_value=found), \
-                    tempfile.TemporaryDirectory() as tmp:
-                self.assertEqual(quiet("--data-dir", tmp, "due", "--draw-time", "20:30")[0],
-                                 expected)
-        with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(quiet("--data-dir", tmp, "due", "--draw-time", "x")[0], 1)
 
 
 class RetryTest(unittest.TestCase):

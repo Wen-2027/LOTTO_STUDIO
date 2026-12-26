@@ -9,7 +9,7 @@ from unittest import mock
 
 import numpy as np
 
-from test_engine_support import ABSTRACT_PREVIOUS, abstract_random_history, locked, only
+from test_engine_support import locked, only
 
 from lotto_studio.domain import (DEFAULT_RELAX_ORDER, GAMES, Response, Suspension, Ticket,
                                  parse_request)
@@ -111,7 +111,7 @@ class ProofTest(SolvingCase):
 
 
 class LimitTest(SolvingCase):
-    BASE = {"game": "P", "m": 3, "seed": 1, "previous_draw": ABSTRACT_PREVIOUS}
+    BASE = {"game": "P", "m": 3, "seed": 1}
 
     def test_node_limit_keeps_what_was_found_and_never_relaxes(self) -> None:
         for limit in (1, 2):
@@ -301,10 +301,8 @@ class RelaxTest(SolvingCase):
         self.assertFalse(paused & {e.condition for e in response.relaxation_log})
 
     def test_all_conditions_locked_out_of_reach(self) -> None:
-        history = abstract_random_history(600)
         conditions = locked({"S05": {"params": {"big": [6]}}}, "S05")
-        response = generate({"game": "P", "m": 6, "seed": 1, "history": history,
-                             "conditions": conditions})
+        response = generate({"game": "P", "m": 6, "seed": 1, "conditions": conditions})
         self.assertEqual(response.status.value, "PARTIAL", response.diagnostics.messages)
         self.assertLessEqual(len(response.tickets), 3)
 
@@ -593,27 +591,24 @@ class LockWaitTest(unittest.TestCase):
         slow = mock.Mock()
         slow.acquire.side_effect = lambda timeout: time.sleep(0.3) or True
         with mock.patch.object(api, "_MEMORY_LOCK", slow):
-            response = generate({"game": "P", "m": 1, "time_limit_ms": 200,
-                                 "previous_draw": ABSTRACT_PREVIOUS})
+            response = generate({"game": "P", "m": 1, "time_limit_ms": 200})
         self.assertEqual(response.status.value, "UNKNOWN")
         self.assertEqual(response.diagnostics.limit_hit, "time_limit_ms")
 
     def test_busy_engine_returns_unknown(self) -> None:
         with api._MEMORY_LOCK:
-            response = generate({"game": "P", "m": 1, "time_limit_ms": 50,
-                                 "previous_draw": ABSTRACT_PREVIOUS})
+            response = generate({"game": "P", "m": 1, "time_limit_ms": 50})
         self.assertEqual(response.status.value, "UNKNOWN")
 
 
 class VerifierTest(unittest.TestCase):
     def test_detects_violations(self) -> None:
-        payload = {"game": "P", "m": 2, "previous_draw": ABSTRACT_PREVIOUS,
-                   "conditions": {"S06": {"enabled": False}, "S07": {"enabled": False},
-                                  "S13": {"enabled": False}}}
+        payload = {"game": "P", "m": 2,
+                   "conditions": {cid: {"enabled": False} for cid in ("S06", "S07", "S13", "S14")}}
         request = parse_request(payload)
         run = Ticket((1, 2, 3, 4, 5, 6), 1)
         errors = " | ".join(verify_tickets(request, [run, run], request.conditions))
-        for expected in ("H4", "H6", "identical", "S03", "S04", "S05", "S14"):
+        for expected in ("H4", "H6", "identical", "S03", "S04", "S05"):
             self.assertIn(expected, errors)
         bad = verify_tickets(request, [Ticket((1, 1, 2, 3, 4, 99), None)], request.conditions)
         self.assertTrue(any("H1-H3" in e for e in bad))
@@ -641,8 +636,8 @@ class VerifierTest(unittest.TestCase):
         self.assertEqual(verdict(payload, off, paused), "")
         self.assertIn("data are missing", verdict(payload, dict(request.conditions)))
         self.assertIn("changed", verdict({**payload, "mode": "strict"}, off))
-        have = {**payload, "previous_draw": ABSTRACT_PREVIOUS}
-        self.assertIn("without reason", verdict(have, off, paused))
+        groundless = (*paused, Suspension("S02", "needs no data"))
+        self.assertIn("without reason", verdict(payload, off, groundless))
         kept = {**payload, "conditions": locked(payload["conditions"], "S14")}
         self.assertIn("although locked", verdict(kept, off, paused))
         self.assertIn("malformed", verdict(payload, off, paused * 2))

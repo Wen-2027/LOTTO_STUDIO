@@ -1,4 +1,4 @@
-"""Filter bitmaps shared between requests change the speed only. Abstract input only."""
+"""Filter bitmaps shared between requests change the speed only. No draw records."""
 from __future__ import annotations
 
 import time
@@ -7,15 +7,13 @@ from unittest import mock
 
 import numpy as np
 
-from test_engine_support import ABSTRACT_PREVIOUS, abstract_random_history, locked, only
+from test_engine_support import locked, only
 
 from lotto_studio.domain import CONDITION_IDS, GAMES, parse_request
 from lotto_studio.engine import api, generate, sampler
 from lotto_studio.engine.context import Context
 from lotto_studio.engine.filters import build_predicate
 
-P_HISTORY = abstract_random_history(120, 38, seed=3)
-L_HISTORY = abstract_random_history(120, 49, seed=4)
 EMPTY = only(S03={"range": [21, 21]}, S04={"c": 1})
 # at most 3 disjoint tickets fit the locked S05, so relaxing cannot reach six
 SHORT = locked(only(S05={"big": [6]}, S11={"range": [29, 32]}, S02={"range": [0, 6]},
@@ -26,15 +24,13 @@ NARROW = only(S02={"range": [3, 3]}, S03={"range": [120, 120]}, S04={"c": 1}, S0
 
 
 def _payload(game: str = "P", **extra: object) -> dict:
-    history = P_HISTORY if game == "P" else L_HISTORY
-    return {"game": game, "m": 3, "seed": 1, "history": history,
-            "time_limit_ms": 120_000, **extra}
+    return {"game": game, "m": 3, "seed": 1, "time_limit_ms": 120_000, **extra}
 
 
 CASES: dict[str, dict] = {
     "defaults, weilicai": _payload(m=5),
     "defaults, lotto": _payload("L", m=5),
-    "defaults, weilicai, later period": _payload(m=5, seed=2, history=P_HISTORY[:-1]),
+    "defaults, weilicai, another seed": _payload(m=5, seed=2),
     "relaxed": _payload(m=5, conditions=NARROW),
     "relaxed, overlapping tickets": _payload(m=5, h4_disjoint=False, conditions=NARROW),
     "partial after relaxing": _payload(m=6, conditions=SHORT),
@@ -42,7 +38,6 @@ CASES: dict[str, dict] = {
     "infeasible, strict": _payload(m=1, mode="strict", conditions=EMPTY),
     "infeasible, locked": _payload(m=1, conditions=locked(EMPTY, "S03", "S04")),
     "stopped by node_limit": _payload(m=5, node_limit=2),
-    "previous draw only": _payload(m=2, history=[], previous_draw=ABSTRACT_PREVIOUS),
 }
 
 
