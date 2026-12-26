@@ -22,6 +22,7 @@ Every step can be repeated; the first failure stops the run.
 """
 from __future__ import annotations
 
+import contextlib
 import getpass
 import hashlib
 import importlib.util
@@ -50,10 +51,16 @@ COMPOSE_FILE = "deploy/nas/compose.yml"
 MARK = "LS-RESULT "  # starts the one line owner_pc.py run reads
 MONITOR = "LOTTO_STUDIO_monitor"  # the Owner's task in DSM
 SCHEDULER = "/usr/syno/bin/synoschedtask"
+NO_TASK = ("no_answer", "no_task")
+WATCH = ("/usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B "
+         "/app/scripts/data_cli.py --data-dir /data status")  # what the task runs (README.md)
 BUSY = (19 * 60 + 45, 20 * 60 + 15)  # minutes of the day (Taipei) kept free for other work
 LEAD = 30  # a whole installation must not start this many minutes before that either
 MIN_DISK, MIN_MEMORY = 5 * 10**9, 10**9
 TIMEOUT = 3600  # nas_run.py --once may run two commands of 1800 s
+# The sites an update asks -> a part of its path, for entries of versions that did not name them.
+SITES = {"data.gov.tw": "/qc_download/", "gaze.nta.gov.tw": "/ntaOpenApi/",
+         "cdn.taiwanlottery.com.tw": "/LottoResult/", "lotto.ctbcbank.com": "/result_all.htm"}
 SHARE = re.compile(r"/volume[0-9]+/[^/]+")
 RELEASE = re.compile(r"[0-9]{8}T[0-9]{6}Z(-[0-9]{2})?")
 PUBLISHING = {  # what the Owner types, and its form; no character special to Compose
@@ -106,6 +113,16 @@ class Deaf:
             pass
 
 
+def outcome(entry: dict) -> list:
+    """[time, result word, site or None, HTTP status or None] of a log entry; no other text."""
+    said = entry.get("detail")
+    said = said if isinstance(said, str) else ""  # a run that ended well has a table here
+    code = re.search(r"HTTP ([0-9]{3})(?![0-9])", said)
+    return [entry["at"], entry["status"],
+            next((site for site, path in SITES.items() if site in said or path in said), None),
+            int(code[1]) if code else None]
+
+
 def not_code(folder: str, names: list[str]) -> list[str]:
     """For copytree: only what code_digest covers is deployed, so .py files; no links."""
     paths = [Path(folder, name) for name in names]
@@ -139,6 +156,7 @@ class Nas:
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except (OSError, subprocess.SubprocessError) as exc:
             raise Stop(f"指令無法完成（{type(exc).__name__}）") from None
+        self.ended = done.returncode
         if done.returncode not in ok:
             tail = "\n".join((done.stderr + done.stdout).decode("utf-8", "replace").strip().splitlines()[-8:])
             raise Stop(f"指令失敗，結束碼 {done.returncode}\n{tail}".rstrip())
@@ -474,7 +492,16 @@ class Nas:
             raise Stop("套件自我測試沒有通過。")
         print("  執行緒、numpy、pandas、cryptography：可用")
         taken = json.loads(self.cli(env, "snapshot", "--code-ref", want["LOTTO_CODE_SHA"]))
-        self.cli(env, "verify", "--snapshot", taken["path"], "--expect", taken["sums_sha256"])
+        try:
+            self.cli(env, "verify", "--snapshot", taken["path"], "--expect", taken["sums_sha256"])
+        except Stop as exc:  # a copy with a damaged daily file: only moving that file helps
+            bad = sorted(set(re.findall(r"(?m)^daily/(draws_[LP])\.csv(?=: )", str(exc))))
+            if not bad:
+                raise
+            moves = "；".join(f"sudo mv {self.root}/data/daily/{name}.csv {self.root}/data/{name}.bad"
+                             for name in bad)
+            raise Stop(f"{exc}\n每日資料檔損壞。請在 NAS 執行：{moves}，再重貼；"
+                       "缺少的期別由年度檔補回。") from None
         self.cli(env, "restore", "--snapshot", taken["path"], "--expect", taken["sums_sha256"])
         rows = {}
         for game in ("L", "P"):
@@ -627,25 +654,69 @@ class Nas:
         log = self.root / "data" / "update_log.jsonl"
         lines = log.read_text("utf-8", "replace").splitlines()[-4:] if log.exists() else []
         runs = [json.loads(line) for line in lines]
-        self.facts["updates"] = [[run["at"], run["status"]] for run in runs]
-        self.facts["monitor"] = self.monitored()
+        self.facts["updates"] = [outcome(run) for run in runs]
+        last = outcome(status["daily"]) if status.get("daily") else None
+        self.facts["daily"] = last and [*last[:2], last[3]]  # it is always the same site
+        self.facts["held"] = {game: self.held(game) for game in ("L", "P")}
+        task = self.task()
+        self.facts["monitor"] = self.monitored(task)
+        self.facts["watch"] = self.watched(task)
 
-    def monitored(self) -> list | None:
-        """Last run and exit code of the DSM task; None if DSM does not tell."""
+    def held(self, game: str) -> list | None:
+        """The rows from the daily page: how many, the newest draw date, when it was read."""
+        try:
+            with (self.root / "data" / "daily" / f"draws_{game}.csv").open("rb") as handle:
+                rows = [line.split(",") for line in handle.read(1 << 20).decode().splitlines()]
+            day, read = rows[0].index("draw_date"), rows[0].index("retrieved_at")
+            newest = max(rows[1:], key=lambda row: row[day])
+            return [len(rows) - 1, newest[day], newest[read]]
+        except (OSError, ValueError, IndexError):  # none yet, or damaged: `problems` says so
+            return None
+
+    def task(self) -> str:
+        """What DSM tells about the monitor task, or a word saying why there is nothing. The
+        form is not documented by DSM, so little is taken for granted here."""
         try:
             text = self.run([SCHEDULER, "--get"])
         except Stop:
-            return None
-        for block in re.split(r"(?m)^\s*ID:", text):
-            if re.search(rf"(?m)^\s*Name:\s*\[{MONITOR}\]\s*$", block):
-                at = re.search(r"(?m)^\s*Last Run Time:\s*(.+?)\s*$", block)
-                end = re.search(r"(?m)^\s*Status:\s*\[(?:Success|\w+\((\d+)\))\]", block)
-                try:
-                    when = datetime.strptime(at[1], "%a %b %d %H:%M:%S %Y")
-                    return [when.strftime("%Y-%m-%dT%H:%M:%S"), int(end[1] or 0)]
-                except (TypeError, ValueError):
-                    return None
-        return None
+            return "no_answer"
+        found = re.search(rf"(?mi)^\s*Name\s*:\s*\W?{MONITOR}\W?\s*$", text)
+        if not found:
+            return "no_task"
+        return re.split(r"(?mi)^\s*(?:ID|Name)\s*:", text[found.end():])[0]  # up to the next one
+
+    @staticmethod
+    def monitored(task: str) -> str | list:
+        """[last run, exit code] of the task, each "bad_format" if it cannot be read."""
+        if task in NO_TASK:
+            return task
+        at = re.search(r"(?mi)^\s*Last\s*Run\s*Time\s*:\s*\[?(.+?)\]?\s*$", task)
+        end = re.search(r"(?mi)^\s*(?:Last\s*Run\s*)?(?:Status|Result|Exit\s*Code)\s*:\s*(.+?)\s*$", task)
+        out = ["bad_format", "bad_format"]
+        for form in ("%a %b %d %H:%M:%S %Y", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S",
+                     "%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M"):
+            with contextlib.suppress(TypeError, ValueError):
+                out[0] = datetime.strptime(at[1], form).strftime("%Y-%m-%dT%H:%M:%S")
+        code = end and re.search(r"(?:^|\W)([0-9]{1,3})(?:\W|$)", end[1])
+        if code:
+            out[1] = int(code[1])
+        elif end and re.fullmatch(r"\W?(?:Success|Normal)\W?", end[1], re.I):
+            out[1] = 0
+        return out
+
+    def watched(self, task: str) -> list:
+        """[whether the task runs WATCH, exit code of WATCH run now]; never a word of either."""
+        words = r"\s+".join(map(re.escape, WATCH.split()))
+        if re.search(rf"(?m)(?:^|[\[\"':])\s*{words}\s*(?:[\]\"']|$)", task.replace("\\/", "/")):
+            same = "same"
+        else:  # another command that can be read: a path or several words, not a coded value
+            other = r"(?i)(?:Command|Cmd|Script)\w*[\"']?\s*:\s*[\[\"']*(?:/|\S+[ \t]+\S)"
+            same = "other" if re.search(other, task) else "unread"
+        try:
+            told = json.loads(self.run(WATCH.split(), ok=(0, 1)))
+            return [same, self.ended if isinstance(told["problems"], list) else "fail"]
+        except (Stop, ValueError, KeyError, TypeError):
+            return [same, "fail"]
 
     # -- publishing (D-068) ------------------------------------------------------
     def publish_with(self, values: dict[str, str]) -> None:
