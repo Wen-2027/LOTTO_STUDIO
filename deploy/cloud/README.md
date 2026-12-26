@@ -19,7 +19,7 @@ NAS（`a2e71a7` 起，不必再升級）把「公鑰＋簽章後的整理資料�
 LOTTO_STUDIO_APP_REPO = "帳號/lotto-app-data"
 LOTTO_STUDIO_APP_TOKEN = "APP 唯讀權杖"
 ```
-5. 確認 Share 仍只有 Owner，未登入視窗打不開。GitHub「Settings → Applications → Authorized OAuth Apps → Streamlit」若顯示可完整控制私人庫，請回報（本方案不需要）。
+5. 確認 Share 仍只有 Owner，未登入視窗打不開。GitHub「Settings → Applications → Authorized OAuth Apps → Streamlit」若顯示可完整控制私人庫（本方案不需要，且 L-A00 不接受廣泛授權）：在該頁按 Revoke，回 Streamlit 重新連接 GitHub、只授予公開庫權限，再確認 APP 正常並回報。
 6. 資料正常後刪除不再使用的 `lotto-app-read` 權杖。
 
 ```powershell
@@ -55,6 +55,6 @@ NAS 同樣寫入私人部署庫，但該庫屬另一個只放部署庫的帳號�
 - APP 端驗簽只防損壞（公鑰與資料同檔）；誰能寫該庫決定來源。方案 C 的 NAS 權杖可改部署庫的程式（改不了 workflow），下次同步會鏡像回公開版本。方案 A 的程式來自公開庫 `main`，能併入者即能讀到 Secrets 內的唯讀權杖。
 - NAS 到部署庫這一路**不另加密**：傳的是簽章明文，只靠 HTTPS（TLS）。
 - NAS 若退回 `befb076`，舊版不使用部署設定、`publish-off` 也不會清它：到 GitHub 刪掉部署庫權杖。
-- 目的庫累積歷史；停用或權利人主張時：`publish-off`（或刪權杖）、刪整個目的庫與 APP 或其 Secrets。
+- 目的庫累積歷史；停用或權利人主張時：`publish-off`（或刪權杖）、刪整個目的庫與 APP 或其 Secrets（刪 Secrets 後按 Reboot app）。
 - 首次啟用要看到**第二次**自動更新成功，才算「NAS 更新後自動同步」。啟用時 SPEC 8.5 要同步。
 - 未實測：有資料列的部署檔寫入、`deploy-on`、APP 以權杖讀取、workflow、Streamlit 私有庫部署與自動更新。
