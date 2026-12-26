@@ -69,7 +69,7 @@
 | src/lotto_studio/ui/main_stats_view.py | 788b399bc74168609b3da8cc67c1958e5f3cb1dd8c78ec5643ef35e0d206b778 | 凍結於 D-089：ui_stats_page檢查待驗 |
 | src/lotto_studio/ui/messages.py | 8849a865376fefef11fb6b3d10d0918265217a1aa5bd1f7a16237065047f342e | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/pages.py | e0ac63599c4138bf6ed1a25985c4929001e3f49ec1488cdc532095e5c0cd1e8c | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
-| src/lotto_studio/ui/panel.py | a428934376738514d8aec8ad7b64f78999606b0360b84abbd8e47ce4638d17ca | 凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/panel.py | 3154c5bb7b7e4f77773a618671b608c84c5a2de120f17cae20b363f19e3d19c4 | T-35：選號頁顯示缺期、每日來源較新一期只顯示、開關取用（號碼不入工作階段狀態）（有資料的分支未實測）。原理由：凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/prize.py | d496710463d033ee98c02323f228c4e86482f30e77e2050979d572d25abfbd07 | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/prize_view.py | 9704f8d10f63f965e85b17f7830064845444437e89814e47092a4b315448dd3a | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/profile.py | 32c5d46169f13dfcd07d829bf5f2f3499d7a5bf82a991755b202430b650e0447 | 凍結於 D-089：ui_app檢查待驗 |
@@ -77,7 +77,7 @@
 | src/lotto_studio/ui/records.py | 61e5c11016359aac1e35b185055884ee80d12c757ba181d8afcd73a31371ad93 | 凍結於 D-089：ui_records檢查待驗 |
 | src/lotto_studio/ui/records_view.py | 88c901a7e765dc656392f36ba150df2805d8bf5a0765bb47405d925ca5f7cc43 | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/remote.js | 41afe129e08acdc893e7605c9e8e0988aa2cf39cb53f42629e8929a8940f0337 | 凍結於 D-089：ui_remote_data檢查待驗 |
-| src/lotto_studio/ui/remote.py | 6cd2106ec4f1a7bb24f011f5e6f575586bd15b5c4aeaf5ada7719b36d1557903 | T-35（PR #152 稽核 P3-2）：部署設定的秘密檢查擴及 secrets 各區段名稱，並拒絕 GitHub 權杖開頭的值；_drop 註明撤權後保留 backtest_runs。ui_remote_data 檢查仍待驗，前綴規則僅靜態核證 |
+| src/lotto_studio/ui/remote.py | 3b18e74f39163e74163414034531efedf268d6c821ced8d73320d0e4e131e636 | T-35：_drop 說明補記使用者存的紀錄保留（僅註解，L-A07 PR 168 P3）。原理由：T-35（PR #152 稽核 P3-2）：部署設定的秘密檢查擴及 secrets 各區段名稱，並拒絕 GitHub 權杖開頭的值；_drop 註明撤權後保留 backtest_runs。ui_remote_data 檢查仍待驗，前綴規則僅靜態核證 |
 | src/lotto_studio/ui/results.py | 5ad823b4058f2c2c56e991f0968703b858d3d7daed61e487a2ab9f74c6e2ffc0 | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/selection.py | e1e5230e9cf34910d982fffa8a5b7bd2f842aa64b3efa4d41922483ac90b9c4d | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/stats_view.py | ef07e4164759e224998f1b37c898777888c9c771ecaa45cd13477550238d28c9 | 凍結於 D-089：ui_stats 等 2 組檢查待驗 |
