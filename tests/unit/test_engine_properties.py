@@ -10,10 +10,9 @@ from unittest import mock
 
 import numpy as np
 
-from test_engine_support import (ABSTRACT_PREVIOUS, abstract_history, abstract_random_history,
-                                 only)
+from test_engine_support import DATA_CONDITIONS, only
 
-from lotto_studio.domain import CONDITION_IDS, parse_request
+from lotto_studio.domain import parse_request
 from lotto_studio.engine import generate, sampler, verify_tickets
 from lotto_studio.engine.combos import from_mask, iter_blocks, iter_chunks, to_masks
 from lotto_studio.engine.context import build_context
@@ -59,21 +58,13 @@ class PredicateAgreementTest(unittest.TestCase):
                     "S04": {"c": 1 + round_},
                     "S05": {"tau": rng.randint(1, n - 1),
                             "big": rng.sample(range(7), 1 + round_)},
-                    "S06": {"W": (20 + round_) * (round_ < 3), "hot_n": 1 + 4 * round_,
-                            "cold_n": 14 - 3 * round_,
-                            "hot_range": [0, 1 + round_], "cold_range": [0, 2]},
-                    "S07": {"theta": 1 + 3 * round_, "range": [lo, hi]},
                     "S08": {"range": [round_, 6 + round_]},
                     "S09": {"M": 1 + round_},
                     "S10": {"u": 2 + round_, "v": 1 + round_},
                     "S11": {"range": [10 + 5 * round_, n - 1 - round_]},
                     "S12": {"p": 1 + round_, "q": 10 + 5 * round_},
-                    "S13": {"W": 50 + 10 * round_, "cmax": 1 + round_},
-                    "S14": {"range": [0, round_]},
                 }
-                request = parse_request({
-                    "game": game, "m": 1, "conditions": only(**params),
-                    "history": abstract_random_history(90, n, seed=round_)})
+                request = parse_request({"game": game, "m": 1, "conditions": only(**params)})
                 ctx = build_context(request)
                 for cid in params:
                     condition = request.conditions[cid]
@@ -88,11 +79,12 @@ class CacheTest(unittest.TestCase):
     """A rebuild after one changed condition equals a build from scratch."""
 
     def test_only_the_changed_condition_is_evaluated_again(self) -> None:
-        payload = {"game": "P", "m": 1, "history": abstract_random_history(600)}
+        off = {cid: {"enabled": False} for cid in DATA_CONDITIONS if cid != "S01"}
+        payload = {"game": "P", "m": 1, "conditions": off}
         request = parse_request(payload)
         ctx = build_context(request)
         widened = parse_request({**payload, "conditions": {
-            "S05": {"params": {"big": [1, 2, 3, 4, 5]}}}}).conditions
+            **off, "S05": {"params": {"big": [1, 2, 3, 4, 5]}}}}).conditions
         builder = CandidateBuilder(ctx)
         first = builder.build(request.conditions, time.monotonic() + 60)
         with mock.patch.object(sampler, "build_predicate", wraps=sampler.build_predicate) as spy:
@@ -112,36 +104,7 @@ class CacheTest(unittest.TestCase):
 
 
 class WeightTest(unittest.TestCase):
-    """S01: two separate categories, no number weighted twice."""
-
-    def build(self, **s01: float) -> tuple:
-        # previous numbers 1..6 are each other's neighbours: they count once, as repeats
-        request = parse_request({"game": "P", "m": 1, "previous_draw": ABSTRACT_PREVIOUS,
-                                 "conditions": only(S01={"r": 1, **s01})})
-        ctx = build_context(request)
-        return ctx, CandidateBuilder(ctx).build(request.conditions, time.monotonic() + 60)
-
-    def test_categories_do_not_overlap(self) -> None:
-        ctx, _ = self.build()
-        self.assertEqual(np.flatnonzero(ctx.neighbours).tolist(), [7])
-        self.assertEqual(np.flatnonzero(ctx.previous).tolist(), [1, 2, 3, 4, 5, 6])
-
-    def test_row_weight_is_the_product_over_both_categories(self) -> None:
-        _, candidate = self.build(beta=1.0, beta_prev=3.0)
-        self.assertEqual(sum(len(a) for a in candidate.buckets), comb(38, 6))
-        for rows, weight in zip(candidate.buckets, candidate.weights):
-            for mask in rows[:: max(1, len(rows) // 50)]:
-                numbers = from_mask(int(mask))
-                repeats = sum(x <= 6 for x in numbers)
-                self.assertEqual(weight, 2.0 ** (7 in numbers) * 4.0 ** repeats)
-
-    def test_defaults_leave_previous_numbers_unweighted(self) -> None:
-        _, candidate = self.build()
-        self.assertEqual(candidate.weights, [1.5**k for k in range(7)])
-        self.assertEqual([len(a) for a in candidate.buckets[:2]],
-                         [comb(37, 6), comb(37, 5)])   # without / with number 7
-        _, flat = self.build(beta=0.0, beta_prev=0.0)
-        self.assertEqual(flat.weights, [1.0])
+    """Draws from weighted candidate classes, without any draw record."""
 
     def test_sampling_is_proportional_to_weight(self) -> None:
         """P(A) = W(A) / sum W over abstract candidate masks in two weight classes."""
@@ -158,7 +121,7 @@ class WeightTest(unittest.TestCase):
             self.assertLess(abs(hits[mask] - draws * p), 4 * sigma)
 
 
-class SizeAndHotColdTest(unittest.TestCase):
+class SizeTest(unittest.TestCase):
     def test_big_numbers_start_above_24_and_19(self) -> None:
         for game, tau in (("L", 24), ("P", 19)):
             for big, test in (([6], lambda x, t: x > t), ([0], lambda x, t: x <= t)):
@@ -167,21 +130,6 @@ class SizeAndHotColdTest(unittest.TestCase):
                                          "conditions": only(S05={"big": big})})
                     self.assertEqual(response.status.value, "FEASIBLE")
                     self.assertTrue(all(test(x, tau) for t in response.tickets for x in t.main))
-
-    def test_hot_and_cold_never_overlap_and_full_history_is_used(self) -> None:
-        early = [{**row, "main": [1, 2, 3, 4, 5, 6]} for row in abstract_history(100)]
-        late = [{**row, "main": [7, 8, 9, 10, 11, 12]} for row in abstract_history(130)[100:]]
-        found = {}
-        for window in (20, 0):
-            request = parse_request({"game": "P", "m": 1, "history": early + late,
-                                     "conditions": only(S06={"W": window, "hot_n": 6,
-                                                             "cold_n": 32})})
-            ctx = build_context(request)
-            self.assertFalse((ctx.hot & ctx.cold).any())
-            self.assertEqual((int(ctx.hot.sum()), int(ctx.cold.sum())), (6, 32))
-            found[window] = np.flatnonzero(ctx.hot).tolist()
-        self.assertEqual(found, {20: [7, 8, 9, 10, 11, 12], 0: [1, 2, 3, 4, 5, 6]})
-
 
 class InvariantTest(unittest.TestCase):
     def assert_valid(self, payload: dict) -> None:
@@ -210,28 +158,15 @@ class InvariantTest(unittest.TestCase):
     def test_full_disjoint_sets_over_seeds(self) -> None:
         for seed in range(8):
             with self.subTest(seed=seed):
-                self.assert_valid({"game": "P", "m": 6, "seed": seed,
-                                   "previous_draw": ABSTRACT_PREVIOUS})
-        self.assert_valid({"game": "L", "m": 8, "seed": 3, "previous_draw": ABSTRACT_PREVIOUS})
+                self.assert_valid({"game": "P", "m": 6, "seed": seed})
+        self.assert_valid({"game": "L", "m": 8, "seed": 3})
 
     def test_without_disjoint_constraints(self) -> None:
         self.assert_valid({"game": "P", "m": 50, "seed": 5, "h4_disjoint": False,
-                           "h6_second_disjoint": False, "previous_draw": ABSTRACT_PREVIOUS})
-
-    def test_all_fourteen_conditions_with_abstract_history(self) -> None:
-        for game, n, m in (("L", 49, 8), ("P", 38, 6)):
-            with self.subTest(game=game):
-                payload = {"game": game, "m": m, "seed": 11,
-                           "history": abstract_random_history(600, n)}
-                self.assert_valid(payload)
-                response = generate(payload)
-                self.assertEqual(response.suspended, [])
-                self.assertEqual([c for c, v in response.applied_conditions.items() if v.enabled],
-                                 list(CONDITION_IDS))
+                           "h6_second_disjoint": False})
 
     def test_h6_off_keeps_h4(self) -> None:
-        self.assert_valid({"game": "P", "m": 6, "seed": 2, "h6_second_disjoint": False,
-                           "previous_draw": ABSTRACT_PREVIOUS})
+        self.assert_valid({"game": "P", "m": 6, "seed": 2, "h6_second_disjoint": False})
 
     def test_identical_tickets_never_appear(self) -> None:
         # only {1..6} and {1..5,7} sum to 21 or 22
@@ -245,7 +180,7 @@ class InvariantTest(unittest.TestCase):
 
 class ReproducibilityTest(unittest.TestCase):
     def test_same_input_same_output(self) -> None:
-        payload = {"game": "P", "m": 4, "seed": 42, "history": abstract_random_history(600)}
+        payload = {"game": "P", "m": 4, "seed": 42}
         first, second = generate(payload).to_dict(), generate(payload).to_dict()
         self.assertEqual(first, second)
         other = generate({**payload, "seed": 43}).to_dict()

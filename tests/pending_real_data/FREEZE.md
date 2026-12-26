@@ -1,0 +1,124 @@
+# 產品檔凍結清單（D-089）
+
+下列產品檔的部分防護目前未驗。`tools/check_repo.py` 比對 SHA-256，不符或遺失即失敗。
+更新一列雜湊時，理由欄必須改寫成本次變更的理由，並經獨立稽核。雜湊相符只表示沒有改動，不表示已驗證。
+
+| 檔案 | SHA-256 | 理由 |
+|---|---|---|
+| deploy/nas/compose.yml | 7a2b5e348bbdcb5bca3873dc8320f258398a882005ac5dc6976ed48619fb1565 | 凍結於 D-089：data_github_store 等 5 組檢查待驗 |
+| deploy/nas/install.py | 162ec03d95834f425437c9d9493b6ec0b2b0a0cc40acaf4595ccd10648f4c90c | 凍結於 D-089：nas_install 等 3 組檢查待驗 |
+| deploy/nas/nas_run.py | 54079242afcc62e4e520a0572b543ec2ffb9e36cf0fcb78fd6beaa69e572be1c | 凍結於 D-089：nas_install 等 3 組檢查待驗 |
+| deploy/nas/owner_pc.py | b49a4e408e5e4767e29d64973a5be217fcfa7ab9a58f3fbebb2978cdc63c0d45 | 凍結於 D-089：nas_install 等 3 組檢查待驗 |
+| deploy/nas/owner_report.py | 166e3710337ca4d332f5a8772fcfff2e330ff37dbfbfb77b457e7d4ff454bdfa | 凍結於 D-089：nas_install 等 3 組檢查待驗 |
+| scripts/acceptance_checks.py | f9738247644408f8c49c4a8a085a7fb1a323f9fb0d5dbd13c491a64bd85c275c | 凍結於 D-089：data_acceptance檢查待驗 |
+| scripts/data_cli.py | b624b97ea0396ce8be2a902a1179686b165c87d695781c006dad32f4622b15b8 | 凍結於 D-089：data_acceptance 等 6 組檢查待驗 |
+| scripts/owner_acceptance.py | d5eafa6117694cd87c6b862d13d1c1c1afadc5e937f00cf87a00834f4cc713c8 | 凍結於 D-089：data_acceptance檢查待驗 |
+| src/lotto_studio/backtest/__init__.py | 35b173df88980bd9bb6e9584799cf5f236f8b8290861763534594b129832382f | 凍結於 D-089：backtest_walk檢查待驗 |
+| src/lotto_studio/backtest/baseline.py | 9a8aeb96bc9db98d12896be41c72c045550a1a3c19586a2b23df2801d747b15c | 凍結於 D-089：backtest_walk 等 2 組檢查待驗 |
+| src/lotto_studio/backtest/walk.py | fe5b151ac5b6eb530b235ab9ef78638e76284849ae19d834357f4f47c33d4c12 | 凍結於 D-089：backtest_walk 等 3 組檢查待驗 |
+| src/lotto_studio/data/archive.py | eabc71cdb50f4760b8b4f4fc384c74e33feb07cb9ddd503e93b109d1c1ea18de | 凍結於 D-089：data_official_format 等 2 組檢查待驗 |
+| src/lotto_studio/data/blobstore.py | 26d330c84fc0b19d5b5ba1d504559abbc17d5d4b2a5287e5f6b489e5b0617558 | 凍結於 D-089：data_bundle 等 2 組檢查待驗 |
+| src/lotto_studio/data/bundle.py | 8c071eed5f8b2899961a3ebef67d5bfd28ba302292f646fffaad642adea0ef0d | 凍結於 D-089：data_bundle 等 5 組檢查待驗 |
+| src/lotto_studio/data/daily.py | a9c10ca61a6b694586ce6d6d0b32b505944812edeff4986a947de0c3ec2b3e1a | 凍結於 D-089：data_bundle 等 4 組檢查待驗 |
+| src/lotto_studio/data/download.py | e72e26c1e2e985639854c53075da177e1848a63baa638e5e89bdc9173f37f027 | 凍結於 D-089：data_pipeline檢查待驗 |
+| src/lotto_studio/data/draws.py | fe034a13fb9ffa0340c24b9ac91b38900658fa355a9c44ae0d33cd453de24be6 | 凍結於 D-089：data_corroboration 等 4 組檢查待驗 |
+| src/lotto_studio/data/due.py | a6ffa8fcd82233e600c68380a6be46ac35ae6e8e5a88ea0ef18ba5f82911d3f3 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
+| src/lotto_studio/data/fetch.py | 632af09fe8daff71f4562ef1093452a31d8a55981fbabcd9930e65040fd390d2 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
+| src/lotto_studio/data/githubstore.py | 54bd71e5be355af8cb40be517ea3d39a0471de08f1adca62d083e3681f2e5c6a | 凍結於 D-089：data_github_store檢查待驗 |
+| src/lotto_studio/data/index.py | 03eb95b26cf53cfa10dbe573f03cc3433c046308e231b252f62f590cb0e2cfa6 | 凍結於 D-089：data_pipeline檢查待驗 |
+| src/lotto_studio/data/layout.py | 4b9b6efd6af7fe3a2de9510004e120ee7c954f01701b6bfee5bf692a7cbb6236 | 凍結於 D-089：data_pipeline檢查待驗 |
+| src/lotto_studio/data/lock.py | 466a0340e17e8002c83ee745273eb037ec74c82feb781c5e230c895f6be606d3 | 凍結於 D-089：data_nas檢查待驗 |
+| src/lotto_studio/data/provenance.py | 90b64e6256707570635967ba18986c11894f379460b7c55e932a2763f80a7fd4 | 凍結於 D-089：data_bundle 等 2 組檢查待驗 |
+| src/lotto_studio/data/publish.py | b156108cbd5ec15c24ffa21683781db86711311f0ecde85a02e78b0e515b386d | 凍結於 D-089：data_bundle 等 3 組檢查待驗 |
+| src/lotto_studio/data/quality.py | a9c33370e427d0baba18dc7a33cca5616403f32682528011d26348704297035c | 凍結於 D-089：data_bundle 等 7 組檢查待驗 |
+| src/lotto_studio/data/reader.py | d1ad9a61da8f88e15a33db0f5c734d5fd18853894fa07c636ce376fa66c0fb28 | 凍結於 D-089：data_github_store 等 2 組檢查待驗 |
+| src/lotto_studio/data/robots.py | ce04d27ea86639725597b0f3668929aff8db7d4b9c176ccb0060d20e224757b5 | 凍結於 D-089：data_daily檢查待驗 |
+| src/lotto_studio/data/routine.py | 383b24e69bbc82c74beeff8bc359bda6dd8ba0e4c3f224817212c91786c76d30 | 凍結於 D-089：data_daily 等 2 組檢查待驗 |
+| src/lotto_studio/data/runs.py | 72f96cacf3cca83fc071a9a7617f0c89fe169f4f21d58fe66a44d9badafd7d61 | 凍結於 D-089：data_due 等 2 組檢查待驗 |
+| src/lotto_studio/data/schedule.py | 55a0c768de298fc70e56dce008dabf08e45ad133b86751c9099441709490fd31 | 凍結於 D-089：data_corroboration 等 3 組檢查待驗 |
+| src/lotto_studio/data/snapshot.py | 151d04cdd34f1314a23e5622fc9c1d172a69f876e6ea32a06111e854baec4cd7 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
+| src/lotto_studio/data/store.py | 2f46574ac564380724516061238b568d660ae347572ae8d37052310d254c6ce0 | 凍結於 D-089：data_nas 等 3 組檢查待驗 |
+| src/lotto_studio/data/update.py | e2c271bca10e1fb36c8b52c8adb1a928df593eec03c2589ce01d63caa0b6824e | 凍結於 D-089：data_due 等 2 組檢查待驗 |
+| src/lotto_studio/domain/__init__.py | 0b3912fa125d442df6b3b5cba9b95f4a6abdf947ca59f7f5f23a44c949929718 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
+| src/lotto_studio/domain/conditions.py | 95eb66e66c8c4ae9f37e9a5b88ce63a3925dce549c4b490d89cc8a27c0440dab | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
+| src/lotto_studio/domain/games.py | e8454157f208e7ff7969cdb75378fe27a215ce85d332362f3b0a76afcea8ccba | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
+| src/lotto_studio/domain/models.py | ca0f98b4b79010808ec88cf434676064a0b6331aedc623dd34f400c2d26aa98e | 凍結於 D-089：backtest_walk 等 8 組檢查待驗 |
+| src/lotto_studio/domain/prizes.py | 2878433ad416004d00aed2af96bcc88407212d858d525aeaf8e39ba0d7663027 | 凍結於 D-089：backtest_walk 等 4 組檢查待驗 |
+| src/lotto_studio/engine/__init__.py | ddd5a6ecfb0af44b7af7f15b4bfa79c9d323afddfea7879231e750d49f56be00 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
+| src/lotto_studio/engine/api.py | 4c70eacc6fe30323f4ca4425cfcbfb7638a59213be7e4e68e7481ee961c84e1e | 凍結於 D-089：backtest_walk 等 8 組檢查待驗 |
+| src/lotto_studio/engine/combos.py | 5effdbaa5cc12ae7d5d32351185c600ce4bf35ceeafcb96cb7a6593b6203d157 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
+| src/lotto_studio/engine/context.py | cb637dfad498eb7330160a14c61f28fea95a1fd4ebd2b312f54a58dd19342d88 | 凍結於 D-089：engine_concurrency 等 8 組檢查待驗 |
+| src/lotto_studio/engine/filters.py | 016a752e606d9fabf26f5a74f58d7475eb002bc4ee21d54ba3ed85a2ea1808b7 | 凍結於 D-089：engine_concurrency 等 8 組檢查待驗 |
+| src/lotto_studio/engine/proofs.py | ab671d906e1277063fb09067e82ac33941e383d19021e930ca8445d37afda931 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
+| src/lotto_studio/engine/relax.py | 58b27a89b6947bf730396ae5e6b18f7ad034b38a0f580e51d77a73c40e94ea67 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
+| src/lotto_studio/engine/sampler.py | 6fc81a2f3a52c43574c6e0f317bbc82aefa977efe36abaf5bd761ace1fa6e0ad | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
+| src/lotto_studio/engine/verify.py | 9764dff30c2cbe0959ef9ec7601700ad509c2fae06aef3962ba8e19163503c37 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
+| src/lotto_studio/stats/__init__.py | 4f4022dc33885db7e5d2f9e4eec1bfa5a82467a07bed374b424acda7abfc6cb6 | 凍結於 D-089：stats_extra 等 2 組檢查待驗 |
+| src/lotto_studio/stats/extra.py | d4df9d75f9fa52a0b29137b075f4fa71ab825ea9a172bbc839d329a7c4c3d8f2 | 凍結於 D-089：stats_extra檢查待驗 |
+| src/lotto_studio/stats/main.py | 81c8714e0d848b58564c632ab317c4cffae76fa59f25e7c2f31fb98f6eb92f9b | 凍結於 D-089：data_acceptance 等 2 組檢查待驗 |
+| src/lotto_studio/ui/analysis.py | 33d2b3a31aaa2e794410bf4db46915833bf1413e048a45a686bf4d10699de958 | 凍結於 D-089：ui_analysis檢查待驗 |
+| src/lotto_studio/ui/app.py | 753104ddbc80f29018d3703476b63ba910cfdddf346a40cd0bbc18f83dc594a9 | 凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/attribution.py | 00c9c6ebfaa89f25d36b0e4b1f9c867ded756e75292c30d07e0e1ea8c0bea648 | 凍結於 D-089：ui_attribution檢查待驗 |
+| src/lotto_studio/ui/backtest_view.py | 454607910de878d562b9a978d0e69f0e071558ca14290e899d8cc120e3934715 | 凍結於 D-089：ui_backtest檢查待驗 |
+| src/lotto_studio/ui/batch_prize.py | 6cc658e16d544e7691e7364148856905277f8087b98d2e9c07046e9603cbe57e | 凍結於 D-089：ui_batch_prize檢查待驗 |
+| src/lotto_studio/ui/batch_view.py | 7a0a4eb4114841c4602a5d66fe521e44d1c854ab1b25bf7bf1edc681a7d09268 | 凍結於 D-089：ui_batch_prize檢查待驗 |
+| src/lotto_studio/ui/charts.py | fd43dae4e950369a649ed3b80ceb1ba1cb5d0b790111ab0fb4b4d6cc6042bcab | 凍結於 D-089：ui_analysis檢查待驗 |
+| src/lotto_studio/ui/health_view.py | 0164cc1fd05645845164aa0893ac2074e66f8cf5e625868517f11170c8d64b40 | 凍結於 D-089：data_daily 等 4 組檢查待驗 |
+| src/lotto_studio/ui/limits.py | 09079db44f632f323039589be496cc0e9dd8fedf29f9b84a8c1c6359c6a75cc6 | 凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/local_data.py | d9d3f483514ccf7e8a030eea9923980a0224a71ef6125867a9ff54ec4dceb59a | 凍結於 D-089：data_daily 等 10 組檢查待驗 |
+| src/lotto_studio/ui/main_stats_view.py | 788b399bc74168609b3da8cc67c1958e5f3cb1dd8c78ec5643ef35e0d206b778 | 凍結於 D-089：ui_stats_page檢查待驗 |
+| src/lotto_studio/ui/messages.py | 8849a865376fefef11fb6b3d10d0918265217a1aa5bd1f7a16237065047f342e | 凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/pages.py | e0ac63599c4138bf6ed1a25985c4929001e3f49ec1488cdc532095e5c0cd1e8c | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
+| src/lotto_studio/ui/panel.py | a428934376738514d8aec8ad7b64f78999606b0360b84abbd8e47ce4638d17ca | 凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/prize.py | d496710463d033ee98c02323f228c4e86482f30e77e2050979d572d25abfbd07 | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
+| src/lotto_studio/ui/prize_view.py | 9704f8d10f63f965e85b17f7830064845444437e89814e47092a4b315448dd3a | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
+| src/lotto_studio/ui/profile.py | 32c5d46169f13dfcd07d829bf5f2f3499d7a5bf82a991755b202430b650e0447 | 凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/profile_view.py | 67bd9a467e58527d2cfeb45603e7128d4880c1d6bfe4790309608130d919d8b0 | 凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/records.py | 61e5c11016359aac1e35b185055884ee80d12c757ba181d8afcd73a31371ad93 | 凍結於 D-089：ui_records檢查待驗 |
+| src/lotto_studio/ui/records_view.py | 88c901a7e765dc656392f36ba150df2805d8bf5a0765bb47405d925ca5f7cc43 | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
+| src/lotto_studio/ui/remote.js | 41afe129e08acdc893e7605c9e8e0988aa2cf39cb53f42629e8929a8940f0337 | 凍結於 D-089：ui_remote_data檢查待驗 |
+| src/lotto_studio/ui/remote.py | 4b0d132165f2f79397ad61dcafef19defc7be7e31e14261dc7d097276d81fea2 | 凍結於 D-089：ui_remote_data檢查待驗 |
+| src/lotto_studio/ui/results.py | 5ad823b4058f2c2c56e991f0968703b858d3d7daed61e487a2ab9f74c6e2ffc0 | 凍結於 D-089：ui_app檢查待驗 |
+| src/lotto_studio/ui/selection.py | e1e5230e9cf34910d982fffa8a5b7bd2f842aa64b3efa4d41922483ac90b9c4d | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
+| src/lotto_studio/ui/stats_view.py | ef07e4164759e224998f1b37c898777888c9c771ecaa45cd13477550238d28c9 | 凍結於 D-089：ui_stats 等 2 組檢查待驗 |
+| src/lotto_studio/ui/texts.py | eadd98a3ebd6a06285cdcc51c89b1d3f753e4b99796dc8a293662609feafbe9c | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
+| src/lotto_studio/ui/widgets.py | 532f84b13275491fd40743d51531bd7f66fee4d0d824b3c1bdcd77a1283e271e | 凍結於 D-089：ui_app檢查待驗 |
+| streamlit_app.py | ac4ab35dd6465c656327121e551ea1a43ccb535da042a5500f94b3f377463464 | 凍結於 D-089：ui_app檢查待驗 |
+| tests/pending_real_data/frozen_test_backtest_walk.py | 135f1a0191bc9b70f43cf20a842b79d5505f1eb302d28c1bfcc1b80ec62b9cd1 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_data_acceptance.py | 237b9fe8ee40fae0add5c3a857f2e04b05ccd795bf46eadf5d02053263705c9d | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_data_bundle.py | d04030f2c43233a165541b099d79c4c25bafd8c483ffc7d392f42300ff90ebb5 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_data_corroboration.py | 8865d649bba2d3a4c10c99e503f5f1322386c9e98002b2b67b050637a5e00ae4 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_data_daily.py | 02d14b392ebff66d598c2f54eacfbf5077379593596db059d44c5321edc5c63e | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_data_due.py | 6b5ac87055ea9ad70b3cec6eb52d73b7579805b4d0c10ef8d699c31833c15e1d | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_data_github_store.py | cca5df310483bfae2305773d12875956d26bbed9961a82bb621485e2bd623f2d | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_data_nas.py | b8cd2eef4bfcd17bff88a51757b385fd4d97ae98e10d1fbc23bca42b8d5e885b | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_data_official_format.py | 69d293ebd2cefbb19a5584914aae46446ba4beb0da25b0811721a6ce9dbb5143 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_data_pipeline.py | 6f023db3c014dddd554702eff30dc4af039bce446632a51a63f496a4d46a92ef | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_engine_concurrency.py | 837e822c1eee3747ac17c8064054537a02401d66c3f49c36c6ca434128b85b31 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_engine_contract.py | 150c4ef55aa500930dc5428848357465860deaa016592fc42bfec078ae6a954a | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_engine_counts.py | ea234c9b0a1273b82bfd9d40edf7839c503c642195605cae23f4102a821fb618 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_engine_golden.py | 3eaab6f5626b689b2721a4e4db4e8c9e11b88804f71dfbe169da499ef587cbf8 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_engine_prizes.py | 0e733d5d7ae86c73bef251cbf9d60b471c39f820c9f87cb887cb95ef96bf8227 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_engine_properties.py | 30b44dde9dcfb8072d959e1ecf0c180f0c74215516ac8d0db5afea961a7f803b | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_engine_shared_bitmaps.py | 0ab825bd17f102a8417b9675d68b0b4c40614145c25d06d3daa01da37f6826ff | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_engine_solving.py | b4d88f48917fd279ce23cf7b78bc148c46463fd1d6b3237d41b8bd1223c923c8 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_engine_support.py | 0a72f90fba012a080657f1b207715bf88f0c5fe19b1c4eb64c8c9fec884b4b63 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_nas_install.py | 03fc1129f5ceb859d2034286a6203690ac3ca886b30694cf81dc379bcf6b4f9d | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_nas_one_key.py | 3c96cf76ddd7f96166a8da59db8fa3b9d4e6c15f797587cee5e66e82f9f7c1a4 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_nas_owner_pc.py | 70db0be6d14bc7d50f08d06cca783870cc1ae252385ddddfd1040e9ea1430024 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_stats_extra.py | e3537fc7fc7506e0d6dab8d81a5e5a7437dc689ce8f116b14d4ffdbc076470ed | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_stats_main.py | c30ab762c5fd4db28299a168420227a5047c58e156ee614a0efd1b669bc78b78 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_ui_analysis.py | 848666d81befd56e7aec21eac09e81b009b279e052ab6277f715f4c922b2e97d | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_ui_app.py | 7386959905838caf78e1d2ca664313efeccf37e3aa712b0a5c09885d3ad50f59 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_ui_attribution.py | a3aeb9c172ff80ddc3494f1d39e5f33658ca6593aae95fb44e4b0fd017e139fa | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_ui_backtest.py | 4cf3d30a707831179d6aebeeff3eee1f7ebc024714ac27fbcff59ade9308d5bd | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_ui_batch_prize.py | 545447ce14141879e23cb7efe8b5baf4f1f00f3d89903cae9deed22dd2fcc1a4 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_ui_corroborated.py | e4c85de2ee9cfcf10d0b11ec01dd19fed37ecf4081e23aaff0d8c451494f14af | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_ui_health.py | 6ded48ed52cba7277b6a7b469a9d482eb20475565dc50307836e1e8f47b13a1f | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_ui_local_data.py | ae639017cbf453107ae7aea8e94c4c1832a67f431c3bf6ba1d65ca920945f6f9 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_ui_prize.py | 020b03ab7eb8b2ad759dbe55c65d8a27c6925419e09fd87cac2ca7b6810d9542 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_ui_records.py | b0178e10964ee8b8e4f5391ebaf8dc3c72a6b37c023a987750128c6740d27107 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_ui_remote_data.py | bb8160f8ddfd6b7afb2543610b8f9a58c0b90b4c58d26b2d7b48987b05f337b7 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_ui_stats.py | 23622efc9d284e1f13de03371f3e1783bbbbba4a846d5a11db86fa85f2832141 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_ui_stats_page.py | e503a81af18b294ce9e5213db3e4d1a5a18212c69e2347cc3126ad885abe80c7 | 原檢查原文，不得改動或刪除 |
+| tests/pending_real_data/frozen_test_ui_update_overview.py | 2db020d6f50b87b6aaff67491fb21629a235b9322ffa48ffd0dff0a56d492367 | 原檢查原文，不得改動或刪除 |

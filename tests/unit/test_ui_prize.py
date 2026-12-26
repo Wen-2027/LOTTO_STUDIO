@@ -1,4 +1,7 @@
-"""Hit counting. All numbers here are abstract test input, not draws."""
+"""Prize check: what it says without a draw, and rule tables by period (D-086).
+
+No winning draw is typed, so hit counting has no automated test.
+"""
 from __future__ import annotations
 
 import sys
@@ -12,39 +15,17 @@ from lotto_studio.ui.prize import (NOT_WON, TIER_UNVERIFIED, draw_problem, match
                                    read_period, rule_notes, tier_labels,
                                    unverified_reason)
 
-DRAW = [1, 2, 3, 4, 5, 6]
-
-
-def ticket(main: list[int], second: int | None = None) -> dict:
-    return {"main": main, "second": second}
-
-
 class PrizeTest(unittest.TestCase):
-    def test_lotto_counts_hits_and_special(self) -> None:
-        records = [ticket(DRAW), ticket([1, 2, 7, 8, 9, 10]), ticket([11, 12, 13, 14, 15, 16])]
-        self.assertEqual(match("L", records, DRAW, 7), ([6, 2, 0], [False, True, False]))
-
-    def test_power_counts_hits_and_second_zone(self) -> None:
-        records = [ticket(DRAW, 8), ticket([8, 9, 10, 11, 12, 13], 1)]
-        # second zone 8 is independent of first-zone number 8
-        self.assertEqual(match("P", records, DRAW, 8), ([6, 0], [True, False]))
-
-    def test_no_records(self) -> None:
-        self.assertEqual(match("P", [], DRAW, 1), ([], []))
-
-    def test_incomplete_or_illegal_draw_is_refused(self) -> None:
-        for game, main, extra in (("L", DRAW[:5], 7), ("L", DRAW, None), ("L", DRAW, 6),
-                                  ("L", DRAW, 50), ("L", [1, 1, 2, 3, 4, 5], 7),
-                                  ("P", [1, 2, 3, 4, 5, 39], 1), ("P", DRAW, 9)):
-            with self.subTest(game=game, main=main, extra=extra):
-                self.assertIsNotNone(draw_problem(game, main, extra))
+    def test_an_empty_draw_is_refused(self) -> None:
+        for game in ("L", "P"):
+            with self.subTest(game=game):
+                self.assertIsNotNone(draw_problem(game, [], None))
                 with self.assertRaises(ValueError):
-                    match(game, [], main, extra)
-        self.assertIsNone(draw_problem("P", DRAW, 6))
+                    match(game, [], [], None)
 
 
 class TierTest(unittest.TestCase):
-    """Period numbers only select a rule table; no draw results are involved."""
+    """Period numbers only select a rule table; hit counts are bare numbers, not draws."""
 
     def test_period_format(self) -> None:
         self.assertEqual(read_period(""), (None, None))
@@ -94,8 +75,8 @@ class TierTest(unittest.TestCase):
                              ("L", "115000001"), ("P", "115000001")):
             self.assertIsNone(unverified_reason(game, period), period)
         for game, period, word in (("L", "112000117", "不在"), ("P", "112000105", "不在"),
-                                   ("L", "112999999", "113000001 起"),
-                                   ("P", "112999999", "113000001 起"),
+                                   ("L", "112000117", "113000001 起"),
+                                   ("P", "112000105", "113000001 起"),
                                    ("L", "095000001", "早於"), ("P", "096000001", "早於"),
                                    ("L", "", "未輸入"), ("L", "112", "格式不正確")):
             with self.subTest(game=game, period=period):

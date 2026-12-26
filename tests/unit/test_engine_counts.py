@@ -7,7 +7,7 @@ import unittest
 from math import comb
 from unittest import mock
 
-from test_engine_support import ABSTRACT_PREVIOUS, abstract_history, locked, only
+from test_engine_support import locked, only
 
 from lotto_studio.domain import GAMES, param_bounds
 from lotto_studio.engine import api, count_passes, generate
@@ -49,7 +49,7 @@ class CountTest(unittest.TestCase):
         self.assertNotIn("S01", [s.condition for s in result.suspended])
         self.assertNotIn("S01", result.pass_count_by_condition)
 
-    def test_history_condition(self) -> None:
+    def test_history_condition_without_history(self) -> None:
         payload = {"game": "P", "m": 1, "conditions": only(S13={"W": 50, "cmax": 3})}
         short = count_passes(payload)
         self.assertEqual((short.error, short.joint_count), (None, comb(38, 6)))
@@ -57,9 +57,6 @@ class CountTest(unittest.TestCase):
         stopped = count_passes({**payload, "conditions": locked(payload["conditions"], "S13")})
         self.assertEqual((stopped.error.value, stopped.joint_count, stopped.suspended),
                          ("DATA_UNAVAILABLE", None, []))
-        full = count_passes({**payload, "history": abstract_history(60)})
-        self.assertEqual((full.error, full.suspended), (None, []))
-        self.assertEqual(full.joint_count, full.pass_count_by_condition["S13"])
 
     def test_invalid_and_limits(self) -> None:
         for payload in (None, {"game": "P"}, {"game": "P", "m": 1, "conditions": {"S99": {}}}):
@@ -74,8 +71,7 @@ class CountTest(unittest.TestCase):
 
     def test_generate_is_not_busy_while_counting(self) -> None:
         real, seen = api.iter_filtered, []
-        request = {"game": "P", "m": 1, "seed": 1, "time_limit_ms": 20_000,
-                   "previous_draw": ABSTRACT_PREVIOUS}
+        request = {"game": "P", "m": 1, "seed": 1, "time_limit_ms": 20_000}
 
         def patched(*args: object) -> object:
             # generate() enumerates through sampler, so only the count is intercepted

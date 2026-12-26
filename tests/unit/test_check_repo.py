@@ -1,6 +1,7 @@
-"""Tests for the repository gate and CI setup. All inputs are abstract test values."""
+"""Tests for the repository gate and CI setup. No input is shaped like a draw (D-089)."""
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 import subprocess
@@ -351,6 +352,98 @@ class LeaseTest(unittest.TestCase):
             hook.write_text("other", encoding="utf-8")
             self.assertEqual(check_repo.install_hook(root), 1)
             self.assertEqual(hook.read_text(encoding="utf-8"), "other")
+
+
+class PendingChecksTest(unittest.TestCase):
+    """D-089: the freeze and the register, on a tiny made repository of opaque source files."""
+    ORIGINAL = ("class T:\n    def test_a(self):\n        pass\n\n"
+                "    def test_b(self):\n        pass\n")
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.folder = self.root / check_repo.PENDING
+        self.name = check_repo.ORIGINAL + "test_x.py"
+        self.put("src/a.py", "a = 1\n")
+        self.put(f"{check_repo.PENDING}/{self.name}", self.ORIGINAL)
+        self.put("tests/unit/test_x.py", "class T:\n    def test_a(self):\n        pass\n")
+        self.register()
+        self.freeze()
+
+    def put(self, rel: str, text: str) -> None:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, "utf-8")
+
+    def register(self, replaced: str = "T.test_a", open_: str = "T.test_b",
+                 products: str = "src/a.py") -> None:
+        self.put(f"{check_repo.PENDING}/CHECKS.md",
+                 f"## {self.name}\n產品檔：{products}\n### {check_repo.REPLACED}\n- {replaced}\n"
+                 f"### 未驗\n- {open_}\n")
+
+    def freeze(self, reason: str = "reason", names: tuple[str, ...] = ()) -> None:
+        names = names or ("src/a.py", f"{check_repo.PENDING}/{self.name}")
+        rows = "".join(f"| {n} | {hashlib.sha256((self.root / n).read_bytes()).hexdigest()} "
+                       f"| {reason} |\n" for n in names)
+        self.put(f"{check_repo.PENDING}/FREEZE.md",
+                 "| 檔案 | SHA-256 | 理由 |\n|---|---|---|\n" + rows)
+
+    def told(self) -> str:
+        return "\n".join(check_repo.check_pending(self.root))
+
+    def test_a_complete_register_passes(self) -> None:
+        self.assertEqual(self.told(), "")
+        self.assertIn("2 項，1 項", check_repo.pending_summary(self.root))
+        self.assertIn("不表示這些防護已驗證", check_repo.pending_summary(self.root))
+
+    def test_a_changed_or_missing_frozen_file_is_unverified(self) -> None:
+        for name in ("src/a.py", f"{check_repo.PENDING}/{self.name}"):
+            path = self.root / name
+            kept = path.read_bytes()
+            path.write_bytes(kept + b"# changed\n")
+            self.assertIn(f"{name}: frozen file changed; its protection is unverified", self.told())
+            path.unlink()
+            self.assertIn(f"{name}: frozen file is missing", self.told())
+            path.write_bytes(kept)
+
+    def test_the_table_needs_a_reason_and_every_named_file(self) -> None:
+        for reason in ("", "—"):
+            self.freeze(reason)
+            self.assertIn("needs file, SHA-256 and reason", self.told())
+        self.freeze(names=("src/a.py",))
+        self.assertIn("not listed in FREEZE.md", self.told())
+        self.freeze()
+        self.register(products="src/a.py, src/b.py")
+        self.assertIn("src/b.py: named in the register but not in FREEZE.md", self.told())
+        (self.folder / "FREEZE.md").unlink()
+        self.assertIn("FREEZE.md: missing", self.told())
+
+    def test_every_preserved_check_is_listed_once_and_claims_are_checked(self) -> None:
+        self.register(open_="T.test_a")
+        self.assertIn("listed exactly once", self.told())
+        self.register(replaced="T.test_b", open_="T.test_a")  # test_b is not in tests/unit
+        self.assertIn("T.test_b is called replaced", self.told())
+        self.register(replaced="T.test_b → `test_x.py::T.test_a`", open_="T.test_a")
+        self.assertEqual(self.told(), "")
+        self.register(replaced="T.test_b → `test_x.py::T.test_gone`", open_="T.test_a")
+        self.assertIn("is called replaced", self.told())
+
+    def test_nothing_may_run_or_use_the_originals(self) -> None:
+        self.put(f"{check_repo.PENDING}/test_y.py", "")
+        self.assertIn("only frozen_*.py and .md belong here", self.told())
+        (self.folder / "test_y.py").unlink()
+        module = check_repo.ORIGINAL + "test_x"
+        for text in (f"import {module}\n", f"from {module} import T\n",
+                     f"    import {check_repo.ORIGINAL}helper\n",
+                     f"PATH = 'tests/{check_repo.PENDING.rpartition('/')[2]}'\n"):
+            with self.subTest(text=text):
+                self.put("tests/unit/test_z.py", text)
+                self.assertIn("test_z.py: refers to the pending originals", self.told())
+
+    def test_this_repository_is_consistent_and_the_runner_finds_no_original(self) -> None:
+        self.assertEqual(check_repo.check_pending(ROOT), [])
+        self.assertEqual(list((ROOT / check_repo.PENDING).rglob("test*.py")), [])
 
 
 class CiWorkflowTest(unittest.TestCase):

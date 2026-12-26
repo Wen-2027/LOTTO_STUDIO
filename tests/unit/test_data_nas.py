@@ -1,4 +1,4 @@
-"""Lock, snapshot, restore and NAS package tests. All inputs are abstract values."""
+"""Lock, snapshot, restore and NAS package tests. No draw record is built (D-086)."""
 from __future__ import annotations
 
 import contextlib
@@ -26,15 +26,14 @@ for extra in ("src", "scripts", "deploy/nas"):
 import data_cli  # noqa: E402
 import nas_run  # noqa: E402
 
-from lotto_studio.data import draws, lock, snapshot, store, update  # noqa: E402
-
-MAPPING = {c: c for c in ("period", "draw_date", *draws.MAIN, "extra")}
+from lotto_studio.data import draws, lock, snapshot, store  # noqa: E402
 
 
-def add_abstract(data: Path, period: str = "999000001", day: str = "2000-01-03") -> None:
-    csv = ",".join(MAPPING) + f"\n{period},{day},1,2,3,4,5,6,7\n"
-    update.import_csv(data, "L", csv.encode(), "abstract-test", f"memory:{period}",
-                      MAPPING, "%Y-%m-%d", None)
+def add_abstract(data: Path, label: str = "1") -> None:
+    """An opaque raw file and a canonical table without any row."""
+    store.save_raw(data, f"abstract {label}".encode(), "abstract-test", f"memory:{label}")
+    store.write_atomic(data / "canonical" / "draws_L.csv",
+                       (",".join(draws.CANONICAL) + "\n").encode())
 
 
 def quiet(*argv: str) -> int:
@@ -130,13 +129,8 @@ class WindowsBranchTest(unittest.TestCase):
         module = windows_lock(fake)
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.dict(sys.modules, {"lotto_studio.data.lock": module, "fcntl": None}):
-            csv, mapping = Path(tmp) / "a.csv", Path(tmp) / "m.json"
-            csv.write_text(",".join(MAPPING) + "\n999000001,2000-01-03,1,2,3,4,5,6,7\n", "utf-8")
-            mapping.write_text(json.dumps(MAPPING), "utf-8")
-            code = quiet("--data-dir", str(Path(tmp) / "d"), "import", "--game", "L",
-                         "--file", str(csv), "--mapping", str(mapping),
-                         "--date-format", "%Y-%m-%d", "--source-id", "abstract-test")
-            self.assertEqual(code, 0)
+            add_abstract(Path(tmp))
+            self.assertEqual(quiet("--data-dir", tmp, "snapshot"), 0)
         self.assertEqual(fake.calls, [fake.LK_NBLCK, fake.LK_UNLCK])
 
     def test_snapshot_leaves_files_writable(self) -> None:
@@ -175,7 +169,7 @@ class SnapshotTest(unittest.TestCase):
         known = next((self.data / "raw").iterdir()).read_bytes()
         store.save_raw(self.data, known, "abstract-test", "again")  # only the log grows
         self.assertEqual(snapshot.create(self.data, "x")["state"], "unchanged")
-        add_abstract(self.data, "999000002", "2000-01-10")
+        add_abstract(self.data, "2")
         second = self.take()
         self.assertNotEqual(str(second), first["path"])
         # The older version still holds the older content.
@@ -187,16 +181,16 @@ class SnapshotTest(unittest.TestCase):
         sums = snapshot.sha256_file(release / snapshot.SUMS_NAME)
         csv = release / "canonical" / "draws_L.csv"
         csv.chmod(0o644)
-        csv.write_text(csv.read_text("utf-8").replace(",7,", ",8,"), "utf-8")
+        csv.write_bytes(b"damaged")
         self.assertIn("changed: canonical/draws_L.csv", snapshot.verify(release))
-        # Rewriting the list as well is caught by the row hash and the noted sum.
+        # Rewriting the list as well is caught by reading the file and by the noted sum.
         listing = release / snapshot.SUMS_NAME
         old = snapshot.read_sums(listing)["canonical/draws_L.csv"]
         listing.chmod(0o644)
         listing.write_text(listing.read_text("utf-8").replace(old, snapshot.sha256_file(csv)),
                            "utf-8")
         errors = snapshot.verify(release, sums)
-        self.assertTrue(any("row hash" in e for e in errors), errors)
+        self.assertTrue(any(e.startswith("canonical/draws_L.csv") for e in errors), errors)
         self.assertTrue(any("expected SHA-256" in e for e in errors), errors)
         (release / "extra.txt").write_text("x", "utf-8")
         next((release / "raw").iterdir()).unlink()
@@ -226,7 +220,7 @@ class SnapshotTest(unittest.TestCase):
         raw = next((self.data / "raw").iterdir())
         raw.chmod(0o644)
         raw.write_bytes(b"abstract")
-        add_abstract(self.data, "999000002", "2000-01-10")
+        add_abstract(self.data, "2")
         with self.assertRaisesRegex(ValueError, "raw files"):
             snapshot.create(self.data, "x")
         self.assertEqual(list((self.data / "releases").glob(".tmp-*")), [])
