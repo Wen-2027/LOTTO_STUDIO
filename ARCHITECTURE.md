@@ -12,7 +12,7 @@
 | ui | 五頁 UI V2 已實作（[UI_UX](UI_UX.md)），本機驗收 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/pull/120#issuecomment-8070432379)；雲端與實體手機未驗 |
 | data（含 `scripts/data_cli.py`） | 含 `single_source`、衝突隔離、版本化開獎日程（登記表空白）與區段切分（SPEC 第 8 節）；真實開獎檔驗收 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501) |
 | stats | 主號統計與特別號／第二區統計（SPEC 4.1）純函式已實作，並已接上歷史統計頁 |
-| backtest | 走步與隨機對照純函式已實作，真實資料驗收 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501)（D-089 前）；隨機對照現行抽樣模擬開獎位置，不合 D-089，改為精確組合計算並核證前為發布阻塞（SPEC 6.2）；頁面見 UI_UX |
+| backtest | 走步與隨機對照純函式已實作，真實資料驗收 [PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501)（D-089 前）；隨機票券基準改為精確組合計算（不抽樣、不模擬開獎，推導見 `backtest/baseline.py`），以真實資料核證完成前仍為發布阻塞（SPEC 6.2）；頁面見 UI_UX |
 
 目前鎖定相依見 [requirements.txt](requirements.txt)。
 

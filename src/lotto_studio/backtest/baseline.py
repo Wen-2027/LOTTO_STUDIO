@@ -1,27 +1,59 @@
-"""Random baseline and tests for a back-test (SPEC 6.2).
+"""Exact random-ticket baseline and tests for a back-test (SPEC 6.2, D-087, D-089).
 
-One random ticket, x first-zone hits and y special / second hit:
-    大樂透  P(x,y) = C(6,x) C(1,y) C(42, 6-x-y) / C(49,6)
-    威力彩  P(x,y) = C(6,x) C(32, 6-x) / C(38,6) * (1/8 if y else 7/8)
-Union hits of disjoint tickets covering K numbers in one period are hypergeometric:
-    E = 6 K / n,   Var = 6 (K/n) (1 - K/n) (n-6) / (n-1)        (SPEC: K = 6m)
+The baseline is random legal tickets, as many per period as the back-test bought, against
+the draws actually observed. Nothing is sampled and no draw is simulated: every figure is
+a count of tickets. For one observed draw, random tickets hit according to a law that does
+not depend on which numbers were drawn (relabel the numbers), so the observed draws enter
+through the judged periods (ticket count, tier table, special number present) and through
+the observed counts.
 
-Simulation: by symmetry, random legal tickets against the observed draws are
-distributed like fixed tickets against random draws, whatever the draws were. So
-with H4 the m tickets are the blocks of six positions of a random order and the drawn
-numbers are seven random positions (six main, one special); without H4 the tickets are
-independent (two identical ones, probability below 0.03% per period, are not redrawn).
+Derivation. n numbers (49 or 38), 6 drawn; m tickets; x_j = first-zone hits of ticket j,
+S = sum x_j; y_j = 1 if ticket j has the special (大樂透) or second (威力彩) number.
+First zone, H4 on (disjoint tickets), multivariate hypergeometric:
+    P(x) = prod C(6, x_j) * C(n - 6m, 6 - S) / C(n, 6)
+H4 off (independent tickets given the draw):
+    P(x) = prod C(6, x_j) C(n - 6, 6 - x_j) / C(n, 6)
+Random legal tickets may not repeat, which "independent" ignores: with N = C(n, 6) the
+mean is the same and the variance of any count differs by at most (m - 1) / (N - 1) of
+itself (under 1.8e-5 for m <= 50).
+大樂透, the special is one of the n - 6 numbers not drawn, of which ticket j holds 6 - x_j:
+    H4 on:  P(y_j = 1 | x) = (6 - x_j) / (n - 6), at most one ticket;
+            none with (n - 6 - 6m + S) / (n - 6)
+    H4 off: y_j independent, each 1 with (6 - x_j) / (n - 6)
+威力彩, independent of the first zone:
+    H6 on (distinct second numbers): ticket j alone with 1/8, none with (8 - m) / 8
+    H6 off: y_j independent, each 1 with 1/8
+One ticket alone has the P(x, y) of SPEC 4.2 in every case.
 
-Tests: a tier with one ticket per period is compared by the exact two-sided binomial
-test X ~ Bin(T, p); anything with several tickets per period, whose outcomes depend on
-each other, against the simulation (at least 1,000 runs). With M tests in all (tiers
-and totals, times the number of settings compared) each uses the level alpha / M.
+Each test counts V = sum over periods and tickets of v(x_j, y_j): v = x (first-zone
+hits), y (special or second hits) or [rank of (x, y) = r] (one prize tier). Tickets of one
+period are dependent, so the law of sum_j v is built jointly, ticket by ticket, with the
+state (S, extra number taken, value) in exact integers (period_pmf). Periods are
+independent, so the law of V is the convolution of the period laws; equal periods are
+raised to a power by repeated squaring. E[V] = tickets * E[v] by linearity.
+
+Numerics. Convolution is direct (an FFT's absolute error would drown the tails) and adds
+non-negative terms only. After each step the outer tails holding less than 1e-40 are cut,
+which loses under 1e-35 of mass over thousands of periods; the result is renormalised. So
+a p-value below about 1e-30 is only known to be that small, far under any level used.
+
+Cost. One period: O(m * 14 * states), states <= 7 * 2 * 7 with H4, 2 * (6m + 1) without.
+T periods: W = support kept, about min(6mT, 27 standard deviations of V), so W grows as
+sqrt(T) with H4 and sqrt(mT) without; time O(W^2) per group of equal periods, space O(W).
+
+Tests. Two-sided p = min(1, 2 min(P(V >= obs), P(V <= obs))), the doubled smaller tail.
+A tier with at most one ticket per period keeps the exact binomial test X ~ Bin(T, p),
+two-sided by total probability of outcomes no likelier than the observed one (SPEC 6.2).
+With M tests in all (tiers and totals, times the number of settings compared) each uses
+the level alpha / M. A central interval of level c runs from the smallest k with
+P(V <= k) >= (1 - c) / 2 to the smallest k with P(V <= k) >= (1 + c) / 2.
 """
 from __future__ import annotations
 
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from math import comb
 from typing import Any
 
@@ -31,19 +63,8 @@ from ..domain.games import GAMES, PICK
 from ..domain.prizes import PrizeTable
 from .walk import Backtest
 
-MIN_RUNS = 1_000
-MAX_RUNS = 100_000  # ceiling; beyond its resolution nothing is claimed
-_CHUNK_ROWS = 100_000   # simulated periods held at once
-
-
-def simulation_runs(tests: int, alpha: float = 0.05) -> int:
-    """Runs giving a simulated p-value room under the level alpha / tests.
-
-    The smallest two-sided p-value of R runs is 2 / (R + 1). With R = 10 * tests / alpha
-    it is a fifth of the level, so up to four simulated values may be as extreme as the
-    observed one and the check can still be flagged.
-    """
-    return min(MAX_RUNS, max(MIN_RUNS, math.ceil(10 * tests / alpha)))
+SECOND_POOL = GAMES["P"].second_n
+_TINY = 1e-40  # tail mass cut from each side after every convolution
 
 
 def cell_pmf(game: str) -> np.ndarray:
@@ -84,82 +105,144 @@ def binomial_two_sided(k: int, trials: int, p: float) -> float:
     return min(1.0, float(pmf[pmf <= pmf[k] * (1 + 1e-7)].sum()))
 
 
-def simulated_p(observed: float, samples: np.ndarray) -> float:
-    """Two-sided p-value of `observed` among the simulated values (add-one estimate)."""
-    above = (1 + np.count_nonzero(samples >= observed)) / (samples.size + 1)
-    below = (1 + np.count_nonzero(samples <= observed)) / (samples.size + 1)
-    return float(min(1.0, 2 * min(above, below)))
+@lru_cache(maxsize=1024)
+def _period_pmf(game: str, m: int, values: tuple[tuple[int, int], ...], h4: bool,
+                h6: bool) -> tuple[float, ...]:
+    """period_pmf with a hashable `values`; the integers are exact until the last division."""
+    n, special = GAMES[game].n, not GAMES[game].second_n
+    exclusive = h4 if special else h6          # the extra number can be on one ticket only
+    others = n - PICK if special else SECOND_POOL  # equally likely values of that number
+    steps: Counter[tuple[int, int, int]] = Counter()  # (added to S, y, v) -> ticket count
+    for x in range(PICK + 1):
+        first = comb(PICK, x) * (1 if h4 else comb(n - PICK, PICK - x))
+        holds = PICK - x if special else 1
+        for y, ways in ((1, holds), (0, 1 if exclusive else others - holds)):
+            if first * ways:
+                steps[x if h4 else 0, y, values[x][y]] += first * ways
+    states: dict[tuple[int, int, int], int] = {(0, 0, 0): 1}  # (S, extra taken, value)
+    for _ in range(m):
+        grown: defaultdict[tuple[int, int, int], int] = defaultdict(int)
+        for (s, taken, v), count in states.items():
+            for (dx, y, dv), ways in steps.items():
+                if s + dx <= PICK and not (exclusive and taken and y):
+                    grown[s + dx, taken | y if exclusive else 0, v + dv] += count * ways
+        states = grown
+    out = [0] * (m * max(map(max, values)) + 1)
+    for (s, taken, v), count in states.items():
+        if h4:
+            count *= comb(n - PICK * m, PICK - s)
+        if exclusive and not taken and count:
+            count *= others - (PICK * m - s if special else m)
+        out[v] += count
+    total = comb(n, PICK) ** (1 if h4 else m) * others ** (1 if exclusive else m)
+    assert sum(out) == total
+    return tuple(count / total for count in out)
 
 
-@dataclass
-class Simulation:
-    runs: int
-    seed: int
-    total_hits: np.ndarray                       # per run
-    extra_hits: np.ndarray                       # per run, periods with a value
-    tiers: dict[tuple[str, str], np.ndarray]     # like Backtest.tier_counts, per run
+def period_pmf(game: str, m: int, values: np.ndarray, *, h4_disjoint: bool = True,
+               h6_second_disjoint: bool = True) -> np.ndarray:
+    """Law of sum_j values[x_j, y_j] over the m random tickets of one period.
+
+    `values` is indexed [x][y] like cell_pmf and holds integers >= 0.
+    """
+    if m < 0 or (h4_disjoint and PICK * m > GAMES[game].n) or (
+            GAMES[game].second_n and h6_second_disjoint and m > SECOND_POOL):
+        raise ValueError("m exceeds what these switches allow")
+    key = tuple((int(row[0]), int(row[1])) for row in values)
+    return np.array(_period_pmf(game, m, key, h4_disjoint, h6_second_disjoint))
 
 
-def _first_zone(rng: np.random.Generator, game: str, rows: int, m: int,
-                disjoint: bool) -> tuple[np.ndarray, np.ndarray]:
-    """(x, special hit) of m random tickets in each of `rows` periods."""
-    n = GAMES[game].n
-    if not disjoint:
-        cells = rng.choice(2 * (PICK + 1), size=(rows, m), p=cell_pmf(game).ravel())
-        return cells // 2, (cells % 2).astype(bool)
-    numbers = np.tile(np.arange(n, dtype=np.int8), (rows, 1))
-    drawn = rng.permuted(numbers, axis=1)[:, :PICK + 1]   # six main positions, one special
-    block = np.where(drawn < PICK * m, drawn // PICK, -1)
-    x = np.stack([(block[:, :PICK] == i).sum(axis=1) for i in range(m)], axis=1)
-    return x, block[:, PICK:] == np.arange(m)
+def _convolve(a: tuple[int, np.ndarray], b: tuple[int, np.ndarray]) -> tuple[int, np.ndarray]:
+    """Sum of two independent (offset, pmf), outer tails under _TINY cut."""
+    pmf = np.convolve(a[1], b[1])
+    low = int(np.searchsorted(np.cumsum(pmf), _TINY))
+    high = pmf.size - int(np.searchsorted(np.cumsum(pmf[::-1]), _TINY))
+    return a[0] + b[0] + low, pmf[low:high]
 
 
-def _second_zone(rng: np.random.Generator, rows: int, m: int, distinct: bool) -> np.ndarray:
-    if distinct:
-        return rng.integers(8, size=(rows, 1)) == np.arange(m)
-    return rng.integers(8, size=(rows, m)) == 0
+@dataclass(frozen=True)
+class Distribution:
+    """Law of one counted total: P(V = offset + i) = pmf[i]."""
+    offset: int
+    pmf: np.ndarray
+    expected: float
+
+    @classmethod
+    def of(cls, periods: Counter[tuple[float, ...]], expected: float) -> "Distribution":
+        """Sum of independent periods, given as {period law: number of such periods}."""
+        out = (0, np.ones(1))
+        for law, count in periods.items():
+            power = (0, np.array(law))
+            while count:
+                if count & 1:
+                    out = _convolve(out, power)
+                count >>= 1
+                if count:
+                    power = _convolve(power, power)
+        return cls(out[0], out[1] / out[1].sum(), expected)
+
+    def p_value(self, observed: int) -> float:
+        """Two-sided p-value: twice the smaller tail including `observed`, at most 1."""
+        at = observed - self.offset
+        above, below = self.pmf[max(at, 0):].sum(), self.pmf[:max(at + 1, 0)].sum()
+        return float(min(1.0, 2 * min(above, below)))
+
+    def interval(self, level: float) -> tuple[int, int]:
+        """Central interval holding at least `level` of the probability."""
+        cdf = np.cumsum(self.pmf)
+        low, high = (self.offset + min(int(np.searchsorted(cdf, q)), cdf.size - 1)
+                     for q in ((1 - level) / 2, (1 + level) / 2))
+        return low, high
 
 
-def simulate(result: Backtest, *, runs: int = MIN_RUNS, seed: int = 0, h4_disjoint: bool = True,
-             h6_second_disjoint: bool = True) -> Simulation:
+@dataclass(frozen=True)
+class Baseline:
+    h4_disjoint: bool
+    h6_second_disjoint: bool
+    total_hits: Distribution
+    extra_hits: Distribution                        # periods with a value
+    tiers: dict[tuple[str, str], Distribution]      # keyed like Backtest.tier_counts
+
+
+def exact_baseline(result: Backtest, *, h4_disjoint: bool = True,
+                   h6_second_disjoint: bool = True) -> Baseline:
     """Random legal tickets in the same numbers per period as the back-test's."""
-    if runs < MIN_RUNS:
-        raise ValueError(f"SPEC 6.2 asks for at least {MIN_RUNS} runs")
     game = result.game
-    groups: dict[tuple[int, PrizeTable | None, bool], int] = defaultdict(int)
+    groups: Counter[tuple[int, PrizeTable | None, bool]] = Counter()
     for p in result.periods:
         if h4_disjoint and len({x for t in p.tickets for x in t.main}) != PICK * len(p.tickets):
-            raise ValueError("tickets overlap: simulate with h4_disjoint=False")
+            raise ValueError("tickets overlap: compare with h4_disjoint=False")
         if (h6_second_disjoint and GAMES[game].second_n
                 and len({t.second for t in p.tickets}) != len(p.tickets)):
-            raise ValueError("second numbers repeat: simulate with h6_second_disjoint=False")
+            raise ValueError("second numbers repeat: compare with h6_second_disjoint=False")
         if p.tickets:
             groups[len(p.tickets), p.table, p.extra_hits is not None] += 1
 
-    rng = np.random.default_rng(seed)
-    total = np.zeros(runs, dtype=np.int64)
-    extra = np.zeros(runs, dtype=np.int64)
-    tiers: dict[tuple[str, str], np.ndarray] = {
-        key: np.zeros(runs, dtype=np.int64) for key in result.tier_counts()}
-    for (m, table, has_extra), periods in groups.items():
-        step = max(1, _CHUNK_ROWS // periods)
-        for start in range(0, runs, step):
-            chunk = slice(start, min(runs, start + step))
-            size = chunk.stop - chunk.start
-            x, y = _first_zone(rng, game, size * periods, m, h4_disjoint)
-            if GAMES[game].second_n:
-                y = _second_zone(rng, size * periods, m, h6_second_disjoint)
-            x, y = x.reshape(size, -1), y.reshape(size, -1)
-            total[chunk] += x.sum(axis=1)
-            if not has_extra:
-                continue
-            extra[chunk] += y.sum(axis=1)
-            if table is None:
-                continue
-            ranks = table.ranks()[x, y.astype(np.int8)]
-            for rank, tier in enumerate(table.tiers, 1):
-                tiers[table.first_period, tier.name][chunk] += (ranks == rank).sum(axis=1)
-    return Simulation(runs, seed, total, extra, tiers)
+    cells = cell_pmf(game)
+
+    def total(values: np.ndarray, chosen: list[tuple[int, int]]) -> Distribution:
+        """`chosen`: (tickets in the period, number of such periods)."""
+        laws: Counter[tuple[float, ...]] = Counter()
+        for m, count in chosen:
+            laws[tuple(period_pmf(game, m, values, h4_disjoint=h4_disjoint,
+                                  h6_second_disjoint=h6_second_disjoint).tolist())] += count
+        tickets = sum(m * count for m, count in chosen)
+        return Distribution.of(laws, float(tickets * (cells * values).sum()))
+
+    hits = np.repeat(np.arange(PICK + 1)[:, None], 2, axis=1)
+    extra = np.repeat(np.arange(2)[None, :], PICK + 1, axis=0)
+    tiers = {}
+    for first_period, name in result.tier_counts():
+        chosen = [(m, count) for (m, table, has_extra), count in groups.items()
+                  if has_extra and table is not None and table.first_period == first_period]
+        table = next(p.table for p in result.periods
+                     if p.ranks is not None and p.table.first_period == first_period)
+        rank = 1 + [t.name for t in table.tiers].index(name)
+        tiers[first_period, name] = total((table.ranks() == rank).astype(int), chosen)
+    return Baseline(
+        h4_disjoint, h6_second_disjoint,
+        total(hits, [(m, count) for (m, _, _), count in groups.items()]),
+        total(extra, [(m, count) for (m, _, has), count in groups.items() if has]), tiers)
 
 
 @dataclass(frozen=True)
@@ -168,25 +251,25 @@ class Check:
     observed: int
     expected: float
     p_value: float
-    method: str                    # "binomial" or "simulation"
+    method: str                    # "binomial" or "exact"
     significant: bool              # p_value < alpha / M
 
 
-def compare(result: Backtest, simulation: Simulation, *, alpha: float = 0.05,
+def compare(result: Backtest, baseline: Baseline, *, alpha: float = 0.05,
             configurations: int = 1) -> list[Check]:
     """Observed counts against chance; `configurations` = settings being compared."""
-    rows: list[tuple[str, int, float, float, str]] = [
-        ("first-zone hits", result.total_hits, float(simulation.total_hits.mean()),
-         simulated_p(result.total_hits, simulation.total_hits), "simulation")]
+    rows: list[tuple[str, int, float, float, str]] = []
+
+    def exact(label: str, observed: int, law: Distribution) -> None:
+        rows.append((label, observed, law.expected, law.p_value(observed), "exact"))
+
+    exact("first-zone hits", result.total_hits, baseline.total_hits)
     if any(p.extra_hits is not None for p in result.periods):
-        rows.append(("special or second hits", result.total_extra_hits,
-                     float(simulation.extra_hits.mean()),
-                     simulated_p(result.total_extra_hits, simulation.extra_hits), "simulation"))
+        exact("special or second hits", result.total_extra_hits, baseline.extra_hits)
     observed = result.tier_counts()
     for (first_period, name), count in observed.items():
         graded = [p for p in result.periods
                   if p.ranks is not None and p.table.first_period == first_period]
-        samples = simulation.tiers[first_period, name]
         label = f"{name} (table from {first_period})"
         if all(len(p.tickets) <= 1 for p in graded):
             trials = sum(len(p.tickets) for p in graded)
@@ -194,14 +277,13 @@ def compare(result: Backtest, simulation: Simulation, *, alpha: float = 0.05,
             rows.append((label, count, trials * p_one,
                          binomial_two_sided(count, trials, p_one), "binomial"))
         else:
-            rows.append((label, count, float(samples.mean()), simulated_p(count, samples),
-                         "simulation"))
+            exact(label, count, baseline.tiers[first_period, name])
     level = alpha / (len(rows) * configurations)
     return [Check(name, n, expected, p, method, bool(p < level))
             for name, n, expected, p, method in rows]
 
 
-def report(result: Backtest, simulation: Simulation, checks: list[Check],
+def report(result: Backtest, baseline: Baseline, checks: list[Check],
            settings: dict[str, Any], *, alpha: float = 0.05,
            configurations: int = 1) -> dict[str, Any]:
     """What SPEC 6.3 asks a report to list: periods, segment, settings, hashes."""
@@ -222,7 +304,8 @@ def report(result: Backtest, simulation: Simulation, checks: list[Check],
         "time_limited_period_ids": result.time_limited_periods,
         "refine_limited_periods": len(result.refine_limited_periods),
         "refine_limited_period_ids": result.refine_limited_periods,
-        "simulation": {"runs": simulation.runs, "seed": simulation.seed},
+        "baseline": {"method": "exact", "h4_disjoint": baseline.h4_disjoint,
+                     "h6_second_disjoint": baseline.h6_second_disjoint},
         "alpha": alpha, "tests_counted": len(checks) * configurations,
         "checks": [asdict(c) for c in checks],
     }

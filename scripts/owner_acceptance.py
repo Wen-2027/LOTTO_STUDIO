@@ -26,8 +26,8 @@ from typing import Any
 import pandas as pd
 
 import acceptance_checks as checks
-from lotto_studio.backtest import (compare, report as backtest_report, simulate,
-                                   simulation_runs, walk_forward)
+from lotto_studio.backtest import (compare, exact_baseline, report as backtest_report,
+                                   walk_forward)
 from lotto_studio.data import draws, quality
 from lotto_studio.data.archive import ArchiveError, read_members
 from lotto_studio.data.download import (
@@ -180,10 +180,8 @@ def _backtest(history: tuple[Draw, ...], game: str, periods: int,
     warmup = len(history) - judged
     result = walk_forward(game, history, strategy, warmup=warmup)
     walked.extend(strategy.runs)
-    tests = (1 + any(p.extra_hits is not None for p in result.periods)
-             + len(result.tier_counts()))  # as many as compare() tests
-    simulation = simulate(result, runs=simulation_runs(tests), seed=SEED)
-    out = backtest_report(result, simulation, compare(result, simulation), settings)
+    baseline = exact_baseline(result)
+    out = backtest_report(result, baseline, compare(result, baseline), settings)
     for key in ("time_limited_period_ids", "refine_limited_period_ids"):
         out.pop(key, None)
     out["statuses"] = dict(strategy.statuses)
