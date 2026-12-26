@@ -89,13 +89,25 @@ let failed = {code: "", at: 0}, sent = {id: "", at: 0};
 const others = "BroadcastChannel" in globalThis ? new BroadcastChannel("lotto-remote") : null;
 
 const find = id => page.parentElement.querySelector(id);
-const say = text => { find("#status").textContent = text; };
+const write = (id, text) => {  // only a change, or a screen reader says it every minute
+  if (find(id).textContent !== text) find(id).textContent = text;
+};
+const tell = text => write("#saved", text);  // of a save; the state does not wipe it out
+function say(text, state, step = "") {
+  const box = find("#box");
+  write("#status", text);
+  write("#next", step && `下一步：${step}`);
+  if (box.dataset.state === state) return;
+  box.dataset.state = state;
+  find("#ready").open = state === "bad";  // in good order one line is enough
+}
 const send = message => page.setTriggerValue("message", message);
 
 function gone(code) {
   if (code === "setup" && page.data.gone === "logout") code = "logout";
-  say(page.data.texts[code]);
-  find("#setup").hidden = code === "down";
+  const [title, step] = page.data.next[code], fresh = code === "setup" || code === "logout";
+  say(title, fresh ? "setup" : "bad", step);
+  find("#setup").hidden = !fresh && !["token", "denied", "missing", "key"].includes(code);
   if (page.data.held || page.data.gone !== code) send({gone: code});
 }
 
@@ -137,11 +149,12 @@ async function read(force) {
     if (!force && sent.id === cache.id && Date.now() - sent.at < RESEND) return;
     sent = {id: cache.id, at: Date.now()};
     setTimeout(() => sync(), RESEND + 1e3);  // in case the message was lost
-    say("已解密，等待伺服器驗證簽章。");
+    say("已解密，等待伺服器驗證簽章。", "wait");
     send({plain: base64(plain), late});
   } else {
-    say(!page.data.held ? "伺服器未接受此資料包，原因見頁面說明。"
-      : late ? `連不上 GitHub，沿用 ${late} 分鐘前確認的資料。` : "已載入。");
+    if (!page.data.held) say(page.data.refused[0], "bad", page.data.refused[1]);
+    else if (late) say(`連不上 GitHub，沿用 ${late} 分鐘前確認的資料。`, "late");
+    else say("已載入。", "ok");
     if (page.data.held && Boolean(late) !== page.data.late) send({late});
   }
 }
@@ -164,15 +177,15 @@ async function save() {
   tokenBox.value = keyBox.value = "";
   const {repo, file, texts} = page.data, mine = ++epoch;
   if (!/^github_pat_\w{20,244}$/.test(token))
-    return say("未保存：這不是 fine-grained 權杖（應以 github_pat_ 開頭）。");
+    return tell("未保存：這不是 fine-grained 權杖（應以 github_pat_ 開頭）。");
   let raw;
   try { raw = Uint8Array.from(atob(text), c => c.charCodeAt(0)); } catch { raw = []; }
-  if (raw.length !== 32) return say("未保存：金鑰格式不符。");
+  if (raw.length !== 32) return tell("未保存：金鑰格式不符。請複製 NAS 上的整把金鑰，再貼一次權杖與金鑰。");
   find("#save").disabled = true;
   try {
     const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
     raw.fill(0);
-    say("檢查權杖與金鑰…");
+    tell("檢查權杖與金鑰…");
     const answer = await ask(`/repos/${repo}/contents/${file}?ref=main`, token);
     if (answer.code !== "ok") throw new Stop(answer.code);
     // A write that can never succeed: no object has this id. A read-only token is turned
@@ -181,7 +194,7 @@ async function save() {
       probe: JSON.stringify({ref: "refs/heads/permission-check", sha: "0".repeat(40)})});
     if (probe.code === "down") throw new Stop("down");
     if (probe.code !== "denied" && probe.code !== "missing")
-      return say("未保存：無法確認這把權杖只能讀取。請勿使用 NAS 的寫入權杖，改貼唯讀權杖。");
+      return tell("未保存：無法確認這把權杖只能讀取。請勿使用 NAS 的寫入權杖，改貼唯讀權杖。");
     await decrypt(answer.blob, key);
     if (mine !== epoch) return;
     await store("readwrite", kv => {
@@ -189,11 +202,16 @@ async function save() {
       kv.put({etag: answer.etag, blob: answer.blob, at: Date.now(), id: ""}, "cache");
     });
     failed = {code: "", at: 0};
+    tell("");
     navigator.storage?.persist?.();  // asks the browser not to evict it; may be refused
     sync();
   } catch (error) {
-    say(`未保存：${texts[error instanceof Stop ? error.code : "browser"]}`);
-  } finally { find("#save").disabled = false; }
+    const code = error instanceof Stop ? error.code : "browser";
+    tell(`未保存：${texts[code]}${code === "down" ? page.data.saveDown : page.data.next[code][1]}`);
+  } finally {
+    find("#save").disabled = false;
+    if (mine !== epoch) tell("");  // logged out meanwhile: nothing was kept
+  }
 }
 
 async function logout() {
@@ -204,8 +222,8 @@ async function logout() {
     await store("readwrite", kv => { kv.clear(); });
     find("#ready").hidden = true;
     find("#setup").hidden = false;
-    say(page.data.texts.logout);
-  } catch { say("無法清除此裝置的保存內容，請改由瀏覽器清除網站資料。"); }
+    say(page.data.next.logout[0], "setup", page.data.next.logout[1]);
+  } catch { say("無法清除此裝置的保存內容。", "bad", "請改由瀏覽器清除本網站的資料。"); }
   others?.postMessage("logout");  // last: another tab must not find the token still there
 }
 if (others) others.onmessage = () => { epoch += 1; if (page) gone("logout"); };

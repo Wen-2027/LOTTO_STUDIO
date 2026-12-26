@@ -140,7 +140,7 @@ class RemoteTest(RemoteBase):
             self.assertIn(part, "\n".join(local))
         for part in ("遠端資料包", "防回放限制", "重新啟動", FLOOR, SHA):
             self.assertIn(part, self.shown(health).replace("\\", ""))
-        self.assertEqual(health.info[0].value, REMOTE_DATA_NOTICE)
+        self.assertEqual(list(health.info), [])  # the first screen is the page's own
         self.assertEqual(texts(self.remote("歷史統計", message)), local_stats)
         self.assertEqual(fixtures.snapshot(self.server), before)
 
@@ -408,6 +408,45 @@ class ScriptTest(unittest.TestCase):
                                self.SOURCE))
         used = {c for group in codes for c in group if c} | {"token", "denied"}
         self.assertEqual(used - {"ok", "same"}, set(remote.GONE) - {"logout"})
+
+    def test_ids_the_script_looks_for_are_in_the_page(self) -> None:
+        ids = re.findall(r'\bid="([\w-]+)"', remote._HTML)
+        self.assertEqual(len(ids), len(set(ids)))
+        looked = set(re.findall(r'"#([\w-]+)"', self.SOURCE))
+        self.assertLessEqual({"status", "next", "setup", "ready", "saved"}, looked)
+        self.assertLessEqual(looked, set(ids))
+        used = re.findall(r'\b(?:for|aria-describedby)="([\w-]+)"', remote._HTML)
+        self.assertEqual(sorted(used), ["key", "key-hint", "token", "token-hint"])
+        self.assertLessEqual(set(used), set(ids))
+
+
+class GuidanceTest(unittest.TestCase):
+    """What the component tells the owner."""
+
+    def test_every_refusal_says_what_to_do_without_repeating_the_reason(self) -> None:
+        reasons = remote.GONE | remote.REFUSALS | {"BadBundle": remote.BAD_BUNDLE}
+        self.assertEqual(set(remote.NEXT), set(reasons))
+        for code, (title, step) in remote.NEXT.items():
+            with self.subTest(code=code):
+                self.assertTrue(title.endswith("。"))
+                self.assertNotIn(title, reasons[code])
+                self.assertNotIn(reasons[code], title + step)
+                if code != "setup":  # the form itself is the next step
+                    self.assertRegex(step, "請.+。$")
+        for name, text in remote.REFUSALS.items():
+            self.assertEqual(remote._refused(text), remote.NEXT[name])
+        self.assertEqual(remote._refused(remote.BAD_BUNDLE), remote.NEXT["BadBundle"])
+
+    def test_the_form_tells_where_the_secrets_are_and_promises_nothing(self) -> None:
+        page = re.sub(r"\s+", "", remote._HTML)
+        for part in (REMOTE_DATA_NOTICE, "只存在這台裝置的瀏覽器，不會送到本APP的伺服器",
+                     "解密後的開獎資料會送到伺服器", "程式碼由平台送出，技術上讀得到",
+                     "只在自己的裝置使用", "換裝置或清除網站資料後，要重新設定",
+                     "只貼唯讀權杖，不要貼NAS的寫入權杖"):
+            self.assertIn(re.sub(r"\s+", "", part), page)
+        everything = remote._HTML + str(remote.NEXT) + str(remote.GONE)
+        for word in ("絕對安全", "保證", "符合條款", "正式", "驗收"):
+            self.assertNotIn(word, everything)
 
 
 if __name__ == "__main__":

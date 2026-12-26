@@ -29,6 +29,8 @@ from typing import TYPE_CHECKING, Any
 
 import streamlit as st
 
+from .texts import REMOTE_DATA_NOTICE
+
 if TYPE_CHECKING:  # an app without remote data never loads the data modules
     from ..data.bundle import Bundle
     from ..data.reader import MemoryFloor
@@ -58,7 +60,7 @@ REFUSALS = {  # the server's own checks, by exception class name
 BAD_BUNDLE = "資料包格式不符，拒絕載入。"
 WAITING = "正在等待瀏覽器讀取並解密。"
 EXPIRED = "已載入超過 12 小時，等待瀏覽器重新讀取。"
-GONE = {  # why the browser has nothing to send; remote.js shows the same texts
+GONE = {  # why the browser has nothing to send; also why remote.js did not save
     "setup": "此裝置尚未設定唯讀權杖與金鑰。",
     "logout": "此裝置已登出，保存的權杖、金鑰與密文已清除。",
     "token": "GitHub 不接受讀取權杖（錯誤、過期或已撤銷）。",
@@ -68,38 +70,106 @@ GONE = {  # why the browser has nothing to send; remote.js shows the same texts
     "odd": "GitHub 回應異常。",
     "down": "連不上 GitHub 或服務忙碌，且沒有 24 小時內確認過的密文可用。",
     "key": "解密失敗：金鑰錯誤或內容遭改動。",
-    "version": "資料包不是目前支援的版本，請先更新 NAS 再發布。",
+    "version": "資料包不是目前支援的版本。",
     "old": "資料包早於此裝置已接受的版本，拒絕載入。",
     "browser": "瀏覽器不支援或不允許保存（須為 HTTPS，且非無痕模式）。",
 }
+NEXT = {  # shown by the component: what it means in a word, and what to do. The page gives
+    # the reason (GONE, REFUSALS), so neither repeats the other.
+    "setup": ("此裝置尚未設定。", ""),
+    "logout": ("此裝置已登出。", "要再使用，請重新貼上權杖與金鑰。"),
+    "token": ("權杖無效。", "請到 GitHub 產生新的唯讀權杖，連同金鑰貼在下方並保存。"),
+    "denied": ("權杖權限不足。", "請到 GitHub 確認這把權杖選了存放資料包的私人庫，且 Contents 權限為"
+               " Read-only；或在下方改貼新的唯讀權杖與金鑰。"),
+    "missing": ("沒有資料包可讀。", "請先在 NAS 執行發布；已發布過的話，請到 GitHub 確認權杖選到的"
+                "是存放資料包的私人庫。"),
+    "redirect": ("已停止讀取。", f"資料庫可能已改名或搬移，請核對部署設定的資料庫名稱（{REPO_ENV_VAR}）。"),
+    "odd": ("這次讀取失敗。", "請稍後再試；持續發生時，請查看 GitHub 服務狀態，並在 NAS 重新發布。"),
+    "down": ("暫時讀不到資料。", "請檢查網路。此頁開著時每分鐘會自動再試，不必重新設定。"),
+    "key": ("解不開資料包。", "請確認金鑰與 NAS 使用的是同一把，再連同唯讀權杖貼在下方並保存。"
+            "金鑰確定無誤時，資料包可能已損壞或遭改動，請在 NAS 重新發布。"),
+    "version": ("資料包版本不符。", "請先更新 NAS 程式再重新發布；NAS 已是新版時，請更新本 APP。"),
+    "old": ("已擋下較舊的資料包。", "請在 NAS 重新發布。若您沒有放回舊檔，請檢查私人庫的提交紀錄；"
+            "有不明變更時，請撤銷並更換權杖。"),
+    "browser": ("這個瀏覽器視窗無法使用。", "請以 HTTPS 網址在一般（非無痕）視窗開啟，允許本網站保存資料，"
+                "再重新整理。"),
+    "BadSignature": ("伺服器已拒絕這份資料包。", f"請核對部署設定的驗證公鑰（{VERIFY_KEY_ENV_VAR}）與 NAS"
+                     " 發布結果的 verify_key 是否相同。相同卻仍出現時，資料包可能遭改動：請撤銷並更換"
+                     "權杖與金鑰，再由 NAS 重新發布。"),
+    "StaleBundle": ("伺服器已拒絕這份資料包。", "請先按「重新讀取」；仍出現時，請在 NAS 重新發布，並核對部署設定的"
+                    f"最低時間（{MIN_TIME_ENV_VAR}）是否晚於發布時間。"),
+    "FutureBundle": ("伺服器已拒絕這份資料包。", "請校正 NAS 的系統時間，再重新發布。"),
+    "BadBundle": ("伺服器已拒絕這份資料包。", "請更新 NAS 程式再重新發布；仍出現時，請確認本 APP 與 NAS"
+                  " 是同一版本。"),
+}
+SAVE_DOWN = "請檢查網路，再貼一次權杖與金鑰並保存。"  # nothing retries a failed save
 
 _HELD, _SEEN, _GONE, _WHY = "remote_held", "remote_seen", "remote_gone", "remote_why"
 _COMPONENT = "remote_component"
 _JS = Path(__file__).with_name("remote.js").read_text("utf-8")
-_HTML = """
-<p id="status" role="status">讀取中…</p>
-<div id="setup" hidden>
-  <label>唯讀權杖（只存在此瀏覽器，不傳給本 APP 的伺服器）
-    <input id="token" type="password" autocomplete="off" spellcheck="false"></label>
-  <label>解密金鑰（同上）
-    <input id="key" type="password" autocomplete="off" spellcheck="false"></label>
-  <button id="save" type="button">檢查並保存於此裝置</button>
-</div>
-<div id="ready" hidden>
-  <button id="again" type="button">重新讀取</button>
-  <button id="out" type="button">登出並清除此裝置</button>
-</div>
+_HTML = f"""
+<section id="box" data-state="wait" aria-label="私人開獎資料">
+  <div id="line">
+    <strong>私人資料</strong>
+    <p id="status" role="status">讀取中…</p>
+    <p id="next" role="status"></p>
+    <details id="ready" hidden>
+      <summary>管理</summary>
+      <button id="again" type="button">重新讀取</button>
+      <button id="out" type="button">登出並清除此裝置</button>
+    </details>
+  </div>
+  <div id="setup" hidden>
+    <p class="about">{REMOTE_DATA_NOTICE}</p>
+    <ul class="about">
+      <li>權杖與金鑰只存在這台裝置的瀏覽器，不會送到本 APP 的伺服器。</li>
+      <li>解密後的開獎資料會送到伺服器核對與計算，只留在本次連線的記憶體。</li>
+      <li>本頁的程式碼由平台送出，技術上讀得到這裡填的內容；瀏覽器也會留住設定，所以只在自己的裝置使用。</li>
+      <li>換裝置或清除網站資料後，要重新設定。</li>
+    </ul>
+    <label for="token">唯讀權杖</label>
+    <p class="hint" id="token-hint">以 github_pat_ 開頭。只貼唯讀權杖，不要貼 NAS 的寫入權杖。</p>
+    <input id="token" type="password" autocomplete="off" spellcheck="false"
+      aria-describedby="token-hint">
+    <label for="key">解密金鑰</label>
+    <p class="hint" id="key-hint">與 NAS 發布時使用的金鑰相同。</p>
+    <input id="key" type="password" autocomplete="off" spellcheck="false"
+      aria-describedby="key-hint">
+    <button id="save" type="button">檢查並保存於此裝置</button>
+    <p id="saved" role="status"></p>
+  </div>
+</section>
 """
 _CSS = """
-:host, div, label, p, input, button { font-family: var(--st-font); font-size: 1rem;
+:host, section, div, details, summary, ul, li, label, p, strong, input, button {
+  font-family: var(--st-font); font-size: 1rem; line-height: 1.5;
   color: var(--st-text-color); box-sizing: border-box; }
-p { margin: 0 0 .5rem; }
-label { display: block; margin-bottom: .5rem; }
-input { display: block; width: 100%; max-width: 32rem; }
-input, button { min-height: 44px; padding: .25rem .75rem; border-radius: .5rem;
-  border: 1px solid var(--st-border-color); background: var(--st-secondary-background-color); }
-button { margin: 0 .5rem .5rem 0; cursor: pointer; }
-[hidden] { display: none; }
+#box { border-left: 4px solid var(--st-border-color); padding: 0 .25rem 0 .75rem;
+  overflow-wrap: anywhere; }
+#box[data-state="ok"] { border-color: var(--st-green-color); }
+#box[data-state="late"] { border-color: var(--st-yellow-color); }
+#box[data-state="bad"] { border-color: var(--st-red-color); }
+#line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 .75rem; min-height: 44px; }
+#line > strong, #status { padding: calc(22px - .75rem) 0; }
+p { margin: 0; }
+p:empty, [hidden], [data-state="bad"] .about { display: none; }
+#next { flex-basis: 100%; }
+#setup { max-width: 44rem; padding-bottom: .25rem; }
+ul { margin: .5rem 0; padding-left: 1.25rem; }
+label { display: block; margin-top: .75rem; font-weight: 600; }
+.hint { font-size: .875rem; }
+input { display: block; width: 100%; max-width: 32rem; margin-top: .25rem; }
+input, button, summary { min-height: 44px; padding: .25rem .75rem; border-radius: .5rem; }
+input, button { border: 1px solid var(--st-border-color);
+  border-color: color-mix(in srgb, var(--st-text-color) 55%, transparent);
+  background: var(--st-secondary-background-color); }
+button { margin: .25rem .5rem .25rem 0; }
+button, summary { cursor: pointer; }
+#save { margin: .75rem 0; border: 2px solid var(--st-primary-color); font-weight: 600; }
+#save:disabled { opacity: .6; cursor: default; }
+summary { display: list-item; list-style-position: inside; padding: calc(22px - .75rem) 0;
+  text-decoration: underline; }
+:focus-visible { outline: 3px solid var(--st-primary-color); outline-offset: 2px; }
 """
 
 
@@ -229,6 +299,11 @@ def _receive() -> None:
     receive(st.session_state[_COMPONENT].get("message"))
 
 
+def _refused(why: str) -> tuple[str, str]:
+    """What the component says when the server turned the bundle down for this reason."""
+    return NEXT[next((name for name, text in REFUSALS.items() if text == why), "BadBundle")]
+
+
 def panel() -> None:
     """The component: state, set-up and logout of this device. Mount it once per page,
     before anything that calls current(). It never stops the script."""
@@ -245,5 +320,6 @@ def panel() -> None:
     st.components.v2.component("lotto_remote", html=_HTML, css=_CSS, js=_JS)(
         key=_COMPONENT, on_message_change=_receive,
         data={"repo": repo, "file": BUNDLE_NAME, "max": MAX_BUNDLE, "texts": GONE,
+              "next": NEXT, "saveDown": SAVE_DOWN, "refused": _refused(why),
               "held": opened is not None, "late": minutes > 0, "seen": state.get(_SEEN, ""),
               "gone": state.get(_GONE, ""), "floor": opened.created_at if opened else ""})

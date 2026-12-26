@@ -4,7 +4,7 @@ from __future__ import annotations
 import streamlit as st
 
 from . import local_data, pages, prize_view, remote, selection
-from .texts import FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE, REMOTE_DATA_NOTICE
+from .texts import FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE
 from .widgets import init
 
 PAGES = {
@@ -29,7 +29,6 @@ def main() -> None:
     st.title("LOTTO STUDIO")
     st.caption(FOOTER)  # also at the foot; here so that it is on the first screen
     if local_data.remote():
-        st.info(REMOTE_DATA_NOTICE)
         remote.panel()
     else:
         st.info(LOCAL_DATA_NOTICE if local_data.configured() else NO_DATA_NOTICE)
