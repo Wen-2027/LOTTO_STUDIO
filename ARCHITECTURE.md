@@ -57,7 +57,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - 本機私人資料：僅在設定 `LOTTO_STUDIO_DATA_DIR` 且伺服器位址為本機時讀取（D-042；擋不住反向代理或通訊埠轉發）。
 - 正式版為 Streamlit Community Cloud，不做 NAS 私人完整版分軌；NAS 作私人儲存、自動更新與內部驗收（D-051）。保留手機與外出使用（D-044）；第 4 節雲端條件（D-068）未達成前不傳輸任何歷史資料。
 - Tailscale 僅為備用研究方案，未經裁示不得安裝或啟用（D-044）。
-- 工程容器不保存真實開獎資料；真實資料匯入與驗收在 Owner 私人電腦或 NAS 執行（D-044）。
+- 工程容器不保存真實開獎資料；真實資料匯入與驗收在 Owner 私人電腦或 NAS 執行（D-044）。容器內只做空資料狀態與不涉及虛構開獎紀錄的邏輯測試，不替代真實資料驗收（[D-086](DECISION_LOG.md)）。
 - 正式版部署自 `main`。
 - 本機檔案與 SQLite 一律視為暫存，不承諾保存。
 - 個人選號只放 `st.session_state`，以下載／匯入保存；不得進 `st.cache_data`（預設跨使用者共用）、不寫伺服器檔案、不寫 GitHub。
@@ -103,7 +103,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - `GITHUB_TOKEN` 產生的事件原則上不觸發其他 workflow，有例外（[do-not-trigger](https://github.com/github/docs/blob/4810584f/data/reusables/actions/actions-do-not-trigger-workflows.md)）。
 
 ## 5. 未驗證
-- 雲端接線（只以虛構資料與本機假伺服器測試）：真實 GitHub API 的 ETag、409／422 與大檔上傳，Community Cloud 根層 secrets 轉環境變數、內容安全政策是否允許瀏覽器連 `api.github.com`、私人 APP 登入與登出、Safari 與實體手機的瀏覽器儲存。
+- 雲端接線（既有測試只用虛構資料與本機假伺服器，屬工程紀錄、不是驗收；[D-086](DECISION_LOG.md) 起不再以虛構開獎資料測試）：真實 GitHub API 的 ETag、409／422 與大檔上傳，Community Cloud 根層 secrets 轉環境變數、內容安全政策是否允許瀏覽器連 `api.github.com`、私人 APP 登入與登出、Safari 與實體手機的瀏覽器儲存。
 - 部署：Snowflake 隱私聲明、喚醒耗時、手機實機表現、stlite 相容性。
 - 引擎：雲端實機時間與記憶體（含整次請求 30 秒預算是否足夠）、真實高緊度條件下回溯最壞時間。
 - 資料：第 4 節未確認項、真實下載成功路徑、`gaze.nta.gov.tw` 於 NAS 能否連線（`data_cli.py probe`）、停開／延期之官方明示紀錄、113 年 1 月 1 日規則說明之後有無獎級變更公告。
