@@ -44,8 +44,8 @@ LOTTO_STUDIO_APP_TOKEN = "APP 唯讀權杖"
 ## 方案 C：隔離帳號（零密鑰、免定期維護；2026-12-26 起 L-A04 建議）
 NAS 同樣寫入私人部署庫，但該庫屬另一個只放部署庫的帳號，APP 就部署自它，資料隨部署提供，Secrets 留空。程式碼由庫內的 [`sync-app.yml`](sync-app.yml) 每日自本公開庫鏡像。
 
-1. 建立隔離帳號（另一個 email、兩步驟驗證；GitHub 服務條款 B.3〔2026-04-27 版〕：每人另可有一個免費 machine account，且該帳號「used exclusively for performing automated tasks」。本方案日常只有自動化寫入、鏡像與部署，檢視 APP 用您自己的身分；但以它登入做一次性設定是否符合，條款未明說，屬解讀、非法律意見），其下建私人部署庫，加入 `.github/workflows/sync-app.yml` 執行一次。
-2. 以該帳號建 fine-grained 權杖（只選此庫、Contents 讀寫、不到期），用下方同一個區塊啟用 NAS 寫入。
+1. 建立隔離帳號（已有另一個免費 machine account 者不得再開；另一個 email、兩步驟驗證；GitHub 服務條款 B.3〔2026-04-27 版〕：每人另可有一個免費 machine account，且該帳號「used exclusively for performing automated tasks」。本方案日常只有自動化寫入、鏡像與部署，檢視 APP 用您自己的身分；但以它登入做一次性設定是否符合，條款未明說，屬解讀、非法律意見），其下建私人部署庫，加入 `.github/workflows/sync-app.yml` 執行一次。
+2. 以該帳號建 fine-grained 權杖（只選此庫、Contents 讀寫、不到期），用上方方案 A 步驟後的同一個區塊啟用 NAS 寫入。
 3. 以該帳號建新的 Streamlit 帳號，部署該庫 `main`、`streamlit_app.py`、Python 3.12，Secrets 留空，Share 只加 Owner。授權時瀏覽器只能登入隔離帳號。
 
 組織不能代替隔離帳號：`repo` 授權跟著授權者走。Streamlit 對同一人持有第二個帳號的規定未核實。
