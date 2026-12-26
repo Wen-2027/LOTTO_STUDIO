@@ -77,7 +77,7 @@
 | src/lotto_studio/ui/records.py | 61e5c11016359aac1e35b185055884ee80d12c757ba181d8afcd73a31371ad93 | 凍結於 D-089：ui_records檢查待驗 |
 | src/lotto_studio/ui/records_view.py | 88c901a7e765dc656392f36ba150df2805d8bf5a0765bb47405d925ca5f7cc43 | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/remote.js | 41afe129e08acdc893e7605c9e8e0988aa2cf39cb53f42629e8929a8940f0337 | 凍結於 D-089：ui_remote_data檢查待驗 |
-| src/lotto_studio/ui/remote.py | 4b0d132165f2f79397ad61dcafef19defc7be7e31e14261dc7d097276d81fea2 | 凍結於 D-089：ui_remote_data檢查待驗 |
+| src/lotto_studio/ui/remote.py | 6cd2106ec4f1a7bb24f011f5e6f575586bd15b5c4aeaf5ada7719b36d1557903 | T-35（PR #152 稽核 P3-2）：部署設定的秘密檢查擴及 secrets 各區段名稱，並拒絕 GitHub 權杖開頭的值；_drop 註明撤權後保留 backtest_runs。ui_remote_data 檢查仍待驗，前綴規則僅靜態核證 |
 | src/lotto_studio/ui/results.py | 5ad823b4058f2c2c56e991f0968703b858d3d7daed61e487a2ab9f74c6e2ffc0 | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/selection.py | e1e5230e9cf34910d982fffa8a5b7bd2f842aa64b3efa4d41922483ac90b9c4d | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/stats_view.py | ef07e4164759e224998f1b37c898777888c9c771ecaa45cd13477550238d28c9 | 凍結於 D-089：ui_stats 等 2 組檢查待驗 |
