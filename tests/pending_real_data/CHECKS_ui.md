@@ -66,6 +66,7 @@
 ## frozen_test_ui_backtest.py
 防護：回測頁：按鈕啟動、上限、結果與一般回測一致、偷看標示
 產品檔：src/lotto_studio/ui/backtest_view.py, src/lotto_studio/ui/local_data.py, src/lotto_studio/backtest/walk.py, src/lotto_studio/backtest/baseline.py
+T-59（回測基準改精確計算）後：原檔使用的 `decidable`、`simulation_runs`、`assess(seed=…)` 與 `simulation` 欄位已移除，回復原檔前須先改寫介面呼叫。`test_too_few_runs_is_not_reported_as_within_chance` 的同名版改驗「精確分布沒有模擬次數造成的解析下限」，模擬次數上下限的斷言已無對象；仍列部分未驗。
 替代方式（擬，未執行）：擁有者私人電腦以真實資料開啟各頁人工核對（含缺期、過期、衝突的實際狀態）；不需資料的部分用靜態檢查
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
 - BacktestPageTest.test_too_few_runs_is_not_reported_as_within_chance

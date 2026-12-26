@@ -6,6 +6,7 @@
 防護：回測不偷看未來、逐期對獎與級距表分期、缺特別號、隨機對照與檢定、不合法輸入拒絕
 產品檔：src/lotto_studio/backtest/__init__.py, src/lotto_studio/backtest/walk.py, src/lotto_studio/backtest/baseline.py, src/lotto_studio/domain/prizes.py, src/lotto_studio/domain/models.py, src/lotto_studio/engine/api.py
 替代方式（擬，未執行）：擁有者端以真實資料跑 scripts/owner_acceptance.py recheck（leakage_and_repeat、random_control）；walk.py 結構靜態檢查（已加，只看程式結構）；檢定與機率用精確組合
+T-59（回測基準改精確計算）後：原檔匯入的 `simulate` 已移除，整個原檔須改寫介面呼叫才能再執行；`tests/unit/test_backtest_walk.py` 不受影響。
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
 - ChanceTest.test_probabilities_match_the_combination_counts
 - ChanceTest.test_binomial_p_value

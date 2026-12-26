@@ -59,6 +59,7 @@
 下列新增檢查都不足以把任何原檢查改列為已有替代。
 
 - `tests/unit/test_backtest_no_lookahead.py`：靜態檢查 walk.py 只把 `segment[:t]` 交給策略、EngineStrategy 只由此建歷史。看不到其他管道的洩漏。
+- `tests/unit/test_backtest_baseline.py`：精確隨機票券基準的不變量（總和、閉式超幾何與二項、相依、跨期可加、尾端慣例），只用規則與期數。不經走步結果，看不到接線、分期獎級表或缺特別號的錯誤。
 - `tests/unit/test_data_daily.py`：不用開獎列的直接檢查（用字停讀、非結果頁拒絕、停讀與人工解除、壞檔具名、快照收錄每日資料夾）。
 - `tests/unit/test_check_repo.py`：凍結清單與匯入禁令本身的檢查。
 
