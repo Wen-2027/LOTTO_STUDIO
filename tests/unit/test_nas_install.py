@@ -202,6 +202,14 @@ class GuardTest(unittest.TestCase):
         self.assertEqual([refused(19, 14, 30), refused(19, 15, 30), refused(0, 30, 30)],
                          [False, True, False])
 
+    def test_hours_the_one_key_run_keeps_off(self) -> None:
+        def off(hour: int, minute: int) -> bool:
+            return nas_run.hands_off(datetime(2000, 1, 1, hour, minute, tzinfo=TAIPEI))
+
+        for start, end in (((19, 15), (20, 15)), ((0, 15), (4, 30))):
+            self.assertTrue(off(*start) and off(end[0], end[1] - 1))
+            self.assertFalse(off(start[0], start[1] - 1) or off(*end))
+
     def test_every_compose_command_is_guarded(self) -> None:
         nas = FakeNas(Path("/abstract"))
         with mock.patch.object(install, "guard_time", side_effect=install.Stop("busy")):
@@ -449,7 +457,8 @@ class CommandTest(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             for argv in ([], ["remove"], ["install"], ["install", "x"], ["check"], ["verify", "x"],
                          ["cli", "status"], ["install", "0" * 64, "x"], ["publish"],
-                         ["publish-on", "x"], ["publish_on"]):
+                         ["publish-on", "x"], ["publish_on"], ["auto"], ["auto", "x"],
+                         ["auto", "0" * 64, "x"], ["auto", "drill"]):
                 self.assertEqual(install.main(argv), 2)
 
     def test_syntax_of_dsm_python(self) -> None:
@@ -577,3 +586,204 @@ class PublishingTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutoTest(PublishingTest):
+    """install.py auto: what owner_pc.py run starts on the NAS (D-083)."""
+    NEW = "b" * 40
+    test_publishing_on_and_off = test_a_mistyped_publish_setting_changes_nothing = None
+
+    def setUp(self) -> None:
+        super().setUp()
+        patch = mock.patch.object(install.nas_run, "hands_off", lambda now: False)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.quiet(self.nas.install)
+        canonical = self.root / "data" / "canonical"
+        for game in "LP":
+            (canonical / f"draws_{game}.csv").write_text(
+                "game,period,draw_date,m1\n%s,2,2000-01-06,7\n%s,1,2000-01-03,7\n" % (game, game),
+                "utf-8")
+        self.garbles, self.garbage = None, ""
+        real, self.breaks, self.sent = self.nas.run, None, '{"bytes": 9, "verify_key": "ed25519:x"}'
+
+        def run(command, *args, **kwargs):
+            answer = real(command, *args, **kwargs)
+            if self.breaks and self.breaks(command):
+                raise install.Stop("pretended failure")
+            if self.garbles and self.garbles(command):
+                return self.garbage
+            if "publish" in command:
+                return self.sent
+            if command[0] == install.SCHEDULER:
+                return self.tasks
+            if "status" in command:
+                return json.dumps({"problems": ["stale_L"], "observations_sha256":
+                                   {"L": "1" * 64, "P": "2" * 64}, "games": "not passed on"})
+            return answer
+
+        self.nas.run = run
+        self.tasks = ("   ID: [3]\n   Name: [private one]\n   Status: [Success]\n"
+                      "   ID: [7]\n   Name: [LOTTO_STUDIO_monitor]\n   Command: [private x]\n"
+                      "Last Run Time: Sat Jan  1 08:00:01 2000\n   Status: [Error(1)]\n"
+                      "   ID: [8]\n   Name: [private two]\n")
+        self.hand_over(self.NEW, "new", data=False)
+        self.nas.digest = self.digest
+
+    def auto(self, *extra: str, stops: str = "") -> dict:
+        self.nas.facts = {"steps": {}}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            if stops:
+                with self.assertRaisesRegex(install.Stop, stops):
+                    self.nas.auto(*extra)
+            else:
+                self.nas.auto(*extra)
+        last = out.getvalue().splitlines()[-1]
+        self.assertTrue(last.startswith(install.MARK))
+        self.assertNotIn("private", last)
+        return json.loads(last[len(install.MARK):])
+
+    def version(self) -> str:
+        return self.nas.settings(self.nas.config)["LOTTO_CODE_SHA"]
+
+    def enable(self) -> None:
+        self.nas.save(self.nas.config, {**self.nas.settings(self.nas.config), **dict(
+            zip(install.PUBLISHING, (self.STORE, self.TOKEN, "A" * 43 + "=")))})
+
+    def test_everything_and_then_nothing_left_to_do(self) -> None:
+        self.enable()
+        log = self.root / "data" / "update_log.jsonl"
+        log.write_text("".join(json.dumps({"at": f"2000-01-0{n}T00:00:00Z", "status": "ok",
+                                           "detail": "private"}) + "\n" for n in range(1, 7)))
+        found = self.auto("drill")
+        self.assertEqual(found["steps"], dict.fromkeys(
+            ("check", "upgrade", "drill", "publish", "collect"), "ok"))
+        self.assertEqual((found["old"], found["now"], self.version()), (SHA, self.NEW, self.NEW))
+        self.assertEqual(found["games"]["L"], {"rows": 2, "date": "2000-01-06", "sha256": "1" * 64})
+        self.assertEqual([at[:10] for at, _ in found["updates"]],
+                         [f"2000-01-0{n}" for n in range(3, 7)])
+        self.assertEqual(found["monitor"], ["2000-01-01T08:00:01", 1])
+        for secret in (self.TOKEN, self.STORE, "not passed on", "private"):
+            self.assertNotIn(secret, json.dumps(found))
+        self.nas.calls.clear()
+        self.sent = '{"unchanged": 1}'
+        found = self.auto("drill")
+        self.assertEqual(found["steps"], {"check": "ok", "upgrade": "skip", "publish": "skip",
+                                          "collect": "ok"})
+        self.assertFalse([c for c in self.nas.calls if "up" in c or "pull" in c])
+
+    def test_publishing_stays_off(self) -> None:
+        self.assertEqual(self.auto()["steps"]["publish"], "off")
+        self.assertFalse([c for c in self.nas.calls if "publish" in c])
+
+    def test_other_answers_of_dsm(self) -> None:
+        good = self.tasks
+        for text in ("", "nonsense", good.replace("LOTTO_STUDIO_monitor", "x"),
+                     good.replace("Sat Jan  1", "someday")):
+            self.tasks = text
+            self.assertIsNone(self.nas.monitored())
+        self.tasks = good.replace("Error(1)", "Success")
+        self.assertEqual(self.nas.monitored()[1], 0)
+        self.nas.fail = "synoschedtask"
+        self.assertIsNone(self.nas.monitored())
+
+    def test_nothing_starts_in_the_reserved_hours(self) -> None:
+        self.nas.calls.clear()
+        with mock.patch.object(install.nas_run, "hands_off", lambda now: True):
+            found = self.auto(stops="保留時段")
+        self.assertEqual((found["steps"], self.nas.calls), ({"check": "fail"}, []))
+
+    def test_a_failed_check_changes_nothing(self) -> None:
+        self.nas.digest = "0" * 64
+        self.nas.calls.clear()
+        self.assertEqual(self.auto(stops="稽核版本不符")["steps"], {"check": "fail"})
+        self.assertFalse([c for c in self.nas.calls if {"up", "stop", "run"} & set(c)])
+
+    def failing_new(self, words: str, version: str = "") -> None:
+        """Commands with these words fail while they are for this version."""
+        marked = f"/code/{version or self.NEW}/"
+        self.breaks = lambda command: marked in " ".join(command) and words in " ".join(command)
+
+    def test_goes_back_by_itself(self) -> None:
+        for words, extra in (("pull updater", ()), ("up -d", ()), ("snapshot --code-ref", ()),
+                             ("status", ("drill",))):
+            with self.subTest(words=words):
+                self.failing_new(words)
+                found = self.auto(*extra, stops="已自動回到原版本並驗證通過")
+                self.assertEqual(found["steps"], {"check": "ok", "upgrade": "fail",
+                                                  "rollback": "ok"})
+                self.assertEqual((self.version(), found["now"]), (SHA, SHA))
+                self.assertNotIn("service", found)
+                self.assertFalse(self.nas.pending.exists())
+                last = [" ".join(c) for c in self.nas.calls if " up " in " ".join(c)][-1]
+                if words != "pull updater":
+                    self.assertIn(f"/code/{SHA}/", last)  # the old one was started last
+        self.breaks = None
+        self.assertEqual(self.auto()["steps"]["upgrade"], "ok")
+
+    def test_an_answer_nobody_expected_is_a_failure_too(self) -> None:
+        for words in ("snapshot", "status"):
+            for garbage in ("", "Warning: x", "[]", "{}", '{"release": null}'):
+                with self.subTest(words=words, garbage=garbage):
+                    self.garbage = garbage
+                    self.garbles = lambda command: words in command and (
+                        f"/code/{self.NEW}/" in " ".join(command))
+                    found = self.auto(stops="已自動回到原版本並驗證通過")
+                    self.assertEqual((found["steps"]["rollback"], self.version()), ("ok", SHA))
+        self.garbage, self.garbles = "Warning: x", lambda command: "snapshot" in command
+        found = self.auto(stops="更新服務已停止")  # the old version answers like that as well
+        self.assertEqual((found["steps"]["rollback"], found["service"]), ("fail", "stopped"))
+        self.assertEqual(self.nas.calls[-1][-2:], ["stop", "updater"])
+
+    def test_failed_drill_ends_on_the_old_version(self) -> None:
+        seen = []
+
+        def second(command) -> bool:
+            text = " ".join(command)
+            seen.append(f"/code/{self.NEW}/" in text and " up " in text)
+            return seen[-1] and sum(seen) == 2
+
+        self.breaks = second
+        found = self.auto("drill", stops="已自動回到原版本")
+        self.assertEqual((found["steps"]["upgrade"], found["steps"]["drill"],
+                          found["steps"]["rollback"], self.version()), ("ok", "fail", "ok", SHA))
+
+    def test_failed_rollback_stops_the_updater_and_says_so(self) -> None:
+        self.breaks = lambda command: "snapshot" in command
+        found = self.auto(stops="更新服務已停止")
+        self.assertEqual((found["steps"]["rollback"], found["service"]), ("fail", "stopped"))
+        self.assertEqual(self.nas.calls[-1][-2:], ["stop", "updater"])
+        self.assertTrue((self.root / "data" / "manifest.jsonl").exists())
+        self.breaks = lambda command: {"snapshot", "stop"} & set(command)
+        found = self.auto(stops="無法確認更新服務已停止")
+        self.assertEqual(found["service"], "unknown")
+
+    def test_an_interrupted_upgrade_is_repaired(self) -> None:
+        self.quiet(self.nas.install)
+        once = iter([True])
+        self.breaks = lambda command: "snapshot" in command and next(once, False)
+        self.assertEqual(self.auto()["steps"]["upgrade"], "ok")
+        self.assertEqual(self.version(), self.NEW)
+
+    def test_failed_sending_or_collecting_keeps_the_new_version(self) -> None:
+        self.enable()
+        self.breaks = lambda command: "publish" in command
+        found = self.auto(stops="pretended")
+        self.assertEqual((found["steps"]["publish"], self.version()), ("fail", self.NEW))
+        self.assertNotIn("collect", found["steps"])
+        self.breaks = lambda command: "status" in command and "publish" in str(self.nas.calls)
+        self.nas.calls.clear()
+        self.assertEqual(self.auto(stops="pretended")["steps"]["collect"], "fail")
+        self.assertEqual(self.version(), self.NEW)
+
+    def test_a_lost_connection_does_not_end_it(self) -> None:
+        class Gone(io.StringIO):
+            def write(self, *text):
+                raise BrokenPipeError
+
+            flush = write
+
+        with mock.patch.object(install.sys, "stdout", install.Deaf(Gone())):
+            self.nas.auto()
+        self.assertEqual(self.version(), self.NEW)

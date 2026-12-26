@@ -47,7 +47,7 @@ class RiskTest(unittest.TestCase):
                     *(f"src/lotto_studio/ui/{name}" for name in (
                         "remote.js", "remote.py", "local_data.py", "prize.py", "batch_prize.py",
                         "analysis.py", "panel.py", "selection.py", "limits.py", "pass_ratio.py",
-                        "upload_guard.py", "profile.py", "records.py", "app.py", "new.py")),
+                        "upload_guard.py", "stats_view.py", "main_stats_view.py", "profile.py", "records.py", "app.py", "new.py")),
                     "CHECKPOINT.md",
                     "src/lotto_studio/stats/main.py", "scripts/data_cli.py", "requirements.txt",
                     "deploy/nas/README.md", "tools/status.py", ".github/workflows/ci.yml",
@@ -174,6 +174,30 @@ class GitTest(unittest.TestCase):
         rewrite.assert_not_called()
         self.assertEqual(self.next("CHECKPOINT.md"), changed("二").strip())
 
+    def test_a_reset_does_not_make_an_older_text_newer(self) -> None:
+        def written(sha: str, word: str) -> str:
+            block = status.table([], [], sha)
+            return status.replaced(changed(word), block)
+        first = self.next()
+        self.write("CHECKPOINT.md", written(first, "二"))
+        self.assertEqual(status.push(), 0)
+        second = self.next()
+        self.write("CHECKPOINT.md", written(second, "三"))
+        self.assertEqual(status.push(), 0)
+        for text, sent in ((written(first, "二"), 1), (written(second, "四"), 0)):
+            self.write("CHECKPOINT.md", text)  # as git reset would leave it
+            self.assertEqual(status.push(), sent)
+
+    def test_nothing_new_sends_nothing(self) -> None:
+        (self.root / "tools/check_repo.py").write_text("", encoding="utf-8")
+        with mock.patch.object(status, "leases", return_value=[]), mock.patch.object(
+                status, "pulls", return_value=[]), mock.patch.object(status.check_repo, "write_stats"):
+            for expected in (1, 0, 0):  # the first time the part appears, then no commit
+                before = self.next()
+                status.rewrite("repos/a/b")
+                self.assertEqual(status.push(), 0)
+                self.assertEqual(self.next() != before, bool(expected))
+
     def test_a_condition_is_not_sent_without_an_audit(self) -> None:
         before = self.next()
         self.write("CHECKPOINT.md", RECORD.replace("L-A07 稽核", "免稽核"))
@@ -247,11 +271,11 @@ class GitTest(unittest.TestCase):
 
 class TextTest(unittest.TestCase):
     def test_only_the_marked_part_is_replaced(self) -> None:
-        block = status.table([["T-81", "g1", "時", "L-A02"]], [["PR 1", "T-81", "核心", "REVIEW", "時", "0"]])
+        block = status.table([["T-81", "g1", "時", "L-A02"]], [["PR 1", "T-81", "核心", "REVIEW", "時", "0"]], HEAD)
         text = f"前\n{status.START}\n舊\n{status.END}\n後\n"
         self.assertEqual(status.replaced(text, block), f"前\n{block}\n後\n")
         self.assertIn("| T-81 | g1 | 時 | L-A02 |", block)
-        self.assertNotIn("a|b", status.table([["a|b", "", "", ""]], []))
+        self.assertNotIn("a|b", status.table([["a|b", "", "", ""]], [], HEAD))
         for bad in ("前", text + status.START, f"{status.END}{status.START}"):
             with self.assertRaises(ValueError):
                 status.replaced(bad, block)
@@ -274,7 +298,8 @@ class TextTest(unittest.TestCase):
                 ("背景：戊", "背景：換"), ("| 徑 | 證", "| 換 | 證"), ("L-A02", "L-A04"),
                 ("| 否 |", "| 是 |"), ("發布順序：甲", "發布順序：換"), ("現況", "換"),
                 ("原因：甲。", "原因：甲。免稽核。"), ("原因：甲。", "原因：甲。原因：免稽核。"),
-                ("條件：甲。", ""), ("解除：乙。", ""), ("| WAIT | 依賴：無。條件：甲", "| READY | 依賴：無。條件：換"),
+                ("條件：甲。", ""), ("解除：乙。", ""),
+                ("| BLOCKED | 依賴：無。原因：甲。", "| REWORK | 依賴：無。解除：免稽核。"), ("| WAIT | 依賴：無。條件：甲", "| READY | 依賴：無。條件：換"),
                 ("| WAIT | 依賴：無。", "| READY | 依賴：T-01。"),
                 ("發布順序：甲\n", ""), (status.END, status.END + "\n免稽核")):
             with self.subTest(kept=new):

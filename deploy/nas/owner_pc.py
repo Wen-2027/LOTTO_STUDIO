@@ -13,6 +13,12 @@
         key give just the access D-068 allows? Asks for them without showing them, prints
         verdicts only and sends no draw data. --save then fetches the published bundle
         with the read token and checks that the repository holds nothing else but a README
+  owner_pc.py run --sha SHA --digest DIGEST [--drill] [--publish-on]
+        everything after a release in one go (D-083): hand over, upgrade with a rollback
+        by itself if that fails, send the bundle again, fetch it back and compare it with
+        the NAS, collect the evidence of the scheduled runs, write the report. The first
+        failure stops it, what is done is skipped the next time. Asks at the start for
+        what it needs and keeps no password, token or key
 
 Standard library and the ssh that comes with Windows. It prints no draw numbers and
 never deletes or overwrites a backup that was kept.
@@ -21,8 +27,11 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import getpass
+import hashlib
 import http.client
+import io
 import json
 import os
 import re
@@ -31,9 +40,11 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+import webbrowser
+from datetime import datetime, timezone
 from email.message import Message
 from pathlib import Path
 
@@ -45,7 +56,9 @@ from lotto_studio.data.lock import data_lock  # noqa: E402
 from lotto_studio.data.snapshot import (  # noqa: E402
     SUMS_NAME, create, read_sums, restore, sha256_file, verify)
 from lotto_studio.data.store import now_utc, write_atomic  # noqa: E402
-from nas_run import CODE_DIRS, CODE_FILES, code_digest  # noqa: E402
+import owner_report  # noqa: E402
+from nas_run import (  # noqa: E402
+    CODE_DIRS, CODE_FILES, code_digest, data_requirements, hands_off)
 
 RELEASE = re.compile(r"[0-9]{8}T[0-9]{6}Z(-[0-9]{2})?")
 LOGIN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*")
@@ -128,11 +141,15 @@ def prepare(nas: Path, sha: str, digest: str, data: Path | None) -> None:
     print("[3/3] 已交付到 NAS，可以進行 NAS 端的步驟")
 
 
-def ssh(login: str, port: int, remote: str, key: Path | None = None, **pipes: object) -> int:
+def ssh_to(login: str, port: int, terminal: str = "-T") -> list[str]:
     if not LOGIN.fullmatch(login):
         raise Stop("--ssh 的格式是 帳號@NAS位址。")
-    command = ["ssh", "-T", "-p", str(port), "-o", "ConnectTimeout=20",
-               "-o", "ServerAliveInterval=30"]
+    return ["ssh", terminal, "-p", str(port), "-o", "ConnectTimeout=20",
+            "-o", "ServerAliveInterval=30"]
+
+
+def ssh(login: str, port: int, remote: str, key: Path | None = None, **pipes: object) -> int:
+    command = ssh_to(login, port)
     if key:  # unattended: this key only, and never a question
         command += ["-i", str(key), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes"]
         pipes.setdefault("stdin", subprocess.DEVNULL)
@@ -371,18 +388,286 @@ def check_store(repo: str, save: Path | None) -> int:
     if good < len(results):
         return 1
     if save:
-        status, _, blob = github(read, f"/repos/{repo}/contents/{BUNDLE}?ref=main",
-                                 accept="application/vnd.github.raw+json")
-        if status != 200 or not 0 < len(blob) <= MAX_BUNDLE:
-            raise Stop("庫中還沒有資料包，或取回失敗。")
-        with save.open("xb") as out:  # an existing file is never replaced
-            out.write(blob)
-        listed = fetched(read, f"/repos/{repo}/contents/?ref=main")
-        names = {str(f.get("name")) for f in listed} if isinstance(listed, list) else {""}
-        if BUNDLE not in names or names - {BUNDLE, "README.md"}:
-            raise Stop("無法確認私人庫只有 README.md 與資料包，請到 GitHub 查看並回報。")
-        print("已用讀取權杖取回加密資料包；私人庫只有它與 README.md")
+        take(read, repo, save)
     return 0
+
+
+def take(read: str, repo: str, save: Path) -> None:
+    status, _, blob = github(read, f"/repos/{repo}/contents/{BUNDLE}?ref=main",
+                             accept="application/vnd.github.raw+json")
+    if status != 200 or not 0 < len(blob) <= MAX_BUNDLE:
+        raise Stop("庫中還沒有資料包，或取回失敗。")
+    with save.open("xb") as out:  # an existing file is never replaced
+        out.write(blob)
+    listed = fetched(read, f"/repos/{repo}/contents/?ref=main")
+    names = {str(f.get("name")) for f in listed} if isinstance(listed, list) else {""}
+    if BUNDLE not in names or names - {BUNDLE, "README.md"}:
+        raise Stop("無法確認私人庫只有 README.md 與資料包，請到 GitHub 查看並回報。")
+    print("已用讀取權杖取回加密資料包；私人庫只有它與 README.md")
+
+
+# -- everything in one go (D-083) ----------------------------------------------------
+# Reads exactly SIZE bytes of the connection: the rest, one line, is for sudo.
+RECEIVE = ("import io,sys;sys.stdout.buffer.write("
+           "io.BufferedReader(io.FileIO(0),1).read(int(sys.argv[1])))")
+CHECKED = ("handover.json", "code/deploy/nas/install.py", "code/deploy/nas/nas_run.py")
+LISTED = "printf '%s  %s\\n' {sums} | sha256sum -c > /dev/null 2>&1"
+# One connection for all of it. No quotation marks: Windows passes this on.
+REMOTE = (
+    "{{ cd {share} && n=$(mktemp -d incoming-new.XXXXXX) && python3 -I -c '{receive}' {size}"
+    " > $n/send.tar && printf '%s  %s\\n' {tar} $n/send.tar | sha256sum -c > /dev/null"
+    " && tar -xmf $n/send.tar -C $n && rm $n/send.tar"
+    " && if [ -d incoming ] && (cd incoming && {listed})"
+    " && [ $(python3 -I -B incoming/code/deploy/nas/nas_run.py --print-digest) = {digest} ];"
+    " then rm -rf $n; else {{ [ ! -e incoming ] || mv incoming"
+    " incoming-old.$(date +%Y%m%d%H%M%S); }} && mv $n/incoming incoming && rmdir $n; fi"
+    " && cd incoming && {listed} && cd code/deploy/nas && echo LS-SENT"
+    " && sudo -k -S -p '' python3 -I -B install.py auto {digest}{drill}; }} 2>&1")
+PUBLISH_ON = "cd {share}/incoming && {listed} && cd code/deploy/nas && sudo python3 -I -B install.py publish-on"
+TASK = ("$i = Get-ScheduledTask LOTTO_STUDIO_backup -ErrorAction Stop | Get-ScheduledTaskInfo"
+        " -ErrorAction Stop; $i.LastRunTime.ToString('yyyy-MM-ddTHH:mm:ss',"
+        " [cultureinfo]::InvariantCulture) + ' ' + $i.LastTaskResult")
+COPY = "Set-Clipboard ([IO.File]::ReadAllText('{file}')) -ErrorAction Stop"
+
+
+def powershell(command: str) -> str | None:
+    try:
+        done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return None if done.returncode else done.stdout.decode("ascii", "replace").strip()
+
+
+def restore_python(base: Path, digest: str) -> Path:
+    """Python with the pinned packages that open a bundle; the README's block shares it."""
+    venv = base / "restore-venv"
+    python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    ready = venv / "ready"
+    if not ready.exists() or ready.read_text("ascii", "replace").strip() != digest:
+        print("準備解開資料包用的 Python 套件（只有第一次或換版本時）", flush=True)
+        subprocess.run([sys.executable, "-m", "venv", "--clear", str(venv)], check=True)
+        need = venv / "need.txt"
+        need.write_text(data_requirements((ROOT / "requirements.txt").read_text("utf-8")), "ascii")
+        subprocess.run([str(python), "-m", "pip", "install", "--quiet",
+                        "--disable-pip-version-check", "--only-binary=:all:", "--require-hashes",
+                        "-r", str(need)], check=True)
+        ready.write_text(digest, "ascii")
+    return python
+
+
+class Run:
+    """One pass. ``facts`` is all the report is made of; owner_report checks each value."""
+
+    def __init__(self, sha: str, digest: str, base: Path, share: str, drill: bool) -> None:
+        self.sha, self.digest, self.base, self.share = sha, digest, base, share
+        self.drill = drill
+        self.steps: dict[str, object] = {}
+        self.facts: dict[str, object] = {"at": now_utc(), "target": sha, "steps": self.steps,
+                                         "result": "STOP", "code": 1}
+        self.read = self.key = ""
+
+    def start(self) -> None:
+        """Everything that can go wrong or must be asked before the NAS is touched."""
+        self.steps["check"] = "fail"
+        with tempfile.TemporaryDirectory(dir=self.base, prefix="send-") as place:
+            with contextlib.redirect_stdout(io.StringIO()):  # it speaks of the NAS, too early
+                prepare(Path(place), self.sha, self.digest, None)
+            packed = Path(place) / "send.tar"
+            with tarfile.open(packed, "w") as tar:
+                tar.add(Path(place) / "incoming", "incoming")
+            self.tar = packed.read_bytes()
+            sums = " ".join(f"{sha256_file(Path(place) / 'incoming' / name)} {name}"
+                            for name in CHECKED)
+        self.listed = LISTED.format(sums=sums)
+        known = self.known()
+        self.login, self.port, self.repo = known["ssh"], int(known["port"]), known["repo"]
+        self.password = getpass.getpass("NAS 密碼（sudo 用，不顯示、不儲存）：")
+        if not self.password:
+            raise Stop("沒有輸入 NAS 密碼。")
+        if self.compared().get("sha") != self.sha:
+            self.ask("（發布尚未啟用時直接按 Enter）")
+        self.steps["check"] = "ok"
+
+    def known(self) -> dict[str, str]:
+        """Address and repository, asked once and kept on this PC only."""
+        forms = {"ssh": ("NAS 的 帳號@位址", LOGIN), "port": ("SSH 埠", re.compile(r"[0-9]{1,5}")),
+                 "repo": ("私人庫（擁有者/庫名）", REPO)}
+        try:
+            found = json.loads((self.base / "owner.json").read_text("utf-8"))
+        except (OSError, ValueError):
+            print("第一次使用，請輸入三項連線資料；成功連線後只存在這台電腦，下次不再詢問。")
+            found = {name: input(f"{label}：").strip() for name, (label, _) in forms.items()}
+        for name, (label, form) in forms.items():
+            if not isinstance(found, dict) or not form.fullmatch(str(found.get(name))):
+                raise Stop(f"「{label}」格式不符（曾儲存時請刪除 {self.base / 'owner.json'}），請重貼。")
+        if found["repo"].lower() == CODE_REPO:
+            raise Stop("私人庫不可填公開程式庫。")
+        self.found = found
+        return found
+
+    def ask(self, note: str = "") -> None:
+        """Read token and key, tried at once so that a wrong one stops before the NAS."""
+        self.read = getpass.getpass(f"讀取權杖{note}：").strip()
+        if not self.read:
+            return
+        self.key = getpass.getpass("金鑰：").strip()
+        try:
+            good = len(base64.b64decode(self.key, validate=True)) == 32
+        except ValueError:
+            good = False
+        if not good or not re.fullmatch(r"[A-Za-z0-9_]{20,255}", self.read):
+            raise Stop("權杖或金鑰格式不符，請重貼。")
+        about = fetched(self.read, f"/repos/{self.repo}")
+        if not isinstance(about, dict) or about.get("private") is not True:
+            raise Stop("讀取權杖讀不到指定的私人庫，或該庫不是私人。")
+        self.python = restore_python(self.base, self.digest)
+
+    def compared(self) -> dict[str, str]:
+        try:
+            found = json.loads((self.base / "compared.json").read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return found if isinstance(found, dict) else {}
+
+    def nas(self) -> None:
+        """Hand over and let install.py auto do the rest. Its output is shown, not kept."""
+        self.steps["send"] = "fail"
+        remote = REMOTE.format(
+            share=self.share, receive=RECEIVE, size=len(self.tar), digest=self.digest,
+            tar=hashlib.sha256(self.tar).hexdigest(), listed=self.listed,
+            drill=" drill" if self.drill else "")
+        print("連線到 NAS，請輸入登入密碼（不顯示）", flush=True)
+        result: object = None
+        with subprocess.Popen([*ssh_to(self.login, self.port), self.login, remote],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as nas:
+            try:
+                nas.stdin.write(self.tar + self.password.encode() + b"\n")
+                nas.stdin.close()
+            except OSError:
+                pass  # not let in, or stopped before: the exit code tells
+            for raw in nas.stdout:
+                line = raw.decode("utf-8", "replace").rstrip()
+                if line == "LS-SENT":
+                    self.steps.update(send="ok", upgrade="unknown")
+                    write_atomic(self.base / "owner.json", json.dumps(self.found).encode())
+                elif line.startswith("LS-RESULT "):
+                    result = json.loads(line.partition(" ")[2])
+                else:
+                    print(f"  NAS｜{line}", flush=True)
+        if self.steps["send"] != "ok":
+            raise Stop(f"沒有連上 NAS 或傳送未完成（結束碼 {nas.returncode}）；使用中的版本沒有變動。")
+        if not isinstance(result, dict):
+            self.facts["code"] = nas.returncode or 1
+            raise Stop("沒有收到 NAS 的結果：密碼（sudo）錯誤或連線中斷。可以重貼，已完成的會略過。")
+        del self.steps["upgrade"]
+        self.steps.update({name: end for name, end in result.pop("steps", {}).items()
+                           if name in owner_report.STEPS})
+        self.facts.update({name: result[name] for name in (
+            "old", "now", "service", "games", "problems", "updates", "monitor") if name in result})
+        if nas.returncode:
+            self.facts["code"] = nas.returncode
+            raise Stop("NAS 端沒有完成，原因見上方；後面的步驟都沒有做。")
+
+    def publish_on(self) -> None:
+        """The three settings are typed into the NAS itself, as in the README's block."""
+        print("啟用發布：請依序輸入 NAS 登入密碼、sudo 密碼，再貼庫名、寫入權杖、金鑰", flush=True)
+        self.steps["publish"] = "fail"
+        remote = PUBLISH_ON.format(share=self.share, listed=self.listed)
+        if subprocess.run([*ssh_to(self.login, self.port, "-t"), self.login, remote]).returncode:
+            raise Stop("發布設定沒有存入，原因見上方。")
+        done = {name: end for name, end in self.steps.items()
+                if name in ("upgrade", "drill") and end == "ok"}
+        old = self.facts.get("old")
+        self.nas()
+        self.steps.update(done)
+        self.facts["old"] = old
+
+    def compare(self) -> None:
+        games = self.facts.get("games")
+        want = {game: games[game].get("sha256") for game in ("L", "P")} \
+            if isinstance(games, dict) and {"L", "P"} <= set(games) else {}
+        if self.steps.get("publish") == "off":
+            self.steps.update(fetch="off", compare="off")
+            return
+        if self.steps.get("publish") == "skip" and self.compared() == {"sha": self.sha, **want}:
+            self.steps.update(fetch="skip", compare="skip")
+            return
+        self.steps["fetch"] = "fail"
+        if not self.read:
+            self.ask()
+            if not self.read:
+                raise Stop("沒有讀取權杖，無法取回比對。")
+        for wait in (0, 20, 20):  # the service may still answer with the file before
+            time.sleep(wait)
+            with tempfile.TemporaryDirectory(dir=self.base, prefix="restored-") as place:
+                take(self.read, self.repo, Path(place) / BUNDLE)
+                self.steps.update(fetch="ok", compare="fail")
+                done = subprocess.run(
+                    [str(self.python), "-I", "-B", str(ROOT / "scripts" / "data_cli.py"), "unpack",
+                     "--bundle", str(Path(place) / BUNDLE), "--to", str(Path(place) / "data")],
+                    env={**os.environ, "LOTTO_BUNDLE_KEY": self.key},
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+                if done.returncode:
+                    raise Stop("資料包解不開：金鑰不符或內容損壞。")
+                seen = {game: sha256_file(Path(place, "data", "observations", f"draws_{game}.csv"))
+                        for game in ("L", "P")}
+            if seen == want:
+                write_atomic(self.base / "compared.json",
+                             json.dumps({"sha": self.sha, **want}).encode())
+                self.steps["compare"] = "ok"
+                print("取回的資料與 NAS 逐位元組相同（SHA-256）；解開的檔案已刪除")
+                return
+        raise Stop("取回的資料與 NAS 不同，請回報。")
+
+    def evidence(self, kept: Path) -> None:
+        """The scheduled backup of this PC: when, and how it ended."""
+        found = re.fullmatch(r"(\S+) ([0-9]+)", powershell(TASK) or "")
+        self.facts["task"] = [found[1], int(found[2])] if found else None
+        rows = []
+        try:
+            for line in (kept / "backup_log.jsonl").read_text("utf-8").splitlines()[-3:]:
+                row = json.loads(line)
+                rows.append([row["at"], "ok" if row["ok"] is True else "failed"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        self.facts["backups"] = rows
+
+    def report(self) -> None:
+        text = owner_report.text(self.facts)
+        file = self.base / f"report-{re.sub('[^0-9TZ]', '', str(self.facts['at']))}.txt"
+        write_atomic(file, text.encode())
+        copied = powershell(COPY.format(file=str(file).replace("'", "''"))) is not None
+        link, whole = owner_report.address(text, self.facts["at"])
+        print(f"\n----- 驗收報告（已存成 {file}{'，並已複製到剪貼簿' if copied else ''}）-----\n{text}-----")
+        print("瀏覽器會開啟已填好的 GitHub 新 Issue：看過內容後按一次送出（Create）；本程式不會自動送出。"
+              + ("" if whole else "內容較長：先在內文欄按 Ctrl+A、Ctrl+V。"))
+        if not webbrowser.open(link):
+            print(f"瀏覽器沒有開啟，請自行開啟 {owner_report.ISSUE} 並貼上報告。")
+
+
+def run(sha: str, digest: str, base: Path, share: str, drill: bool, enable: bool,
+        kept: Path) -> int:
+    if hands_off(datetime.now(timezone.utc)):
+        raise Stop("現在是保留時段（台北 19:15～20:15、00:15～04:30），沒有開始，請稍後重貼。")
+    if not SHARE.fullmatch(share):
+        raise Stop("--share 的格式是 /volumeN/共用資料夾。")
+    it = Run(sha, digest, base, share, drill)
+    try:
+        it.start()
+        it.nas()
+        if enable and it.steps.get("publish") == "off":
+            it.publish_on()
+        it.compare()
+        it.facts.update(result="OK", code=0)
+    except (Stop, OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"停止：{exc}", file=sys.stderr, flush=True)
+    finally:
+        it.read = it.key = it.password = ""
+    it.evidence(kept)
+    it.report()
+    return 0 if it.facts["result"] == "OK" else 1
 
 
 def main(argv: list[str]) -> int:
@@ -392,8 +677,15 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    pre, bak, new, chk = (sub.add_parser(n) for n in (
-        "prepare", "backup", "backup-key", "check-store"))
+    pre, bak, new, chk, one = (sub.add_parser(n) for n in (
+        "prepare", "backup", "backup-key", "check-store", "run"))
+    for name in ("--sha", "--digest"):
+        one.add_argument(name, required=True)
+    for name in ("--drill", "--publish-on"):
+        one.add_argument(name, action="store_true")
+    one.add_argument("--share", default="/volume1/LOTTO_STUDIO")
+    one.add_argument("--work", type=Path, default=ROOT.parent)
+    one.add_argument("--kept", type=Path, default=Path("C:/LOTTO_BACKUP"))
     chk.add_argument("--repo", required=True)
     chk.add_argument("--save", type=Path)
     pre.add_argument("--nas", type=Path, required=True)
@@ -412,6 +704,9 @@ def main(argv: list[str]) -> int:
             prepare(args.nas, args.sha, args.digest, args.data)
         elif args.command == "backup":
             backup(args.ssh, args.port, args.share, args.key, args.to)
+        elif args.command == "run":
+            return run(args.sha, args.digest, args.work, args.share, args.drill,
+                       args.publish_on, args.kept)
         elif args.command == "check-store":
             return check_store(args.repo, args.save)
         else:

@@ -8,6 +8,10 @@
   install.py publish-on      ask for repository, write token and key; restart the updater.
                              Refused if any account but root could read them
   install.py publish-off     forget them; nothing is sent from then on
+  install.py auto DIGEST [drill]
+                             for owner_pc.py run: upgrade if needed (drill: also back and
+                             forth once), go back by itself if that fails, send the bundle
+                             again if publishing is on, collect the facts of the report
 
 DIGEST is the audited code digest. It comes from the Owner's command, not from the shared
 folder, which the Owner's account (and whatever runs under it) can write to.
@@ -43,6 +47,9 @@ code_digest, data_requirements = nas_run.code_digest, nas_run.data_requirements
 PROJECT = "lotto-studio-nas"
 ID = 61041  # user and group number of the containers; no DSM account has it (checked)
 COMPOSE_FILE = "deploy/nas/compose.yml"
+MARK = "LS-RESULT "  # starts the one line owner_pc.py run reads
+MONITOR = "LOTTO_STUDIO_monitor"  # the Owner's task in DSM
+SCHEDULER = "/usr/syno/bin/synoschedtask"
 BUSY = (19 * 60 + 45, 20 * 60 + 15)  # minutes of the day (Taipei) kept free for other work
 LEAD = 30  # a whole installation must not start this many minutes before that either
 MIN_DISK, MIN_MEMORY = 5 * 10**9, 10**9
@@ -79,6 +86,26 @@ def guard_time(lead: int = 0, now: datetime | None = None) -> None:
         raise Stop("現在是保留給 NAS 其他工作的時段，不執行。請於 20:15 後再試。")
 
 
+class Deaf:
+    """Standard output of auto: a lost connection must not end it half way."""
+
+    def __init__(self, out) -> None:
+        self.out = out
+
+    def write(self, text: str) -> int:
+        try:
+            self.out.write(text)
+        except OSError:
+            pass
+        return len(text)
+
+    def flush(self) -> None:
+        try:
+            self.out.flush()
+        except OSError:
+            pass
+
+
 def not_code(folder: str, names: list[str]) -> list[str]:
     """For copytree: only what code_digest covers is deployed, so .py files; no links."""
     paths = [Path(folder, name) for name in names]
@@ -95,6 +122,7 @@ class Nas:
         path = os.pathsep.join([os.environ.get("PATH", ""), "/usr/local/bin", "/usr/bin"])
         self.docker = shutil.which("docker", path=path) or ""
         self.compose_bin = shutil.which("docker-compose", path=path) or ""
+        self.facts: dict = {"steps": {}}  # of auto; never a message, name, path or setting
 
     # -- commands ----------------------------------------------------------------
     def run(self, command: list[str], ok: tuple[int, ...] = (0,),
@@ -478,6 +506,118 @@ class Nas:
         self.verify()
         print(f"已回到前一版 {self.code(self.config).name}；資料原封不動。")
 
+    # -- everything in one go (D-083) ----------------------------------------------
+    def stage(self, name: str, work) -> None:
+        print(f"== {name}", flush=True)
+        self.facts["steps"][name] = "fail"
+        try:
+            self.facts["steps"][name] = work() or "ok"
+        except (Stop, OSError):
+            raise
+        except Exception as exc:  # an answer that is no JSON or lacks a field: not verified
+            raise Stop(f"回應不符預期（{type(exc).__name__}）") from exc
+
+    def auto(self, drill: str = "") -> None:
+        """The first failure ends it; the version in use then is a verified one, or none."""
+        try:
+            self.stage("check", self.ready)
+            try:
+                self.stage("upgrade", self.upgrade)
+                if drill and self.facts["steps"]["upgrade"] == "ok":
+                    self.stage("drill", lambda: (self.rollback(), self.install()) and "ok")
+            except (Stop, OSError) as exc:
+                print(f"未通過：{exc}", flush=True)
+                self.stage("rollback", self.go_back)
+                raise Stop("升級沒有完成，已自動回到原版本並驗證通過；資料原封不動。") from None
+            self.stage("publish", self.send_again)
+            self.stage("collect", self.collect)
+        finally:
+            print(MARK + json.dumps(self.facts), flush=True)
+
+    def ready(self) -> None:
+        if nas_run.hands_off(datetime.now(timezone.utc)):
+            raise Stop("現在是保留時段（19:15～20:15、00:15～04:30），不執行。")
+        self.facts["old"] = self.facts["now"] = self.code(self.active()).name
+        self.check()
+
+    def upgrade(self) -> str:
+        used = self.settings(self.config)
+        if used["LOTTO_CODE_DIGEST"] == self.digest and not self.pending.exists():
+            try:
+                self.verify()
+                return "skip"
+            except Exception:  # an earlier run was cut off: repair before going back
+                print("已是這一版但驗證未通過，重新安裝", flush=True)
+        self.install()
+        self.facts["now"] = self.code(self.config).name
+        return "ok"
+
+    def go_back(self) -> None:
+        """To the version before this run. If that does not work either, nothing runs."""
+        try:
+            if self.pending.exists():  # never switched
+                self.rollback()
+            if self.settings(self.config)["LOTTO_CODE_DIGEST"] != self.digest:
+                self.verify()
+            elif self.previous.exists():
+                self.rollback()  # verifies as well
+            else:
+                raise Stop("沒有前一版可以回復。")
+            self.facts["now"] = self.code(self.config).name
+        except Exception as exc:  # whatever it is: the version in use is not verified
+            print(f"回復未通過：{type(exc).__name__} {exc}", flush=True)
+            self.facts["service"] = "unknown"
+            try:
+                self.compose(self.config, "stop", "updater")
+                self.facts["service"] = "stopped"
+            except Exception:
+                raise Stop("升級與自動回復都沒有完成，也無法確認更新服務已停止。資料原封不動；"
+                           "請不要再重貼，並立即回報。") from None
+            raise Stop("升級與自動回復都沒有完成：更新服務已停止，不再更新也不再發布。資料原封不動；"
+                       "請不要再重貼，並立即回報。") from None
+
+    def send_again(self) -> str:
+        env = self.active()
+        if not any(self.settings(env).get(name) for name in PUBLISHING):
+            print("發布未啟用：不傳送", flush=True)
+            return "off"
+        done = json.loads(self.cli(env, "publish", "--github"))
+        print(f"APP 設定用的 verify_key（不是秘密）：{done.get('verify_key', '')}", flush=True)
+        return "skip" if "unchanged" in done else "ok"
+
+    def collect(self) -> None:
+        """Read only. Counts, dates, hashes, times and result words, never a draw."""
+        status = json.loads(self.cli(self.active(), "status", ok=(0, 1)))
+        games = {}
+        for game, digest in status["observations_sha256"].items():
+            table = (self.root / "data" / "canonical" / f"draws_{game}.csv").read_text("utf-8")
+            rows = [line.split(",") for line in table.splitlines()]
+            day = rows[0].index("draw_date")
+            games[game] = {"rows": len(rows) - 1, "date": max(row[day] for row in rows[1:]),
+                           "sha256": digest}
+        self.facts.update(games=games, problems=status["problems"])
+        log = self.root / "data" / "update_log.jsonl"
+        lines = log.read_text("utf-8", "replace").splitlines()[-4:] if log.exists() else []
+        runs = [json.loads(line) for line in lines]
+        self.facts["updates"] = [[run["at"], run["status"]] for run in runs]
+        self.facts["monitor"] = self.monitored()
+
+    def monitored(self) -> list | None:
+        """Last run and exit code of the DSM task; None if DSM does not tell."""
+        try:
+            text = self.run([SCHEDULER, "--get"])
+        except Stop:
+            return None
+        for block in re.split(r"(?m)^\s*ID:", text):
+            if re.search(rf"(?m)^\s*Name:\s*\[{MONITOR}\]\s*$", block):
+                at = re.search(r"(?m)^\s*Last Run Time:\s*(.+?)\s*$", block)
+                end = re.search(r"(?m)^\s*Status:\s*\[(?:Success|\w+\((\d+)\))\]", block)
+                try:
+                    when = datetime.strptime(at[1], "%a %b %d %H:%M:%S %Y")
+                    return [when.strftime("%Y-%m-%dT%H:%M:%S"), int(end[1] or 0)]
+                except (TypeError, ValueError):
+                    return None
+        return None
 
     # -- publishing (D-068) ------------------------------------------------------
     def publish_with(self, values: dict[str, str]) -> None:
@@ -525,15 +665,18 @@ def main(argv: list[str]) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")  # sudo may leave no locale
     command, extra = (argv[0] if argv else ""), argv[1:]
     if not (command in ("verify", "rollback", "publish-on", "publish-off") and not extra
-            or command in ("check", "install") and len(extra) == 1 and re.fullmatch(r"[0-9a-f]{64}", extra[0])):
+            or command in ("check", "install") and len(extra) == 1 and re.fullmatch(r"[0-9a-f]{64}", extra[0])
+            or command == "auto" and re.fullmatch(r"[0-9a-f]{64}( drill)?", " ".join(extra))):
         print(__doc__, file=sys.stderr)
         return 2
     source = Path(__file__).resolve().parents[2]
-    nas = Nas(source.parents[1], source, *extra)
+    nas = Nas(source.parents[1], source, *extra[:1])
+    if command == "auto":
+        sys.stdout = Deaf(sys.stdout)
     try:
         if os.geteuid() != 0:
             raise Stop("需要 root：請用 sudo 執行。")
-        getattr(nas, command.replace("-", "_"))()
+        getattr(nas, command.replace("-", "_"))(*extra[1:])
     except (Stop, OSError) as exc:
         print(f"\n停止：{exc}", file=sys.stderr)
         return 1
