@@ -1,11 +1,17 @@
 """Encrypted bundle of the two observation files for remote storage (T-75).
 
 Layout: MAGIC, version byte, 12-byte nonce, AES-256-GCM ciphertext with tag; the
-magic and version are authenticated too. Plaintext: 4-byte big-endian manifest
-length, JSON manifest, then the member bytes in manifest order (no compression).
-Parsing is strict: size limits, a fixed member list, per-member SHA-256. The
-manifest also carries the source facts of provenance.py and the outcome of the last
-update from runs.py (version 3).
+magic and version are authenticated too. Plaintext (version 4): an Ed25519 signature
+over header and body, then the body: 4-byte big-endian manifest length, JSON manifest,
+the member bytes in manifest order (no compression). Parsing is strict: size limits,
+a fixed member list, per-member SHA-256. The manifest also carries the source facts of
+provenance.py and the outcome of the last update from runs.py.
+
+The signature is for the app (D-081): there the browser decrypts, and the server, which
+never has the key, must not take the browser's word. The signing key is derived from the
+bundle key, so the NAS keeps no further secret; its public half is a setting of the app.
+open_plain() is that server's way in. Version 3, unsigned, is still read by unpack()
+alone, for files made before; pack() writes version 4 only.
 
 Packing grants no right to send anything: publish.py decides that. unpack() needs
 ``not_before``, the newest ``created_at`` the reader has accepted (reader.py keeps
@@ -22,22 +28,28 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timedelta
 
-from cryptography.exceptions import InvalidTag
+from cryptography.exceptions import InvalidSignature, InvalidTag
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from . import runs
 from .provenance import SourceFact, is_valid
 from .store import now_utc
 
-HEADER = b"LSBUNDLE\x03"  # magic + format version 3
+HEADER = b"LSBUNDLE\x04"  # magic + format version
+UNSIGNED_HEADER = b"LSBUNDLE\x03"  # the version before signatures
+SIGNING_INFO = b"lotto-studio bundle signature v1"
+VERIFY_PREFIX = "ed25519:"
 MEMBERS = ("observations/draws_L.csv", "observations/draws_P.csv")
 MAX_MEMBER = 4 * 1024 * 1024
 MAX_MANIFEST = 1024 * 1024
 MAX_SOURCES = 2000
 CLOCK_SKEW = timedelta(minutes=5)  # how far created_at may lie ahead of the reader
-KEY_BYTES, NONCE_BYTES, TAG_BYTES = 32, 12, 16
-MAX_BUNDLE = (len(HEADER) + NONCE_BYTES + 4 + MAX_MANIFEST + len(MEMBERS) * MAX_MEMBER
-              + TAG_BYTES)
+KEY_BYTES, NONCE_BYTES, TAG_BYTES, SIGNATURE_BYTES = 32, 12, 16, 64
+MAX_PLAIN = SIGNATURE_BYTES + 4 + MAX_MANIFEST + len(MEMBERS) * MAX_MEMBER
+MAX_BUNDLE = len(HEADER) + NONCE_BYTES + MAX_PLAIN + TAG_BYTES
 
 
 class BundleError(ValueError):
@@ -49,6 +61,10 @@ class BadKey(BundleError):
 
 
 class AuthenticationFailed(BundleError):
+    pass
+
+
+class BadSignature(BundleError):
     pass
 
 
@@ -83,6 +99,25 @@ def parse_key(text: str) -> bytes:
 def _check_key(key: bytes) -> None:
     if not isinstance(key, bytes) or len(key) != KEY_BYTES:
         raise BadKey(f"key must be {KEY_BYTES} bytes")
+
+
+def _signing_key(key: bytes) -> Ed25519PrivateKey:
+    _check_key(key)
+    return Ed25519PrivateKey.from_private_bytes(
+        HKDF(SHA256(), KEY_BYTES, salt=None, info=SIGNING_INFO).derive(key))
+
+
+def verify_key(key: bytes) -> str:
+    """The public key that checks what pack() signs with this bundle key. Not a secret.
+    Its prefix tells it from the bundle key, which is 32 bytes in base64 as well."""
+    public = _signing_key(key).public_key().public_bytes_raw()
+    return VERIFY_PREFIX + base64.b64encode(public).decode("ascii")
+
+
+def parse_verify_key(text: str) -> bytes:
+    if not text.startswith(VERIFY_PREFIX):
+        raise BadKey("not a verify key")
+    return parse_key(text.removeprefix(VERIFY_PREFIX))
 
 
 def parse_time(value: object, field: str) -> datetime:
@@ -129,8 +164,9 @@ def pack(members: Mapping[str, bytes], code_sha: str, key: bytes,
     }, separators=(",", ":")).encode()
     if len(manifest) > MAX_MANIFEST:
         raise BundleError("manifest too large")
-    plain = b"".join((len(manifest).to_bytes(4, "big"), manifest,
-                      *(members[n] for n in MEMBERS)))
+    body = b"".join((len(manifest).to_bytes(4, "big"), manifest,
+                     *(members[n] for n in MEMBERS)))
+    plain = _signing_key(key).sign(HEADER + body) + body
     nonce = os.urandom(NONCE_BYTES)
     return HEADER + nonce + AESGCM(key).encrypt(nonce, plain, HEADER)
 
@@ -147,21 +183,49 @@ def unpack(blob: bytes, key: bytes, not_before: str, now: str | None = None) -> 
     A bundle older than ``not_before`` or dated more than CLOCK_SKEW after ``now``
     (default: this machine's clock) is refused. Both use the format of created_at.
     """
-    _check_key(key)
-    floor = parse_time(not_before, "not_before")
-    latest = parse_time(now_utc() if now is None else now, "now") + CLOCK_SKEW
+    public = parse_verify_key(verify_key(key))
+    window = _window(not_before, now)
     if len(blob) > MAX_BUNDLE:
         raise BundleError("bundle too large")
     start = len(HEADER) + NONCE_BYTES
     if len(blob) < start + TAG_BYTES:
         raise BundleError("bundle truncated")
-    if blob[:len(HEADER)] != HEADER:
+    header = blob[:len(HEADER)]
+    if header not in (HEADER, UNSIGNED_HEADER):
         raise BundleError("not a bundle of a supported version")
     try:
-        plain = AESGCM(key).decrypt(blob[len(HEADER):start], blob[start:], HEADER)
+        plain = AESGCM(key).decrypt(blob[len(HEADER):start], blob[start:], header)
     except InvalidTag:
         raise AuthenticationFailed("authentication failed: wrong key or altered bundle") from None
+    return _parse(plain if header == UNSIGNED_HEADER else _signed(plain, public), *window)
 
+
+def open_plain(plain: bytes, public: bytes, not_before: str, now: str | None = None) -> Bundle:
+    """The same for a version 4 bundle somebody else decrypted: the signature is checked
+    first, and nothing that person says about it counts."""
+    window = _window(not_before, now)
+    return _parse(_signed(plain, public), *window)
+
+
+def _window(not_before: str, now: str | None) -> tuple[datetime, datetime]:
+    return (parse_time(not_before, "not_before"),
+            parse_time(now_utc() if now is None else now, "now") + CLOCK_SKEW)
+
+
+def _signed(plain: bytes, public: bytes) -> bytes:
+    """The body, once its signature holds."""
+    if len(plain) > MAX_PLAIN:
+        raise BundleError("bundle too large")
+    signature, body = plain[:SIGNATURE_BYTES], plain[SIGNATURE_BYTES:]
+    _check_key(public)
+    try:
+        Ed25519PublicKey.from_public_bytes(public).verify(signature, HEADER + body)
+    except (InvalidSignature, ValueError):
+        raise BadSignature("the signature does not match") from None
+    return body
+
+
+def _parse(plain: bytes, floor: datetime, latest: datetime) -> Bundle:
     size = int.from_bytes(plain[:4], "big")
     offset = 4 + size
     if len(plain) < 4 or size > MAX_MANIFEST or offset > len(plain):

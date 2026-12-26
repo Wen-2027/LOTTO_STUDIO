@@ -143,7 +143,7 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
     if local_data.remote():
         facts += [("雲端：最近同步時間（資料包建立）", _taipei(one.packed_at)),
                   ("雲端：同步是否過期", "過期" if missing else "未過期"),
-                  ("雲端：讀取狀態", "失敗，沿用最後有效資料" if one.unconfirmed else "成功")]
+                  ("雲端：讀取狀態（瀏覽器回報）", "失敗，沿用最後有效資料" if one.unconfirmed else "成功")]
     right.table([{"更新狀態": name, "內容": value} for name, value in facts], hide_index=True)
     st.caption("時間為台灣時間。號碼取自未隔離的最新一期；缺期與來源標示見下方明細。"
                "下載成功不代表有新期別：是否入庫以最新期別為準。"
@@ -171,7 +171,7 @@ def _summary(health: local_data.Health) -> None:
 
 
 def _bundle(health: local_data.Health) -> None:
-    """Private repository only: which bundle this is, and what a restart forgets."""
+    """Remote data only: which bundle this is, and what a restart forgets."""
     floor = local_data.minimum_time()
     if not floor:
         return
@@ -182,8 +182,9 @@ def _bundle(health: local_data.Health) -> None:
         ("資料截止日期", health.latest or "無可用期別"),
     )], hide_index=True)
     _whole("打包程式版本", health.packed_by)
-    st.markdown("防回放限制：APP 重新啟動後（閒置休眠也算），只剩固定最低時間擋下舊資料包；能寫入資料庫的人"
-                "可以放回在該時間之後建立的較舊資料包。請核對建立時間與資料截止日期。")
+    st.markdown("防回放限制：APP 重新啟動後（閒置休眠也算），伺服器只剩固定最低時間擋下舊資料包；此裝置另記得"
+                "自己接受過的最新版本，清除裝置後即失效。兩者都不在時，能寫入資料庫的人可以放回在最低時間之後"
+                "建立的較舊資料包。請核對建立時間與資料截止日期。")
 
 
 def _gaps(health: local_data.Health) -> None:
@@ -250,7 +251,7 @@ def _attribution(health: local_data.Health) -> None:
 
 def render() -> None:
     """Call only when local_data.configured()."""
-    st.caption("只讀取加密資料包並即時檢查，解密內容只在記憶體中，不落地。" if local_data.remote()
+    st.caption("瀏覽器讀取並解密資料包，伺服器驗證簽章與內容；解密內容只留在本次連線的記憶體，不落地。" if local_data.remote()
                else "只讀取本機私人資料檔並即時檢查，不寫入、不下載、不上傳。")
     reports = {game: local_data.current_health(game) for game in GAMES}
     if any(h is None for h in reports.values()):

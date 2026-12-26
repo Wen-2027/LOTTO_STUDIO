@@ -15,10 +15,11 @@ from pathlib import Path
 from unittest import mock
 
 import test_ui_local_data as fixtures
-from test_data_github_store import ALLOWED, WRITE, RepositoryBase, isolate, READ, REPO
+from test_data_github_store import ALLOWED, RepositoryBase
 from test_ui_attribution import DIRECT, rows
+from test_ui_remote_data import decrypted
 from test_ui_stats_page import PageBase
-from lotto_studio.data import due, githubstore, routine, runs
+from lotto_studio.data import due, routine, runs
 from lotto_studio.ui import local_data
 from lotto_studio.ui.health_view import ATTEMPT_TEXT
 
@@ -211,13 +212,13 @@ class RemoteOverviewTest(OverviewBase, RepositoryBase):
             self.assertEqual(self.cli()[0], 0)
             log(self.root, ("2001-03-02T16:31:00Z", "ok"), ("2001-03-05T16:31:00Z", "failed"))
             self.assertEqual(self.cli()[0], 0)  # same rows, new outcome: sent
-            self.assertEqual(self.cli()[1].strip(), '{"unchanged": 1}')
+            self.assertIn('"unchanged": 1', self.cli()[1])
         self.assertEqual(self.puts(), 2)
-        app = self.remote("資料健康")
+        app = self.remote("資料健康", decrypted(self.fake.file))
         table, state = self.shown(app)
         self.assertIn("下載失敗", app.error[0].value)
         self.assertEqual(state["NAS：最近成功下載"], "2001-03-03 00:31")
-        self.assertEqual((state["雲端：讀取狀態"], state["雲端：同步是否過期"]), ("成功", "未過期"))
+        self.assertEqual((state["雲端：讀取狀態（瀏覽器回報）"], state["雲端：同步是否過期"]), ("成功", "未過期"))
         self.assertEqual(table["累計入庫期數"], ("60", "60"))
 
     def test_nothing_arrived_is_not_blamed_on_one_side(self) -> None:
@@ -225,7 +226,7 @@ class RemoteOverviewTest(OverviewBase, RepositoryBase):
         with ALLOWED:
             log(self.root, ("2001-03-02T16:31:00Z", "ok"))
             self.assertEqual(self.cli()[0], 0)
-        app = self.remote("資料健康")
+        app = self.remote("資料健康", decrypted(self.fake.file))
         self.assertIn("雲端無法分辨", app.error[0].value)
         table, state = self.shown(app)
         self.assertEqual((state["雲端：同步是否過期"], table["資料是否過期"]),
@@ -236,59 +237,17 @@ class RemoteOverviewTest(OverviewBase, RepositoryBase):
         with ALLOWED:
             log(self.root, ("2001-03-02T16:31:00Z", "ok"))
             self.assertEqual(self.cli()[0], 0)
-        self.assertTrue(self.remote("資料健康").success)
-        self.now[0] += githubstore.CACHE_SECONDS + 60
-        with mock.patch.object(githubstore, "API", "http://127.0.0.1:9"):  # nobody answers
-            # the kept answer belongs to the fixed host; follow the patched one
-            key = next(iter(githubstore._CACHE))
-            githubstore._CACHE[("http://127.0.0.1:9", *key[1:])] = githubstore._CACHE[key]
-            app = self.remote("資料健康")
-            table, state = self.shown(app)
-            self.assertIn("同步失敗", app.error[0].value)
-            self.assertIn("11 分鐘前", app.error[0].value)
-            self.assertIn("沿用", state["雲端：讀取狀態"])
-            self.assertEqual(table["累計入庫期數"], ("60", "60"))
-            self.assertEqual(len(app.success), 0)
-            stats = self.remote("歷史統計")
-            self.assertTrue(any("同步失敗" in c.value for c in stats.caption))
-
-
-class KeptBundleTest(unittest.TestCase):
-    def test_only_an_unreachable_service_keeps_the_old_bundle(self) -> None:
-        for status, kept in ((0, True), (429, True), (500, True), (503, True),
-                             (401, False), (403, False), (404, False), (410, False),
-                             (451, False), (302, False)):
-            with self.subTest(status=status):
-                fake, now, _ = isolate(self)
-                fake.file = b"one"
-                store = githubstore.GitHubReader(REPO, READ)
-                self.assertEqual((store.get(), store.unconfirmed), (b"one", 0.0))
-                now[0] += githubstore.CACHE_SECONDS
-                answer = (status, githubstore.Message(), b"")
-                with mock.patch.object(store, "_once", return_value=answer):
-                    if kept:
-                        self.assertEqual(store.get(), b"one")
-                        self.assertEqual(store.unconfirmed, githubstore.CACHE_SECONDS)
-                        now[0] += githubstore.KEEP_SECONDS
-                        with self.assertRaises(githubstore.StoreError):
-                            store.get()
-                    elif status == 404:
-                        self.assertIsNone(store.get())
-                    else:
-                        with self.assertRaises(githubstore.StoreError):
-                            store.get()
-                if kept:
-                    continue
-                for later in (0, 429, 503):  # an outage never brings withdrawn data back
-                    now[0] += githubstore.MAX_HOLD
-                    answer = (later, githubstore.Message(), b"")
-                    with self.subTest(then=later), \
-                            mock.patch.object(store, "_once", return_value=answer), \
-                            self.assertRaises(githubstore.StoreError):
-                        store.get()
-                now[0] += githubstore.MAX_HOLD
-                self.assertEqual((store.get(), store.unconfirmed), (b"one", 0.0))
-        self.assertNotEqual(READ, WRITE)
+        good = decrypted(self.fake.file)
+        self.assertTrue(self.remote("資料健康", good).success)
+        app = self.remote("資料健康", good | {"late": 11})
+        table, state = self.shown(app)
+        self.assertIn("同步失敗", app.error[0].value)
+        self.assertIn("11 分鐘前", app.error[0].value)
+        self.assertIn("沿用", state["雲端：讀取狀態（瀏覽器回報）"])
+        self.assertEqual(table["累計入庫期數"], ("60", "60"))
+        self.assertEqual(len(app.success), 0)
+        stats = self.remote("歷史統計", good | {"late": 11})
+        self.assertTrue(any("同步失敗" in c.value for c in stats.caption))
 
 
 if __name__ == "__main__":

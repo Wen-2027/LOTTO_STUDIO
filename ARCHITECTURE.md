@@ -88,9 +88,10 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 更新排程（D-035、D-049，SPEC 8.5；NAS 版已實機安裝，定時取得新期別未驗，T-31）：資料取得、加密與發布由 NAS 負責（D-063）。下列 GitHub Actions 事實保留備查：`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/4810584f/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-25 重讀）。
 - 雲端啟用前置：①私人資料庫、權杖、金鑰，以及 L-A07 對權限、資料範圍、來源使用條件與安全的核證（Owner 授權見 D-068） ②來源自動存取依據與更新及時性實測。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
 - 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端為只存密文的獨立私人 GitHub 庫（D-063，[#90](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90)）；放行清單只含官方年度檔的兩個來源 ID（D-068），L-A07 核證完成前不傳輸。
-- 雲端讀取（T-81）：設定資料包來源後只走資料包模式，任一步失敗即不顯示資料（唯一例外：連不上私人庫時沿用行程內最後的密文至多 24 小時並警示，SPEC 8.5）；擁有者閘門通過前不讀取、不連線。兩種來源不可同時設定：
-  - 私人庫（D-063，正式版）：`LOTTO_STUDIO_BUNDLE_REPO`、`LOTTO_STUDIO_BUNDLE_REPO_TOKEN`、`LOTTO_BUNDLE_KEY`、`LOTTO_STUDIO_BUNDLE_MIN_TIME`。主機固定 `api.github.com`、不跟隨轉址；密文只在行程內暫存，10 分鐘後以 ETag 重驗。Community Cloud 本機磁碟預期不持久（推論），故下限為固定最低時間加行程內只進不退；重啟後的殘餘回放風險見 SPEC 8.5。
-  - 目錄（本機驗證）：`LOTTO_STUDIO_BUNDLE_DIR`、`LOTTO_BUNDLE_KEY`、`LOTTO_STUDIO_BUNDLE_FLOOR`（時間下限檔，須先由 Owner 建立）。
+- 雲端讀取（T-81、[D-081](DECISION_LOG.md)，SPEC 8.5；未啟用）：APP 設定只有非秘密值：`LOTTO_STUDIO_BUNDLE_REPO`、`LOTTO_STUDIO_BUNDLE_MIN_TIME`、`LOTTO_STUDIO_BUNDLE_VERIFY_KEY`（公鑰）；環境中若出現讀取權杖或金鑰即拒絕啟用。
+  - 瀏覽器（自訂元件，不載入第三方指令碼）：唯讀權杖與不可匯出、只能解密的 AES 金鑰存於該裝置；只向 `api.github.com` 取密文、不跟隨轉址，約 10 分鐘以 ETag 重驗；儲存區只放密文，斷線沿用至多 24 小時。設定時先讀取成功，再送一個必定失敗的建立分支請求（不存在的提交）；只有明確的權限不足（403 指定訊息或 404）才保存，其餘一律不保存；真實 GitHub 未驗。登出先記標記再清除，清除失敗也不再自動載入。
+  - 伺服器：只收「簽章＋明文」。先限大小，再以公鑰驗 Ed25519 簽章，通過才解析、推進行程內最低時間並放進該工作階段；瀏覽器回報的時間與狀態只供顯示。簽章私鑰由資料包金鑰以 HKDF 衍生，NAS 不多存秘密，故只證明「金鑰持有者產生」而非「來自 NAS」；原始金鑰與種子在 APP 端不保存，瀏覽器匯入金鑰後無法再推出。APP 只收簽章的第 4 版資料包；第 3 版只供持有金鑰的工具還原。
+  - 殘餘風險：頁面指令碼由平台送出，技術上可讀取瀏覽器內的權杖；瀏覽器把權杖與金鑰寫在使用者設定檔內、未另加密（網頁程式匯不出金鑰，但讀得到該裝置檔案者拿得到，Chromium 實測）；重啟後的回放風險見 SPEC 8.5。
 - 雲端寫入（T-81）：NAS 以 `data_cli.py publish --github` 寫入，僅接受 `publish()` 的產物，且只寫入回報 `private=true` 的庫、拒絕公開程式庫；明文成員與更新紀錄未變即不重送；資料包另含最近一次更新的時間與結果代碼（[D-074](DECISION_LOG.md)），不含錯誤內文（[NAS 說明](deploy/nas/README.md)）。
 - 公開 APP 顯示開獎號碼屬散布，維持禁止（D-031、D-058），即使資料已自動更新。以下出自 GitHub 官方文件原始碼 commit 4810584（L-A04 於 2026-12-25 依 `add_repo` 允許途徑重讀確認；初讀經過見 [G-1](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8056447529)）：
 - 公開庫標準 runner 免費（[billing](https://github.com/github/docs/blob/4810584f/content/billing/concepts/product-billing/github-actions.md)）。
@@ -99,7 +100,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - `GITHUB_TOKEN` 產生的事件原則上不觸發其他 workflow，有例外（[do-not-trigger](https://github.com/github/docs/blob/4810584f/data/reusables/actions/actions-do-not-trigger-workflows.md)）。
 
 ## 5. 未驗證
-- 雲端接線（只以虛構資料與本機假伺服器測試）：真實 GitHub API 的 ETag、409／422 與大檔上傳，Community Cloud 根層 secrets 轉環境變數，真實 OIDC 登入。
+- 雲端接線（只以虛構資料與本機假伺服器測試）：真實 GitHub API 的 ETag、409／422 與大檔上傳，Community Cloud 根層 secrets 轉環境變數、內容安全政策是否允許瀏覽器連 `api.github.com`、私人 APP 登入與登出、Safari 與實體手機的瀏覽器儲存。
 - 部署：Snowflake 隱私聲明、喚醒耗時、手機實機表現、stlite 相容性。
 - 引擎：雲端實機時間與記憶體（含整次請求 30 秒預算是否足夠）、真實高緊度條件下回溯最壞時間。
 - 資料：第 4 節未確認項、真實下載成功路徑、`gaze.nta.gov.tw` 於 NAS 能否連線（`data_cli.py probe`）、停開／延期之官方明示紀錄、113 年 1 月 1 日規則說明之後有無獎級變更公告。

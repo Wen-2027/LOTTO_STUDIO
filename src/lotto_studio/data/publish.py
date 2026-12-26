@@ -17,7 +17,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .bundle import MAX_MEMBER, MEMBERS, BundleError, pack, parse_key
+from .bundle import MAX_MEMBER, MEMBERS, BundleError, pack, parse_key, verify_key
 from .draws import load_canonical
 from .provenance import INDEX_SOURCE, read_facts
 from .runs import read_run, to_json
@@ -83,7 +83,7 @@ def _last_sent(state: Path) -> object:
 
 
 def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str,
-            state: Path | None = None, target: str = "") -> dict[str, int]:
+            state: Path | None = None, target: str = "") -> dict[str, int | str]:
     """Check every row of both files, then encrypt exactly the checked bytes and store.
 
     For attribution, the facts of manifest.jsonl (URL, SHA-256, time) go along for
@@ -94,15 +94,18 @@ def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str,
     With a ``state`` file, nothing is sent if the rows, last update, key, code and
     ``target`` are those of the last successful call. Encryption is random, so the plaintext files
     are compared, by a keyed hash.
+
+    The result names the public key for the app's LOTTO_STUDIO_BUNDLE_VERIFY_KEY.
     """
     checked = {name: _checked(data_dir, name) for name in MEMBERS}
     members = {name: content for name, (content, _) in checked.items()}
     key = parse_key(key_text)
+    public = {"verify_key": verify_key(key)}
     run = read_run(data_dir)
     mark = hmac.new(key, json.dumps([code_sha, target, to_json(run), *(
         hashlib.sha256(members[n]).hexdigest() for n in MEMBERS)]).encode(), "sha256").hexdigest()
     if state is not None and _last_sent(state) == mark:
-        return {"unchanged": 1}
+        return {"unchanged": 1} | public
     wanted = {INDEX_SOURCE}.union(*(used for _, used in checked.values()))
     facts, skipped = read_facts(data_dir)
     sources = tuple(fact for fact in facts if fact.source_id in wanted)
@@ -110,4 +113,4 @@ def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str,
     store.put(ClearedBundle(blob, _SEAL))
     if state is not None:
         write_atomic(state, json.dumps({"ok": True, "sent": mark}).encode())
-    return {"bytes": len(blob), "members": len(members)}
+    return {"bytes": len(blob), "members": len(members)} | public

@@ -16,7 +16,7 @@ from lotto_studio.domain import Response, Status  # noqa: E402
 from lotto_studio.engine import api, count_passes, generate  # noqa: E402
 from lotto_studio.ui.messages import counting_time_limited, time_limited  # noqa: E402
 from lotto_studio.ui.texts import (BUSY_NOTE, FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE,  # noqa: E402
-                                   NOT_ENABLED, REMOTE_DATA_NOTICE)
+                                   NOT_ENABLED)
 
 # runs in a fresh interpreter: any connection attempt or data module fails the check
 OFFLINE_SCRIPT = """
@@ -66,8 +66,7 @@ class StatusNoticeTest(unittest.TestCase):
 
     def test_each_notice_states_its_setting_and_claims_no_release(self) -> None:
         for notice, state in ((NO_DATA_NOTICE, "未設定開獎資料來源"),
-                              (LOCAL_DATA_NOTICE, "已指定本機資料目錄"),
-                              (REMOTE_DATA_NOTICE, "已設定遠端資料，僅限擁有者")):
+                              (LOCAL_DATA_NOTICE, "已指定本機資料目錄")):
             with self.subTest(state=state):
                 self.assertTrue(notice.startswith(f"**{state}**"))
                 for word in ("Beta", "測試版", "正式", "驗收"):

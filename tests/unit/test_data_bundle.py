@@ -10,12 +10,12 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
+import hmac
 import io
 import json
 import os
 import sys
 import tempfile
-import threading
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
@@ -30,7 +30,7 @@ sys.path.append(str(ROOT / "scripts"))
 
 import data_cli  # noqa: E402
 from lotto_studio.data import (blobstore, bundle, draws, provenance, publish,  # noqa: E402
-                               quality, reader, runs)
+                               quality, runs)
 
 KEY = bytes(range(32))  # test key only
 KEY_TEXT = base64.b64encode(KEY).decode()
@@ -64,10 +64,20 @@ def cleared(blob: bytes) -> publish.ClearedBundle:
     return publish.ClearedBundle(blob, publish._SEAL)
 
 
-def seal(plain: bytes) -> bytes:
-    """A genuinely encrypted bundle around any plaintext."""
-    nonce = bytes(12)
-    return bundle.HEADER + nonce + AESGCM(KEY).encrypt(nonce, plain, bundle.HEADER)
+def signed(body: bytes, key: bytes = KEY) -> bytes:
+    return bundle._signing_key(key).sign(bundle.HEADER + body) + body
+
+
+def seal(body: bytes, header: bytes = bundle.HEADER) -> bytes:
+    """A genuinely encrypted (and, but for version 3, signed) bundle around any body."""
+    nonce, plain = bytes(12), signed(body) if header == bundle.HEADER else body
+    return header + nonce + AESGCM(KEY).encrypt(nonce, plain, header)
+
+
+def opened_by_a_browser(blob: bytes) -> bytes:
+    """The plaintext as remote.js hands it to the server."""
+    start = len(bundle.HEADER) + bundle.NONCE_BYTES
+    return AESGCM(KEY).decrypt(blob[len(bundle.HEADER):start], blob[start:], blob[:9])
 
 
 def forged(change=lambda manifest: None, body: bytes = FAKE[L_NAME] + FAKE[P_NAME]) -> bytes:
@@ -310,86 +320,140 @@ class TemplateTest(unittest.TestCase):
             blobstore.BlobStore()  # abstract
 
 
-class ReaderTest(Temp):
-    def setUp(self) -> None:
-        super().setUp()
-        self.floor = reader.FloorFile(self.root / "floor")
-        self.floor.path.write_text(FLOOR + "\n", "ascii")
+class SignatureTest(unittest.TestCase):
+    """open_plain(): what the app's server checks, never having the key (D-081)."""
 
-    def store_bundle(self, created_at: str) -> None:
-        self.store.put(cleared(bundle.pack(FAKE, SHA, KEY, created_at)))
+    PUBLIC = bundle.parse_verify_key(bundle.verify_key(KEY))
 
-    def open(self) -> bundle.Bundle:
-        return reader.open_bundle(self.store, KEY_TEXT, self.floor, "2001-06-01T00:00:00Z")
+    def refused(self, plain: bytes, error: type = bundle.BadSignature,
+                public: bytes = PUBLIC) -> None:
+        with self.assertRaises(error):
+            bundle.open_plain(plain, public, FLOOR)
 
-    def test_accepting_raises_the_floor_and_old_bundles_stay_out(self) -> None:
-        self.store_bundle(WHEN)
-        old = self.store.get()
-        self.assertEqual(self.open().members, FAKE)
-        self.assertEqual(self.floor.read(), WHEN)
-        self.store_bundle("2001-02-01T00:00:00Z")
-        self.open()
-        self.open()  # the same bundle again is fine
-        self.store.put(cleared(old))
-        with self.assertRaises(bundle.StaleBundle):
-            self.open()
-        self.assertEqual(self.floor.read(), "2001-02-01T00:00:00Z")
-        self.floor.advance(WHEN)  # never backwards
-        self.assertEqual(self.floor.read(), "2001-02-01T00:00:00Z")
+    def test_the_server_opens_what_the_nas_signed(self) -> None:
+        blob = bundle.pack(FAKE, SHA, KEY, WHEN, (FACT, INDEX_FACT))
+        plain = opened_by_a_browser(blob)
+        self.assertEqual(bundle.open_plain(plain, self.PUBLIC, FLOOR),
+                         bundle.unpack(blob, KEY, FLOOR))
+        self.assertEqual(bundle.open_plain(plain, self.PUBLIC, WHEN, WHEN).members, FAKE)
 
-    def test_a_future_bundle_does_not_poison_the_floor(self) -> None:
-        self.store_bundle("9999-12-31T23:59:59Z")
-        with self.assertRaises(bundle.FutureBundle):
-            self.open()
-        self.assertEqual(self.floor.read(), FLOOR)
+    def test_the_signing_seed_is_derived_for_signing_alone(self) -> None:
+        """A changed info string would silently change every deployment's public key."""
+        prk = hmac.digest(bytes(32), KEY, "sha256")  # RFC 5869, no salt
+        seed = hmac.digest(prk, b"lotto-studio bundle signature v1\x01", "sha256")
+        self.assertEqual(bundle._signing_key(KEY).private_bytes_raw(), seed)
+        self.assertNotEqual(seed, KEY)
+        source = Path(bundle.__file__).read_text("utf-8")
+        self.assertEqual((source.count("HKDF("), source.count("SIGNING_INFO")), (1, 2))
+        blob = bundle.pack(FAKE, SHA, KEY, WHEN)
+        for part in (seed, KEY):  # neither travels with the bundle
+            self.assertNotIn(part, blob + opened_by_a_browser(blob))
 
-    def test_no_floor_no_data(self) -> None:
-        self.store_bundle(WHEN)
-        for content in (None, "", "yesterday", "9999-99-99T99:99:99Z"):
-            with self.subTest(content=content):
-                self.floor.path.unlink(missing_ok=True)
-                if content is not None:
-                    self.floor.path.write_text(content, "ascii")
-                with self.assertRaises(reader.NoFloor):
-                    self.open()
-        self.floor.path.write_text(FLOOR, "ascii")
-        with mock.patch("os.replace", side_effect=OSError("read-only")), \
-                self.assertRaises(reader.NoFloor):
-            self.open()
+    def test_any_changed_byte_truncation_or_extension(self) -> None:
+        plain = opened_by_a_browser(bundle.pack(FAKE, SHA, KEY, WHEN))
+        for index in range(len(plain)):
+            self.refused(plain[:index] + bytes([plain[index] ^ 1]) + plain[index + 1:])
+            self.refused(plain[:index])
+        self.refused(plain + b"\0")
 
-    def test_no_bundle_and_bad_key(self) -> None:
-        with self.assertRaises(reader.NoBundle):
-            self.open()
-        for text in ("", "not base64!"):
-            with self.subTest(text=text), self.assertRaises(bundle.BadKey):
-                reader.open_bundle(self.store, text, self.floor)
+    def test_manifest_and_members_are_bound_together(self) -> None:
+        """Each part comes from a properly signed bundle; only the mixture does not."""
+        size = bundle.SIGNATURE_BYTES
+        one = opened_by_a_browser(bundle.pack(FAKE, SHA, KEY, WHEN))
+        two = opened_by_a_browser(bundle.pack({n: c[::-1] for n, c in FAKE.items()}, SHA, KEY,
+                                              "2001-02-01T00:00:00Z"))
+        tail = sum(map(len, FAKE.values()))
+        self.assertEqual(len(one), len(two))
+        self.refused(two[:-tail] + one[-tail:])  # members swapped
+        self.refused(one[:size] + two[size:-tail] + one[-tail:])  # manifest swapped
+        self.refused(two[:size] + one[size:])  # signature swapped
+        text = one[size:]
+        for old, new in ((WHEN, "2001-03-01T00:00:00Z"), (SHA, SHA[::-1]),
+                         (hashlib.sha256(FAKE[L_NAME]).hexdigest(), "0" * 64),
+                         ('"sources_skipped":false', '"sources_skipped":true '),
+                         ('"attempt":""', '"attempt":"ok"')):
+            with self.subTest(field=old):
+                self.assertIn(old.encode(), text)
+                self.refused(one[:size] + text.replace(old.encode(), new.encode(), 1))
+        first, second = FAKE[L_NAME], FAKE[P_NAME]
+        self.refused(one[:-tail] + second + first)  # members reordered
+
+    def test_another_key_no_signature_and_version_3(self) -> None:
+        blob = bundle.pack(FAKE, SHA, KEY, WHEN)
+        plain = opened_by_a_browser(blob)
+        body = plain[bundle.SIGNATURE_BYTES:]
+        self.refused(plain, public=bundle.parse_verify_key(bundle.verify_key(bytes(32))))
+        self.refused(body)
+        self.refused(bytes(bundle.SIGNATURE_BYTES) + body)
+        self.refused(signed(body, bytes(32)))
+        self.refused(opened_by_a_browser(seal(body, bundle.UNSIGNED_HEADER)))
+        self.refused(b"")
+        # signed over the body alone, or as another version: the header counts too
+        for header in (b"", bundle.UNSIGNED_HEADER):
+            self.refused(bundle._signing_key(KEY).sign(header + body) + body)
+
+    def test_size_and_time_limits_hold_for_a_signed_bundle(self) -> None:
+        self.refused(bytes(bundle.MAX_PLAIN + 1), bundle.BundleError)
+        plain = opened_by_a_browser(bundle.pack(FAKE, SHA, KEY, WHEN))
+        for error, floor, now in ((bundle.StaleBundle, "2001-01-01T00:00:01Z", None),
+                                  (bundle.FutureBundle, FLOOR, "2000-12-31T23:54:59Z")):
+            with self.assertRaises(error):
+                bundle.open_plain(plain, self.PUBLIC, floor, now)
+
+    def test_the_verify_key_is_not_taken_for_the_bundle_key(self) -> None:
+        text = bundle.verify_key(KEY)
+        self.assertRegex(text, r"^ed25519:[A-Za-z0-9+/]{43}=$")
+        self.assertNotEqual(self.PUBLIC, KEY)
+        for bad in ("", KEY_TEXT, text[:-4], "ed25519:", f"ed25519: {KEY_TEXT}x"):
+            with self.subTest(bad=bad), self.assertRaises(bundle.BadKey):
+                bundle.parse_verify_key(bad)
+        with self.assertRaises(bundle.BundleError):
+            bundle.parse_key(text)
 
 
-class FloorLockTest(Temp):
-    def test_an_older_time_never_lands_after_a_newer_one(self) -> None:
-        path = self.root / "floor"
-        path.write_text("2001-01-01T00:00:00Z\n", "ascii")
-        floor = reader.FloorFile(path)
-        writing, release = threading.Event(), threading.Event()
-        real = reader.write_atomic
+class VersionThreeTest(unittest.TestCase):
+    """A file the NAS made before signatures stays restorable with the key."""
 
-        def slow(target: Path, content: bytes) -> None:
-            if content.startswith(b"2002"):
-                writing.set()
-                release.wait(5)  # the older write stalls here, inside the lock
-            real(target, content)
+    # pack() of commit aa02f2c, with FAKE, SHA, KEY, WHEN, FACT and INDEX_FACT of this file
+    MADE_BY_AA02F2C = base64.b64decode(
+        "TFNCVU5ETEUDu688lUQq38ghTyw0xdMRvWjWdE4bq6ksgsd0RcQ416f5c/I6CN+xlsx6ow4rFacgeIcp"
+        "kXqTWY+IMZ6v1Nzbp4Ezyrc3WmLVJ7DMfwse3tZk+HochGI8akO1Bqev4z3yYk7XAWufxaFFPj9m0Jkd"
+        "CEzw72fAAKYxrD+6Pxwo0HZtYaffXZQh91Le1hTKX0ZJIcnMeCOwL4APRQm0OpaRRXxGehsn0tg+3/Hs"
+        "8/uEIqi6JWmruC9IEcrZoCHEI5Pdc9s6WSbwivzungSA5K6+LkS6xvvRALhFOdG+cSzXU8qqFB54aDO5"
+        "iOVET9rabQg1hAoEehKMAm1sga6F20rEn5p35/JGGDPe6s5hUyuU3BRpBU47OCaPrIP/qFgKRZ9ByRGm"
+        "IqIsRasCKcfYmC6TBEs8CpJgnUi9AD1b0HLfd/RXsu0epdsaKsr4TUygEYDzFTFWy5YdjJQOuPTxsxwH"
+        "TZpo8q9JvzlLKzIg4WKQycoY6fYwWqd3YmzHRhnP3VFWIJkKdFEpCGyqJ9mqtiG1GuZEvfin7g6YFUGu"
+        "HEBQKdpJGMGGbyhbaQ9lSIM5GkbtEzmcX96U9B3K/UZ6dO4DsyHqdJjfzBUhQfzzyf0fs1iN39lI6ga/"
+        "NjIf9FZnLSJVS793JO5AVVfQM1vtZXd2jAzfsNxhNNrr6b2EuMhpD9GR7Ms3O+c/d0ZnY7Ht99h/QS9i"
+        "0NV9StMOrh1PZPg+O8zy5aq4xNbZHV7ZmGYFEpuaWa7ux3M3CmpSaNoT8ZDN5e34BALfFVHBVyum/24T"
+        "TVf2vE9rVgScWoEH/09smQc5XUVAdUlwTnzq2sTVgKsM0WDIh7Sy3qwHde5AsXTpnm/kYXDP2UZe7vy+"
+        "rZXIHdnsWM5JuUvF5Kcxc4A6N3VMnKjleVo8d5wvPMdf/bDZx7fyAudyT2LQGjvChY/6nGH95tmiNWsy"
+        "xfMcp6zBLOyJ8SBbUQoLQeCY58oT9a19fJzHkQyzEhbRnZAAsCkYcHd6XOIREm0mWSbjdSuN2sYmvhVy"
+        "53yorTzphKVxGCMrPKJ04nEuMTxcwZgpUJwK1LcFkpnJvGxnjD1c8ESO0jBWzZ5C+PNKefBlIZHfK3xD"
+        "jCy0HAUhyQo0ZT7As9j76L6Rt5xgABluZD1OYwbN2rykvcHAWBtLhveGyxr9Z+04BqV1d7IIde+BT24y"
+        "pLXpkMK1KEQqsRNIKODXmlu0G6UsfZV4QvlKNZt+WRy6NiSJUclJ2zHY1mFP05KGmJOm6xnB49I/M96k"
+        "4hJSFdNcKibrrkg1")
 
-        with mock.patch.object(reader, "write_atomic", slow):
-            old = threading.Thread(target=floor.advance, args=("2002-01-01T00:00:00Z",))
-            new = threading.Thread(target=floor.advance, args=("2003-01-01T00:00:00Z",))
-            old.start()
-            self.assertTrue(writing.wait(5))
-            new.start()
-            new.join(0.5)  # without the lock it would finish here, then be overwritten
-            release.set()
-            old.join(5)
-            new.join(5)
-        self.assertEqual(floor.read(), "2003-01-01T00:00:00Z")
+    def test_restored_byte_for_byte(self) -> None:
+        self.assertEqual(self.MADE_BY_AA02F2C[:9], b"LSBUNDLE\x03")
+        self.assertEqual(bundle.unpack(self.MADE_BY_AA02F2C, KEY, FLOOR),
+                         bundle.Bundle(WHEN, SHA, FAKE, (FACT, INDEX_FACT)))
+        for index in (0, 8, 9, 40, len(self.MADE_BY_AA02F2C) - 1):
+            changed = bytearray(self.MADE_BY_AA02F2C)
+            changed[index] ^= 1
+            with self.subTest(index=index), self.assertRaises(bundle.BundleError):
+                bundle.unpack(bytes(changed), KEY, FLOOR)
+
+    def test_a_version_4_bundle_cannot_pass_as_unsigned(self) -> None:
+        blob = bundle.pack(FAKE, SHA, KEY, WHEN)
+        self.assertEqual(blob[:9], b"LSBUNDLE\x04")
+        with self.assertRaises(bundle.AuthenticationFailed):
+            bundle.unpack(bundle.UNSIGNED_HEADER + blob[9:], KEY, FLOOR)
+
+    def test_the_app_refuses_it(self) -> None:
+        with self.assertRaises(bundle.BadSignature):
+            bundle.open_plain(opened_by_a_browser(self.MADE_BY_AA02F2C),
+                              SignatureTest.PUBLIC, FLOOR)
 
 
 class PublishTest(Temp):
@@ -457,7 +521,8 @@ class PublishTest(Temp):
                                frozenset({"abstract-test"})):
             result = publish.publish(self.data, self.store, KEY_TEXT, SHA)
         blob = self.store.get()
-        self.assertEqual(result, {"bytes": len(blob), "members": 2})
+        self.assertEqual(result, {"bytes": len(blob), "members": 2,
+                                  "verify_key": bundle.verify_key(KEY)})
         opened = bundle.unpack(blob, KEY, FLOOR)
         self.assertEqual((opened.sources, opened.sources_skipped), ((), False))
         self.assertEqual(opened.code_sha, SHA)
