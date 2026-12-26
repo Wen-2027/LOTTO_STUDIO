@@ -200,7 +200,7 @@ def unconfirmed_text(minutes: int) -> str:
 
 def _from_bundle(read: Callable[[Any, int], Any]) -> tuple[Any, str]:
     """_guarded() on this session's bundle and its unconfirmed minutes."""
-    if deploy_data.configured():  # beside the app: no browser, no credential (D-094)
+    if deploy_data.configured():  # nothing to type: deployment file or read-only fetch (D-101)
         (opened, problem), minutes = deploy_data.current(), 0
     else:
         opened, minutes, problem = remote_data.current()

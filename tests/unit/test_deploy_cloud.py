@@ -1,4 +1,4 @@
-"""D-097: the private deployment holds one signed file and the app needs no credential.
+"""D-097, D-101: one signed file; nothing to type, and the app never holds the bundle key.
 
 Draw data is never made up (D-089): the only bundle here has no draws at all
 (scripts/empty_bundle.py, D-087) and its key comes from the real generator.
@@ -17,7 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from lotto_studio.data import bundle  # noqa: E402
+from lotto_studio.data import bundle, githubstore  # noqa: E402
 from lotto_studio.data.githubstore import BUNDLE_NAME, DEPLOY_NAME  # noqa: E402
 from lotto_studio.ui import deploy_data  # noqa: E402
 
@@ -87,10 +87,19 @@ class DeployDataTest(unittest.TestCase):
             self.assertEqual(len(app.exception), 0)
             self.assertEqual(len(app.text_input), 1)  # the seed only: no token or key box
 
-    def test_no_credential_is_read_by_the_app_side(self) -> None:
+    def test_the_app_side_never_holds_the_key_and_only_reads(self) -> None:
         source = (ROOT / "src" / "lotto_studio" / "ui" / "deploy_data.py").read_text("utf-8")
-        for word in ("os.environ", "st.secrets", "LOTTO_BUNDLE_KEY"):
+        for word in ("os.environ", "LOTTO_BUNDLE_KEY", "LOTTO_STUDIO_BUNDLE", "GitHubWriter"):
             self.assertNotIn(word, source)
+        store = (ROOT / "src" / "lotto_studio" / "data" / "githubstore.py").read_text("utf-8")
+        reader = store[store.index("class GitHubReader"):]
+        for word in ("PUT", "POST", "PATCH", "DELETE"):
+            self.assertNotIn(word, reader)
+        self.assertEqual(githubstore.RAW, "application/vnd.github.raw+json")
+
+    def test_without_a_file_or_secrets_nothing_is_configured(self) -> None:
+        with mock.patch.object(deploy_data, "FILE", self.file.with_name("absent")):
+            self.assertFalse(deploy_data.configured())
 
 
 if __name__ == "__main__":
