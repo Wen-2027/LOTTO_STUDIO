@@ -19,8 +19,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from math import comb
-from typing import Sequence
+from typing import Callable, Mapping, Sequence
 
 import numpy as np
 
@@ -81,17 +82,28 @@ class Series:
     share: np.ndarray
 
 
+@lru_cache(maxsize=None)
+def _fixed(game: str) -> dict[str, float]:
+    """The shares that do not depend on a history: a full count each, so only once."""
+    return fixed_shares(game, request_for(game))
+
+
 def observe(game: str, segment: Sequence[Draw],
-            ids: Sequence[str] = CONDITION_IDS) -> dict[str, Series]:
+            ids: Sequence[str] = CONDITION_IDS,
+            tick: Callable[[int], None] | None = None, start: int = 0) -> dict[str, Series]:
     """Each period of one verified segment, from the periods before it. A period a condition
-    cannot judge yet has share = nan (S01: K = 0), so that L_t = 1."""
+    cannot judge yet has share = nan (S01: K = 0), so that L_t = 1. ``tick`` is told how
+    many periods are done, for a caller that shows progress. Periods before ``start`` are not
+    computed (their entries stay empty); the ones from it on still see the whole history."""
     request, n = request_for(game), GAMES[game].n
     periods = len(segment)
     passed = {cid: np.zeros(periods, dtype=np.int64) for cid in ids}
     share = {cid: np.full(periods, 0.0 if cid == "S01" else math.nan) for cid in ids}
-    fixed = fixed_shares(game, request) if periods and set(ids) & set(FIXED) else {}
+    fixed = _fixed(game) if periods > start and set(ids) & set(FIXED) else {}
     history = tuple(segment)
-    for t, draw in enumerate(history):
+    for t, draw in enumerate(history[start:], start):
+        if tick:
+            tick(t)
         now = replace(request, history=history[:t])
         gaps = data_gaps(now)
         ctx = build_context(now, {cid: replace(c, enabled=c.enabled and cid not in gaps)
@@ -132,33 +144,67 @@ def log_ratios(passed: np.ndarray, share: np.ndarray, phi: float) -> np.ndarray:
     return np.where(used, out, 0.0)
 
 
+class Running:
+    """The sequential test of one condition, fed block after block in period order. What it
+    keeps is totals only, so a long run can be stopped between blocks and go on later."""
+
+    def __init__(self, cid: str, kept: Mapping | None = None) -> None:
+        self.cid = cid
+        kept = kept or {}
+        self.totals = np.array(kept.get("totals", [0.0] * (1 if cid == "S01" else len(PHIS))))
+        self.peak, self.worst = kept.get("peak", 0.0), kept.get("worst", 0.0)
+        self.triggers, self.hits = kept.get("triggers", 0), kept.get("hits", 0)
+        self.base = kept.get("base", 0.0)
+
+    def kept(self) -> dict:
+        return {"totals": [float(x) for x in self.totals], "peak": float(self.peak),
+                "worst": float(self.worst), "triggers": int(self.triggers),
+                "hits": int(self.hits), "base": float(self.base)}
+
+    def add(self, game: str, series: Series) -> "Running":
+        passed, share = series.passed, series.share
+        if self.cid == "S01":
+            K = share.astype(int)
+            log_l = exclusion.log_ratios(game, 1 + S01_BETA)[K, passed]
+            paths = (self.totals[0] + np.cumsum(log_l))[None]
+            mean = retire = paths[0]
+            used = K > 0
+        else:
+            paths = np.stack([total + np.cumsum(log_ratios(passed, share, phi))
+                              for total, phi in zip(self.totals, PHIS)])
+            mean = np.logaddexp.reduce(paths, axis=0) - math.log(len(PHIS))
+            retire = paths[PHIS.index(RETIRE_PHI)]
+            used = (share > 0) & (share < 1)
+        if paths.shape[1]:
+            self.totals = paths[:, -1]
+        self.peak = max(self.peak, float(mean.max(initial=0.0)))
+        self.worst = max(self.worst, float((-retire).max(initial=0.0)))
+        self.triggers += int(used.sum())
+        if self.cid != "S01":
+            self.hits += int(passed[used].sum())
+            self.base += float(share[used].sum())
+        return self
+
+    def finding(self, threshold: float = exclusion.REGISTERED_AT) -> exclusion.Finding:
+        """`success` is the share of informative periods passed and `retention_base` the mean
+        pi over the same periods."""
+        success = base = None
+        if self.triggers and self.cid != "S01":
+            success, base = self.hits / self.triggers, self.base / self.triggers
+        if self.triggers < exclusion.MIN_TRIGGERS:
+            rating = exclusion.TOO_FEW
+        elif self.worst >= math.log(exclusion.RETIRE_AT):
+            rating = exclusion.RETIRED
+        elif self.peak >= math.log(threshold):
+            rating = exclusion.SUPPORTED
+        else:
+            rating = exclusion.NOT_BEYOND_CHANCE
+        return exclusion.Finding(self.triggers, success, success, base, self.peak, rating)
+
+
 def assess(game: str, cid: str, series: Sequence[Series],
            threshold: float = exclusion.REGISTERED_AT) -> exclusion.Finding:
-    """Rate one condition over the segments, in period order. `success` is the share of
-    informative periods passed and `retention_base` the mean pi over the same periods."""
+    """Rate one condition over the segments, in period order."""
     passed = np.concatenate([s.passed for s in series]) if series else np.zeros(0, int)
     share = np.concatenate([s.share for s in series]) if series else np.zeros(0)
-    if cid == "S01":
-        K = share.astype(int)
-        log_l = exclusion.log_ratios(game, 1 + S01_BETA)[K, passed]
-        mean = retire = np.cumsum(log_l)
-        used = K > 0
-    else:
-        paths = np.stack([np.cumsum(log_ratios(passed, share, phi)) for phi in PHIS])
-        mean = np.logaddexp.reduce(paths, axis=0) - math.log(len(PHIS))
-        retire = paths[PHIS.index(RETIRE_PHI)]
-        used = (share > 0) & (share < 1)
-    triggers = int(used.sum())
-    success = base = None
-    if triggers and cid != "S01":
-        success, base = float(passed[used].mean()), float(share[used].mean())
-    peak = float(mean.max(initial=0.0))
-    if triggers < exclusion.MIN_TRIGGERS:
-        rating = exclusion.TOO_FEW
-    elif float((-retire).max(initial=0.0)) >= math.log(exclusion.RETIRE_AT):
-        rating = exclusion.RETIRED
-    elif peak >= math.log(threshold):
-        rating = exclusion.SUPPORTED
-    else:
-        rating = exclusion.NOT_BEYOND_CHANCE
-    return exclusion.Finding(triggers, success, success, base, peak, rating)
+    return Running(cid).add(game, Series(passed, share)).finding(threshold)
