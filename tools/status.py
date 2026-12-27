@@ -44,7 +44,8 @@ RISKS: tuple[tuple[str, str], ...] = (
 AUDITOR = re.compile(r"\[L-A07\]")
 CHIEF = re.compile(r"\A\s*[\[【]L-A00")      # the project chief's ruling
 ANSWER = re.compile(r"\A\s*\[L-A04\]\[ACK")  # our acknowledgement; it names comment ids
-HOLD = re.compile(r"停併|停止併入|暫停併入|暫停整合|不得併入")   # a ruling that stops merging
+# a ruling that stops merging: 停併, or a "do not / not yet" word shortly before 併 or 整合
+HOLD = re.compile(r"停併|(暫停|停止|暫緩|不得|不可|不要|勿|先不|先別)[^。；\n]{0,6}(併|整合)")
 ANSWERED_BEFORE = 8109947286              # older rulings are recorded in DECISION_LOG
 VERDICT = re.compile(r"\*\*(PASS|FAIL|BLOCKED|NOT VERIFIED)")
 SHA = re.compile(r"(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])")
