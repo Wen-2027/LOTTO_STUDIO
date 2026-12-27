@@ -126,7 +126,11 @@ def _conditions(game: str, draws: Sequence[Draw]) -> None:
     reused = before is not None and tuple(draws)[:len(before[0])] == before[0]
     st.dataframe(table, hide_index=True)
     st.caption(f"本次計算 {len(draws) - (len(before[0]) if reused else 0):,} 期，"
-               f"耗時 {seconds:.1f} 秒。")
+               f"耗時 {seconds:.1f} 秒。「證據成立」門檻已扣除同時檢定多組；評級不保證未來。")
+    st.markdown(
+        "- **未見超出隨機**不等於已證明條件無效。\n"
+        "- **已淘汰**表示實際開獎符合該條件的勝算放大達不到 1.25 倍，會蓋過「證據成立」；"
+        "S01 是加權，淘汰只否定登錄的這一組權重。")
 
 
 def render() -> None:
