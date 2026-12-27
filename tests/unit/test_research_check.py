@@ -51,6 +51,13 @@ class ResumeTest(unittest.TestCase):
         self.assertEqual((carry["wrong"], carry["running"]["triggers"]), (0, 0))
         self.assertIn("L S13: PASS", out.getvalue())
 
+    def test_adding_a_period_is_checked_and_timed_over_an_empty_history(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertTrue(research_check.check_conditions("P", [[]]))
+        line = out.getvalue().splitlines()[-1]
+        self.assertTrue(line.startswith("P 條件增量（不含 S13）: PASS  不符組數=0  全量耗時="), line)
+
     def test_a_test_fed_in_two_blocks_equals_one_pass_over_every_outcome(self) -> None:
         """All pass/fail sequences of five periods, cut at every place; no draw involved."""
         share = condition_ratio.fixed_shares("L", condition_ratio.request_for("L"))["S02"]
