@@ -1,6 +1,7 @@
 """T-83 research page without data: hidden by default, no figures. No draw is made up."""
 from __future__ import annotations
 
+import itertools
 import os
 import sys
 import unittest
@@ -54,13 +55,14 @@ class ResearchPageTests(unittest.TestCase):
             self.assertNotIn("S13", research_view.RATED)
 
     def test_totals_already_kept_are_carried_on(self) -> None:
-        """Pass/fail outcomes only, no draw: three periods kept, none new."""
+        """Every pass/fail sequence of three periods, no draw: all kept, none new."""
         share = condition_ratio.fixed_shares("L", condition_ratio.request_for("L"))["S02"]
-        kept = condition_ratio.Running("S02").add(
-            "L", condition_ratio.Series(np.ones(3, dtype=int), np.full(3, share))).kept()
-        table, (_, totals) = research_view.condition_rows("L", (), ((), {"S02": kept}))
-        self.assertEqual(totals["S02"], kept)
-        self.assertEqual([row["可判期數"] for row in table[:2]], [0, 3])
+        for outcomes in itertools.product((0, 1), repeat=3):
+            kept = condition_ratio.Running("S02").add("L", condition_ratio.Series(
+                np.array(outcomes), np.full(3, share))).kept()
+            table, (_, totals) = research_view.condition_rows("L", (), ((), {"S02": kept}))
+            self.assertEqual(totals["S02"], kept)
+            self.assertEqual([row["可判期數"] for row in table[:2]], [0, 3])
 
     def test_the_condition_button_shows_a_table_and_says_how_long(self) -> None:
         def page() -> None:
@@ -73,6 +75,18 @@ class ResearchPageTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(len(app.dataframe[0].value), 13)
         self.assertIn("本次計算 0 期", app.caption[-1].value)
+
+    def test_only_a_rule_with_evidence_is_recommended(self) -> None:
+        """The function reads ratings only: the four rating constants as arguments."""
+        ratings = (exclusion.TOO_FEW, exclusion.NOT_BEYOND_CHANCE, exclusion.SUPPORTED,
+                   exclusion.RETIRED)
+        said = research_view.recommendation(list(zip("甲乙丙丁", ratings)))
+        self.assertIn("丙", said)
+        for name in "甲乙丁":
+            self.assertNotIn(name, said.split("。")[0])
+        table, _ = research_view.rows("L", ())
+        empty = research_view.recommendation([(r["排除規則"], r["評級"]) for r in table])
+        self.assertIn("不啟用", empty)
 
     def test_the_two_rules_that_leave_out_half_say_so(self) -> None:
         for game in ("L", "P"):
