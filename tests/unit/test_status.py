@@ -22,7 +22,8 @@ class RulingsTest(unittest.TestCase):
 
     def test_the_markers_are_read_at_the_start_only(self) -> None:
         self.assertTrue(status.CHIEF.match("[L-A00｜"))
-        self.assertTrue(status.ANSWER.match("[L-A04]"))
+        self.assertTrue(status.ANSWER.match("[L-A04][ACK＋"))
+        self.assertFalse(status.ANSWER.match("[L-A04][回報]"))
         self.assertFalse(status.CHIEF.match("[L-A04] 回覆 [L-A00]"))
 
 

@@ -7,7 +7,8 @@
   status.py --risk    how much audit the changes since origin/next need
   status.py --merge N put pull request N into next, if it is MERGE_READY
   status.py --rulings every page of Issue #1; the chief's comments not yet answered by id
-                      (also printed first by every run that syncs or merges)
+                      (every run prints it first; --push and --merge do nothing while one
+                      is unanswered or the issue could not be read in full)
 
 Sources: CLAIM and RELEASE comments, lock branches, open pull requests, their checks and
 the auditor's comments. Only the owner's account counts (the repository is public). All
@@ -41,7 +42,7 @@ RISKS: tuple[tuple[str, str], ...] = (
 )
 AUDITOR = re.compile(r"\[L-A07\]")
 CHIEF = re.compile(r"\A\s*[\[【]L-A00")      # the project chief's ruling
-ANSWER = re.compile(r"\A\s*\[L-A04\]")      # ours; it names what it answers by comment id
+ANSWER = re.compile(r"\A\s*\[L-A04\]\[ACK")  # our acknowledgement; it names comment ids
 ANSWERED_BEFORE = 8109947286              # older rulings are recorded in DECISION_LOG
 VERDICT = re.compile(r"\*\*(PASS|FAIL|BLOCKED|NOT VERIFIED)")
 SHA = re.compile(r"(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])")
@@ -144,7 +145,7 @@ def pages(path: str, most: int = 10) -> list[dict[str, Any]]:
 
 
 def unanswered(comments: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The chief's comments that no later comment of ours names by id, oldest first. Only the
+    """The chief's comments that no later acknowledgement names by id, oldest first. Only the
     owner's account counts: anyone can write a marker on a public repository."""
     ordered = sorted((c for c in comments if c["author_association"] == "OWNER"),
                      key=lambda c: c["id"])
@@ -155,7 +156,8 @@ def unanswered(comments: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def rulings(repo: str) -> int:
-    """Never from memory or a summary: reads all of Issue #1 and says if it could not."""
+    """Never from memory or a summary: reads all of Issue #1. 0 only when it was read in
+    full and nothing of the chief's is left unanswered."""
     total = json.loads(run("gh", "api", f"{repo}/issues/1"))["comments"]
     comments = pages(f"{repo}/issues/1/comments", 100)
     if len(comments) < total:
@@ -165,7 +167,7 @@ def rulings(repo: str) -> int:
     print(f"Issue #1 已讀 {len(comments)}／{total} 則；L-A00 未具名回覆 {len(found)} 則。")
     for c in found:
         print(f"  {c['id']} {c['created_at']} {c['body'].strip().splitlines()[0][:80]}")
-    return 0
+    return 1 if found else 0
 
 
 def repository() -> str:
@@ -332,14 +334,18 @@ def main(arguments: Sequence[str]) -> int:
         return rulings(repository())
     if len(arguments) == 2 and arguments[0] == "--merge":
         repo = repository()
-        rulings(repo)  # read before anything is put in: a ruling may say not to
+        if rulings(repo):  # a ruling not yet read and answered may say not to
+            print("not merged: read and acknowledge the rulings first")
+            return 1
         return merge(repo, arguments[1])
     if list(arguments) not in ([], ["--push"]):
         print(__doc__)
         return 2
     if arguments and not newest():
         return 1
-    rulings(repository())
+    if rulings(repository()) and arguments:
+        print("not sent: read and acknowledge the rulings first")
+        return 1
     rewrite(repository())
     return push() if arguments else 0
 
