@@ -21,7 +21,7 @@ MAX_TICKETS_WITHOUT_H4 = 50
 MAX_PERIOD_LENGTH = 32
 _REQUEST_KEYS = frozenset({
     "game", "m", "mode", "conditions", "h4_disjoint", "h6_second_disjoint", "seed",
-    "history", "previous_draw", "node_limit", "time_limit_ms", "relax_order",
+    "history", "previous_draw", "previous_from", "node_limit", "time_limit_ms", "relax_order",
     "include", "exclude", "include_second", "exclude_second", "include_scope",
 })
 INCLUDE_SCOPES = ("set", "each")
@@ -64,6 +64,7 @@ class Request:
     include: tuple[int, ...] = ()
     exclude: tuple[int, ...] = ()
     include_second: tuple[int, ...] = ()
+    previous_from: str | None = None       # "daily", "none" or unstated
     exclude_second: tuple[int, ...] = ()
     include_scope: str = "set"
 
@@ -73,16 +74,19 @@ class Request:
 
     @property
     def previous_main(self) -> tuple[int, ...] | None:
-        """Previous draw used by S01 / S14: user input first, then history."""
+        """Previous draw used by S01 / S14: what was supplied, else the end of the history
+        unless the caller says that it is not the previous draw (previous_from "none")."""
         if self.previous_draw is not None:
             return self.previous_draw
-        return self.history[-1].main if self.history else None
+        if self.previous_from == "none" or not self.history:
+            return None
+        return self.history[-1].main
 
     @property
     def previous_source(self) -> str | None:
         if self.previous_draw is not None:
-            return "user"
-        return "history" if self.history else None
+            return self.previous_from or "user"
+        return "history" if self.previous_main is not None else None
 
 
 @dataclass(frozen=True)
@@ -279,6 +283,12 @@ def parse_request(payload: Any) -> Request:
         if not isinstance(previous, Mapping) or set(previous) != {"main"}:
             raise RequestError("previous_draw must be {main: [...]} or null")
         previous = _numbers(previous["main"], game.n, "previous_draw.main")
+    # "daily": previous_draw is the daily result page's; "none": no draw may stand as it
+    came_from = payload.get("previous_from")
+    if came_from is not None and (came_from, previous is None) not in (("daily", False),
+                                                                      ("none", True)):
+        raise RequestError('previous_from must be "daily" with a previous_draw, '
+                           'or "none" without one')
 
     scope = payload.get("include_scope", "set")
     if not isinstance(scope, str) or scope not in INCLUDE_SCOPES:
@@ -299,5 +309,5 @@ def parse_request(payload: Any) -> Request:
                              1, 10**9, "time_limit_ms"),
         relax_order=tuple(order),
         include=include, exclude=exclude, include_second=include_second,
-        exclude_second=exclude_second, include_scope=scope,
+        exclude_second=exclude_second, include_scope=scope, previous_from=came_from,
     )

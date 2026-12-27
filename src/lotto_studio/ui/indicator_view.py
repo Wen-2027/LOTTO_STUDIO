@@ -32,7 +32,7 @@ def band_names() -> list[str]:
 def gap_rows(summary: Mapping[int, features.Gap]) -> Rows:
     """A number not seen in the period has only lower bounds, marked as such."""
     return [{"號碼": f"{x:02d}",
-             "目前遺漏": f"≥{g.current}" if g.never_seen else str(g.current),
+             "截至末期遺漏": f"≥{g.current}" if g.never_seen else str(g.current),
              "平均": _number(g.mean), "中位數": _number(g.median),
              "最長": "—" if g.longest is None else str(g.longest),
              "理論百分位": f"{'≥' if g.never_seen else ''}{g.percentile:.1%}",
@@ -48,7 +48,7 @@ def tail_tables(game: str, ages: Sequence[tuple[int, bool]],
     n, law = GAMES[game].n, features.tail_law(game)
     held, kinds, most = tally
     digits = [{"尾數": str(d), "號碼個數": str(size),
-               "目前遺漏期數": f"≥{ages[d][0]}" if ages[d][1] else str(ages[d][0]),
+               "截至末期遺漏期數": f"≥{ages[d][0]}" if ages[d][1] else str(ages[d][0]),
                "理論每期出現機率": f"{chance:.2%}", "實際比例": f"{held[d] / periods:.2%}"}
               for d, (size, chance) in enumerate(zip(features.tail_sizes(game),
                                                      features.tail_chances(game)))]
@@ -64,7 +64,8 @@ def _gaps(game: str, draws: Sequence[Draw]) -> None:
     st.markdown("**S07 遺漏期數**")
     st.table(gap_rows(features.gap_summary(game, draws)), hide_index=True, height=360)
     st.caption(f"公平遊戲的理論平均遺漏為 {features.mean_gap(game):.2f} 期。理論百分位是遺漏不超過"
-               "目前值的機率，倍率是目前遺漏除以理論平均；兩者都不代表「快開了」。")
+               f"該值的機率，倍率是該值除以理論平均；「末期」為 {draws[-1].date}，"
+               "兩者都不代表「快開了」。")
     if (short := features.window_mean_gap(game, len(draws))) is not None:
         st.caption(f"「平均」「中位數」「最長」只算首尾都在期間內的遺漏，期間越短越偏低："
                    f"{len(draws):,} 期時，平均的理論期望約 {short:.2f} 期。下方區間分布與總和在短期間"

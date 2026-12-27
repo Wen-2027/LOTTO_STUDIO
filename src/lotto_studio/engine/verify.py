@@ -17,7 +17,9 @@ from ..domain.models import Request, Suspension, Ticket
 def _previous(request: Request) -> tuple[int, ...] | None:
     if request.previous_draw is not None:
         return request.previous_draw
-    return request.history[-1].main if request.history else None
+    if request.previous_from == "none" or not request.history:
+        return None
+    return request.history[-1].main
 
 
 def _lacks_data(cid: str, p: Mapping, request: Request) -> bool:
