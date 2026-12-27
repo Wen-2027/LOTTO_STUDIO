@@ -110,6 +110,13 @@ def condition_rows(game: str, draws: Sequence[Draw],
     return out, (draws, held)
 
 
+def recommendation(rated: Sequence[tuple[str, str]]) -> str:
+    """ARCHITECTURE 6.5: only (name, rating) pairs rated 證據成立 are recommended."""
+    named = [name for name, rating in rated if rating == exclusion.SUPPORTED]
+    chosen = "；".join(named) if named else "不啟用（沒有排除規則達到「證據成立」）"
+    return f"**參數推薦**：{chosen}。只供參考，不會自動啟用。"
+
+
 def _conditions(game: str, draws: Sequence[Draw]) -> None:
     st.subheader("條件歷史評級")
     st.caption("各條件用預設參數；S13 逐期要列舉全部組合，這裡不計算。通過率是實際開獎符合條件的"
@@ -168,6 +175,7 @@ def _rules(game: str, draws: Sequence[Draw]) -> None:
         held = st.session_state.get(STATE, {})
         table, held[game] = rows(game, draws, m, held.get(game))
         st.session_state[STATE] = held
+    st.markdown(recommendation([(row["排除規則"], row["評級"]) for row in table]))
     st.dataframe(table, hide_index=True)
     st.caption(f"公平開獎基準：誤排率 {_percent(PICK / GAMES[game].n)}、"
                f"中 3 以上 {_percent(metrics.hit_baseline(game))}。"
