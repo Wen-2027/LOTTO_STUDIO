@@ -7,8 +7,9 @@
   status.py --risk    how much audit the changes since origin/next need
   status.py --merge N put pull request N into next, if it is MERGE_READY
   status.py --rulings every page of Issue #1; the chief's comments not yet answered by id
-                      (every run prints it first; --push and --merge do nothing while one
-                      is unanswered or the issue could not be read in full)
+                      (every run prints it first. --merge does nothing when the issue
+                      could not be read in full or an unanswered ruling says to hold;
+                      status syncing is never held by it)
 
 Sources: CLAIM and RELEASE comments, lock branches, open pull requests, their checks and
 the auditor's comments. Only the owner's account counts (the repository is public). All
@@ -43,6 +44,7 @@ RISKS: tuple[tuple[str, str], ...] = (
 AUDITOR = re.compile(r"\[L-A07\]")
 CHIEF = re.compile(r"\A\s*[\[【]L-A00")      # the project chief's ruling
 ANSWER = re.compile(r"\A\s*\[L-A04\]\[ACK")  # our acknowledgement; it names comment ids
+HOLD = re.compile(r"停併|停止併入|暫停併入|暫停整合|不得併入")   # a ruling that stops merging
 ANSWERED_BEFORE = 8109947286              # older rulings are recorded in DECISION_LOG
 VERDICT = re.compile(r"\*\*(PASS|FAIL|BLOCKED|NOT VERIFIED)")
 SHA = re.compile(r"(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])")
@@ -155,19 +157,24 @@ def unanswered(comments: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
                         for later in ordered[at + 1:])]
 
 
-def rulings(repo: str) -> int:
-    """Never from memory or a summary: reads all of Issue #1. 0 only when it was read in
-    full and nothing of the chief's is left unanswered."""
+def holds(found: Iterable[dict[str, Any]]) -> bool:
+    """Whether an unanswered ruling says to hold merging. Other notices do not (L-A00)."""
+    return any(HOLD.search(c["body"]) for c in found)
+
+
+def rulings(repo: str) -> tuple[bool, list[dict[str, Any]]]:
+    """Never from memory or a summary: reads all of Issue #1. Says (whether it was read in
+    full, the chief's comments still unanswered) and prints them."""
     total = json.loads(run("gh", "api", f"{repo}/issues/1"))["comments"]
     comments = pages(f"{repo}/issues/1/comments", 100)
+    found = unanswered(comments)
     if len(comments) < total:
         print(f"Issue #1 未讀完：{len(comments)}／{total} 則，不可視為沒有新裁示。")
-        return 1
-    found = unanswered(comments)
-    print(f"Issue #1 已讀 {len(comments)}／{total} 則；L-A00 未具名回覆 {len(found)} 則。")
+    else:
+        print(f"Issue #1 已讀 {len(comments)}／{total} 則；L-A00 未具名回覆 {len(found)} 則。")
     for c in found:
         print(f"  {c['id']} {c['created_at']} {c['body'].strip().splitlines()[0][:80]}")
-    return 1 if found else 0
+    return len(comments) >= total, found
 
 
 def repository() -> str:
@@ -331,11 +338,13 @@ def main(arguments: Sequence[str]) -> int:
                        "origin/next...HEAD").splitlines()))
         return 0
     if list(arguments) == ["--rulings"]:
-        return rulings(repository())
+        complete, found = rulings(repository())
+        return 0 if complete and not found else 1
     if len(arguments) == 2 and arguments[0] == "--merge":
         repo = repository()
-        if rulings(repo):  # a ruling not yet read and answered may say not to
-            print("not merged: read and acknowledge the rulings first")
+        complete, found = rulings(repo)
+        if not complete or holds(found):
+            print("not merged: the rulings were not all read, or one says to hold")
             return 1
         return merge(repo, arguments[1])
     if list(arguments) not in ([], ["--push"]):
@@ -343,9 +352,7 @@ def main(arguments: Sequence[str]) -> int:
         return 2
     if arguments and not newest():
         return 1
-    if rulings(repository()) and arguments:
-        print("not sent: read and acknowledge the rulings first")
-        return 1
+    rulings(repository())  # shown only: syncing the status is not held by a message
     rewrite(repository())
     return push() if arguments else 0
 

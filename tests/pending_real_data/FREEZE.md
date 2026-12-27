@@ -123,7 +123,7 @@
 | tests/pending_real_data/frozen_test_ui_stats_page.py | e503a81af18b294ce9e5213db3e4d1a5a18212c69e2347cc3126ad885abe80c7 | 原檢查原文，不得改動或刪除 |
 | tests/pending_real_data/frozen_test_ui_update_overview.py | 2db020d6f50b87b6aaff67491fb21629a235b9322ffa48ffd0dff0a56d492367 | 原檢查原文，不得改動或刪除 |
 | tools/check_repo.py | 386164566b5bba7f721242b35bcbcb76f2928d559aecae22b53637ca76f26b77 | 凍結於 D-089 第二輪：閘門、任務紀錄與租約檢查大多停跑；本次同時修改：清冊支援第二份保存檔 frozen_g8_ |
-| tools/status.py | 96a8aed59b02bff7ef242ec7866f3c9a216bb3975e4647ef1e46f9fa29915137 | 未回覆或未讀完時 --merge／--push 不執行；只認 [L-A04][ACK 開頭的回覆（PR 234 稽核 P2／P3）；加 --rulings：完整分頁讀 Issue #1、列出未具名回覆的 L-A00 留言，併入與同步前先印（Owner 要求修正漏讀；併入與同步邏輯不變）；凍結於 D-089 第二輪：稽核結論與狀態推送檢查大多停跑 |
+| tools/status.py | 7a2d5314c20ba50d2ba4b0106b8eabe56eb749afc143c5cc26874e4ad63200a1 | 依 L-A00 8119969729 分級：同步不因未回覆而停；併入僅在讀不完整或裁示明示停併時拒絕；未回覆或未讀完時 --merge／--push 不執行；只認 [L-A04][ACK 開頭的回覆（PR 234 稽核 P2／P3）；加 --rulings：完整分頁讀 Issue #1、列出未具名回覆的 L-A00 留言，併入與同步前先印（Owner 要求修正漏讀；併入與同步邏輯不變）；凍結於 D-089 第二輪：稽核結論與狀態推送檢查大多停跑 |
 | src/lotto_studio/__init__.py | 156f551ca72afc1902adc686ba021d5b5bfe193db19de594b3311e9f71e56fd1 | 凍結於 D-089 第二輪：配置器失敗分支檢查停跑 |
 | src/lotto_studio/ui/pass_ratio.py | 9124c9da617d2815d43a30ce7fc60b6f9f1b570bb0360fe74e82ff32a4ae6386 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：撤權清除的快取鍵格式檢查待驗（L-A07 PR 146 P2）；第二輪失敗訊息檢查停跑 |
 | src/lotto_studio/ui/upload_guard.py | 9e02d0944fe2092478cd5f19900e54670362111b5279b4ab141907683fc4e25d | 凍結於 D-089 第二輪：上傳總量檢查全部停跑 |

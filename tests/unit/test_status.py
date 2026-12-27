@@ -20,6 +20,11 @@ class RulingsTest(unittest.TestCase):
     def test_no_comment_means_nothing_to_answer(self) -> None:
         self.assertEqual(status.unanswered([]), [])
 
+    def test_only_a_hold_stops_a_merge(self) -> None:
+        self.assertFalse(status.holds([]))
+        self.assertTrue(status.HOLD.search("暫停併入"))
+        self.assertFalse(status.HOLD.search("一般通知"))
+
     def test_the_markers_are_read_at_the_start_only(self) -> None:
         self.assertTrue(status.CHIEF.match("[L-A00｜"))
         self.assertTrue(status.ANSWER.match("[L-A04][ACK＋"))
