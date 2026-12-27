@@ -13,7 +13,7 @@ from streamlit.testing.v1 import AppTest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from lotto_studio.backtest import exclusion  # noqa: E402
+from lotto_studio.backtest import condition_ratio, exclusion  # noqa: E402
 from lotto_studio.ui import research_view  # noqa: E402
 
 
@@ -43,6 +43,36 @@ class ResearchPageTests(unittest.TestCase):
             self.assertEqual(len(table), len(exclusion.registered(game)))
             self.assertEqual({(r["觸發期數"], r["評級"], r["誤排率"], r["隨機一注中3以上"])
                               for r in table}, {(0, exclusion.TOO_FEW, "—", "—")})
+
+    def test_an_empty_history_rates_no_condition(self) -> None:
+        for game in ("L", "P"):
+            table, (seen, totals) = research_view.condition_rows(game, ())
+            self.assertEqual(len(table), 13)
+            self.assertEqual({row["可判期數"] for row in table}, {0})
+            self.assertEqual({row["評級"] for row in table}, {exclusion.TOO_FEW})
+            self.assertEqual((seen, set(totals)), ((), set(research_view.RATED)))
+            self.assertNotIn("S13", research_view.RATED)
+
+    def test_totals_already_kept_are_carried_on(self) -> None:
+        """Pass/fail outcomes only, no draw: three periods kept, none new."""
+        share = condition_ratio.fixed_shares("L", condition_ratio.request_for("L"))["S02"]
+        kept = condition_ratio.Running("S02").add(
+            "L", condition_ratio.Series(np.ones(3, dtype=int), np.full(3, share))).kept()
+        table, (_, totals) = research_view.condition_rows("L", (), ((), {"S02": kept}))
+        self.assertEqual(totals["S02"], kept)
+        self.assertEqual([row["可判期數"] for row in table[:2]], [0, 3])
+
+    def test_the_condition_button_shows_a_table_and_says_how_long(self) -> None:
+        def page() -> None:
+            from lotto_studio.ui import research_view
+            research_view._conditions("L", ())
+
+        app = AppTest.from_function(page, default_timeout=60).run()
+        self.assertFalse(app.dataframe)
+        app.button(key="w_research_conditions").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.dataframe[0].value), 13)
+        self.assertIn("本次計算 0 期", app.caption[-1].value)
 
     def test_the_two_rules_that_leave_out_half_say_so(self) -> None:
         for game in ("L", "P"):
