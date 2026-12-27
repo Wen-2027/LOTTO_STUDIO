@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 from typing import Any, Sequence
 
+import numpy as np
 import streamlit as st
 
 from ..backtest import exclusion, metrics
@@ -22,6 +23,8 @@ from .widgets import corroborated_warning, init
 
 PAGE = "策略研究"
 FLAG = "LOTTO_RESEARCH"
+HALF = (("X04", (3,)), ("X07", (5,)))  # ARCHITECTURE 6.2: must say so
+DEFAULT_TICKETS = 5
 
 
 def enabled() -> bool:
@@ -36,25 +39,42 @@ def describe(rule: exclusion.Rule) -> str:
         "X06": "遺漏超過尾端機率 {0}", "X07": "遺漏 {0} 期以上", "X09": "上期特別號",
         "X10": "三種期間熱號中至少 {0} 種入榜",
     }
-    return f"{rule.code}　" + words[rule.code].format(*a)
+    text = f"{rule.code}　" + words[rule.code].format(*a)
+    return text + "（平均排掉約一半號碼）" if (rule.code, rule.args) in HALF else text
+
+
+def effect(game: str, rating: str, k: np.ndarray) -> str:
+    """For 未見超出隨機: how strong an effect these periods could have shown (6.5)."""
+    if rating != exclusion.NOT_BEYOND_CHANCE:
+        return "—"
+    theta = metrics.detectable(game, k)
+    return (f"連 {min(exclusion.THETAS):g} 都測不出" if theta is None
+            else f"約可測出 {theta:g} 以下")
 
 
 def _percent(value: float | None) -> str:
     return "—" if value is None else f"{value:.2%}"
 
 
-def rows(game: str, draws: Sequence[Draw]) -> list[dict[str, Any]]:
-    """One row per registered rule over a gap-free history."""
+def rows(game: str, draws: Sequence[Draw], m: int = 1) -> list[dict[str, Any]]:
+    """One row per registered rule over a gap-free history, for m tickets."""
     seen = exclusion.appearances(game, draws)
+    masks = [(rule, exclusion.excluded(game, rule, draws))
+             for rule in exclusion.registered(game)]
+    relaxed, _ = metrics.relaxation(game, m, masks)
     out = []
-    for rule in exclusion.registered(game):
-        h, k = exclusion.outcome(exclusion.excluded(game, rule, draws), seen)
+    for rule, mask in masks:
+        h, k = exclusion.outcome(mask, seen)
         found = exclusion.assess(game, h, k)
-        figures = metrics.measure(game, h, k)
+        figures = metrics.measure(game, h, k, m=m)
         out.append({
             "排除規則": describe(rule), "觸發期數": found.triggers, "評級": found.rating,
+            "可偵測效果": effect(game, found.rating, k),
+            "平均排除": f"{k[k > 0].mean():.1f}" if found.triggers else "—",
             "誤排率": _percent(figures.mistaken), "完整保留": _percent(found.retention),
-            "保留基準": _percent(found.retention_base), "中 3 以上": _percent(figures.hit),
+            "保留基準": _percent(found.retention_base),
+            "隨機一注中3以上": _percent(figures.hit),
+            f"容得下{m}注": _percent(figures.room), "併用放寬": _percent(relaxed[rule]),
         })
     return out
 
@@ -80,12 +100,22 @@ def render() -> None:
     corroborated_warning("本段歷史", data.corroborated_boundaries)
     for note in data.notes:
         st.caption(note)
+    m = int(st.number_input("注數（看容不容得下、要不要放寬）", 1, GAMES[game].n // PICK, step=1,
+                            key=init(f"w_research_m_{game}", DEFAULT_TICKETS)))
     if not st.button("計算排除規則研究", type="primary", size="large", width="stretch"):
         return
     with st.spinner("計算中"):
-        table = rows(game, data.draws)
+        table = rows(game, data.draws, m)
     st.dataframe(table, hide_index=True)
     st.caption(f"公平開獎基準：誤排率 {_percent(PICK / GAMES[game].n)}、"
                f"中 3 以上 {_percent(metrics.hit_baseline(game))}。"
                "「證據成立」門檻已扣除同時檢定多條規則；評級只說明歷史，不保證未來。")
+    st.markdown(
+        "- **未見超出隨機**不等於已證明無效。「可偵測效果」是勝算比：被排除號碼開出的勝算是平常的幾倍，"
+        "越接近 1 效果越弱、越難測出（約 80% 把握）。\n"
+        "- **已淘汰**只表示少開出的程度達不到勝算比 0.8；它會蓋過「證據成立」。\n"
+        "- **隨機一注中3以上**：每期從沒被排除的號碼隨機取一注、中第一區 3 碼以上的精確機率，"
+        "再對歷史期數平均；不是套用規則後的中獎機率預測。\n"
+        f"- **容得下{m}注**：單用該規則時仍排得出不重複號碼的期數比例。"
+        "**併用放寬**：全部規則一起用時，該規則必須讓步的比例。")
     attribution_line(game)

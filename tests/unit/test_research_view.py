@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
 from streamlit.testing.v1 import AppTest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,8 +40,21 @@ class ResearchPageTests(unittest.TestCase):
         for game in ("L", "P"):
             table = research_view.rows(game, ())
             self.assertEqual(len(table), len(exclusion.registered(game)))
-            self.assertEqual({(r["觸發期數"], r["評級"], r["誤排率"], r["中 3 以上"])
+            self.assertEqual({(r["觸發期數"], r["評級"], r["誤排率"], r["隨機一注中3以上"])
                               for r in table}, {(0, exclusion.TOO_FEW, "—", "—")})
+
+    def test_the_two_rules_that_leave_out_half_say_so(self) -> None:
+        for game in ("L", "P"):
+            marked = [r for r in exclusion.registered(game)
+                      if "約一半" in research_view.describe(r)]
+            self.assertEqual([(r.code, r.args) for r in marked], [("X04", (3,)), ("X07", (5,))])
+
+    def test_an_effect_is_named_only_where_chance_was_not_beaten(self) -> None:
+        for rating in (exclusion.TOO_FEW, exclusion.SUPPORTED, exclusion.RETIRED):
+            self.assertEqual(research_view.effect("L", rating, np.full(10, 5)), "—")
+        few = research_view.effect("L", exclusion.NOT_BEYOND_CHANCE, np.full(100, 5))
+        many = research_view.effect("L", exclusion.NOT_BEYOND_CHANCE, np.full(2000, 5))
+        self.assertEqual((few, many), ("連 0.5 都測不出", "約可測出 0.8 以下"))
 
     def test_every_rule_has_its_own_wording(self) -> None:
         for game in ("L", "P"):

@@ -9,6 +9,13 @@ In a fair game the mean over h is sum_{x>=r} C(6,x) C(n-6,6-x) / C(n,6) for ever
 the two averages and it is one fixed ticket against a random draw. So the figure differs
 from that baseline only as far as the left-out numbers really came up less or more often.
 
+Detectable effect (6.5). If the odds ratio really is theta, the branch of that theta alone
+must reach len(THETAS) * c. Its log is a sum of independent terms given the k of every
+period, with mean and variance summed from q_theta(h | k) = P0(h | k) L(h); the normal
+approximation says it reaches the line with probability >= 80% when
+    sum mean - 0.8416 * sqrt(sum variance) >= log(3c).
+It matches the exact table of ARCHITECTURE 6.3 within a few percent.
+
 Cost: O(n * 6 * 6) for a table, O(T) per rule; relaxation is O(T * R^2 * n).
 """
 from __future__ import annotations
@@ -24,7 +31,9 @@ import numpy as np
 
 from ..domain.games import GAMES, PICK
 from .combine import combine
-from .exclusion import Rule
+from .exclusion import REGISTERED_AT, THETAS, Rule, log_ratios
+
+POWER_Z = 0.8416212335729143  # 80% of a standard normal lies above -z
 
 
 @dataclass(frozen=True)
@@ -81,6 +90,25 @@ def measure(game: str, h: np.ndarray, k: np.ndarray, m: int = 1, at_least: int =
     return Metrics(float(h.sum()) / float(k.sum()),
                    math.fsum(chances.tolist()) / len(chances) if len(chances) else None,
                    float((n - k[used] >= PICK * m).mean()))
+
+
+def detectable(game: str, k: np.ndarray, threshold: float = REGISTERED_AT) -> float | None:
+    """The weakest of THETAS that these periods would show with 80% probability, or None."""
+    n = GAMES[game].n
+    k = np.asarray(k)
+    if k.ndim != 1 or not np.issubdtype(k.dtype, np.integer) or ((k < 0) | (k > n)).any():
+        raise ValueError("k must be the count of excluded numbers of each period")
+    fair = np.array([[comb(x, h) * comb(n - x, PICK - h) / comb(n, PICK)
+                      for h in range(PICK + 1)] for x in range(n + 1)])
+    for theta in sorted(THETAS, reverse=True):
+        ratios = log_ratios(game, theta)
+        weight = fair * np.exp(ratios)
+        mean = (weight * ratios).sum(axis=1)
+        variance = (weight * ratios ** 2).sum(axis=1) - mean ** 2
+        spread = math.sqrt(max(float(variance[k].sum()), 0.0))
+        if float(mean[k].sum()) - POWER_Z * spread >= math.log(len(THETAS) * threshold):
+            return theta
+    return None
 
 
 def relaxation(game: str, m: int, masks: Sequence[tuple[Rule, np.ndarray]]
