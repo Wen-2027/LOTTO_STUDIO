@@ -66,7 +66,7 @@
 | src/lotto_studio/ui/health_view.py | 82cc6a6d8d677fedb21b12306e8d197b86384d7881e1a08bb475197c08b26e33 | D-094：私人部署的說明文字。原理由：T-59：雲端模式加已知缺陷 F4 提示，不改判定。原理由：凍結於 D-089：data_daily 等 4 組檢查待驗；D-101：說明與讀取方式文字；T-31：年度檔失敗與每日來源分開顯示 |
 | src/lotto_studio/ui/limits.py | 09079db44f632f323039589be496cc0e9dd8fedf29f9b84a8c1c6359c6a75cc6 | 凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/local_data.py | 856ccd28e0924086def2b037171bd9fbccb1d916a3195afa3089d1980d465dcd | T-86：健康物件帶出全部未核對的每日暫存列；無資料分支已跑，有資料的分支未實測。原理由：T-31：每日來源停止狀態隨資料包帶到健康頁（只在停止時寫入）。原理由：D-094：加私人部署資料來源（不持有憑證）。原理由：凍結於 D-089：data_daily 等 10 組檢查待驗；D-101：註解 |
-| src/lotto_studio/ui/main_stats_view.py | 788b399bc74168609b3da8cc67c1958e5f3cb1dd8c78ec5643ef35e0d206b778 | 凍結於 D-089：ui_stats_page檢查待驗 |
+| src/lotto_studio/ui/main_stats_view.py | d293a678cccf3fb50f92d95520bcd803ec1d3776539e4785f5685dc225922963 | T-83：呼叫 S07／S09 指標區塊（預設關）。原理由：凍結於 D-089：ui_stats_page檢查待驗 |
 | src/lotto_studio/ui/messages.py | 4e36f09498512b462feb7fb8b8d45fa945b3d0b73814fc5fcb0b7ed1d723db8f | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/pages.py | e0ac63599c4138bf6ed1a25985c4929001e3f49ec1488cdc532095e5c0cd1e8c | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/panel.py | 16259358820aed3edd79010c4526bd340f4d8c73fd92a874c8c1a5a7cce074ec | T-83：排除尾數與必選號衝突時指出號碼（僅提示）。原理由：T-83：進階層新增「排除尾數」，併入既有排除號（請求欄位與引擎不變）。原理由：T-35：選號摘要分清「策略開啟」與缺資料本次不執行（顯示用，選號邏輯不變）。原理由：PR 181 L-A07 P2／P3：摘要列出設定頁的值與鎖定、停用項。原理由：T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：T-35：選號頁顯示缺期、每日來源較新一期只顯示、開關取用（號碼不入工作階段狀態）（有資料的分支未實測）。原理由：凍結於 D-089：ui_app檢查待驗；手動上期未滿 6 個時不顯示「使用手動輸入」 |

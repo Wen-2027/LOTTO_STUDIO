@@ -51,6 +51,17 @@ def mean_gap(game: str) -> float:
     return (GAMES[game].n - PICK) / PICK
 
 
+def window_mean_gap(game: str, periods: int) -> float | None:
+    """What a completed gap averages when only `periods` periods are looked at: a gap of i
+    needs both its ends inside, which leaves periods-1-i starting points, each with chance
+    p^2 (1-p)^i. Ratio of the two expectations; None while no gap fits. Tends to mean_gap."""
+    if periods < 2:
+        return None
+    lengths = np.arange(periods - 1)
+    weight = (periods - 1 - lengths) * (1 - PICK / GAMES[game].n) ** lengths
+    return float((lengths * weight).sum() / weight.sum())
+
+
 def gap_summary(game: str, segment: Sequence[Draw]) -> dict[int, Gap]:
     """Per number over one gap-free segment; {} without history."""
     if not segment:
@@ -172,6 +183,16 @@ def tail_counts(game: str, numbers: Collection[int]) -> tuple[int, ...]:
 def shared_tails(game: str, ticket: Collection[int], other: Collection[int]) -> int:
     """Digits that both sets of numbers end in."""
     return sum(a > 0 and b > 0 for a, b in zip(tail_counts(game, ticket), tail_counts(game, other)))
+
+
+def tail_tally(seen: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Membership rows [row, number - 1] of six numbers each -> (rows holding each digit,
+    rows with k different tails, rows whose fullest tail holds k). O(rows * n * 10)."""
+    digits = np.arange(1, seen.shape[1] + 1) % TAILS
+    counts = seen.astype(np.float32) @ (digits[:, None] == np.arange(TAILS)).astype(np.float32)
+    kinds = (counts > 0).sum(axis=1)
+    return ((counts > 0).sum(axis=0), np.bincount(kinds, minlength=PICK + 1),
+            np.bincount(counts.max(axis=1).astype(np.int64), minlength=PICK + 1))
 
 
 def tail_gaps(game: str, segment: Sequence[Draw]) -> tuple[tuple[int, bool], ...]:
