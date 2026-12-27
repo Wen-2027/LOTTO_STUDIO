@@ -13,7 +13,7 @@ from ..domain.games import GAMES, PICK
 from ..domain.models import Draw
 from ..stats import MainStats, main_statistics
 from ..stats.main import ZONE_STARTS
-from . import charts, local_data
+from . import charts, indicator_view, local_data
 from .attribution import attribution_line
 from .texts import (CUSTOM_WINDOW, GAME_NAMES, NO_DATA, NOT_ENABLED, WINDOW_CHOICES,
                     window_name)
@@ -184,6 +184,7 @@ def _show(data: local_data.LocalData, game: str) -> None:
         _pairs(stats, n)
     with right:
         _uniformity(stats)
+    indicator_view.render(game, draws)
     attribution_line(game)
 
 
