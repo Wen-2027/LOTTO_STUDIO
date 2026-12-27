@@ -31,7 +31,7 @@ import numpy as np  # noqa: E402
 
 from real_data_checks import Past, holds  # noqa: E402
 
-from lotto_studio.backtest import condition_ratio, exclusion, metrics  # noqa: E402
+from lotto_studio.backtest import condition_ratio, exclusion, features, metrics  # noqa: E402
 from lotto_studio.domain.conditions import CONDITION_IDS  # noqa: E402
 from lotto_studio.domain.games import GAMES, PICK  # noqa: E402
 from lotto_studio.domain.models import Draw  # noqa: E402
@@ -250,6 +250,42 @@ def check_conditions(game: str, parts: list[list[Draw]], slow: bool) -> bool:
     return good
 
 
+def check_features(game: str, parts: list[list[Draw]]) -> bool:
+    """S07 and S09 gaps at the end of every segment, against a plain reading."""
+    wrong, numbers = 0, range(1, GAMES[game].n + 1)
+    for part in parts:
+        gaps = features.gap_summary(game, part)
+        for x in numbers:
+            at = [t for t, d in enumerate(part) if x in d.main]
+            between = sorted(b - a - 1 for a, b in zip(at, at[1:]))
+            half = len(between) // 2
+            got = gaps[x]
+            wrong += got.current != (len(part) - 1 - at[-1] if at else len(part))
+            wrong += got.never_seen != (not at) or got.completed != len(between)
+            wrong += got.longest != (between[-1] if between else None)
+            wrong += not same(got.mean, sum(between) / len(between) if between else None)
+            wrong += not same(got.median, (between[half] + between[-half - 1]) / 2
+                              if between else None)
+        for d, (current, never) in enumerate(features.tail_gaps(game, part)):
+            at = [t for t, draw in enumerate(part) if any(x % 10 == d for x in draw.main)]
+            wrong += current != (len(part) - 1 - at[-1] if at else len(part)) or never != (not at)
+    for part in parts:
+        sums, bands, since = [], Counter(), {}
+        for t, draw in enumerate(part):
+            if len(since) == len(numbers):
+                gaps = [t - 1 - since[x] for x in draw.main]
+                sums.append(sum(gaps))
+                bands.update(sum(g >= edge for edge in features.GAP_BANDS) - 1 for g in gaps)
+            since.update(dict.fromkeys(draw.main, t))
+        got = features.gap_totals(game, part)
+        wrong += got.periods != len(sums)
+        wrong += not same(got.mean_sum, sum(sums) / len(sums) if sums else None)
+        wrong += any(not same(share, bands[i] / (PICK * len(sums)))
+                     for i, share in enumerate(got.bands or ()))
+    print(f"{game} 遺漏、遺漏總和、區間分布與尾數遺漏: {'PASS' if not wrong else 'FAIL'}  不符={wrong}")
+    return not wrong
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", type=Path, required=True)
@@ -270,6 +306,7 @@ def main(argv: list[str] | None = None) -> int:
             seen += sum(map(len, parts))
             good = check(game, parts) and good
             good = check_conditions(game, parts, args.slow) and good
+            good = check_features(game, parts) and good
         except Exception as exc:  # a message or a traceback could quote a row: the kind only
             print(f"{game}: 無法核對（{type(exc).__name__}）")
             return 2
