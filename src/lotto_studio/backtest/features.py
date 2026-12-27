@@ -5,6 +5,12 @@ next appears is geometric: P(g = i) = p (1-p)^i, mean (1-p)/p, P(g <= x) = 1 - (
 A completed gap lies between two appearances inside the segment; the running one is still
 open, so it is reported apart and not averaged in.
 
+Gap sum and bands of six numbers, as of before a draw. In a fair game the six drawn are a
+uniform choice, so given the history E[sum] = 6/n * sum_x g_x; in the long run each gap is
+geometric, E[sum] = 6 (1-p)/p = n - 6 and band [a, b) has probability (1-p)^a - (1-p)^b.
+The history figures start at the first period by which every number has appeared (decided
+by the past alone), so no gap in them is a lower bound.
+
 Tails. s_d numbers end in digit d. Six distinct numbers take j_d of each group in
 prod C(s_d, j_d) ways, so the law of (different tails, most of one tail) is exact by
 adding group after group. P(digit d appears) = 1 - C(n - s_d, 6) / C(n, 6), and their sum
@@ -26,6 +32,7 @@ from ..domain.models import Draw
 from .exclusion import appearances
 
 TAILS = 10
+GAP_BANDS = (0, 5, 10, 20)  # [0,5) [5,10) [10,20) [20, more)
 
 
 @dataclass(frozen=True)
@@ -62,6 +69,65 @@ def gap_summary(game: str, segment: Sequence[Draw]) -> dict[int, Gap]:
             int(between.max()) if len(between) else None,
             1 - (1 - p) ** (current + 1), current / mean_gap(game))
     return out
+
+
+def band_of(gaps: np.ndarray) -> np.ndarray:
+    """Index into GAP_BANDS of each gap."""
+    return np.searchsorted(GAP_BANDS, gaps, side="right") - 1
+
+
+def band_chances(game: str) -> tuple[float, ...]:
+    """Long-run share of drawn numbers whose gap falls in each band."""
+    q = 1 - PICK / GAMES[game].n
+    edges = [q ** a for a in GAP_BANDS] + [0.0]
+    return tuple(low - high for low, high in zip(edges, edges[1:]))
+
+
+@dataclass(frozen=True)
+class TicketGaps:
+    total: int                 # sum of the six current gaps
+    bands: tuple[int, ...]     # how many of the six fall in each band
+    lower_bound: bool          # a number was never seen: total is at least this
+
+
+def ticket_gaps(game: str, segment: Sequence[Draw], numbers: Collection[int]) -> TicketGaps | None:
+    """The gaps a ticket's numbers have now; None without history."""
+    tail_counts(game, numbers)  # refuses what is not a set of the game's numbers
+    if len(numbers) != PICK:
+        raise ValueError(f"a ticket has {PICK} different numbers")
+    gaps = gap_summary(game, segment)
+    if not gaps:
+        return None
+    mine = np.array([gaps[x].current for x in sorted(numbers)])
+    return TicketGaps(int(mine.sum()), tuple(np.bincount(band_of(mine), minlength=len(GAP_BANDS))
+                                             .tolist()), any(gaps[x].never_seen for x in numbers))
+
+
+def drawn_gaps(game: str, segment: Sequence[Draw]) -> np.ndarray:
+    """[judged period, 6] -> the gap each drawn number had just before its draw."""
+    seen = appearances(game, segment)
+    last = np.full(seen.shape[1], -1)
+    out = []
+    for t, row in enumerate(seen):
+        if (last >= 0).all():
+            out.append(t - 1 - last[row])
+        last[row] = t
+    return np.array(out, dtype=np.int64).reshape(-1, PICK)
+
+
+@dataclass(frozen=True)
+class GapTotals:
+    periods: int                       # periods judged
+    mean_sum: float | None             # mean over them of the six gaps' sum
+    bands: tuple[float, ...] | None    # share of drawn numbers in each band
+
+
+def gap_totals(game: str, segment: Sequence[Draw]) -> GapTotals:
+    gaps = drawn_gaps(game, segment)
+    if not len(gaps):
+        return GapTotals(0, None, None)
+    shares = np.bincount(band_of(gaps.ravel()), minlength=len(GAP_BANDS)) / gaps.size
+    return GapTotals(len(gaps), float(gaps.sum(axis=1).mean()), tuple(shares.tolist()))
 
 
 def tail_sizes(game: str) -> tuple[int, ...]:

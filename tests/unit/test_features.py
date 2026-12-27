@@ -56,6 +56,15 @@ class FeatureTests(unittest.TestCase):
             total = math.fsum(i * p * (1 - p) ** i for i in range(2000))
             self.assertAlmostEqual(total, features.mean_gap(game), places=9)
 
+    def test_gap_bands_add_up_and_the_long_run_sum_is_n_minus_six(self) -> None:
+        for game, n in N.items():
+            chances = features.band_chances(game)
+            self.assertEqual(len(chances), len(features.GAP_BANDS))
+            self.assertAlmostEqual(math.fsum(chances), 1.0, places=12)
+            self.assertAlmostEqual(6 * features.mean_gap(game), n - 6, places=12)
+        np.testing.assert_array_equal(
+            features.band_of(np.array([0, 4, 5, 9, 10, 19, 20, 500])), [0, 0, 1, 1, 2, 2, 3, 3])
+
     def test_tickets_typed_by_hand(self) -> None:
         self.assertEqual(features.tail_counts("L", [1, 11, 21, 2, 12, 40]),
                          (1, 3, 2, 0, 0, 0, 0, 0, 0, 0))
@@ -70,6 +79,10 @@ class FeatureTests(unittest.TestCase):
                 self.assertTrue(research_check.check_features(game, []))
             self.assertEqual(features.gap_summary(game, ()), {})
             self.assertEqual(features.tail_gaps(game, ()), ())
+            self.assertIsNone(features.ticket_gaps(game, (), [1, 2, 3, 4, 5, 6]))
+            self.assertEqual(features.gap_totals(game, ()), features.GapTotals(0, None, None))
+        with self.assertRaises(ValueError):
+            features.ticket_gaps("L", (), [1, 2, 3])
 
 
 if __name__ == "__main__":

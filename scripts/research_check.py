@@ -269,7 +269,20 @@ def check_features(game: str, parts: list[list[Draw]]) -> bool:
         for d, (current, never) in enumerate(features.tail_gaps(game, part)):
             at = [t for t, draw in enumerate(part) if any(x % 10 == d for x in draw.main)]
             wrong += current != (len(part) - 1 - at[-1] if at else len(part)) or never != (not at)
-    print(f"{game} 遺漏與尾數遺漏: {'PASS' if not wrong else 'FAIL'}  不符={wrong}")
+    for part in parts:
+        sums, bands, since = [], Counter(), {}
+        for t, draw in enumerate(part):
+            if len(since) == len(numbers):
+                gaps = [t - 1 - since[x] for x in draw.main]
+                sums.append(sum(gaps))
+                bands.update(sum(g >= edge for edge in features.GAP_BANDS) - 1 for g in gaps)
+            since.update(dict.fromkeys(draw.main, t))
+        got = features.gap_totals(game, part)
+        wrong += got.periods != len(sums)
+        wrong += not same(got.mean_sum, sum(sums) / len(sums) if sums else None)
+        wrong += any(not same(share, bands[i] / (PICK * len(sums)))
+                     for i, share in enumerate(got.bands or ()))
+    print(f"{game} 遺漏、遺漏總和、區間分布與尾數遺漏: {'PASS' if not wrong else 'FAIL'}  不符={wrong}")
     return not wrong
 
 
