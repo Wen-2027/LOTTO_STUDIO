@@ -53,7 +53,7 @@ class RecordTests(unittest.TestCase):
                 self.assertEqual((len(again), len(problems)), (1, 1))
 
     def test_without_that_period_nothing_is_judged(self) -> None:
-        result = bought.check("L", marked(), bought.known_draws((), {}, {}))
+        result = bought.check("L", marked(), bought.known_draws((), {}, ()))
         self.assertEqual([(x.index, x.known, x.hits, x.tier) for x in result],
                          [(1, None, None, "")])  # the unmarked ticket is left out
         self.assertEqual(bought.check("P", marked(), {}), [])
@@ -64,6 +64,8 @@ class PageTests(unittest.TestCase):
         app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180).run()
         next(b for b in app.button if b.label == "產生號碼").click().run()
         next(b for b in app.button if b.label == "存入我的紀錄").click().run()
+        warning = "請勿放入任何金額"  # told where the file is handed over, on both pages
+        self.assertTrue(any(warning in c.value for c in app.caption))
         app.segmented_control(key="w_page").set_value("歷史對獎").run()
         app.multiselect(key="w_bought_pick").set_value([0]).run()
 

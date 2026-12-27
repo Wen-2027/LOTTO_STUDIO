@@ -32,11 +32,11 @@ class Checked:
     tier: str = ""
 
 
-def known_draws(draws: Iterable[Draw], latest: Mapping, daily: Mapping,
+def known_draws(draws: Iterable[Draw], latest: Mapping, daily: Iterable[Mapping],
                 mismatch: Sequence[str] = ()) -> dict[str, Known]:
-    """By period: the verified segment, the newest clean row, and the newest daily-only row."""
+    """By period: the verified segment, the newest clean row, and every daily-only row."""
     known = {d.period: Known(d) for d in draws}
-    for facts, pending in ((latest, False), (daily, True)):
+    for facts, pending in ((latest, False), *((row, True) for row in daily)):
         if not facts or facts["period"] in mismatch:
             continue
         period = facts["period"]

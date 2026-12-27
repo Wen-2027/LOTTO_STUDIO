@@ -21,6 +21,7 @@ def add(new: list[Record]) -> int:
 
 
 def render_import() -> None:
+    st.caption("檔案一選就送到伺服器；只放紀錄欄位，請勿放入任何金額。")
     upload = st.file_uploader("匯入紀錄檔（JSON 或 CSV，上限 1 MB、1,000 列）",
                               type=["json", "csv"], max_upload_size=1, key="import_file")
     if upload is not None and st.button("匯入這個檔案"):

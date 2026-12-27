@@ -76,7 +76,7 @@ def _game(game: str, rows: list[Record]) -> None:
         return
     for problem in dict.fromkeys(p for p in (data.problem, health.problem) if p):
         st.warning(problem)
-    known = known_draws(data.draws, health.latest_draw, health.daily_draw,
+    known = known_draws(data.draws, health.latest_draw, health.daily_draws,
                         health.daily_mismatch)
     if not known:
         return
@@ -100,6 +100,7 @@ def render() -> None:
     st.subheader("我的購號")
     st.caption("只記號碼、期別與是否實際購買，**不記任何金額**；上傳的檔案會送到伺服器，"
                "請勿放金額。購買標記只在 JSON 檔裡，CSV 不含。")
+    st.caption("核對功能尚未以實際開獎資料驗收；兌獎以發行機構公告為準。")
     rows = records_view.records()
     if not rows:
         st.write("目前沒有紀錄。先在策略選號頁「存入我的紀錄」，或匯入紀錄檔。")
@@ -109,7 +110,5 @@ def render() -> None:
         r.get("bought") and r["game"] == game for r in rows)]
     for game in bought:
         _game(game, rows)
-    if bought:
-        st.caption("兌獎請以發行機構公告為準。")
     st.download_button("下載 JSON（含購買標記）", to_json(rows), "lotto_records.json",
                        "application/json", on_click="ignore")
