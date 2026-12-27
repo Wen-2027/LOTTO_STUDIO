@@ -12,7 +12,7 @@ from typing import Any, Sequence
 import numpy as np
 import streamlit as st
 
-from ..backtest import exclusion, metrics
+from ..backtest import exclusion, incremental, metrics
 from ..domain.games import GAMES, PICK
 from ..domain.models import Draw
 from . import local_data
@@ -25,6 +25,7 @@ PAGE = "策略研究"
 FLAG = "LOTTO_RESEARCH"
 HALF = (("X04", (3,)), ("X07", (5,)))  # ARCHITECTURE 6.2: must say so
 DEFAULT_TICKETS = 5
+STATE = "research_state"  # holds draws: remote._drop() removes it
 
 
 def enabled() -> bool:
@@ -56,12 +57,15 @@ def _percent(value: float | None) -> str:
     return "—" if value is None else f"{value:.2%}"
 
 
-def rows(game: str, draws: Sequence[Draw], m: int = 1) -> list[dict[str, Any]]:
-    """One row per registered rule over a gap-free history, for m tickets."""
+def rows(game: str, draws: Sequence[Draw], m: int = 1,
+         state: incremental.State | None = None) -> tuple[list[dict[str, Any]], incremental.State]:
+    """One row per registered rule over a gap-free history, for m tickets. Pass back the
+    returned state: only periods it does not cover are computed again."""
+    state = incremental.with_relaxation(incremental.update(state, game, draws), m)
     seen = exclusion.appearances(game, draws)
-    masks = [(rule, exclusion.excluded(game, rule, draws))
-             for rule in exclusion.registered(game)]
-    relaxed, _ = metrics.relaxation(game, m, masks)
+    rules = exclusion.registered(game)
+    masks = list(zip(rules, state.masks))
+    relaxed, _ = metrics.relaxation_shares(rules, state.masks, state.dropped[m])
     out = []
     for rule, mask in masks:
         h, k = exclusion.outcome(mask, seen)
@@ -76,7 +80,7 @@ def rows(game: str, draws: Sequence[Draw], m: int = 1) -> list[dict[str, Any]]:
             "隨機一注中3以上": _percent(figures.hit),
             f"容得下{m}注": _percent(figures.room), "併用放寬": _percent(relaxed[rule]),
         })
-    return out
+    return out, state
 
 
 def render() -> None:
@@ -104,8 +108,10 @@ def render() -> None:
                             key=init(f"w_research_m_{game}", DEFAULT_TICKETS)))
     if not st.button("計算排除規則研究", type="primary", size="large", width="stretch"):
         return
-    with st.spinner("計算中"):
-        table = rows(game, data.draws, m)
+    with st.spinner("計算中"):  # kept in this session only; new periods are added to it
+        held = st.session_state.get(STATE, {})
+        table, held[game] = rows(game, data.draws, m, held.get(game))
+        st.session_state[STATE] = held
     st.dataframe(table, hide_index=True)
     st.caption(f"公平開獎基準：誤排率 {_percent(PICK / GAMES[game].n)}、"
                f"中 3 以上 {_percent(metrics.hit_baseline(game))}。"

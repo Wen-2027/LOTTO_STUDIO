@@ -31,7 +31,7 @@ import numpy as np  # noqa: E402
 
 from real_data_checks import Past, holds  # noqa: E402
 
-from lotto_studio.backtest import condition_ratio, exclusion, features, metrics  # noqa: E402
+from lotto_studio.backtest import condition_ratio, exclusion, features, incremental, metrics  # noqa: E402
 from lotto_studio.domain.conditions import CONDITION_IDS  # noqa: E402
 from lotto_studio.domain.games import GAMES, PICK  # noqa: E402
 from lotto_studio.domain.models import Draw  # noqa: E402
@@ -165,8 +165,9 @@ def check(game: str, parts: list[list[Draw]]) -> bool:
           f"  中3以上={percent(metrics.hit_baseline(game))}")
     print(f"{game} 全部規則遮罩重算耗時={seconds:.2f} 秒")
     together = check_together(game, parts, masks)
-    unseen = check_never_seen(game, parts)  # both always run and print
-    return together and unseen and good
+    unseen = check_never_seen(game, parts)
+    extended = check_incremental(game, parts, masks)  # all always run and print
+    return together and unseen and extended and good
 
 
 def check_together(game: str, parts: list[list[Draw]], masks: dict) -> bool:
@@ -192,6 +193,25 @@ def check_together(game: str, parts: list[list[Draw]], masks: dict) -> bool:
     for rule in rules:
         if shares[rule]:
             print(f"{game}   放寬率 {label(rule)}={percent(shares[rule])}")
+    return not wrong
+
+
+def check_incremental(game: str, parts: list[list[Draw]], masks: dict) -> bool:
+    """Extending period by period (the last ones) and in blocks equals the full recompute."""
+    wrong, slowest = 0, 0.0
+    rules = exclusion.registered(game)
+    for i, part in enumerate(parts):
+        full = np.stack([masks[rule][i] for rule in rules])
+        cut = max(len(part) - 50, 0)
+        state = incremental.update(None, game, part[:cut // 2])
+        state = incremental.update(state, game, part[:cut])
+        for t in range(cut, len(part)):
+            started = time.perf_counter()
+            state = incremental.update(state, game, part[:t + 1])
+            slowest = max(slowest, time.perf_counter() - started)
+        wrong += int((state.masks != full).any(axis=(0, 2)).sum())
+    print(f"{game} 增量: {'PASS' if not wrong else 'FAIL'}  不符期數={wrong}"
+          f"  新增一期最長耗時={slowest * 1000:.1f} 毫秒")
     return not wrong
 
 
