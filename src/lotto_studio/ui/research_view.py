@@ -17,7 +17,7 @@ from ..backtest import condition_ratio, exclusion, incremental, metrics
 from ..domain.conditions import CONDITION_IDS
 from ..domain.games import GAMES, PICK
 from ..domain.models import Draw
-from . import local_data
+from . import compare_view, local_data
 from .attribution import attribution_line
 from .main_stats_view import data_problem
 from .texts import CONDITIONS, GAME_NAMES, NO_DATA, NOT_ENABLED, segment_name
@@ -163,6 +163,7 @@ def render() -> None:
         st.caption(note)
     _rules(game, data.draws)
     _conditions(game, data.draws)
+    compare_view.render(game, data.draws)
     attribution_line(game)
 
 
