@@ -450,7 +450,8 @@ class AccessEndsTest(unittest.TestCase):
             "profile_view.py: prefix + name", "profile_view.py: prefix + name",
             "profile_view.py: prefix + name",
             "profile_view.py: f'w_{code}_include'", "profile_view.py: f'w_{code}_exclude'",
-            "profile_view.py: f'w_{code}_include2'", "profile_view.py: f'w_{code}_exclude2'"]))
+            "profile_view.py: f'w_{code}_include2'", "profile_view.py: f'w_{code}_exclude2'",
+            "profile_view.py: f'w_{code}_tails'"]))  # digits 0-9, no drawn number
 
     def test_the_write_collector_sees_every_way_of_writing(self) -> None:
         """On small source texts, so that the check above cannot go blind unnoticed."""
