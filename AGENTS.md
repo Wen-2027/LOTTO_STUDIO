@@ -7,7 +7,7 @@
 
 1. [CONSTITUTION](CONSTITUTION.md)
 2. [CHECKPOINT](CHECKPOINT.md)（目前狀態與任務池）
-3. [Issue #1](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1) 最新留言
+3. [Issue #1](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1) 最新留言：執行 `python3 tools/status.py --rulings`（讀完全部分頁，列出尚未具名回覆的 L-A00 留言）。開工、每次事件喚醒、回答「最新指令」前都先執行，不憑摘要或記憶
 4. [GOVERNANCE](GOVERNANCE.md)、[AGENT_ASSIGNMENT](AGENT_ASSIGNMENT.md)、[SPEC](SPEC.md)、[BLUEPRINT](BLUEPRINT.md)
 5. 依任務讀 [ARCHITECTURE](ARCHITECTURE.md)、[UI_UX](UI_UX.md)、[DECISION_LOG](DECISION_LOG.md)（歷史裁示只依「效力」欄所列仍有效部分引用）
 
