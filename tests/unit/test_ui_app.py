@@ -386,6 +386,8 @@ class AppTestCase(unittest.TestCase):
         self.assertTrue(response.tickets)
         for ticket in response.tickets:
             self.assertFalse(set(ticket.main) & set(request["exclude"]))
+        app.multiselect(key="w_P_include").set_value([3, 11]).run()
+        self.assertTrue(any("必選號 11 的尾數" in w.value for w in app.warning))
         page(app, "設定")
         button(app, "恢復預設值").click()
         app.run()

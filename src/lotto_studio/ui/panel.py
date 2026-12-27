@@ -456,6 +456,10 @@ def build_request() -> tuple[dict[str, Any], dict[str, str]]:
     _previous_notes(game, loaded, newer, overdue)
     request = read_request(game, loaded, previous)
     gaps = _gaps(request)          # outside any fold: an invalid setting is always visible
+    tails = st.session_state.get(f"w_{code}_tails", [])
+    if both := sorted(set(request.get("include", ())) & set(tail_numbers(game.n, tails))):
+        st.warning(f"必選號 {'、'.join(map(str, both))} 的尾數在「排除尾數」中："
+                   "請移除這些必選號，或取消該尾數。")
     if layer == "advanced":
         _strategies(game, request, loaded, gaps)
         with st.expander("通過組合比例", key="ratio_box"):
