@@ -1,13 +1,13 @@
 """Check the T-83 exclusion rules on the Owner's real data, on the Owner's computer (D-089).
 
-    py -3.12 -I -B scripts\\exclusion_check.py --data-dir DIR
+    .venv\\Scripts\\python -I -B scripts\\exclusion_check.py --data-dir DIR
 
-DIR is the --data-dir of scripts/data_cli.py; it is only read, and nothing is sent. Each
+Run it with the .venv of deploy/acceptance.md. DIR is the --data-dir of scripts/data_cli.py; it is only read, and nothing is sent. Each
 rule is computed twice, by the vectorised module and by the plain reading below that sees
 only the draws before each period, and the two must agree in every period.
 
 Printed: per rule PASS / FAIL, how often it triggered and its rating. No period, date or
-drawn number. Exit codes: 0 all agree, 1 a rule disagrees, 2 the data cannot be read,
+drawn number. Exit codes: 0 all agree, 1 a rule disagrees, 2 the check could not run,
 3 there is no data.
 """
 from __future__ import annotations
@@ -117,14 +117,14 @@ def main(argv: list[str] | None = None) -> int:
             continue
         try:
             parts = segments(path)
-        except Exception as exc:  # the message could quote a row: name the kind only
-            print(f"{game}: 資料無法讀取（{type(exc).__name__}）")
+            if not parts:
+                print(f"{game}: 沒有已驗證的連續區段")
+                continue
+            seen += sum(map(len, parts))
+            good = check(game, parts) and good
+        except Exception as exc:  # a message or a traceback could quote a row: the kind only
+            print(f"{game}: 無法核對（{type(exc).__name__}）")
             return 2
-        if not parts:
-            print(f"{game}: 沒有已驗證的連續區段")
-            continue
-        seen += sum(map(len, parts))
-        good = check(game, parts) and good
     if not seen:
         return 3
     return 0 if good else 1
