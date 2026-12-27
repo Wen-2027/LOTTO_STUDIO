@@ -1,0 +1,141 @@
+"""Time requests on the Owner's real data, alone and at the same moment (T-50, D-046).
+
+    .venv\\Scripts\\python -I -B scripts\\timing_check.py --data-dir DIR [--one-core]
+
+DIR is the --data-dir of scripts/data_cli.py; it is only read, and nothing is sent.
+Every condition is on with its default parameters, as the app starts. For each game:
+requests one at a time (default and largest ticket count), then one largest request with
+three one-ticket requests started while it runs. --one-core keeps the process on a single
+processor core, so that the requests share it as they would on a small server.
+
+Printed: seconds, statuses and counts only. No period, date or drawn number. This is one
+computer's figure, not the cloud's: it does not pass or fail T-50.
+
+Exit codes: 0 measured, 2 could not run, 3 there is no data.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import statistics
+import sys
+import threading
+import time
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.append(str(ROOT / "scripts"))  # -I does not add it
+
+from real_data_checks import items, latest  # noqa: E402
+
+from lotto_studio.domain.games import GAMES  # noqa: E402
+from lotto_studio.engine import generate  # noqa: E402
+from lotto_studio.ui.limits import DEFAULT_TICKETS, ticket_cap  # noqa: E402
+
+SHORT_REQUESTS, SHORT_DELAY_S = 3, 0.5
+
+
+def one_core() -> None:
+    """Keep this process, and the threads it starts from now on, on one core."""
+    if hasattr(os, "sched_setaffinity"):
+        os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.SetProcessAffinityMask.argtypes = (wintypes.HANDLE, ctypes.c_size_t)
+    if not kernel.SetProcessAffinityMask(kernel.GetCurrentProcess(), 1):
+        raise OSError(ctypes.get_last_error(), "cannot set the affinity")
+
+
+def request(game: str, history: list, m: int, seed: int) -> dict:
+    """One request; what is kept of the answer holds no number."""
+    payload = {"game": game, "m": m, "seed": seed, "history": history}
+    start = time.perf_counter()
+    response = generate(payload)
+    return {"seconds": time.perf_counter() - start, "status": response.status.value,
+            "tickets": len(response.tickets), "relaxed": bool(response.relaxation_log),
+            "limit": response.diagnostics.limit_hit}
+
+
+def together(game: str, history: list, cap: int, turn: int) -> tuple[list[dict], bool]:
+    """The long request first; the short ones join after SHORT_DELAY_S.
+
+    The long request of turn t has the seed of run t alone, so the two compare; every short
+    request has its own. Returns [long, short, ...] and whether the long one was still
+    running when the short ones started.
+    """
+    answers: list = [None] * (1 + SHORT_REQUESTS)
+
+    def run(slot: int, m: int, seed: int) -> None:
+        try:
+            answers[slot] = request(game, history, m, seed)
+        except BaseException as exc:  # re-raised below, by the caller's thread
+            answers[slot] = exc
+
+    threads = [threading.Thread(target=run, args=(0, cap, turn + 1))]
+    threads[0].start()
+    time.sleep(SHORT_DELAY_S)
+    overlapped = threads[0].is_alive()
+    threads += [threading.Thread(target=run, args=(i, 1, turn * SHORT_REQUESTS + i))
+                for i in range(1, 1 + SHORT_REQUESTS)]
+    for thread in threads[1:]:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    for answer in answers:
+        if isinstance(answer, BaseException):
+            raise answer
+    return answers, overlapped
+
+
+def line(label: str, answers: list[dict], m: int) -> str:
+    seconds = [a["seconds"] for a in answers]
+    statuses = " ".join(f"{s}={c}" for s, c in sorted(Counter(a["status"] for a in answers).items()))
+    return (f"{label} m={m}：次數 {len(answers)}，中位 {statistics.median(seconds):.1f} 秒，"
+            f"最慢 {max(seconds):.1f} 秒，{statuses}，注數不足 {sum(a['tickets'] < m for a in answers)}，"
+            f"有放寬 {sum(a['relaxed'] for a in answers)}，撞上限 {sum(bool(a['limit']) for a in answers)}")
+
+
+def measure(game: str, history: list, runs: int) -> list[str]:
+    cap, out = ticket_cap(GAMES[game], True, True), []
+    for m in (DEFAULT_TICKETS, cap):
+        answers = [request(game, history, m, seed) for seed in range(1, runs + 1)]
+        out.append(line(f"{game} 單獨", answers, m))
+    groups = [together(game, history, cap, turn) for turn in range(runs)]
+    out.append(line(f"{game} 併發組的長請求", [g[0] for g, _ in groups], cap))
+    out.append(line(f"{game} 併發組的短請求", [a for g, _ in groups for a in g[1:]], 1)
+               + f"，送出時長請求仍在跑 {sum(o for _, o in groups)}／{runs} 組")
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--data-dir", type=Path, required=True)
+    parser.add_argument("--one-core", action="store_true")
+    parser.add_argument("--runs", type=int, default=5, choices=range(1, 51), metavar="1-50")
+    args = parser.parse_args(argv)
+    measured = 0
+    try:
+        if args.one_core:
+            one_core()
+        print(f"處理器核心 {os.cpu_count()}，限單核 {'是' if args.one_core else '否'}，每種 {args.runs} 次")
+        for game in GAMES:
+            if not (args.data_dir / "observations" / f"draws_{game}.csv").is_file():
+                print(f"{game}: 沒有資料檔")
+                continue
+            for text in measure(game, items(latest(args.data_dir, game)), args.runs):
+                print(text, flush=True)
+            measured += 1
+    except Exception as exc:  # a message or a traceback could quote a row: the kind only
+        print(f"無法量測（{type(exc).__name__}）")
+        return 2
+    return 0 if measured else 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
