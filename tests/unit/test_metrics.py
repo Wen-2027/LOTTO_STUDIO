@@ -68,6 +68,25 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(good, [True, True])
         self.assertNotIn("FAIL", out.getvalue())
 
+    def test_the_detectable_effect_matches_the_design_table(self) -> None:
+        table = {"L": {1: (738, 5636, 23938), 5: (152, 1207, 5171), 12: (71, 581, 2531)},
+                 "P": {1: (567, 4480, 19160), 5: (121, 997, 4264), 12: (59, 503, 2219)}}
+        for game, rows in table.items():
+            for k, needed in rows.items():
+                for theta, periods in zip((0.5, 0.8, 0.9), needed, strict=True):
+                    with self.subTest(game=game, k=k, theta=theta):
+                        enough = metrics.detectable(game, np.full(int(periods * 1.1), k))
+                        short = metrics.detectable(game, np.full(int(periods * 0.85), k))
+                        self.assertGreaterEqual(enough or 0, theta)
+                        self.assertLess(short or 0, theta)
+
+    def test_periods_that_leave_nothing_out_show_nothing(self) -> None:
+        self.assertIsNone(metrics.detectable("L", np.zeros(5000, dtype=int)))
+        self.assertIsNone(metrics.detectable("P", np.array([], dtype=int)))
+        for bad in (np.array([50]), np.array([-1]), np.array([1.5])):
+            with self.assertRaises(ValueError):
+                metrics.detectable("L", bad)
+
     def test_counts_that_cannot_be_are_refused(self) -> None:
         one = lambda x: np.array([x])  # noqa: E731
         for h, k, m in ((1, 0, 1), (7, 9, 1), (-1, 3, 1), (0, 50, 1), (0, 48, 1), (0.5, 3, 1),
