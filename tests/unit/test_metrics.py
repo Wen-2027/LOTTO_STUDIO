@@ -46,9 +46,10 @@ class MetricsTests(unittest.TestCase):
 
     def test_one_set_of_counts(self) -> None:
         one = lambda x: np.array([x])  # noqa: E731
-        got = metrics.measure("L", one(1), one(5), m=7)
-        self.assertEqual((got.mistaken, got.room), (0.2, 1.0))
-        self.assertEqual(got.hit, metrics.hit_table("L")[5, 1])
+        for hits in range(6):  # every number of drawn ones among five left out
+            got = metrics.measure("L", one(hits), one(5), m=7)
+            self.assertEqual((got.mistaken, got.room), (hits / 5, 1.0))
+            self.assertEqual(got.hit, metrics.hit_table("L")[5, hits])
         self.assertEqual(metrics.measure("L", one(1), one(5), m=8).room, 0.0)
 
     def test_no_history_gives_no_figures(self) -> None:
