@@ -82,7 +82,8 @@ GONE = {  # why the browser has nothing to send; also why remote.js did not save
 }
 NEXT = {  # shown by the component: what it means in a word, and what to do. The page gives
     # the reason (GONE, REFUSALS), so neither repeats the other.
-    "setup": ("此裝置尚未設定。", ""),
+    "setup": ("此裝置尚未設定。", "在下方貼上唯讀權杖與金鑰。以前設定過卻看到這行，可能是換了瀏覽器："
+              "有些 APP 內開啟的網頁與系統瀏覽器分開保存，請固定用同一個瀏覽器、不用無痕模式開啟。"),
     "logout": ("此裝置已登出。", "要再使用，請重新貼上權杖與金鑰。"),
     "kept": ("登出後仍有內容留在此裝置。", "請按「管理」中的「登出並清除此裝置」再清除一次；仍失敗時，"
              "請用瀏覽器清除本網站的資料。"),
