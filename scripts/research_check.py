@@ -1,10 +1,13 @@
-"""Check the T-83 exclusion rules on the Owner's real data, on the Owner's computer (D-089).
+"""Check the T-83 exclusion rules and condition tests on the Owner's real data, on the Owner's computer (D-089).
 
-    .venv\\Scripts\\python -I -B scripts\\exclusion_check.py --data-dir DIR
+    .venv\\Scripts\\python -I -B scripts\\research_check.py --data-dir DIR [--slow]
 
 Run it with the .venv of deploy/acceptance.md. DIR is the --data-dir of scripts/data_cli.py; it is only read, and nothing is sent. Each
 rule is computed twice, by the vectorised module and by the plain reading below that sees
-only the draws before each period, and the two must agree in every period.
+only the draws before each period, and the two must agree in every period. The conditions
+are compared with the separate reading of scripts/real_data_checks.py; the closed forms of
+S06, S07 and S14 also with a full count at three periods. --slow adds S13, which counts
+every combination in every period.
 
 Printed: per rule PASS / FAIL, how often it triggered and its rating. No period, date or
 drawn number. Exit codes: 0 all agree, 1 a rule disagrees, 2 the check could not run,
@@ -13,18 +16,25 @@ drawn number. Exit codes: 0 all agree, 1 a rule disagrees, 2 the check could not
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from collections import Counter
+from math import comb
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.append(str(ROOT / "scripts"))  # -I does not add it
 
 import numpy as np  # noqa: E402
 
-from lotto_studio.backtest import exclusion  # noqa: E402
+from real_data_checks import Past, holds  # noqa: E402
+
+from lotto_studio.backtest import condition_ratio, exclusion  # noqa: E402
+from lotto_studio.domain.conditions import CONDITION_IDS  # noqa: E402
 from lotto_studio.domain.games import GAMES, PICK  # noqa: E402
 from lotto_studio.domain.models import Draw  # noqa: E402
+from lotto_studio.engine.combos import iter_blocks  # noqa: E402
 
 
 def segments(path: Path) -> list[list[Draw]]:
@@ -105,10 +115,55 @@ def check(game: str, parts: list[list[Draw]]) -> bool:
     return good
 
 
+def plain_share(game: str, cid: str, params, past: Past) -> float:
+    """pi by counting every combination with the plain reading."""
+    n = GAMES[game].n
+    passed = sum(int(holds(cid, params, chunk, past).sum()) for chunk, _ in iter_blocks(n))
+    return passed / comb(n, PICK)
+
+
+def check_conditions(game: str, parts: list[list[Draw]], slow: bool) -> bool:
+    """Print one line per condition; True when every period agrees."""
+    ids = tuple(c for c in CONDITION_IDS if slow or c != "S13")
+    conditions = condition_ratio.request_for(game).conditions
+    series = [condition_ratio.observe(game, part, ids) for part in parts]
+    longest = max(range(len(parts)), key=lambda i: len(parts[i]))
+    size = len(parts[longest])
+    sampled = {t for t in (size // 3, 2 * size // 3, size - 1) if t >= 0}
+    wrong: Counter = Counter()
+    for i, (part, got) in enumerate(zip(parts, series)):
+        for t, draw in enumerate(part):
+            past = Past(tuple(part[:t]), GAMES[game].n)
+            row = np.array([sorted(draw.main)], dtype=np.int64)
+            for cid in ids:
+                params, passed, share = conditions[cid].params, got[cid].passed[t], got[cid].share[t]
+                if cid == "S01":
+                    near = {x for x in range(1, past.n + 1) if x not in past.previous
+                            and any(abs(x - d) <= params["r"] for d in past.previous)}
+                    wrong[cid] += (share, passed) != (len(near), len(near & set(draw.main)))
+                elif past.lacking(cid, params):
+                    wrong[cid] += not math.isnan(share)
+                else:
+                    wrong[cid] += bool(passed) != bool(holds(cid, params, row, past)[0])
+                    if cid in ("S06", "S07", "S14") and i == longest and t in sampled:
+                        wrong[cid] += abs(share - plain_share(game, cid, params, past)) > 1e-12
+    good = True
+    for cid in ids:
+        found = condition_ratio.assess(game, cid, [s[cid] for s in series])
+        print(f"{game} {cid}: {'PASS' if not wrong[cid] else 'FAIL'}"
+              f"  不符={wrong[cid]}  可判期數={found.triggers}  評級={found.rating}")
+        good = good and not wrong[cid]
+    if not slow:
+        print(f"{game} S13: 未核對（加 --slow）")
+    return good
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", type=Path, required=True)
-    data_dir = parser.parse_args(argv).data_dir
+    parser.add_argument("--slow", action="store_true")
+    args = parser.parse_args(argv)
+    data_dir = args.data_dir
     seen, good = 0, True
     for game in GAMES:
         path = data_dir / "observations" / f"draws_{game}.csv"
@@ -122,6 +177,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             seen += sum(map(len, parts))
             good = check(game, parts) and good
+            good = check_conditions(game, parts, args.slow) and good
         except Exception as exc:  # a message or a traceback could quote a row: the kind only
             print(f"{game}: 無法核對（{type(exc).__name__}）")
             return 2

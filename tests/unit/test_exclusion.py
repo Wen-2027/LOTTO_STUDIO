@@ -1,6 +1,6 @@
 """T-83: the exact figures of ARCHITECTURE 6, by counting; no draw is made up.
 
-The rules that read a history are checked on real data by scripts/exclusion_check.py.
+The rules that read a history are checked on real data by scripts/research_check.py.
 """
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ class ExclusionTests(unittest.TestCase):
     def test_the_real_data_check_says_so_when_there_is_no_data(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             done = subprocess.run(
-                [sys.executable, "-I", "-B", str(ROOT / "scripts" / "exclusion_check.py"),
+                [sys.executable, "-I", "-B", str(ROOT / "scripts" / "research_check.py"),
                  "--data-dir", folder], capture_output=True, timeout=120, check=False)
         self.assertEqual(done.returncode, 3, done.stderr[-500:])
 
