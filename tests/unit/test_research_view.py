@@ -74,6 +74,18 @@ class ResearchPageTests(unittest.TestCase):
         self.assertEqual(len(app.dataframe[0].value), 13)
         self.assertIn("本次計算 0 期", app.caption[-1].value)
 
+    def test_only_a_rule_with_evidence_is_recommended(self) -> None:
+        """Ratings come from outcome counts alone (5 left out per period, none or all hit)."""
+        k = np.full(2000, 5)
+        never, always = (exclusion.assess("L", h, k).rating for h in (k * 0, k))
+        self.assertEqual((never, always), (exclusion.SUPPORTED, exclusion.RETIRED))
+        said = research_view.recommendation([("甲", never), ("乙", always)])
+        self.assertIn("甲", said)
+        self.assertNotIn("乙", said)
+        table, _ = research_view.rows("L", ())
+        empty = research_view.recommendation([(r["排除規則"], r["評級"]) for r in table])
+        self.assertIn("不啟用", empty)
+
     def test_the_two_rules_that_leave_out_half_say_so(self) -> None:
         for game in ("L", "P"):
             marked = [r for r in exclusion.registered(game)
