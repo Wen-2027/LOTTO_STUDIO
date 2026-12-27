@@ -16,6 +16,16 @@ sys.path.insert(0, str(ROOT / "tools"))
 import status  # noqa: E402
 
 
+class RulingsTest(unittest.TestCase):
+    def test_no_comment_means_nothing_to_answer(self) -> None:
+        self.assertEqual(status.unanswered([]), [])
+
+    def test_the_markers_are_read_at_the_start_only(self) -> None:
+        self.assertTrue(status.CHIEF.match("[L-A00｜"))
+        self.assertTrue(status.ANSWER.match("[L-A04]"))
+        self.assertFalse(status.CHIEF.match("[L-A04] 回覆 [L-A00]"))
+
+
 class RiskTest(unittest.TestCase):
     def test_the_highest_level_wins_and_what_is_not_named_is_core(self) -> None:
         for level, *paths in (
