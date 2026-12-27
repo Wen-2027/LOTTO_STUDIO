@@ -78,6 +78,7 @@ class Health:
     stored_at: str = ""           # when the file with that draw was fetched (UTC)
     digest: str = ""              # SHA-256 of the observation file; `status` prints the same
     daily_draw: dict[str, Any] = field(default_factory=dict)  # newest one no yearly file has
+    daily_draws: tuple[dict[str, Any], ...] = ()  # every one of them, oldest first
     daily_used: bool = False      # it continues the yearly data, so it is calculated with
     daily_mismatch: tuple[str, ...] = ()  # periods of daily rows the yearly file contradicts
     daily_skipped: str = ""       # why the daily file is not used (data.daily.check_rows)
@@ -378,6 +379,7 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
         calendar_version=str(report["calendar_version"]), notes=tuple(report["notes"]),
         digest=hashlib.sha256(content).hexdigest(), **_latest(observations, resolved.clean),
         daily_draw={} if newest is None else _draw(newest),
+        daily_draws=() if waiting is None else tuple(map(_draw, waiting.to_dict("records"))),
         daily_mismatch=tuple(map(str, wrong)), daily_skipped=daily_skipped,
         daily_used=newest is not None and newest["period"] in set(observations["period"]),
         daily_halted=run.daily_halted,

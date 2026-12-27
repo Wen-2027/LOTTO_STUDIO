@@ -25,10 +25,12 @@ _SETTING_KEYS = frozenset({"m", "mode", "h4_disjoint", "h6_second_disjoint", "co
                            "relax_order", "include", "exclude", "include_second",
                            "exclude_second", "include_scope"})
 _RECORD_KEYS = frozenset({"game", "main", "second", "seed", "rng_version", "history_hash",
-                          "previous_draw", "previous_source", "settings"})
+                          "previous_draw", "previous_source", "settings",
+                          "bought", "draw_period"})
 _RNG = re.compile(r"[A-Za-z][A-Za-z0-9._/-]{0,63}")
 _HASH = re.compile(r"[0-9a-f]{64}")
 _INT = re.compile(r"[0-9]{1,10}")
+_PERIOD = re.compile(r"[0-9]{3}(?!000000)[0-9]{6}")  # 與 prize.read_period 相同
 
 Record = dict[str, Any]
 
@@ -130,6 +132,12 @@ def _validate(raw: Mapping[str, Any]) -> Record:
         except (ValueError, TypeError, OverflowError, RecursionError) as exc:
             raise RecordError("settings 內容不符合引擎格式") from exc
     record["settings"] = settings
+    # both or neither: a ticket is bought for one period, else it was only generated
+    bought, period = raw.get("bought"), raw.get("draw_period")
+    if bought is not None or period is not None:
+        if bought is not True or not isinstance(period, str) or not _PERIOD.fullmatch(period):
+            raise RecordError("購買標記須同時有 bought=true 與 9 位期別")
+        record.update(bought=True, draw_period=period)
     return record
 
 
