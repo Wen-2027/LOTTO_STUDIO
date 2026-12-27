@@ -35,7 +35,7 @@
 | 定時自動更新 | 無 | 未驗（12-29） |
 
 ## 任務池（唯一）
-統計（自動產生）：DONE 69、LEASED 0、REWORK 0、REVIEW 0、READY 0、WAIT 8、BLOCKED 6；有效 83（另併入或取消 3）；完成率 83.1%，不代表產品可用程度。待審（任務與 PR 去重）0、MERGE_READY 1。
+統計（自動產生）：DONE 69、LEASED 0、REWORK 0、REVIEW 0、READY 0、WAIT 8、BLOCKED 6；有效 83（另併入或取消 3）；完成率 83.1%，不代表產品可用程度。待審（任務與 PR 去重）0、MERGE_READY 0。
 任務編號：T-01～T-86（只增不減，任務不得刪列；新增任務時一併更新）。任務狀態、依賴、負責人、租約、阻塞只以本檔為準（[D-078](DECISION_LOG.md)）；改任務後執行 `python3 tools/status.py --push`，統計不得手填。T-05、T-68 併入，T-49 依 D-043 取消；T-73、T-74 為 D-048 新增，T-75 依 D-051，T-76 依 D-052，T-77 依 D-055 拆出，T-78～T-82 依 D-057 准入條件新增。管理欄位定義見 [GOVERNANCE](GOVERNANCE.md) 6.1。問題與決策登錄：[#77](https://github.com/Wen-2027/LOTTO_STUDIO/issues/77)。
 
 發布順序（D-093）：資料接線 → 上線（T-29、T-59、T-60 已完成）；T-08、T-31、T-35、T-50、T-58、T-79、T-80 上線後補，不擋發布。下表依原列序；末段五項不擋發布。「程式完成」不等於「實機驗收」，兩者分開寫。
@@ -66,14 +66,13 @@
 由 [`tools/status.py`](tools/status.py) 依 GitHub 上的 `CLAIM`／`RELEASE`、鎖、開啟中 PR、CI 與稽核留言產生（[D-083](DECISION_LOG.md)）；未列者無有效租約。`WAIT`、`BLOCKED` 任務的租約只做不受阻的提前子工作，完成不等於父任務 `DONE`。`MERGE_READY`＝已可併入，不計待審。
 
 <!-- 以下由 tools/status.py 產生，不手改 -->
-產生時的 `next`：`1d1c0b7b3c6e6d04296b2fff8e983354c11fd867`。
+產生時的 `next`：`be4efe9685f18e9a1dc1d5c0afabd2b303338016`。
 
 | ID | 代次 | 租約到期（UTC） | 施工者 |
 |---|---|---|---|
 
 | 待審與待整合 | 任務 | 稽核分級 | 狀態 | 送審（UTC） | 退修 |
 |---|---|---|---|---|---|
-| PR 201 | T-79 | 低風險 | MERGE_READY | 2026-12-27T02:02:23Z | 0 |
 <!-- 產生結束 -->
 
 ## 已完成（保留證據，不重做）
