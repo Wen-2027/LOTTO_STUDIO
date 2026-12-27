@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import contextlib
 import io
+import itertools
+import json
 import sys
 import tempfile
 import unittest
@@ -16,14 +18,15 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.append(str(ROOT / "scripts"))
 
+import numpy as np  # noqa: E402
 import research_check  # noqa: E402
 
-from lotto_studio.domain.conditions import CONDITION_IDS  # noqa: E402
+from lotto_studio.backtest import condition_ratio  # noqa: E402
 
 
-def work():
-    return [(f"L:{name}", f"L {name}", job)
-            for name, job in research_check.items("L", [[]], slow=False)]
+def work(slow=False):
+    return [(f"L:{name}", f"L {name}", job, after and f"L:{after}")
+            for name, job, after in research_check.items("L", [[]], slow)]
 
 
 def run(state, minutes=None):
@@ -34,11 +37,35 @@ def run(state, minutes=None):
 
 
 class ResumeTest(unittest.TestCase):
-    def test_s13_is_an_item_of_its_own_and_only_of_a_slow_run(self) -> None:
-        quick = [name for name, _ in research_check.items("L", [[]], slow=False)]
-        slow = [name for name, _ in research_check.items("L", [[]], slow=True)]
-        self.assertEqual(slow, quick + ["S13"])
-        self.assertEqual({c for c in CONDITION_IDS if c != "S13"}, set(quick) & set(CONDITION_IDS))
+    def test_s13_is_extra_items_of_a_slow_run_only(self) -> None:
+        quick = [name for name, _, _ in research_check.items("L", [[]], slow=False)]
+        slow = research_check.items("L", [[]], slow=True)
+        self.assertEqual([name for name, _, _ in slow], quick + ["S13 1/1"])
+        self.assertEqual(research_check.S13_BLOCK, 100)
+
+    def test_s13_runs_over_an_empty_history_and_keeps_its_totals(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ok, carry = research_check.check_s13("L", [[]], 0, None)
+        self.assertTrue(ok)
+        self.assertEqual((carry["wrong"], carry["running"]["triggers"]), (0, 0))
+        self.assertIn("L S13: PASS", out.getvalue())
+
+    def test_a_test_fed_in_two_blocks_equals_one_pass_over_every_outcome(self) -> None:
+        """All pass/fail sequences of five periods, cut at every place; no draw involved."""
+        share = condition_ratio.fixed_shares("L", condition_ratio.request_for("L"))["S02"]
+        for outcomes in itertools.product((0, 1), repeat=5):
+            passed, pi = np.array(outcomes), np.full(5, share)
+            whole = condition_ratio.assess("L", "S02", [condition_ratio.Series(passed, pi)])
+            for cut in range(6):
+                first = condition_ratio.Running("S02").add(
+                    "L", condition_ratio.Series(passed[:cut], pi[:cut]))
+                kept = json.loads(json.dumps(first.kept()))
+                found = condition_ratio.Running("S02", kept).add(
+                    "L", condition_ratio.Series(passed[cut:], pi[cut:])).finding()
+                self.assertEqual((found.triggers, found.rating), (whole.triggers, whole.rating))
+                for name in ("success", "retention_base", "peak_log_m"):
+                    self.assertAlmostEqual(getattr(found, name), getattr(whole, name), 12)
 
     def test_a_second_run_repeats_the_figures_without_working_them_out(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

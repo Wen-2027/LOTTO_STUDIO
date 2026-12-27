@@ -10,8 +10,9 @@ are compared with the separate reading of scripts/real_data_checks.py; the close
 S06, S07 and S14 also with a full count at three periods. --slow adds S13, which counts
 every combination in every period.
 
-The work is cut into items (per game: the rules, each condition, the gap figures). With
---state each finished item is written to FILE (the printed figures only) and not run again
+The work is cut into items (per game: the rules, the conditions, the gap figures, and S13 in
+blocks of S13_BLOCK periods). With --state each finished item is written to FILE (the printed
+lines, and for S13 the running totals of its test; no draw) and not run again
 for the same code and data; --minutes starts no further item once N minutes have passed.
 Progress goes to stderr. An interrupted or unfinished run is not a PASS.
 
@@ -271,21 +272,30 @@ def ticker(title: str, total: int, every: float = 10.0) -> Callable[[int], None]
     return tick
 
 
-def check_conditions(game: str, parts: list[list[Draw]], slow: bool,
-                     only: str | None = None) -> bool:
-    """Print one line per condition; True when every period agrees."""
-    ids = tuple(c for c in CONDITION_IDS
-                if (slow or c != "S13") and (only is None or c == only))
+def disagrees(cid: str, params, draw: Draw, past: Past, passed, share: float) -> bool:
+    """One condition in one period against the plain reading."""
+    if cid == "S01":
+        near = {x for x in range(1, past.n + 1) if x not in past.previous
+                and any(abs(x - d) <= params["r"] for d in past.previous)}
+        return (share, passed) != (len(near), len(near & set(draw.main)))
+    if past.lacking(cid, params):
+        return not math.isnan(share)
+    row = np.array([sorted(draw.main)], dtype=np.int64)
+    return bool(passed) != bool(holds(cid, params, row, past)[0])
+
+
+def check_conditions(game: str, parts: list[list[Draw]]) -> bool:
+    """One line per condition but S13 (check_s13); True when every period agrees."""
+    ids = tuple(c for c in CONDITION_IDS if c != "S13")
     conditions = condition_ratio.request_for(game).conditions
     total = sum(map(len, parts))
-    name = f"{game} {only or '條件'}"
     seen_before, series = 0, []
-    count = ticker(f"{name} 計算", total)
+    count = ticker(f"{game} 條件計算", total)
     for part in parts:
         series.append(condition_ratio.observe(
             game, part, ids, lambda t, base=seen_before: count(base + t)))
         seen_before += len(part)
-    compared, count = 0, ticker(f"{name} 比對", total)
+    compared, count = 0, ticker(f"{game} 條件比對", total)
     longest = max(range(len(parts)), key=lambda i: len(parts[i]))
     size = len(parts[longest])
     sampled = {t for t in (size // 3, 2 * size // 3, size - 1) if t >= 0}
@@ -295,28 +305,52 @@ def check_conditions(game: str, parts: list[list[Draw]], slow: bool,
             count(compared)
             compared += 1
             past = Past(tuple(part[:t]), GAMES[game].n)
-            row = np.array([sorted(draw.main)], dtype=np.int64)
             for cid in ids:
-                params, passed, share = conditions[cid].params, got[cid].passed[t], got[cid].share[t]
-                if cid == "S01":
-                    near = {x for x in range(1, past.n + 1) if x not in past.previous
-                            and any(abs(x - d) <= params["r"] for d in past.previous)}
-                    wrong[cid] += (share, passed) != (len(near), len(near & set(draw.main)))
-                elif past.lacking(cid, params):
-                    wrong[cid] += not math.isnan(share)
-                else:
-                    wrong[cid] += bool(passed) != bool(holds(cid, params, row, past)[0])
-                    if cid in ("S06", "S07", "S14") and i == longest and t in sampled:
-                        wrong[cid] += abs(share - plain_share(game, cid, params, past)) > 1e-12
+                params, share = conditions[cid].params, got[cid].share[t]
+                wrong[cid] += disagrees(cid, params, draw, past, got[cid].passed[t], share)
+                if (cid in ("S06", "S07", "S14") and i == longest and t in sampled
+                        and not past.lacking(cid, params)):
+                    wrong[cid] += abs(share - plain_share(game, cid, params, past)) > 1e-12
     good = True
     for cid in ids:
         found = condition_ratio.assess(game, cid, [s[cid] for s in series])
         print(f"{game} {cid}: {'PASS' if not wrong[cid] else 'FAIL'}"
               f"  不符={wrong[cid]}  可判期數={found.triggers}  評級={found.rating}")
         good = good and not wrong[cid]
-    if not slow and only is None:
-        print(f"{game} S13: 未核對（加 --slow）")
     return good
+
+
+S13_BLOCK = 100  # periods per item of S13: each period counts every combination
+
+
+def s13_blocks(parts: list[list[Draw]]) -> list[tuple[int, int, int]]:
+    """(segment, first period, one past the last) in the order the test reads them."""
+    return [(i, at, min(at + S13_BLOCK, len(part))) for i, part in enumerate(parts)
+            for at in range(0, max(len(part), 1), S13_BLOCK)]
+
+
+def check_s13(game: str, parts: list[list[Draw]], number: int,
+              carry: dict | None) -> tuple[bool, dict]:
+    """One block of S13, going on from the totals of the block before."""
+    blocks = s13_blocks(parts)
+    i, start, end = blocks[number]
+    part = parts[i]
+    params = condition_ratio.request_for(game).conditions["S13"].params
+    count = ticker(f"{game} S13 區塊 {number + 1}/{len(blocks)}", end - start)
+    got = condition_ratio.observe(game, part[:end], ("S13",),
+                                  lambda t: count(t - start), start)["S13"]
+    wrong = sum(disagrees("S13", params, part[t], Past(tuple(part[:t]), GAMES[game].n),
+                          got.passed[t], got.share[t]) for t in range(start, end))
+    running = condition_ratio.Running("S13", carry and carry["running"])
+    running.add(game, condition_ratio.Series(got.passed[start:], got.share[start:]))
+    total = (carry["wrong"] if carry else 0) + int(wrong)
+    print(f"{game} S13 區塊 {number + 1}/{len(blocks)}: {'PASS' if not wrong else 'FAIL'}"
+          f"  不符={wrong}")
+    if number + 1 == len(blocks):
+        found = running.finding()
+        print(f"{game} S13: {'PASS' if not total else 'FAIL'}"
+              f"  不符={total}  可判期數={found.triggers}  評級={found.rating}")
+    return not wrong, {"running": running.kept(), "wrong": total}
 
 
 def check_features(game: str, parts: list[list[Draw]]) -> bool:
@@ -365,17 +399,21 @@ def code_digest() -> str:
     return out.hexdigest()
 
 
-def items(game: str, parts: list[list[Draw]], slow: bool) -> list[tuple[str, Callable[[], bool]]]:
-    """The work of one game in the order run; S13, the slow one, comes last."""
-    def condition(cid: str) -> Callable[[], bool]:
-        return lambda: check_conditions(game, parts, True, cid)
+Job = Callable[[dict | None], tuple[bool, dict | None]]
 
-    ids = [c for c in CONDITION_IDS if c != "S13"]
-    out = [("規則", lambda: check(game, parts))]
-    out += [(cid, condition(cid)) for cid in ids]
-    out.append(("遺漏與尾數", lambda: check_features(game, parts)))
+
+def items(game: str, parts: list[list[Draw]], slow: bool) -> list[tuple[str, Job, str | None]]:
+    """The work of one game as (name, job, name of the item it goes on from)."""
+    out: list[tuple[str, Job, str | None]] = [
+        ("規則", lambda _: (check(game, parts), None), None),
+        ("條件", lambda _: (check_conditions(game, parts), None), None),
+        ("遺漏與尾數", lambda _: (check_features(game, parts), None), None)]
     if slow:
-        out.append(("S13", condition("S13")))
+        total, before = len(s13_blocks(parts)), None
+        for number in range(total):
+            name = f"S13 {number + 1}/{total}"
+            out.append((name, lambda carry, n=number: check_s13(game, parts, n, carry), before))
+            before = name
     return out
 
 
@@ -387,7 +425,8 @@ def load_state(path: Path | None, code: str) -> dict:
         stored = json.loads(path.read_text("utf-8"))
         done = stored["done"] if stored["code"] == code else {}
         return {k: v for k, v in done.items()
-                if isinstance(v["ok"], bool) and isinstance(v["text"], str)}
+                if isinstance(v["ok"], bool) and isinstance(v["text"], str)
+                and isinstance(v["carry"], (dict, type(None)))}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}
 
@@ -413,15 +452,19 @@ class Tee(io.StringIO):
         return super().write(text)
 
 
-def run(work: list[tuple[str, str, Callable[[], bool]]], state: Path | None,
+class Failed(Exception):
+    """An item raised; carries its title, so the report says which."""
+
+
+def run(work: list[tuple[str, str, Job, str | None]], state: Path | None,
         minutes: float | None) -> tuple[int, int, bool]:
-    """Items as (key, title, work). Returns how many are finished, how many disagree, and
-    whether the run stopped early."""
+    """Items as (key, title, job, key it goes on from). Returns how many are finished, how
+    many disagree, and whether the run stopped early."""
     code, started = code_digest(), time.monotonic()
     done = load_state(state, code)
     finished = bad = 0
     stopped = False
-    for number, (key, title, job) in enumerate(work, 1):
+    for number, (key, title, job, after) in enumerate(work, 1):
         if key in done:
             print(done[key]["text"], end="", flush=True)
             print(f"  （{title} 沿用先前同版本、同資料的結果）", file=sys.stderr, flush=True)
@@ -435,11 +478,14 @@ def run(work: list[tuple[str, str, Callable[[], bool]]], state: Path | None,
             kept = Tee(sys.stdout)
             try:
                 with contextlib.redirect_stdout(kept):
-                    ok = bool(job())
+                    ok, carry = job(done[after]["carry"] if after else None)
             except KeyboardInterrupt:
                 stopped = True
                 continue
-            done[key] = {"ok": ok, "text": kept.getvalue()}
+            except Exception as exc:
+                raise Failed(title) from exc
+            ok = bool(ok)
+            done[key] = {"ok": ok, "text": kept.getvalue(), "carry": carry}
             save_state(state, code, done)
         finished += 1
         bad += not ok
@@ -466,13 +512,17 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{game}: 沒有已驗證的連續區段", flush=True)
                 continue
             seen += sum(map(len, parts))
-            work += [(f"{game}:{data}:{name}", f"{game} {name}", job)
-                     for name, job in items(game, parts, args.slow)]
+            work += [(f"{game}:{data}:{name}", f"{game} {name}", job,
+                      after and f"{game}:{data}:{after}")
+                     for name, job, after in items(game, parts, args.slow)]
         if not seen:
             return 3
-        work.sort(key=lambda item: item[1].endswith(" S13"))  # both games' quick items first
+        work.sort(key=lambda item: " S13 " in item[1])  # both games' quick items first
         finished, bad, stopped = run(work, args.state, args.minutes)
-    except Exception as exc:  # a message or a traceback could quote a row: the kind only
+    except Failed as exc:  # a message or a traceback could quote a row: the kind only
+        print(f"{exc}: 無法核對（{type(exc.__cause__).__name__}）", flush=True)
+        return 2
+    except Exception as exc:
         print(f"{game}: 無法核對（{type(exc).__name__}）", flush=True)
         return 2
     left = len(work) - finished
