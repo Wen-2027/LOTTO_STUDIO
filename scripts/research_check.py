@@ -203,13 +203,17 @@ def check_incremental(game: str, parts: list[list[Draw]], masks: dict) -> bool:
     for i, part in enumerate(parts):
         full = np.stack([masks[rule][i] for rule in rules])
         cut = max(len(part) - 50, 0)
-        state = incremental.update(None, game, part[:cut // 2])
-        state = incremental.update(state, game, part[:cut])
+        state = None
+        for end in (cut // 2, cut):
+            state = incremental.with_relaxation(incremental.update(state, game, part[:end]), TICKETS)
         for t in range(cut, len(part)):
             started = time.perf_counter()
-            state = incremental.update(state, game, part[:t + 1])
+            state = incremental.with_relaxation(
+                incremental.update(state, game, part[:t + 1]), TICKETS)
             slowest = max(slowest, time.perf_counter() - started)
-        wrong += int((state.masks != full).any(axis=(0, 2)).sum())
+        relaxed = metrics.dropped_by_period(game, TICKETS, rules, full)
+        wrong += int(((state.masks != full).any(axis=(0, 2))
+                      | (state.dropped[TICKETS] != relaxed).any(axis=0)).sum())
     print(f"{game} 增量: {'PASS' if not wrong else 'FAIL'}  不符期數={wrong}"
           f"  新增一期最長耗時={slowest * 1000:.1f} 毫秒")
     return not wrong
