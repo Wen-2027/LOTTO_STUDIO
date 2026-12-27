@@ -301,16 +301,25 @@ def read_request(game: GameSpec, loaded: local_data.LocalData | None,
     return request
 
 
-def summary(request: Mapping[str, Any]) -> str:
+def _not_run(cards: Mapping[str, Mapping[str, Any]], gaps: Mapping[str, str]) -> str:
+    """What the switches alone do not tell: conditions that are on but lack data."""
+    if stopped := [cid for cid in gaps if cards[cid]["locked"]]:
+        return f"缺資料且鎖定：{'、'.join(stopped)}（會停止選號）"
+    return f"缺資料本次不執行：{'、'.join(gaps)}" if gaps else ""
+
+
+def summary(request: Mapping[str, Any], gaps: Mapping[str, str]) -> str:
     """The settings in effect, next to the button. Those kept on the settings page are
-    named here too, so none acts unseen."""
+    named here too, so none acts unseen. `gaps` is the engine's answer (data_gaps)."""
     game = GAMES[request["game"]]
     cards = all_cards(game)
     preset = preset_of(game, cards)
     off = [cid for cid, card in cards.items() if not card["enabled"]]
     locked = [cid for cid, card in cards.items() if card["enabled"] and card["locked"]]
     parts = [GAME_NAMES[game.code], f"{request['m']} 注", MODE_NAMES[request["mode"]],
-             f"{PRESET_NAMES[preset]}（策略 {len(cards) - len(off)}／14）"]
+             f"{PRESET_NAMES[preset]}（策略開啟 {len(cards) - len(off)}／14）"]
+    if note := _not_run(cards, gaps):
+        parts.append(note)
     for field, short in (("include", "必選"), ("exclude", "排除"),
                          ("include_second", "二區必選"), ("exclude_second", "二區排除")):
         if numbers := request.get(field):
@@ -404,8 +413,9 @@ def _strategies(game: GameSpec, request: Mapping[str, Any],
         _states(slots, cards, gaps)
 
 
-def build_request() -> dict[str, Any]:
-    """The selection page's settings: at most 8 main controls in the simple layer."""
+def build_request() -> tuple[dict[str, Any], dict[str, str]]:
+    """The selection page's settings (at most 8 main controls in the simple layer) and
+    the conditions that cannot be evaluated with the data at hand."""
     layer = st.segmented_control("介面模式", list(LAYER_NAMES), format_func=LAYER_NAMES.__getitem__,
                                  required=True, key=init("w_layer", "simple"))
     code = st.radio("彩種", list(GAMES), format_func=GAME_NAMES.__getitem__,
@@ -433,7 +443,7 @@ def build_request() -> dict[str, Any]:
         with st.expander("通過組合比例", key="ratio_box"):
             pass_ratio.render(code, request["conditions"], previous, loaded,
                               manual_numbers(game))
-    return request
+    return request, gaps
 
 
 def render_settings() -> None:

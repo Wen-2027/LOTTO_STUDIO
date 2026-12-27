@@ -48,13 +48,13 @@ def _run(request: dict[str, Any]) -> None:
     st.session_state.pop("saved_result", None)
 
 
-def _bar(request: Mapping[str, Any]) -> tuple[bool, Any]:
+def _bar(request: Mapping[str, Any], gaps: Mapping[str, str]) -> tuple[bool, Any]:
     """st.bottom keeps the button in reach on every screen; the links jump within the page."""
     with st.bottom.container(horizontal=True, vertical_alignment="center", gap="small"):
         clicked = st.button("產生號碼", type="primary", size="large", width=132)
         status = st.container(width="stretch", gap="xxsmall")
     with status:
-        st.markdown(summary(request))
+        st.markdown(summary(request, gaps))
         return clicked, st.empty()
 
 
@@ -62,8 +62,8 @@ def render() -> None:
     left, right = st.columns([11, 10], gap="medium")
     with left:
         st.header("選號設定", anchor=SETTINGS)
-        request = build_request()
-    clicked, status = _bar(request)
+        request, gaps = build_request()
+    clicked, status = _bar(request, gaps)
     with right:
         st.header("選號結果", anchor=RESULT)
         if clicked:
