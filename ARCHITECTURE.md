@@ -109,7 +109,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - 引擎：雲端實機時間與記憶體（含整次請求 30 秒預算是否足夠）、真實高緊度條件下回溯最壞時間。
 - 資料：第 4 節未確認項、真實下載成功路徑、`gaze.nta.gov.tw` 於 NAS 能否連線（`data_cli.py probe`）、停開／延期之官方明示紀錄、113 年 1 月 1 日規則說明之後有無獎級變更公告。
 
-## 6. T-83 策略研究方法（L-A03、L-A05；6.2～6.6 的檢定已寫 `backtest/exclusion.py`、`condition_ratio.py`，真實資料未執行、未接介面；6.7 指標 `backtest/metrics.py`、6.8 併用 `combine.py`；6.8 的 S07（含遺漏總和、區間分布 0～4／5～9／10～19／20 以上）與 S09 指標 `backtest/features.py`（指定尾數排除未施工）；介面 `ui/research_view.py` 只列排除規則、預設不顯示）
+## 6. T-83 策略研究方法（L-A03、L-A05；6.2～6.6 的檢定已寫 `backtest/exclusion.py`、`condition_ratio.py`，研究頁（預設關）顯示規則與條件評級，S13 條件評級不在頁上；6.7 指標 `backtest/metrics.py`、6.8 併用 `combine.py`；6.8 的 S07（含遺漏總和、區間分布 0～4／5～9／10～19／20 以上）與 S09 指標 `backtest/features.py`（指定尾數排除未施工）；介面 `ui/research_view.py` 只列排除規則、預設不顯示）
 需求見 SPEC 第 10 節。本節的參數在看任何開獎值之前訂定（工程容器不保存開獎資料），即「預先登錄」。
 
 ### 6.1 不變的事實

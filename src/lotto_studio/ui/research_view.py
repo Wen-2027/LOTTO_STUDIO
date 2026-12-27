@@ -7,18 +7,20 @@ It reads the latest verified segment, the same history the back-test uses.
 from __future__ import annotations
 
 import os
+import time
 from typing import Any, Sequence
 
 import numpy as np
 import streamlit as st
 
-from ..backtest import exclusion, incremental, metrics
+from ..backtest import condition_ratio, exclusion, incremental, metrics
+from ..domain.conditions import CONDITION_IDS
 from ..domain.games import GAMES, PICK
 from ..domain.models import Draw
 from . import local_data
 from .attribution import attribution_line
 from .main_stats_view import data_problem
-from .texts import GAME_NAMES, NO_DATA, NOT_ENABLED, segment_name
+from .texts import CONDITIONS, GAME_NAMES, NO_DATA, NOT_ENABLED, segment_name
 from .widgets import corroborated_warning, init
 
 PAGE = "策略研究"
@@ -26,6 +28,9 @@ FLAG = "LOTTO_RESEARCH"
 HALF = (("X04", (3,)), ("X07", (5,)))  # ARCHITECTURE 6.2: must say so
 DEFAULT_TICKETS = 5
 STATE = "research_state"  # holds draws: remote._drop() removes it
+# S13 counts every combination in every period: minutes of work, left to research_check
+RATED = tuple(cid for cid in CONDITION_IDS if cid != "S13")
+Kept = tuple[tuple[Draw, ...], dict[str, dict]]  # periods counted, totals of each condition
 
 
 def enabled() -> bool:
@@ -83,6 +88,47 @@ def rows(game: str, draws: Sequence[Draw], m: int = 1,
     return out, state
 
 
+def condition_rows(game: str, draws: Sequence[Draw],
+                   kept: Kept | None = None) -> tuple[list[dict[str, Any]], Kept]:
+    """One row per condition (registered parameters) over a gap-free history. Pass back the
+    returned totals: only the periods after the ones they cover are computed."""
+    draws = tuple(draws)
+    seen, totals = kept or ((), {})
+    if draws[:len(seen)] != seen:  # a gap filled or a row corrected: count again
+        seen, totals = (), {}
+    start = len(seen)
+    series = condition_ratio.observe(game, draws, RATED, start=start)
+    out, held = [], {}
+    for cid in RATED:
+        running = condition_ratio.Running(cid, totals.get(cid)).add(game, condition_ratio.Series(
+            series[cid].passed[start:], series[cid].share[start:]))
+        held[cid] = running.kept()
+        found = running.finding()
+        out.append({"條件": f"{cid}　{CONDITIONS[cid][0]}", "可判期數": found.triggers,
+                    "評級": found.rating, "通過率": _percent(found.success),
+                    "保留基準": _percent(found.retention_base)})
+    return out, (draws, held)
+
+
+def _conditions(game: str, draws: Sequence[Draw]) -> None:
+    st.subheader("條件歷史評級")
+    st.caption("各條件用預設參數；S13 逐期要列舉全部組合，這裡不計算。通過率是實際開獎符合條件的"
+               "期數比例，保留基準是公平開獎下應有的比例；S01 是加權，不列比例。評級只描述歷史。")
+    if not st.button("計算條件評級", width="stretch", key="w_research_conditions"):
+        return
+    with st.spinner("計算中（第一次較久）"):
+        held = st.session_state.get(STATE, {})
+        name = f"{game} 條件"
+        before, started = held.get(name), time.monotonic()
+        table, held[name] = condition_rows(game, draws, before)
+        seconds = time.monotonic() - started
+        st.session_state[STATE] = held
+    reused = before is not None and tuple(draws)[:len(before[0])] == before[0]
+    st.dataframe(table, hide_index=True)
+    st.caption(f"本次計算 {len(draws) - (len(before[0]) if reused else 0):,} 期，"
+               f"耗時 {seconds:.1f} 秒。")
+
+
 def render() -> None:
     st.header(PAGE)
     st.caption("只描述歷史：不影響選號、不啟用任何排除，也不改變任何一注的中獎機率。")
@@ -104,13 +150,19 @@ def render() -> None:
     corroborated_warning("本段歷史", data.corroborated_boundaries)
     for note in data.notes:
         st.caption(note)
+    _rules(game, data.draws)
+    _conditions(game, data.draws)
+    attribution_line(game)
+
+
+def _rules(game: str, draws: Sequence[Draw]) -> None:
     m = int(st.number_input("注數（看容不容得下、要不要放寬）", 1, GAMES[game].n // PICK, step=1,
                             key=init(f"w_research_m_{game}", DEFAULT_TICKETS)))
     if not st.button("計算排除規則研究", type="primary", size="large", width="stretch"):
         return
     with st.spinner("計算中"):  # kept in this session only; new periods are added to it
         held = st.session_state.get(STATE, {})
-        table, held[game] = rows(game, data.draws, m, held.get(game))
+        table, held[game] = rows(game, draws, m, held.get(game))
         st.session_state[STATE] = held
     st.dataframe(table, hide_index=True)
     st.caption(f"公平開獎基準：誤排率 {_percent(PICK / GAMES[game].n)}、"
@@ -124,4 +176,3 @@ def render() -> None:
         "再對歷史期數平均；不是套用規則後的中獎機率預測。\n"
         f"- **容得下{m}注**：單用該規則時仍排得出不重複號碼的期數比例。"
         "**併用放寬**：全部規則一起用時，該規則必須讓步的比例。")
-    attribution_line(game)
