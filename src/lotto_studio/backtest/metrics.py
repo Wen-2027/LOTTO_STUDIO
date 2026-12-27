@@ -1,0 +1,105 @@
+"""Descriptive figures of the exclusion rules (T-83; ARCHITECTURE 6.7).
+
+Nothing here switches a rule on or changes a selection.
+
+Hit chance. With k numbers left out and h of them drawn, U = n - k numbers are allowed and
+6 - h drawn numbers are among them, so a ticket taken at random from the allowed ones has
+    P(hits >= r | k, h) = sum_{x>=r} C(6-h, x) C(U-6+h, 6-x) / C(U, 6)
+In a fair game the mean over h is sum_{x>=r} C(6,x) C(n-6,6-x) / C(n,6) for every k: swap
+the two averages and it is one fixed ticket against a random draw. So the figure differs
+from that baseline only as far as the left-out numbers really came up less or more often.
+
+Cost: O(n * 6 * 6) for a table, O(T) per rule; relaxation is O(T * R^2 * n).
+"""
+from __future__ import annotations
+
+import math
+from collections import Counter
+from dataclasses import dataclass
+from functools import lru_cache
+from math import comb
+from typing import Sequence
+
+import numpy as np
+
+from ..domain.games import GAMES, PICK
+from .combine import combine
+from .exclusion import Rule
+
+
+@dataclass(frozen=True)
+class Metrics:
+    mistaken: float | None  # sum h / sum k;   fair game: 6/n
+    hit: float | None       # mean chance above, over triggered periods that leave a ticket
+    room: float | None      # share of triggered periods with room for m disjoint tickets
+
+
+def _at_least(at_least: int) -> None:
+    if type(at_least) is not int or not 0 <= at_least <= PICK:
+        raise ValueError(f"at_least must be 0 to {PICK}")
+
+
+def hit_baseline(game: str, at_least: int = 3) -> float:
+    """One ticket, one draw, nothing excluded."""
+    _at_least(at_least)
+    n = GAMES[game].n
+    return sum(comb(PICK, x) * comb(n - PICK, PICK - x)
+               for x in range(at_least, PICK + 1)) / comb(n, PICK)
+
+
+@lru_cache(maxsize=32)
+def hit_table(game: str, at_least: int = 3) -> np.ndarray:
+    """[k][h] -> the chance above; nan where it cannot happen or no ticket is left."""
+    _at_least(at_least)
+    n = GAMES[game].n
+    table = np.full((n + 1, PICK + 1), np.nan)
+    for k in range(n - PICK + 1):
+        pool = n - k
+        for h in range(min(k, PICK) + 1):
+            drawn = PICK - h
+            table[k, h] = sum(comb(drawn, x) * comb(pool - drawn, PICK - x)
+                              for x in range(at_least, drawn + 1)) / comb(pool, PICK)
+    table.setflags(write=False)
+    return table
+
+
+def measure(game: str, h: np.ndarray, k: np.ndarray, m: int = 1, at_least: int = 3) -> Metrics:
+    """Figures of one rule from its (h, k) per period (exclusion.outcome)."""
+    if type(m) is not int or m < 1:
+        raise ValueError("m must be a positive whole number")
+    n = GAMES[game].n
+    h, k = np.asarray(h), np.asarray(k)
+    if (h.shape != k.shape or h.ndim != 1
+            or not all(np.issubdtype(a.dtype, np.integer) for a in (h, k))
+            or ((h < 0) | (h > np.minimum(k, PICK)) | (k > n) | (PICK - h > n - k)).any()):
+        raise ValueError("h and k must be the counts of each period")
+    used = k > 0
+    if not used.any():
+        return Metrics(None, None, None)
+    chances = hit_table(game, at_least)[k[used], h[used]]
+    chances = chances[~np.isnan(chances)]
+    return Metrics(float(h.sum()) / float(k.sum()),
+                   math.fsum(chances.tolist()) / len(chances) if len(chances) else None,
+                   float((n - k[used] >= PICK * m).mean()))
+
+
+def relaxation(game: str, m: int, masks: Sequence[tuple[Rule, np.ndarray]]
+               ) -> tuple[dict[Rule, float | None], float | None]:
+    """All rules applied together: per rule, the share of its triggered periods in which it
+    had to be dropped; and the share of all periods in which any rule was."""
+    if len({len(mask) for _, mask in masks}) > 1:
+        raise ValueError("the masks must cover the same periods")
+    periods = len(masks[0][1]) if masks else 0
+    triggered: Counter = Counter()
+    dropped: Counter = Counter()
+    any_dropped = 0
+    for t in range(periods):
+        sets = [(rule, (np.flatnonzero(mask[t]) + 1).tolist()) for rule, mask in masks]
+        got = combine(game, m, sets)
+        any_dropped += any(rule in got.relaxed for rule, values in sets if values)
+        for rule, values in sets:
+            triggered[rule] += bool(values)
+            dropped[rule] += bool(values) and rule in got.relaxed
+    shares = {rule: dropped[rule] / triggered[rule] if triggered[rule] else None
+              for rule, _ in masks}
+    return shares, any_dropped / periods if periods else None

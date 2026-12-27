@@ -9,8 +9,8 @@ are compared with the separate reading of scripts/real_data_checks.py; the close
 S06, S07 and S14 also with a full count at three periods. --slow adds S13, which counts
 every combination in every period.
 
-Printed: per rule PASS / FAIL, how often it triggered and its rating. No period, date or
-drawn number. Exit codes: 0 all agree, 1 a rule disagrees, 2 the check could not run,
+Printed: per rule PASS / FAIL, how often it triggered, its rating and the figures of
+ARCHITECTURE 6.7; then how often rules give way when all apply. No period, date or drawn number. Exit codes: 0 all agree, 1 a rule disagrees, 2 the check could not run,
 3 there is no data.
 """
 from __future__ import annotations
@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import math
 import sys
+import time
 from collections import Counter
 from math import comb
 from pathlib import Path
@@ -30,7 +31,7 @@ import numpy as np  # noqa: E402
 
 from real_data_checks import Past, holds  # noqa: E402
 
-from lotto_studio.backtest import condition_ratio, exclusion  # noqa: E402
+from lotto_studio.backtest import condition_ratio, exclusion, metrics  # noqa: E402
 from lotto_studio.domain.conditions import CONDITION_IDS  # noqa: E402
 from lotto_studio.domain.games import GAMES, PICK  # noqa: E402
 from lotto_studio.domain.models import Draw  # noqa: E402
@@ -94,25 +95,114 @@ def plain(game: str, rule: exclusion.Rule, past: list[Draw]) -> set[int]:
     return {x for x in numbers if sum(x in t for t in tops) >= a[0]}
 
 
+TICKETS = 5  # tickets used for the room and relaxation figures
+
+
+def label(rule: exclusion.Rule) -> str:
+    return f"{rule.code}({','.join(f'{x:g}' for x in rule.args)})"
+
+
+def plain_chance(game: str, left_out: set[int], drawn: tuple[int, ...]) -> float | None:
+    """A random ticket of the allowed numbers holds 3 or more drawn ones."""
+    pool, inside = GAMES[game].n - len(left_out), len(set(drawn) - left_out)
+    if pool < PICK:
+        return None
+    return sum(comb(inside, x) * comb(pool - inside, PICK - x)
+               for x in range(3, inside + 1)) / comb(pool, PICK)
+
+
+def plain_relaxed(game: str, rules: list[tuple[exclusion.Rule, set[int]]]) -> set:
+    """Keep each rule, in registration order, if 6 x TICKETS numbers still remain."""
+    used, out = set(), set()
+    for rule, values in rules:
+        if GAMES[game].n - len(used | values) >= PICK * TICKETS:
+            used |= values
+        elif values:
+            out.add(rule)
+    return out
+
+
+def same(a: float | None, b: float | None) -> bool:
+    return a is b is None or (a is not None and b is not None and math.isclose(a, b, abs_tol=1e-12))
+
+
+def percent(x: float | None) -> str:
+    return "—" if x is None else f"{100 * x:.3f}%"
+
+
 def check(game: str, parts: list[list[Draw]]) -> bool:
     """Print one line per rule; True when every period of every rule agrees."""
-    good = True
-    for rule in exclusion.registered(game):
-        hits, sizes, wrong = [], [], 0
-        for part in parts:
-            mask = exclusion.excluded(game, rule, part)
-            for t in range(len(part)):
+    good, rules = True, exclusion.registered(game)
+    started = time.perf_counter()
+    masks = {rule: [exclusion.excluded(game, rule, part) for part in parts] for rule in rules}
+    seconds = time.perf_counter() - started
+    for rule in rules:
+        hits, sizes, wrong, chances, roomy = [], [], 0, [], []
+        for part, mask in zip(parts, masks[rule]):
+            for t, draw in enumerate(part):
                 got = set((np.flatnonzero(mask[t]) + 1).tolist())
-                wrong += got != plain(game, rule, part[:t])
+                expected = plain(game, rule, part[:t])
+                wrong += got != expected
+                if expected:
+                    chances.append(plain_chance(game, expected, draw.main))
+                    roomy.append(GAMES[game].n - len(expected) >= PICK * TICKETS)
             h, k = exclusion.outcome(mask, exclusion.appearances(game, part))
             hits.append(h)
             sizes.append(k)
-        found = exclusion.assess(game, np.concatenate(hits), np.concatenate(sizes))
-        args = ",".join(f"{x:g}" for x in rule.args)
-        print(f"{game} {rule.code}({args}): {'PASS' if not wrong else 'FAIL'}"
-              f"  不符期數={wrong}  觸發={found.triggers}  評級={found.rating}")
+        h, k = np.concatenate(hits), np.concatenate(sizes)
+        found = exclusion.assess(game, h, k)
+        figures = metrics.measure(game, h, k, m=TICKETS)
+        chances = [c for c in chances if c is not None]
+        wrong += not same(figures.hit, math.fsum(chances) / len(chances) if chances else None)
+        wrong += not same(figures.room, sum(roomy) / len(roomy) if roomy else None)
+        print(f"{game} {label(rule)}: {'PASS' if not wrong else 'FAIL'}"
+              f"  不符={wrong}  觸發={found.triggers}  評級={found.rating}"
+              f"  誤排率={percent(figures.mistaken)}  完整保留={percent(found.retention)}"
+              f"（基準 {percent(found.retention_base)}）  中3以上={percent(figures.hit)}"
+              f"  {TICKETS}注可行={percent(figures.room)}")
         good = good and not wrong
-    return good
+    print(f"{game} 基準：誤排率={percent(PICK / GAMES[game].n)}"
+          f"  中3以上={percent(metrics.hit_baseline(game))}")
+    print(f"{game} 全部規則遮罩重算耗時={seconds:.2f} 秒")
+    return check_together(game, parts, masks) and check_never_seen(game, parts) and good
+
+
+def check_together(game: str, parts: list[list[Draw]], masks: dict) -> bool:
+    """All rules at once: how often each had to give way for TICKETS tickets."""
+    rules = exclusion.registered(game)
+    joined = [(rule, np.concatenate(masks[rule])) for rule in rules]
+    shares, any_share = metrics.relaxation(game, TICKETS, joined)
+    triggered: Counter = Counter()
+    dropped: Counter = Counter()
+    periods = any_dropped = 0
+    for t in range(len(joined[0][1])):
+        sets = [(rule, set((np.flatnonzero(mask[t]) + 1).tolist())) for rule, mask in joined]
+        out = plain_relaxed(game, sets)
+        periods += 1
+        any_dropped += bool(out)
+        triggered.update(rule for rule, values in sets if values)
+        dropped.update(out)
+    wrong = sum(not same(shares[r], dropped[r] / triggered[r] if triggered[r] else None)
+                for r in rules)
+    wrong += not same(any_share, any_dropped / periods if periods else None)
+    print(f"{game} 併用放寬（{TICKETS}注）: {'PASS' if not wrong else 'FAIL'}"
+          f"  不符={wrong}  有放寬的期數={percent(any_share)}")
+    for rule in rules:
+        if shares[rule]:
+            print(f"{game}   放寬率 {label(rule)}={percent(shares[rule])}")
+    return not wrong
+
+
+def check_never_seen(game: str, parts: list[list[Draw]]) -> bool:
+    wrong = 0
+    for part in parts:
+        flags, seen = exclusion.never_seen(game, part), set()
+        for t, draw in enumerate(part):
+            expected = set(range(1, GAMES[game].n + 1)) - seen
+            wrong += set((np.flatnonzero(flags[t]) + 1).tolist()) != expected
+            seen.update(draw.main)
+    print(f"{game} never_seen: {'PASS' if not wrong else 'FAIL'}  不符期數={wrong}")
+    return not wrong
 
 
 def plain_share(game: str, cid: str, params, past: Past) -> float:
