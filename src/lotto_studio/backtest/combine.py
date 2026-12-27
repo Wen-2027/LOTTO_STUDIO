@@ -2,12 +2,17 @@
 
 Nothing here switches a rule on or changes a selection; the caller says which rules apply.
 
-Combining. Zero overlap between m tickets needs U >= 6m usable numbers, U = n minus the
-union of everything excluded. When the union leaves fewer, automatic rules are dropped in
-a fixed order, latest registered first (X10 before ... before X01), until 6m fit; then,
-earliest first, every dropped rule that still fits is put back, so no rule is dropped
-that did not have to be. Locked rules and hand-typed exclusions are never dropped: if
-they alone leave fewer than 6m, the answer is "not feasible" and says so.
+Combining. U = n minus the union of everything excluded. m tickets with zero overlap need
+U >= 6m; with overlap allowed they must still differ, so C(U,6) >= m. When the union
+leaves too few, automatic rules are dropped in a fixed order, latest registered first
+(X10 before ... before X01), until there is room; then, earliest first, every dropped
+rule that still fits is put back, so a feasible answer drops no rule it did not have to.
+Locked rules and hand-typed exclusions are never dropped: if they alone leave too few,
+the answer is "not feasible", with every unlocked rule listed as dropped.
+
+Required numbers are the person's hard condition (SPEC 11): an automatic rule, locked or
+not, never leaves one out. "Feasible" means the exclusions leave room; the engine's own
+proofs still decide whether the tickets exist.
 
 Tickets. P(some ticket has at least r of the six) = #{D : max_j |D n T_j| >= r} / C(n,6),
 counted over every combination D. It compares plans of more than one ticket; the chance
@@ -35,6 +40,7 @@ class Combined:
     applied: tuple[Rule, ...]     # in registration order
     relaxed: tuple[Rule, ...]     # dropped to leave room, in registration order
     feasible: bool                # False: locked and hand-typed alone leave too few
+    spared: frozenset[int]        # required numbers some applied rule would have left out
 
 
 def _numbers(game: str, values: Collection[int], what: str) -> frozenset[int]:
@@ -47,7 +53,7 @@ def _numbers(game: str, values: Collection[int], what: str) -> frozenset[int]:
 
 def combine(game: str, m: int, automatic: Sequence[tuple[Rule, Collection[int]]],
             hand: Collection[int] = (), locked: Collection[Rule] = (),
-            disjoint: bool = True) -> Combined:
+            disjoint: bool = True, include: Collection[int] = ()) -> Combined:
     """`automatic`: each applying rule with the numbers it would leave out of this draw."""
     if type(m) is not int or m < 1:
         raise ValueError("m must be a positive whole number")
@@ -59,11 +65,15 @@ def combine(game: str, m: int, automatic: Sequence[tuple[Rule, Collection[int]]]
         sets[rule] = _numbers(game, values, rule.code)
     if set(locked) - set(sets):
         raise ValueError("a locked rule must be among the automatic ones")
-    n, need = GAMES[game].n, PICK * (m if disjoint else 1)
-    base = _numbers(game, hand, "hand")
+    n = GAMES[game].n
+    need = PICK * m if disjoint else next(
+        (u for u in range(PICK, n + 1) if comb(u, PICK) >= m), n + 1)
+    base, wanted = _numbers(game, hand, "hand"), _numbers(game, include, "include")
+    if base & wanted:
+        raise ValueError("a number cannot be both required and left out by hand")
 
     def union(rules: Collection[Rule]) -> frozenset[int]:
-        return base.union(*(sets[r] for r in rules))
+        return base.union(*(sets[r] - wanted for r in rules))
 
     by_order = sorted(sets, key=order.__getitem__)
     kept = set(by_order)
@@ -78,7 +88,8 @@ def combine(game: str, m: int, automatic: Sequence[tuple[Rule, Collection[int]]]
             if rule not in kept and n - len(union(kept | {rule})) >= need:
                 kept.add(rule)
     return Combined(union(kept), tuple(r for r in by_order if r in kept),
-                    tuple(r for r in by_order if r not in kept), feasible)
+                    tuple(r for r in by_order if r not in kept), feasible,
+                    wanted.intersection(frozenset().union(*(sets[r] for r in kept))))
 
 
 def union_share(game: str, tickets: Sequence[Collection[int]], at_least: int) -> float:

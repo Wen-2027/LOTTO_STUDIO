@@ -49,9 +49,22 @@ class CombineTests(unittest.TestCase):
         hand = combine("L", 8, [(self.first, range(1, 4))], hand=range(40, 50))
         self.assertEqual((hand.feasible, hand.excluded), (False, frozenset(range(40, 50))))
 
-    def test_without_zero_overlap_one_ticket_of_room_is_enough(self) -> None:
-        got = combine("L", 8, [(self.first, range(1, 41))], disjoint=False)
-        self.assertEqual((got.feasible, got.relaxed), (True, ()))
+    def test_without_zero_overlap_the_tickets_must_still_differ(self) -> None:
+        for m, usable in ((1, 6), (2, 7), (7, 7), (8, 8)):
+            rule = [(self.first, range(1, N["L"] - usable + 1))]
+            got = combine("L", m, rule, disjoint=False)
+            self.assertEqual((got.feasible, got.relaxed), (True, ()), (m, usable))
+            short = [(self.first, range(1, N["L"] - usable + 2))]
+            self.assertEqual(combine("L", m, short, disjoint=False).relaxed, (self.first,))
+
+    def test_a_required_number_is_never_left_out_by_a_rule(self) -> None:
+        got = combine("L", 2, [(self.first, range(1, 11)), (self.last, range(20, 25))],
+                      locked={self.first}, include={3, 22, 40})
+        self.assertEqual(got.spared, frozenset({3, 22}))
+        self.assertEqual(got.excluded,
+                         (frozenset(range(1, 11)) | frozenset(range(20, 25))) - {3, 22})
+        with self.assertRaises(ValueError):
+            combine("L", 1, [], hand={5}, include={5})
 
     def test_bad_input_is_refused(self) -> None:
         for call in (lambda: combine("L", 0, []), lambda: combine("L", 1, [], hand={50}),
