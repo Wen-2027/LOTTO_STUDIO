@@ -36,8 +36,8 @@ TIME_BUDGET_S = 300  # checked between periods
 ALPHA = 0.05
 BASELINE_NAME = "隨機票券基準（精確計算）"
 # the walk supplies the first three itself; chosen numbers are not part of a strategy (SPEC 11)
-_NOT_SETTINGS = ("history", "previous_draw", "seed", "include", "exclude", "include_second",
-                 "exclude_second", "include_scope")
+_NOT_SETTINGS = ("history", "previous_draw", "previous_from", "seed", "include", "exclude",
+                 "include_second", "exclude_second", "include_scope")
 
 
 def _saved_settings(game: str) -> dict[str, Any] | None:
