@@ -67,7 +67,9 @@ def rows(results: Mapping[str, Backtest],
         row = {"策略": PRESET_NAMES[name], "判定期數": len(result.periods),
                "沒有號碼": len(result.periods), "注期數": 0, "第一區命中總數": "—",
                "隨機期望": "—", "p 值": "—", "超出隨機範圍": "—",
-               "達時間上限期別": "", "精修達上限期別": ""}
+               # from the walk itself: a preset may have no ticket because of the limit
+               "達時間上限期別": "、".join(result.time_limited_periods),
+               "精修達上限期別": "、".join(result.refine_limited_periods)}
         if any(p.tickets for p in result.periods):
             report = backtest_view.assess(result, settings[name], configurations,
                                           h4=True, h6=True)
@@ -76,9 +78,7 @@ def rows(results: Mapping[str, Backtest],
                         "注期數": report["tickets"], "第一區命中總數": str(hits["observed"]),
                         "隨機期望": f"{hits['expected']:.2f}",
                         "p 值": f"{hits['p_value']:.4f}",
-                        "超出隨機範圍": "是" if hits["significant"] else "否",
-                        "達時間上限期別": "、".join(report["time_limited_period_ids"]),
-                        "精修達上限期別": "、".join(report["refine_limited_period_ids"])})
+                        "超出隨機範圍": "是" if hits["significant"] else "否"})
         out.append(row)
     return out
 
