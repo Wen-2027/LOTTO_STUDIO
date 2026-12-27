@@ -57,7 +57,7 @@
 | src/lotto_studio/stats/extra.py | d4df9d75f9fa52a0b29137b075f4fa71ab825ea9a172bbc839d329a7c4c3d8f2 | 凍結於 D-089：stats_extra檢查待驗 |
 | src/lotto_studio/stats/main.py | 81c8714e0d848b58564c632ab317c4cffae76fa59f25e7c2f31fb98f6eb92f9b | 凍結於 D-089：data_acceptance 等 2 組檢查待驗 |
 | src/lotto_studio/ui/analysis.py | 33d2b3a31aaa2e794410bf4db46915833bf1413e048a45a686bf4d10699de958 | 凍結於 D-089：ui_analysis檢查待驗 |
-| src/lotto_studio/ui/app.py | 92dbd6bbe2f3a6e17494a93d29bb698861f27acccfd3d1295dd8140530d85b29 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：D-094：私人部署時不掛瀏覽器憑證元件。原理由：凍結於 D-089：ui_app檢查待驗；D-101：自動載入的說明文字 |
+| src/lotto_studio/ui/app.py | 144ebf8b82954352c86a81efc0011e6d87465daf1adeaf40c8063320df2bcea2 | T-86：「歷史對獎」頁加「我的購號」區塊；介面測試已跑，有資料的核對分支未實測。原理由：T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：D-094：私人部署時不掛瀏覽器憑證元件。原理由：凍結於 D-089：ui_app檢查待驗；D-101：自動載入的說明文字 |
 | src/lotto_studio/ui/attribution.py | 00c9c6ebfaa89f25d36b0e4b1f9c867ded756e75292c30d07e0e1ea8c0bea648 | 凍結於 D-089：ui_attribution檢查待驗 |
 | src/lotto_studio/ui/backtest_view.py | 2acea4907e056a9187d60fef594db2a7af7f7b18237410b1d6a5cbd014f36a27 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：T-59：頁首加「部分未核證」說明（D-093、L-A00 確認），不改計算。先前改精確基準（D-089）後 ui_backtest 檢查仍待驗，畫面結果表未核證 |
 | src/lotto_studio/ui/batch_prize.py | 6cc658e16d544e7691e7364148856905277f8087b98d2e9c07046e9603cbe57e | 凍結於 D-089：ui_batch_prize檢查待驗 |
@@ -74,8 +74,8 @@
 | src/lotto_studio/ui/prize_view.py | 9704f8d10f63f965e85b17f7830064845444437e89814e47092a4b315448dd3a | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/profile.py | 3c4e8db1356798cb815b721a83c6b308dd407a02b8d0745abd502b86e731c1da | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_app檢查待驗 |
 | src/lotto_studio/ui/profile_view.py | ecb96b4ef37e733f4939d40655798cd3803459180caf9553a4e6c700d3e899be | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_app檢查待驗 |
-| src/lotto_studio/ui/records.py | 9853a3a5080ddc37c0537bd69e96e3e24e47f4f0a9f7ca790dc4469f852362e1 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_records檢查待驗 |
-| src/lotto_studio/ui/records_view.py | 88c901a7e765dc656392f36ba150df2805d8bf5a0765bb47405d925ca5f7cc43 | 凍結於 D-089：ui_app 等 2 組檢查待驗 |
+| src/lotto_studio/ui/records.py | 99912d243dfc191fc7de0cc139b9b93a1978da16fb2008ad8c47479a31e257c5 | T-86：紀錄加購買標記（bought、draw_period），不收金額欄；匯出入往返與拒收測試已跑。原理由：T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_records檢查待驗 |
+| src/lotto_studio/ui/records_view.py | e66466f2c6f943018d9b6817303577c15dc713a9745bf9953c8c369babdf4185 | T-86：有已購紀錄時顯示待核對提示；清除與匯入行為不變。原理由：凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/remote.js | 41afe129e08acdc893e7605c9e8e0988aa2cf39cb53f42629e8929a8940f0337 | 凍結於 D-089：ui_remote_data檢查待驗 |
 | src/lotto_studio/ui/remote.py | 3b18e74f39163e74163414034531efedf268d6c821ced8d73320d0e4e131e636 | T-35：_drop 說明補記使用者存的紀錄保留（僅註解，L-A07 PR 168 P3）。原理由：T-35（PR #152 稽核 P3-2）：部署設定的秘密檢查擴及 secrets 各區段名稱，並拒絕 GitHub 權杖開頭的值；_drop 註明撤權後保留 backtest_runs。ui_remote_data 檢查仍待驗，前綴規則僅靜態核證 |
 | src/lotto_studio/ui/results.py | 5ca519669f5d26cb2def3dd12ad478aaf2efb3e8ff0548560421336e1cb02475 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_app檢查待驗；T-85：逐注解釋單注檢視 |

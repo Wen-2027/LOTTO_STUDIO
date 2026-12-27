@@ -1,0 +1,115 @@
+"""Bought tickets: mark them and see how they did. Kept in this session only (T-86)."""
+from __future__ import annotations
+
+import streamlit as st
+
+from . import local_data, records_view
+from .bought import Checked, check, known_draws
+from .prize import EXTRA_NAMES, PERIOD_FORMAT, read_period
+from .records import Record, to_json
+from .texts import GAME_NAMES, NO_DATA, NOT_ENABLED
+
+_PICK = "w_bought_pick"
+
+
+def _numbers(record: Record) -> str:
+    text = " ".join(f"{x:02d}" for x in record["main"])
+    return text if record["second"] is None else f"{text}｜第二區 {record['second']:02d}"
+
+
+def _label(rows: list[Record], index: int) -> str:
+    record = rows[index]
+    mark = f"｜已購 {record['draw_period']}" if record.get("bought") else ""
+    return f"第 {index + 1} 筆｜{GAME_NAMES[record['game']]}｜{_numbers(record)}{mark}"
+
+
+def _marking(rows: list[Record]) -> None:
+    if _PICK in st.session_state:  # records may have been cleared since the last run
+        st.session_state[_PICK] = [i for i in st.session_state[_PICK] if i < len(rows)]
+    picked = st.multiselect("選擇紀錄", list(range(len(rows))),
+                            format_func=lambda i: _label(rows, i), key=_PICK,
+                            placeholder="選要標記的紀錄")
+    typed = st.text_input("購買的期別", key="w_bought_period", max_chars=20,
+                          help=PERIOD_FORMAT)
+    with st.container(horizontal=True):
+        buy = st.button("標記為實際購買")
+        undo = st.button("改回僅產生")
+    if not (buy or undo):
+        return
+    if not picked:
+        st.error("請先選擇紀錄。")
+        return
+    period, problem = read_period(typed)
+    if buy and period is None:
+        st.error(problem or f"請填期別（{PERIOD_FORMAT}）。")
+        return
+    for index in picked:
+        if buy:
+            rows[index].update(bought=True, draw_period=period)
+        else:
+            rows[index].pop("bought", None)
+            rows[index].pop("draw_period", None)
+    st.rerun()
+
+
+def _row(item: Checked, game: str) -> dict[str, object]:
+    record, known = item.record, item.known
+    if known is None:
+        drawn, note = "", "尚無這一期的資料"
+    else:
+        draw = known.draw
+        extra = "" if draw.extra is None else f"｜{EXTRA_NAMES[game]} {draw.extra:02d}"
+        drawn = f"{draw.date}：{' '.join(f'{x:02d}' for x in draw.main)}{extra}"
+        note = "每日來源，待年度檔核對" if known.pending else ""
+    return {"筆": item.index, "期別": record["draw_period"], "號碼": _numbers(record),
+            "開獎": drawn, "第一區命中": "" if item.hits is None else str(item.hits),
+            "含特別號" if game == "L" else "第二區命中":
+                "" if item.bonus is None else "是" if item.bonus else "否",
+            "獎級": item.tier, "註記": note}
+
+
+def _game(game: str, rows: list[Record]) -> None:
+    st.markdown(f"**{GAME_NAMES[game]}**")
+    data, health = local_data.current(game), local_data.current_health(game)
+    if data is None or health is None:
+        st.info(f"{NOT_ENABLED}（{NO_DATA}）。無法核對。")
+        return
+    for problem in dict.fromkeys(p for p in (data.problem, health.problem) if p):
+        st.warning(problem)
+    known = known_draws(data.draws, health.latest_draw, health.daily_draw,
+                        health.daily_mismatch)
+    if not known:
+        return
+    newest = known[max(known)].draw
+    state = f"資料最新期別 {newest.period}（{newest.date}）"
+    if data.stale:
+        state += "；**資料過期**"
+    if health.overdue:
+        state += f"；應到期未取得 {len(health.overdue)} 期"
+    if health.daily_halted:
+        state += "；每日來源已停止"
+    st.caption(state + "。更新狀態詳見「資料健康」頁。")
+    checked = check(game, rows, known)
+    waiting = sum(item.known is None for item in checked)
+    st.info(f"已購 {len(checked)} 注：可核對 {len(checked) - waiting} 注，"
+            f"尚無該期資料 {waiting} 注。")
+    st.dataframe([_row(item, game) for item in checked], hide_index=True)
+
+
+def render() -> None:
+    st.subheader("我的購號")
+    st.caption("只記號碼、期別與是否實際購買，**不記任何金額**；上傳的檔案會送到伺服器，"
+               "請勿放金額。購買標記只在 JSON 檔裡，CSV 不含。")
+    rows = records_view.records()
+    if not rows:
+        st.write("目前沒有紀錄。先在策略選號頁「存入我的紀錄」，或匯入紀錄檔。")
+        return
+    _marking(rows)
+    bought = [game for game in GAME_NAMES if any(
+        r.get("bought") and r["game"] == game for r in rows)]
+    for game in bought:
+        _game(game, rows)
+    if bought:
+        st.caption("兌獎請以發行機構公告為準。")
+    st.download_button("下載 JSON（含購買標記）", to_json(rows), "lotto_records.json",
+                       "application/json", on_click="ignore")

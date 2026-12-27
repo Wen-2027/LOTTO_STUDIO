@@ -3,15 +3,22 @@ from __future__ import annotations
 
 import streamlit as st
 
-from . import deploy_data, local_data, pages, panel, prize_view, remote, selection
+from . import (bought_view, deploy_data, local_data, pages, panel, prize_view, remote,
+               selection)
 from .texts import FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE
 from .widgets import init
+
+def _prize_page() -> None:
+    prize_view.render()
+    st.divider()
+    bought_view.render()
+
 
 PAGES = {
     "策略選號": selection.render,
     "歷史統計": pages.statistics,
     "策略回測": pages.backtest,
-    "歷史對獎": prize_view.render,
+    "歷史對獎": _prize_page,
     "資料健康": pages.data_health,
     "設定": panel.render_settings,
 }
