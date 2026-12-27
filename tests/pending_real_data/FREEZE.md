@@ -57,7 +57,7 @@
 | src/lotto_studio/stats/extra.py | d4df9d75f9fa52a0b29137b075f4fa71ab825ea9a172bbc839d329a7c4c3d8f2 | 凍結於 D-089：stats_extra檢查待驗 |
 | src/lotto_studio/stats/main.py | 81c8714e0d848b58564c632ab317c4cffae76fa59f25e7c2f31fb98f6eb92f9b | 凍結於 D-089：data_acceptance 等 2 組檢查待驗 |
 | src/lotto_studio/ui/analysis.py | 33d2b3a31aaa2e794410bf4db46915833bf1413e048a45a686bf4d10699de958 | 凍結於 D-089：ui_analysis檢查待驗 |
-| src/lotto_studio/ui/app.py | b262655b6da85acf419030075b1f0759e70e91abfd6a9a5c5a82794530526f35 | T-83：「策略研究」頁只在 `LOTTO_RESEARCH=1` 時出現，預設行為不變。原理由：T-86：「歷史對獎」頁加「我的購號」區塊；介面測試已跑，有資料的核對分支未實測。原理由：T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：D-094：私人部署時不掛瀏覽器憑證元件。原理由：凍結於 D-089：ui_app檢查待驗；D-101：自動載入的說明文字 |
+| src/lotto_studio/ui/app.py | d9f92368bf7c9ae689192299e563c84c113bcfe44e645bb473685b7d1170e5e4 | T-35：直式觸控裝置與 900px 以下改單欄（手機雙欄超出畫面）；只改樣式，瀏覽器實量六頁。原理由：T-83：「策略研究」頁只在 `LOTTO_RESEARCH=1` 時出現，預設行為不變。原理由：T-86：「歷史對獎」頁加「我的購號」區塊；介面測試已跑，有資料的核對分支未實測。原理由：T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：D-094：私人部署時不掛瀏覽器憑證元件。原理由：凍結於 D-089：ui_app檢查待驗；D-101：自動載入的說明文字 |
 | src/lotto_studio/ui/attribution.py | 00c9c6ebfaa89f25d36b0e4b1f9c867ded756e75292c30d07e0e1ea8c0bea648 | 凍結於 D-089：ui_attribution檢查待驗 |
 | src/lotto_studio/ui/backtest_view.py | 2acea4907e056a9187d60fef594db2a7af7f7b18237410b1d6a5cbd014f36a27 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：T-59：頁首加「部分未核證」說明（D-093、L-A00 確認），不改計算。先前改精確基準（D-089）後 ui_backtest 檢查仍待驗，畫面結果表未核證 |
 | src/lotto_studio/ui/batch_prize.py | 6cc658e16d544e7691e7364148856905277f8087b98d2e9c07046e9603cbe57e | 凍結於 D-089：ui_batch_prize檢查待驗 |
