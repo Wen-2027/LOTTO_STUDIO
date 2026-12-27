@@ -155,6 +155,18 @@ def _uniformity(stats: MainStats) -> None:
     st.caption("p 值只描述歷史次數與均勻分布的差距，不代表任何號碼之後比較可能開出。")
 
 
+def _not_counted(data: local_data.LocalData, game: str, last_date: str) -> None:
+    """Says when draws after the sample are not in these figures (L-A00 8121775972)."""
+    health = local_data.current_health(game)
+    if health is None or health.problem:
+        st.warning(f"資料狀態無法確認：以下數字截至 {last_date}，之後可能另有開獎。")
+        return
+    newer = health.daily_draw and health.daily_draw["period"] > data.last_period
+    if newer or (health.drawn and health.drawn[-1] > last_date):
+        st.warning(f"以下數字截至 {last_date}（該日為止，不是目前的冷熱或遺漏）；之後的開獎"
+                   f"未納入，其中應入庫而未入庫 {len(health.overdue):,} 期。")
+
+
 def _show(data: local_data.LocalData, game: str) -> None:
     draws = _window(data, game)
     if draws is None:
@@ -174,6 +186,7 @@ def _show(data: local_data.LocalData, game: str) -> None:
         st.warning("資料檔另有較新但未通過驗證的期別，未納入。")
     if data.stale:
         st.warning("資料最新一期距今超過 7 天。")
+    _not_counted(data, game, stats.last_date)
     for note in data.notes:
         st.caption(note)
     n = GAMES[game].n

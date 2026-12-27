@@ -71,19 +71,20 @@ def _data_status(data: local_data.LocalData | None) -> None:
 
 
 def _freshness(game: GameSpec, latest: local_data.LocalData | None
-               ) -> tuple[dict[str, Any] | None, tuple[str, ...]]:
-    """(daily draw later than the history's end or None, draw days due and not stored).
+               ) -> tuple[dict[str, Any] | None, tuple[str, ...], tuple[str, ...] | None]:
+    """(daily draw later than the history's end or None, draw days due and not stored,
+    draw days already held and not stored; the last is None when that cannot be told).
 
-    Both come from the health report, so this page and the health page cannot disagree.
+    All come from the health report, so this page and the health page cannot disagree.
     """
     if latest is None:
-        return None, ()
+        return None, (), ()
     health = local_data.current_health(game.code)
     if health is None or health.problem:
-        return None, ()
+        return None, (), None
     draw = health.daily_draw
     newer = draw if draw and draw["period"] > latest.last_period else None
-    return newer, health.overdue
+    return newer, health.overdue, health.drawn
 
 
 def condition_card(game: GameSpec, cid: str, has_history: bool) -> tuple[dict[str, Any], Any]:
@@ -115,11 +116,14 @@ def condition_card(game: GameSpec, cid: str, has_history: bool) -> tuple[dict[st
 
 
 def previous_basis(history_end: str, newer_date: str | None,
-                   overdue: Sequence[str]) -> str:
+                   drawn: Sequence[str] | None) -> str:
     """Which draw may stand as the previous one when nothing is typed (ISO dates; L-A00
-    8121516002): "daily" the newest daily draw, "history" the end of the history, or
-    "none": a later draw is due and held nowhere, so no older draw is passed off."""
-    missing = overdue[-1] if overdue else ""
+    8121516002, 8121775972): "daily" the newest daily draw, "history" the end of the
+    history, or "none": a later draw has been held and is stored nowhere, or that cannot
+    be told (``drawn`` is None), so no older draw is passed off."""
+    if drawn is None:
+        return "none"
+    missing = drawn[-1] if drawn else ""
     if newer_date and newer_date > missing:
         return "daily"
     return "none" if newer_date or missing > history_end else "history"
@@ -132,7 +136,7 @@ def _six(game: GameSpec, draw: Mapping[str, Any]) -> list[int] | None:
 
 
 def _previous(game: GameSpec, latest: local_data.LocalData | None,
-              newer: Mapping[str, Any] | None, overdue: Sequence[str]
+              newer: Mapping[str, Any] | None, drawn: Sequence[str] | None
               ) -> tuple[dict[str, list[int]] | None, str | None]:
     """(previous_draw, previous_from) of the request. No number of the data enters the
     session state: each run takes it from the data at hand, so it goes with the data."""
@@ -142,7 +146,7 @@ def _previous(game: GameSpec, latest: local_data.LocalData | None,
         return None, None
     numbers = _six(game, newer) if newer else None
     basis = ("none" if newer and not numbers
-             else previous_basis(latest.last_date, newer and newer["date"], overdue))
+             else previous_basis(latest.last_date, newer and newer["date"], drawn))
     if basis == "daily":
         return {"main": numbers}, "daily"
     return None, "none" if basis == "none" else None
@@ -152,14 +156,14 @@ def _newest_text(game: GameSpec, newer: Mapping[str, Any]) -> str:
     numbers = "、".join(f"{n:02d}" for n in sorted(newer["main"]))
     extra = newer.get("extra")
     name = "第二區" if game.second_n else "特別號"
-    return (f"最近一期（每日來源，待年度檔核對）：期別 {newer['period']}（{newer['date']}）"
+    return (f"最後已取得期別（每日來源，待年度檔核對）：期別 {newer['period']}（{newer['date']}）"
             f"　{'第一區' if game.second_n else '號碼'} {numbers}"
             + ("" if extra is None else f"　{name} {extra:02d}"))
 
 
 def _previous_notes(game: GameSpec, latest: local_data.LocalData | None,
                     newer: Mapping[str, Any] | None, overdue: tuple[str, ...],
-                    came_from: str | None) -> None:
+                    drawn: tuple[str, ...] | None, came_from: str | None) -> None:
     """The newest draw, what is used as the previous one and what is missing; every layer."""
     typed = st.session_state.get(f"w_{game.code}_previous", [])
     needed = [c for c in NEEDS_PREVIOUS if st.session_state.get(f"w_{game.code}_{c}_enabled", True)]
@@ -168,15 +172,23 @@ def _previous_notes(game: GameSpec, latest: local_data.LocalData | None,
     if overdue:
         st.warning(f"缺期：{GAME_NAMES[game.code]}有 {len(overdue):,} 期應入庫而未入庫"
                    f"（最近一個缺的開獎日 {overdue[-1]}）。")
-    if latest is not None and (newer or (overdue and overdue[-1] > latest.last_date)):
-        st.caption(f"歷史統計類條件（S06、S07、S13）只算到 {latest.last_date}，不含之後的開獎。")
+    if latest is not None:
+        held = newer["date"] if newer else latest.last_date
+        if drawn is None:
+            st.warning("資料狀態無法確認，無法判斷之後是否另有開獎。")
+        elif pending := [day for day in drawn if day not in overdue and day > held]:
+            st.warning(f"待新期更新：{pending[-1]} 已開獎（依排定開獎日），尚未取得；"
+                       f"最後已取得的開獎日 {held}。")
+        if drawn is None or newer or (drawn and drawn[-1] > latest.last_date):
+            st.caption(f"歷史統計類條件（S06、S07、S13）截至 {latest.last_date}（該日為止，"
+                       "不是目前的冷熱或遺漏）。")
     if len(typed) == PICK:  # fewer is not used: the message below asks for six
         st.caption(f"本次上期使用手動輸入的號碼（{USER_INPUT}；在「設定」頁修改或清空）。")
     if came_from == "daily":
         st.caption("本次上期使用上述每日來源的最近一期。")
     elif latest is not None and not typed:
         if came_from == "none":
-            st.warning("上一期號碼目前無法確認（之後有開獎未取得）。需要上期號碼的條件本次不執行"
+            st.warning("上一期號碼目前無法確認。需要上期號碼的條件本次不執行"
                        "（鎖定時停止選號）；可到「設定」頁手動輸入。")
         else:
             st.caption(f"未輸入時，使用{local_data.label()}末期（期別 {latest.last_period}，"
@@ -462,7 +474,7 @@ def build_request() -> tuple[dict[str, Any], dict[str, str]]:
     data = local_data.current(code)
     _data_status(data)
     loaded = data if data is not None and not data.problem else None
-    newer, overdue = _freshness(game, loaded)
+    newer, overdue, drawn = _freshness(game, loaded)
     _tickets_input(game)
     st.session_state["w_preset"] = preset_of(game, all_cards(game))  # shows what is in effect
     st.selectbox("策略預設", list(PRESET_NAMES), format_func=PRESET_NAMES.__getitem__,
@@ -472,8 +484,8 @@ def build_request() -> tuple[dict[str, Any], dict[str, str]]:
     _manual_inputs(game)
     if layer == "advanced":
         _advanced(game)
-    previous, came_from = _previous(game, loaded, newer, overdue)
-    _previous_notes(game, loaded, newer, overdue, came_from)
+    previous, came_from = _previous(game, loaded, newer, drawn)
+    _previous_notes(game, loaded, newer, overdue, drawn, came_from)
     request = read_request(game, loaded, previous, came_from)
     gaps = _gaps(request)          # outside any fold: an invalid setting is always visible
     tails = st.session_state.get(f"w_{code}_tails", [])

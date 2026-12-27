@@ -88,6 +88,7 @@ class Health:
     download_at: str = ""         # ... the last one whose files arrived ...
     success_at: str = ""          # ... and the last one where they also all passed
     overdue: tuple[str, ...] = ()  # draw dates that are due and not stored
+    drawn: tuple[str, ...] = ()    # ... and held (draw time passed), due or not yet, not stored
     late: bool = False            # one of them has been due for more than a day
     run_missing: bool = False     # the last daily update left no record here
     next_update: str = ""         # UTC
@@ -308,13 +309,15 @@ def _update_facts(stored: Any, waiting: Any, game: str, run: Any) -> dict[str, A
     from ..data import due
 
     now = _now()
-    result = due.check(game, *([date.fromisoformat(day) for day in days]
-                               for days in (stored, waiting)), now, run.changes[game])
+    days_of = [[date.fromisoformat(day) for day in days] for days in (stored, waiting)]
+    result = due.check(game, *days_of, now, run.changes[game])
+    drawn = due.check(game, *days_of, now, run.changes[game], delay_hours=0).overdue
     attempt = (datetime.strptime(run.attempt_at, "%Y-%m-%dT%H:%M:%SZ").replace(
         tzinfo=timezone.utc) if run.attempt_at else None)
     return {"attempt_at": run.attempt_at, "attempt": run.attempt,
             "download_at": run.download_at, "success_at": run.success_at,
             "overdue": tuple(d.isoformat() for d in result.overdue), "late": result.late,
+            "drawn": tuple(d.isoformat() for d in drawn),
             "run_missing": due.run_missing(result.overdue, attempt, now),
             "next_update": _utc(due.next_due(now, run.changes, (game,)))}
 
