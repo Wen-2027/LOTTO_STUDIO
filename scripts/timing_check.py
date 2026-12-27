@@ -62,20 +62,27 @@ def request(game: str, history: list, m: int, seed: int) -> dict:
             "limit": response.diagnostics.limit_hit}
 
 
-def together(game: str, history: list, cap: int) -> list[dict]:
-    """The long request first; the short ones join while it runs. [long, short, ...]"""
+def together(game: str, history: list, cap: int, turn: int) -> tuple[list[dict], bool]:
+    """The long request first; the short ones join after SHORT_DELAY_S.
+
+    The long request of turn t has the seed of run t alone, so the two compare; every short
+    request has its own. Returns [long, short, ...] and whether the long one was still
+    running when the short ones started.
+    """
     answers: list = [None] * (1 + SHORT_REQUESTS)
 
-    def run(slot: int, m: int) -> None:
+    def run(slot: int, m: int, seed: int) -> None:
         try:
-            answers[slot] = request(game, history, m, slot + 1)
+            answers[slot] = request(game, history, m, seed)
         except BaseException as exc:  # re-raised below, by the caller's thread
             answers[slot] = exc
 
-    threads = [threading.Thread(target=run, args=(0, cap))]
+    threads = [threading.Thread(target=run, args=(0, cap, turn + 1))]
     threads[0].start()
     time.sleep(SHORT_DELAY_S)
-    threads += [threading.Thread(target=run, args=(i, 1)) for i in range(1, 1 + SHORT_REQUESTS)]
+    overlapped = threads[0].is_alive()
+    threads += [threading.Thread(target=run, args=(i, 1, turn * SHORT_REQUESTS + i))
+                for i in range(1, 1 + SHORT_REQUESTS)]
     for thread in threads[1:]:
         thread.start()
     for thread in threads:
@@ -83,7 +90,7 @@ def together(game: str, history: list, cap: int) -> list[dict]:
     for answer in answers:
         if isinstance(answer, BaseException):
             raise answer
-    return answers
+    return answers, overlapped
 
 
 def line(label: str, answers: list[dict], m: int) -> str:
@@ -99,9 +106,10 @@ def measure(game: str, history: list, runs: int) -> list[str]:
     for m in (DEFAULT_TICKETS, cap):
         answers = [request(game, history, m, seed) for seed in range(1, runs + 1)]
         out.append(line(f"{game} 單獨", answers, m))
-    groups = [together(game, history, cap) for _ in range(runs)]
-    out.append(line(f"{game} 併發中的長請求", [g[0] for g in groups], cap))
-    out.append(line(f"{game} 併發中的短請求", [a for g in groups for a in g[1:]], 1))
+    groups = [together(game, history, cap, turn) for turn in range(runs)]
+    out.append(line(f"{game} 併發組的長請求", [g[0] for g, _ in groups], cap))
+    out.append(line(f"{game} 併發組的短請求", [a for g, _ in groups for a in g[1:]], 1)
+               + f"，送出時長請求仍在跑 {sum(o for _, o in groups)}／{runs} 組")
     return out
 
 

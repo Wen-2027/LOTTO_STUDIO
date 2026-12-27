@@ -26,7 +26,8 @@ class TimingCheckTests(unittest.TestCase):
         lines = timing_check.measure("P", [], 1)  # only history-free conditions can run
         self.assertEqual(len(lines), 4)
         self.assertIn("P 單獨 m=5：次數 1，", lines[0])
-        self.assertIn("P 併發中的短請求 m=1：次數 3，", lines[3])
+        self.assertIn("P 併發組的短請求 m=1：次數 3，", lines[3])
+        self.assertRegex(lines[3], "送出時長請求仍在跑 [01]／1 組$")
         for text in lines:
             self.assertIn("FEASIBLE=", text)
 
