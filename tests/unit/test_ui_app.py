@@ -345,6 +345,23 @@ class AppTestCase(unittest.TestCase):
         for word in ("停用 S09", "鎖定 S02", "種子 5", "放寬順序：自訂"):
             self.assertIn(word, summary(app))
 
+    def test_the_summary_tells_switched_on_from_run_when_data_are_missing(self) -> None:
+        """L-A00 8117375816: without history "14／14" must not read as fourteen run."""
+        def summary(app: AppTest) -> str:
+            return next(m.value for m in app.markdown if m.value.startswith("威力彩｜"))
+
+        app = start("P", "simple")
+        self.assert_clean(app)
+        self.assertIn("策略開啟 14／14", summary(app))
+        self.assertIn("缺資料本次不執行：S01、S06、S07、S13、S14", summary(app))
+        layer(app, "advanced")
+        app.checkbox(key="w_P_S07_locked").set_value(True).run()
+        self.assertIn("缺資料且鎖定：S07（會停止選號）", summary(app))
+        for cid in ("S01", "S06", "S07", "S13", "S14"):
+            app.toggle(key=f"w_P_{cid}_enabled").set_value(False).run()
+        self.assert_clean(app)
+        self.assertNotIn("缺資料", summary(app))
+
     def test_presets_apply_and_are_named_from_what_is_in_effect(self) -> None:
         app = start("P", "simple")
         self.assertEqual(app.selectbox(key="w_preset").value, "default")
