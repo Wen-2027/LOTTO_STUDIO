@@ -38,7 +38,8 @@ class ResearchPageTests(unittest.TestCase):
 
     def test_an_empty_history_rates_nothing(self) -> None:
         for game in ("L", "P"):
-            table = research_view.rows(game, ())
+            table, state = research_view.rows(game, ())
+            self.assertEqual(state.draws, ())
             self.assertEqual(len(table), len(exclusion.registered(game)))
             self.assertEqual({(r["觸發期數"], r["評級"], r["誤排率"], r["隨機一注中3以上"])
                               for r in table}, {(0, exclusion.TOO_FEW, "—", "—")})

@@ -21,7 +21,6 @@ Cost: O(n * 6 * 6) for a table, O(T) per rule; relaxation is O(T * R^2 * n).
 from __future__ import annotations
 
 import math
-from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 from math import comb
@@ -111,23 +110,35 @@ def detectable(game: str, k: np.ndarray, threshold: float = REGISTERED_AT) -> fl
     return None
 
 
+def dropped_by_period(game: str, m: int, rules: Sequence[Rule], masks: np.ndarray) -> np.ndarray:
+    """[rule, period] -> the rule left something out and had to give way when all applied.
+    `masks` is [rule, period, number - 1]; each period is decided by itself."""
+    out = np.zeros(masks.shape[:2], dtype=bool)
+    for t in range(masks.shape[1]):
+        sets = [(rule, (np.flatnonzero(masks[i, t]) + 1).tolist()) for i, rule in enumerate(rules)]
+        relaxed = set(combine(game, m, sets).relaxed)
+        out[:, t] = [bool(values) and rule in relaxed for rule, values in sets]
+    return out
+
+
+def relaxation_shares(rules: Sequence[Rule], masks: np.ndarray, dropped: np.ndarray
+                      ) -> tuple[dict[Rule, float | None], float | None]:
+    """Per rule the share of its triggered periods it gave way; and of all periods, any."""
+    triggered = masks.any(axis=2).sum(axis=1)
+    shares = {rule: float(dropped[i].sum() / triggered[i]) if triggered[i] else None
+              for i, rule in enumerate(rules)}
+    periods = masks.shape[1]
+    return shares, float(dropped.any(axis=0).sum() / periods) if periods else None
+
+
 def relaxation(game: str, m: int, masks: Sequence[tuple[Rule, np.ndarray]]
                ) -> tuple[dict[Rule, float | None], float | None]:
     """All rules applied together: per rule, the share of its triggered periods in which it
     had to be dropped; and the share of all periods in which any rule was."""
     if len({len(mask) for _, mask in masks}) > 1:
         raise ValueError("the masks must cover the same periods")
-    periods = len(masks[0][1]) if masks else 0
-    triggered: Counter = Counter()
-    dropped: Counter = Counter()
-    any_dropped = 0
-    for t in range(periods):
-        sets = [(rule, (np.flatnonzero(mask[t]) + 1).tolist()) for rule, mask in masks]
-        got = combine(game, m, sets)
-        any_dropped += any(rule in got.relaxed for rule, values in sets if values)
-        for rule, values in sets:
-            triggered[rule] += bool(values)
-            dropped[rule] += bool(values) and rule in got.relaxed
-    shares = {rule: dropped[rule] / triggered[rule] if triggered[rule] else None
-              for rule, _ in masks}
-    return shares, any_dropped / periods if periods else None
+    if not masks:
+        return {}, None
+    rules = [rule for rule, _ in masks]
+    stack = np.stack([mask for _, mask in masks])
+    return relaxation_shares(rules, stack, dropped_by_period(game, m, rules, stack))

@@ -422,6 +422,7 @@ class AccessEndsTest(unittest.TestCase):
         drop = ast.unparse(function(self.REMOTE, "_drop"))
         for part in ("state.pop(_HELD, None)", "state[_SEEN], state[_GONE], state[_WHY] = ",
                      "del state['last_result']", "state.pop('backtest_result', None)",
+                     "state.pop('research_state', None)",
                      "state.get('pass_cache', {})", "if not k.endswith('}')"):
             self.assertIn(part, drop)
         written, unnamed = set(), []
@@ -429,7 +430,8 @@ class AccessEndsTest(unittest.TestCase):
             keys, others = session_uses(path.read_text("utf-8"))
             written |= keys
             unnamed += [f"{path.name}: {other}" for other in others]
-        dropped = {"last_result", "backtest_result", "pass_cache", remote._HELD, deploy_data.KEPT}
+        dropped = {"last_result", "backtest_result", "pass_cache", "research_state",
+                   remote._HELD, deploy_data.KEPT}
         fetched = ast.unparse(function(SRC / "ui" / "deploy_data.py", "_fetched"))
         self.in_order(fetched, "kept[1] is not None", "remote._drop()")
         forgot = ast.unparse(function(SRC / "ui" / "deploy_data.py", "forget"))

@@ -77,7 +77,7 @@
 | src/lotto_studio/ui/records.py | 99912d243dfc191fc7de0cc139b9b93a1978da16fb2008ad8c47479a31e257c5 | T-86：紀錄加購買標記（bought、draw_period），不收金額欄；匯出入往返與拒收測試已跑。原理由：T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_records檢查待驗 |
 | src/lotto_studio/ui/records_view.py | 69766dfb014435ecb2a02bb127b6044ce7e8f697a9b821d3de5ffb4a45002312 | T-86：有已購紀錄時顯示待核對提示；上傳處加勿放金額提示；清除與匯入行為不變。原理由：凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/remote.js | 41afe129e08acdc893e7605c9e8e0988aa2cf39cb53f42629e8929a8940f0337 | 凍結於 D-089：ui_remote_data檢查待驗 |
-| src/lotto_studio/ui/remote.py | 3b18e74f39163e74163414034531efedf268d6c821ced8d73320d0e4e131e636 | T-35：_drop 說明補記使用者存的紀錄保留（僅註解，L-A07 PR 168 P3）。原理由：T-35（PR #152 稽核 P3-2）：部署設定的秘密檢查擴及 secrets 各區段名稱，並拒絕 GitHub 權杖開頭的值；_drop 註明撤權後保留 backtest_runs。ui_remote_data 檢查仍待驗，前綴規則僅靜態核證 |
+| src/lotto_studio/ui/remote.py | d98730b8be41b619073b21bce61e22fbb536ba345a38e3901afa8362344f1ad8 | T-83：存取結束時一併清除研究狀態 `research_state`（含開獎資料，D-081）。原理由：T-35：_drop 說明補記使用者存的紀錄保留（僅註解，L-A07 PR 168 P3）。原理由：T-35（PR #152 稽核 P3-2）：部署設定的秘密檢查擴及 secrets 各區段名稱，並拒絕 GitHub 權杖開頭的值；_drop 註明撤權後保留 backtest_runs。ui_remote_data 檢查仍待驗，前綴規則僅靜態核證 |
 | src/lotto_studio/ui/results.py | 5ca519669f5d26cb2def3dd12ad478aaf2efb3e8ff0548560421336e1cb02475 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_app檢查待驗；T-85：逐注解釋單注檢視 |
 | src/lotto_studio/ui/selection.py | 38d5ec67a52b53e6705baa58346845781bf40d337f71a931aef93b5f6a5ee5c9 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：ui_app 等 2 組檢查待驗 |
 | src/lotto_studio/ui/stats_view.py | ef07e4164759e224998f1b37c898777888c9c771ecaa45cd13477550238d28c9 | 凍結於 D-089：ui_stats 等 2 組檢查待驗 |
