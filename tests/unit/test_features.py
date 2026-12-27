@@ -88,6 +88,22 @@ class FeatureTests(unittest.TestCase):
         np.testing.assert_array_equal(
             features.band_of(np.array([0, 4, 5, 9, 10, 19, 20, 500])), [0, 0, 1, 1, 2, 2, 3, 3])
 
+    def test_the_short_period_baseline_counts_every_outcome(self) -> None:
+        for game, n in N.items():
+            p = 6 / n
+            for periods in range(2, 11):
+                total = count = 0.0
+                for mask in range(1 << periods):        # drawn or not, period by period
+                    at = [t for t in range(periods) if mask >> t & 1]
+                    chance = p ** len(at) * (1 - p) ** (periods - len(at))
+                    total += chance * sum(b - a - 1 for a, b in zip(at, at[1:]))
+                    count += chance * max(len(at) - 1, 0)
+                self.assertAlmostEqual(features.window_mean_gap(game, periods), total / count,
+                                       places=9)
+            self.assertIsNone(features.window_mean_gap(game, 1))
+            self.assertAlmostEqual(features.window_mean_gap(game, 200_000),
+                                   features.mean_gap(game), places=2)
+
     def test_the_indicators_are_off_until_asked_for(self) -> None:
         def page() -> None:
             from lotto_studio.ui import indicator_view as view

@@ -30,11 +30,13 @@ def band_names() -> list[str]:
 
 
 def gap_rows(summary: Mapping[int, features.Gap]) -> Rows:
+    """A number not seen in the period has only lower bounds, marked as such."""
     return [{"號碼": f"{x:02d}",
              "目前遺漏": f"≥{g.current}" if g.never_seen else str(g.current),
              "平均": _number(g.mean), "中位數": _number(g.median),
              "最長": "—" if g.longest is None else str(g.longest),
-             "理論百分位": f"{g.percentile:.1%}", "倍率": f"{g.multiple:.2f}"}
+             "理論百分位": f"{'≥' if g.never_seen else ''}{g.percentile:.1%}",
+             "倍率": f"{'≥' if g.never_seen else ''}{g.multiple:.2f}"}
             for x, g in summary.items()]
 
 
@@ -63,6 +65,10 @@ def _gaps(game: str, draws: Sequence[Draw]) -> None:
     st.table(gap_rows(features.gap_summary(game, draws)), hide_index=True, height=360)
     st.caption(f"公平遊戲的理論平均遺漏為 {features.mean_gap(game):.2f} 期。理論百分位是遺漏不超過"
                "目前值的機率，倍率是目前遺漏除以理論平均；兩者都不代表「快開了」。")
+    if (short := features.window_mean_gap(game, len(draws))) is not None:
+        st.caption(f"「平均」「中位數」「最長」只算首尾都在期間內的遺漏，期間越短越偏低："
+                   f"{len(draws):,} 期時，平均的理論期望約 {short:.2f} 期。下方區間分布與總和在短期間"
+                   "同樣偏向短遺漏。")
     totals = features.gap_totals(game, draws)
     if totals.bands is None or totals.mean_sum is None:
         st.info("資料不足：所選期間內，尚未每個號碼都開出過，無法計算區間分布。")

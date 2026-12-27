@@ -51,6 +51,17 @@ def mean_gap(game: str) -> float:
     return (GAMES[game].n - PICK) / PICK
 
 
+def window_mean_gap(game: str, periods: int) -> float | None:
+    """What a completed gap averages when only `periods` periods are looked at: a gap of i
+    needs both its ends inside, which leaves periods-1-i starting points, each with chance
+    p^2 (1-p)^i. Ratio of the two expectations; None while no gap fits. Tends to mean_gap."""
+    if periods < 2:
+        return None
+    lengths = np.arange(periods - 1)
+    weight = (periods - 1 - lengths) * (1 - PICK / GAMES[game].n) ** lengths
+    return float((lengths * weight).sum() / weight.sum())
+
+
 def gap_summary(game: str, segment: Sequence[Draw]) -> dict[int, Gap]:
     """Per number over one gap-free segment; {} without history."""
     if not segment:
