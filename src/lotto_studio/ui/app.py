@@ -4,7 +4,7 @@ from __future__ import annotations
 import streamlit as st
 
 from . import (bought_view, deploy_data, local_data, pages, panel, prize_view, remote,
-               selection)
+               research_view, selection)
 from .texts import FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE
 from .widgets import init
 
@@ -51,8 +51,11 @@ def main() -> None:
         remote.panel()
     else:
         st.info(LOCAL_DATA_NOTICE if local_data.configured() else NO_DATA_NOTICE)
-    page = st.segmented_control("頁面", list(PAGES), required=True, wrap=True, size="large",
-                                key=init("w_page", next(iter(PAGES))), label_visibility="collapsed")
-    PAGES[page]()
+    offered = dict(PAGES)
+    if research_view.enabled():
+        offered[research_view.PAGE] = research_view.render
+    page = st.segmented_control("頁面", list(offered), required=True, wrap=True, size="large",
+                                key=init("w_page", next(iter(offered))), label_visibility="collapsed")
+    offered[page]()
     st.divider()
     st.caption(FOOTER)

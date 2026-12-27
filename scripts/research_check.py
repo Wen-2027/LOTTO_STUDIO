@@ -164,7 +164,9 @@ def check(game: str, parts: list[list[Draw]]) -> bool:
     print(f"{game} 基準：誤排率={percent(PICK / GAMES[game].n)}"
           f"  中3以上={percent(metrics.hit_baseline(game))}")
     print(f"{game} 全部規則遮罩重算耗時={seconds:.2f} 秒")
-    return check_together(game, parts, masks) and check_never_seen(game, parts) and good
+    together = check_together(game, parts, masks)
+    unseen = check_never_seen(game, parts)  # both always run and print
+    return together and unseen and good
 
 
 def check_together(game: str, parts: list[list[Draw]], masks: dict) -> bool:
