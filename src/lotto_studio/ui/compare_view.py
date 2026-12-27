@@ -1,0 +1,114 @@
+"""T-83: the three strategy presets back-tested over the same periods (research page).
+
+The walk, the exact random baseline and the correction for comparing several settings are
+the back-test's own. Periods are judged one at a time for every preset, so a stop for time
+leaves all of them with the same periods.
+"""
+from __future__ import annotations
+
+import time
+from typing import Any, Callable, Mapping, Sequence
+
+import streamlit as st
+
+from ..backtest import Backtest, EngineStrategy, walk_forward
+from ..backtest.walk import Strategy
+from ..domain.games import GAMES
+from ..domain.models import Draw
+from . import backtest_view, panel
+from .limits import DEFAULT_TICKETS, ticket_cap
+from .texts import PRESET_NAMES
+from .widgets import init
+
+PRESETS = ("default", "shape", "random")  # the named presets of the selection page
+MOST_PERIODS, PERIODS = 30, 5  # the engine takes seconds per period and preset
+TIME_BUDGET_S = 300  # checked after every preset has judged a period
+
+
+def preset_settings(game: str, preset: str, m: int, seed: int) -> dict[str, Any]:
+    """What a back-test of one preset fixes before it runs."""
+    conditions = panel.preset_conditions(GAMES[game], preset)
+    settings = {"game": game, "m": m, "mode": "auto_relax", "h4_disjoint": True, "seed": seed,
+                "conditions": {cid: c.to_dict() for cid, c in conditions.items()}}
+    if GAMES[game].second_n:
+        settings["h6_second_disjoint"] = True
+    return settings
+
+
+def walk_together(game: str, draws: Sequence[Draw], strategies: Mapping[str, Strategy],
+                  warmup: int, stop: int, budget_s: float,
+                  tick: Callable[[int], None] = lambda _: None) -> dict[str, Backtest]:
+    """segment[warmup:stop] for every strategy; all results cover the same periods."""
+    results: dict[str, Backtest] = {}
+    deadline = time.monotonic() + budget_s
+    for t in range(warmup, stop):
+        for name, strategy in strategies.items():
+            part = walk_forward(game, draws, strategy, warmup=t, stop=t + 1)
+            if name in results:
+                results[name].periods.extend(part.periods)
+            else:
+                results[name] = part
+        tick(t + 1 - warmup)
+        if time.monotonic() > deadline:
+            break
+    return results
+
+
+def rows(results: Mapping[str, Backtest],
+         settings: Mapping[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """First-zone hits of each preset against its exact random baseline."""
+    judged = [(name, result) for name, result in results.items()
+              if any(p.tickets for p in result.periods)]
+    configurations = backtest_view.count_runs(
+        [("engine", settings[name], result) for name, result in judged])
+    out = []
+    for name, result in judged:
+        report = backtest_view.assess(result, settings[name], configurations, h4=True, h6=True)
+        hits = report["checks"][0]  # baseline.compare lists the first-zone total first
+        out.append({"策略": PRESET_NAMES[name], "判定期數": report["judged_periods"],
+                    "沒有號碼": report["periods_without_tickets"], "注期數": report["tickets"],
+                    "第一區命中總數": hits["observed"], "隨機期望": f"{hits['expected']:.2f}",
+                    "p 值": f"{hits['p_value']:.4f}",
+                    "超出隨機範圍": "是" if hits["significant"] else "否"})
+    return out
+
+
+def render(game: str, draws: Sequence[Draw]) -> None:
+    st.subheader("多策略比較")
+    st.caption("三個策略預設在同一段期間走步回測（每期只讀之前的資料），各自對照精確的隨機基準。"
+               "期數少時差異多半只是抽樣波動；這不是預測能力的證明。")
+    if not draws:
+        st.caption("需要歷史資料。")
+        return
+    cap = ticket_cap(GAMES[game], True, True)
+    m = int(st.number_input(f"每期注數（上限 {cap}）", 1, cap, step=1,
+                            key=init(f"w_cmp_{game}_m", min(DEFAULT_TICKETS, cap))))
+    most = min(MOST_PERIODS, len(draws))
+    count = int(st.number_input(f"判定期數（最近；上限 {most}）", 1, most, step=1,
+                                key=init(f"w_cmp_{game}_periods", min(PERIODS, most))))
+    seed = int(st.number_input("亂數種子", 0, 2**32 - 1, step=1, key=init("w_cmp_seed", 1)))
+    if not st.button("比較策略", width="stretch", key="w_research_compare"):
+        return
+    settings = {name: preset_settings(game, name, m, seed) for name in PRESETS}
+    bar = st.progress(0.0, text="回測中……")
+    try:
+        results = walk_together(
+            game, draws, {name: EngineStrategy(settings[name]) for name in PRESETS},
+            len(draws) - count, len(draws), TIME_BUDGET_S,
+            lambda done: bar.progress(done / count, text=f"回測中……已完成 {done}／{count} 期"))
+        table = rows(results, settings)
+    except ValueError as exc:
+        st.error("比較無法執行。")
+        st.caption(str(exc))
+        return
+    finally:
+        bar.empty()
+    if not table:
+        st.info("判定期間內沒有產生任何號碼，無法比較。")
+        return
+    st.dataframe(table, hide_index=True)
+    judged = min(row["判定期數"] for row in table)
+    if judged < count:
+        st.warning(f"達到總時間上限 {TIME_BUDGET_S} 秒，只完成 {count} 期中較早的 {judged} 期。")
+    st.caption("顯著水準已除以檢定數（含本工作階段比較過的其他設定）。「是」表示應檢查實作或資料，"
+               "不代表策略有效。")

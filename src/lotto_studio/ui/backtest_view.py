@@ -121,6 +121,16 @@ def assess(result: Backtest, settings: dict[str, Any], configurations: int, *,
                   configurations=configurations)
 
 
+def count_runs(entries: Sequence[tuple[str, dict[str, Any], Backtest]]) -> int:
+    """Adds (strategy, settings, walk) entries to what this session has compared and says how
+    many there are: every distinct run counts as one more setting (SPEC 6.2)."""
+    runs = st.session_state.setdefault("backtest_runs", set())
+    runs.update(json.dumps([name, settings, result.periods[0].period,
+                            result.periods[-1].period], sort_keys=True)
+                for name, settings, result in entries)
+    return len(runs)
+
+
 def run(draws: Sequence[Draw], name: str, settings: dict[str, Any], warmup: int,
         stop: int) -> dict[str, Any]:
     """One back-test with its baseline, reduced to what the page shows."""
@@ -134,12 +144,9 @@ def run(draws: Sequence[Draw], name: str, settings: dict[str, Any], warmup: int,
     out = {"requested": stop - warmup, "judged": len(result.periods),
            "statuses": dict(getattr(strategy, "statuses", {})), "report": None}
     if any(p.tickets for p in result.periods):
-        # every distinct run of this session counts as one more setting compared (SPEC 6.2)
-        runs = st.session_state.setdefault("backtest_runs", set())
-        runs.add(json.dumps([name, settings, result.periods[0].period,
-                             result.periods[-1].period], sort_keys=True))
-        out["report"] = assess(result, settings, len(runs), h4=h4, h6=h6)
-        out["configurations"] = len(runs)
+        configurations = count_runs([(name, settings, result)])
+        out["report"] = assess(result, settings, configurations, h4=h4, h6=h6)
+        out["configurations"] = configurations
     return out
 
 
