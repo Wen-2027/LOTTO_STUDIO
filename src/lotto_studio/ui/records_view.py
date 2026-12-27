@@ -21,6 +21,7 @@ def add(new: list[Record]) -> int:
 
 
 def render_import() -> None:
+    st.caption("檔案一選就送到伺服器；只放紀錄欄位，請勿放入任何金額。")
     upload = st.file_uploader("匯入紀錄檔（JSON 或 CSV，上限 1 MB、1,000 列）",
                               type=["json", "csv"], max_upload_size=1, key="import_file")
     if upload is not None and st.button("匯入這個檔案"):
@@ -49,6 +50,9 @@ def render() -> None:
     st.caption("只存在這次瀏覽的工作階段，重新整理或離開後就會消失；需要保存請下載。")
     rows = records()
     if rows:
+        bought = sum(bool(r.get("bought")) for r in rows)
+        if bought:
+            st.info(f"有 {bought} 筆已購紀錄，到「歷史對獎」頁的「我的購號」看核對結果。")
         st.dataframe([{
             "彩種": GAME_NAMES[r["game"]],
             "第一區": " ".join(f"{x:02d}" for x in r["main"]),
