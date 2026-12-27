@@ -13,6 +13,7 @@ from math import comb
 from pathlib import Path
 
 import numpy as np
+from streamlit.testing.v1 import AppTest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -20,8 +21,10 @@ sys.path.append(str(ROOT / "scripts"))
 
 import research_check  # noqa: E402
 from lotto_studio.backtest import features  # noqa: E402
+from lotto_studio.backtest.exclusion import appearances  # noqa: E402
 from lotto_studio.engine.combos import iter_blocks  # noqa: E402
 from lotto_studio.engine.filters import mask_of  # noqa: E402
+from lotto_studio.ui import indicator_view  # noqa: E402
 
 N = {"L": 49, "P": 38}
 
@@ -38,6 +41,26 @@ class FeatureTests(unittest.TestCase):
                                        minlength=49)
             np.testing.assert_array_equal(features.tail_law(game).ravel(), counted)
             self.assertEqual(int(features.tail_law(game).sum()), comb(n, 6))
+
+    def test_the_tally_of_every_power_ticket_is_the_exact_law(self) -> None:
+        """Also what the page puts beside the theory: over all tickets the two agree."""
+        held = kinds = most = np.zeros(1)
+        for numbers, _ in iter_blocks(N["P"]):
+            seen = np.zeros((len(numbers), N["P"]), dtype=bool)
+            seen[np.arange(len(numbers))[:, None], numbers - 1] = True
+            one, two, three = features.tail_tally(seen)
+            held, kinds, most = held + one, kinds + two, most + three
+        law, total = features.tail_law("P"), comb(N["P"], 6)
+        np.testing.assert_array_equal(kinds, law.sum(axis=1))
+        np.testing.assert_array_equal(most, law.sum(axis=0))
+        np.testing.assert_allclose(held / total, features.tail_chances("P"), rtol=1e-12)
+        digits, by_kind, by_most = indicator_view.tail_tables(
+            "P", [(0, False)] * 10, (held, kinds, most), total)
+        self.assertEqual(len(digits), 10)
+        for row in digits:
+            self.assertEqual(row["實際比例"], row["理論每期出現機率"])
+        for row in by_kind + by_most:
+            self.assertEqual(row["實際比例"], row["理論機率"])
 
     def test_expected_different_tails_is_the_sum_of_the_digit_chances(self) -> None:
         for game, n in N.items():
@@ -65,6 +88,17 @@ class FeatureTests(unittest.TestCase):
         np.testing.assert_array_equal(
             features.band_of(np.array([0, 4, 5, 9, 10, 19, 20, 500])), [0, 0, 1, 1, 2, 2, 3, 3])
 
+    def test_the_indicators_are_off_until_asked_for(self) -> None:
+        def page() -> None:
+            from lotto_studio.ui import indicator_view as view
+            view.render("P", ())
+
+        app = AppTest.from_function(page).run()
+        self.assertEqual((len(app.info), app.toggle(key="w_stats_indicators").value), (0, False))
+        app.toggle(key="w_stats_indicators").set_value(True).run()
+        self.assertEqual([e.value for e in app.exception], [])
+        self.assertEqual((len(app.info), len(app.table)), (1, 0))
+
     def test_tickets_typed_by_hand(self) -> None:
         self.assertEqual(features.tail_counts("L", [1, 11, 21, 2, 12, 40]),
                          (1, 3, 2, 0, 0, 0, 0, 0, 0, 0))
@@ -81,6 +115,8 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(features.tail_gaps(game, ()), ())
             self.assertIsNone(features.ticket_gaps(game, (), [1, 2, 3, 4, 5, 6]))
             self.assertEqual(features.gap_totals(game, ()), features.GapTotals(0, None, None))
+            self.assertEqual(indicator_view.gap_rows(features.gap_summary(game, ())), [])
+            self.assertEqual(int(sum(features.tail_tally(appearances(game, ()))[1])), 0)
         with self.assertRaises(ValueError):
             features.ticket_gaps("L", (), [1, 2, 3])
 

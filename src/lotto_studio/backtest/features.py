@@ -174,6 +174,16 @@ def shared_tails(game: str, ticket: Collection[int], other: Collection[int]) -> 
     return sum(a > 0 and b > 0 for a, b in zip(tail_counts(game, ticket), tail_counts(game, other)))
 
 
+def tail_tally(seen: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Membership rows [row, number - 1] of six numbers each -> (rows holding each digit,
+    rows with k different tails, rows whose fullest tail holds k). O(rows * n * 10)."""
+    digits = np.arange(1, seen.shape[1] + 1) % TAILS
+    counts = seen.astype(np.float32) @ (digits[:, None] == np.arange(TAILS)).astype(np.float32)
+    kinds = (counts > 0).sum(axis=1)
+    return ((counts > 0).sum(axis=0), np.bincount(kinds, minlength=PICK + 1),
+            np.bincount(counts.max(axis=1).astype(np.int64), minlength=PICK + 1))
+
+
 def tail_gaps(game: str, segment: Sequence[Draw]) -> tuple[tuple[int, bool], ...]:
     """Per digit: (periods since a number ending in it was drawn, never seen); () without
     history. 0 = in the latest draw."""
