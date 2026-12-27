@@ -20,6 +20,14 @@ class RulingsTest(unittest.TestCase):
     def test_no_comment_means_nothing_to_answer(self) -> None:
         self.assertEqual(status.unanswered([]), [])
 
+    def test_only_a_hold_stops_a_merge(self) -> None:
+        self.assertFalse(status.holds([]))
+        for words in ("停併", "暫停併入", "暫停合併", "暫緩併入", "不得合併", "停止整合",
+                      "暫停相關整合", "先不併"):
+            self.assertTrue(status.HOLD.search(words), words)
+        for words in ("一般通知", "併入後發布", "不要重拍。併入照舊"):
+            self.assertFalse(status.HOLD.search(words), words)
+
     def test_the_markers_are_read_at_the_start_only(self) -> None:
         self.assertTrue(status.CHIEF.match("[L-A00｜"))
         self.assertTrue(status.ANSWER.match("[L-A04][ACK＋"))
