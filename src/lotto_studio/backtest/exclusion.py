@@ -111,6 +111,12 @@ def _top(seen: np.ndarray, window: int, top: int) -> np.ndarray:
     return mask
 
 
+def never_seen(game: str, segment: Sequence[Draw]) -> np.ndarray:
+    """[period, number - 1] -> not drawn in any earlier period of the segment, so its gap
+    is only the count observed, a lower bound (6.9)."""
+    return _before(_last(appearances(game, segment)), -1) < 0
+
+
 def excluded(game: str, rule: Rule, segment: Sequence[Draw]) -> np.ndarray:
     """[period, number - 1] -> the rule would leave it out of that draw.
 
