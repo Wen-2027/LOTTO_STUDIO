@@ -56,7 +56,8 @@ class ResumeTest(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.assertTrue(research_check.check_conditions("P", [[]]))
         line = out.getvalue().splitlines()[-1]
-        self.assertTrue(line.startswith("P 條件增量（不含 S13）: PASS  不符組數=0  全量耗時="), line)
+        self.assertTrue(line.startswith("P 條件增量（不含 S13）: PASS  不符組數=0  固定占比"), line)
+        self.assertIn("全量耗時=", line)
 
     def test_a_test_fed_in_two_blocks_equals_one_pass_over_every_outcome(self) -> None:
         """All pass/fail sequences of five periods, cut at every place; no draw involved."""

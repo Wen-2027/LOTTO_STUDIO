@@ -285,9 +285,10 @@ def disagrees(cid: str, params, draw: Draw, past: Past, passed, share: float) ->
 
 
 def check_condition_increment(game: str, parts: list[list[Draw]], ids: tuple[str, ...],
-                              series: list, full: float) -> bool:
+                              series: list, fixed: float, full: float) -> bool:
     """Stop before the newest period of each segment, keep the totals, then add that period
-    alone: the outcome must be that of one pass. Also says what adding a period costs."""
+    alone: the outcome must be that of one pass. Also says what each costs; neither of the
+    two passes includes the counts for the fixed shares, made once per process."""
     wrong, slowest = 0, 0.0
     for part, whole in zip(parts, series):
         if not part:
@@ -306,7 +307,8 @@ def check_condition_increment(game: str, parts: list[list[Draw]], ids: tuple[str
             wrong += any(not same(a, b) for a, b in zip(got.pop("totals"), once.pop("totals")))
             wrong += any(not same(got[key], once[key]) for key in once)
     print(f"{game} 條件增量（不含 S13）: {'PASS' if not wrong else 'FAIL'}  不符組數={wrong}"
-          f"  全量耗時={full:.2f} 秒  新增一期最長耗時={slowest * 1000:.1f} 毫秒")
+          f"  固定占比計數（一次性）={fixed:.2f} 秒  全量耗時={full:.2f} 秒"
+          f"  新增一期最長耗時={slowest * 1000:.1f} 毫秒")
     return not wrong
 
 
@@ -319,6 +321,8 @@ def check_conditions(game: str, parts: list[list[Draw]]) -> bool:
     seen_before, series = 0, []
     count = ticker(f"{game} 條件計算", total)
     started = time.perf_counter()
+    condition_ratio._fixed(game)  # timed apart: cached, so only the first pass would pay
+    fixed, started = time.perf_counter() - started, time.perf_counter()
     for part in parts:
         series.append(condition_ratio.observe(
             game, part, ids, lambda t, base=seen_before: count(base + t)))
@@ -346,7 +350,7 @@ def check_conditions(game: str, parts: list[list[Draw]]) -> bool:
         print(f"{game} {cid}: {'PASS' if not wrong[cid] else 'FAIL'}"
               f"  不符={wrong[cid]}  可判期數={found.triggers}  評級={found.rating}")
         good = good and not wrong[cid]
-    return check_condition_increment(game, parts, ids, series, full) and good
+    return check_condition_increment(game, parts, ids, series, fixed, full) and good
 
 
 S13_BLOCK = 100  # periods per item of S13: each period counts every combination
