@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 from math import comb
-from typing import Sequence
+from typing import Callable, Sequence
 
 import numpy as np
 
@@ -82,9 +82,11 @@ class Series:
 
 
 def observe(game: str, segment: Sequence[Draw],
-            ids: Sequence[str] = CONDITION_IDS) -> dict[str, Series]:
+            ids: Sequence[str] = CONDITION_IDS,
+            tick: Callable[[int], None] | None = None) -> dict[str, Series]:
     """Each period of one verified segment, from the periods before it. A period a condition
-    cannot judge yet has share = nan (S01: K = 0), so that L_t = 1."""
+    cannot judge yet has share = nan (S01: K = 0), so that L_t = 1. ``tick`` is told how
+    many periods are done, for a caller that shows progress."""
     request, n = request_for(game), GAMES[game].n
     periods = len(segment)
     passed = {cid: np.zeros(periods, dtype=np.int64) for cid in ids}
@@ -92,6 +94,8 @@ def observe(game: str, segment: Sequence[Draw],
     fixed = fixed_shares(game, request) if periods and set(ids) & set(FIXED) else {}
     history = tuple(segment)
     for t, draw in enumerate(history):
+        if tick:
+            tick(t)
         now = replace(request, history=history[:t])
         gaps = data_gaps(now)
         ctx = build_context(now, {cid: replace(c, enabled=c.enabled and cid not in gaps)

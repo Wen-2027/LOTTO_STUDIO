@@ -1,6 +1,7 @@
 """Check the T-83 exclusion rules and condition tests on the Owner's real data, on the Owner's computer (D-089).
 
     .venv\\Scripts\\python -I -B scripts\\research_check.py --data-dir DIR [--slow]
+        [--state FILE] [--minutes N]
 
 Run it with the .venv of deploy/acceptance.md. DIR is the --data-dir of scripts/data_cli.py; it is only read, and nothing is sent. Each
 rule is computed twice, by the vectorised module and by the plain reading below that sees
@@ -9,17 +10,29 @@ are compared with the separate reading of scripts/real_data_checks.py; the close
 S06, S07 and S14 also with a full count at three periods. --slow adds S13, which counts
 every combination in every period.
 
+The work is cut into items (per game: the rules, each condition, the gap figures). With
+--state each finished item is written to FILE (the printed figures only) and not run again
+for the same code and data; --minutes starts no further item once N minutes have passed.
+Progress goes to stderr. An interrupted or unfinished run is not a PASS.
+
 Printed: per rule PASS / FAIL, how often it triggered, its rating and the figures of
 ARCHITECTURE 6.7; then how often rules give way when all apply. No period, date or drawn number. Exit codes: 0 all agree, 1 a rule disagrees, 2 the check could not run,
-3 there is no data.
+3 there is no data,
+4 unfinished (time limit or Ctrl+C).
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
+import hashlib
+import io
+import json
 import math
+import os
 import sys
 import time
 from collections import Counter
+from collections.abc import Callable
 from math import comb
 from pathlib import Path
 
@@ -243,17 +256,44 @@ def plain_share(game: str, cid: str, params, past: Past) -> float:
     return passed / comb(n, PICK)
 
 
-def check_conditions(game: str, parts: list[list[Draw]], slow: bool) -> bool:
+def ticker(title: str, total: int, every: float = 10.0) -> Callable[[int], None]:
+    """Now and then says on stderr how far a long loop is and about how long is left."""
+    started = last = time.monotonic()
+
+    def tick(done: int) -> None:
+        nonlocal last
+        now = time.monotonic()
+        if done and now - last >= every:
+            last = now
+            left = (now - started) / done * max(total - done, 0)
+            print(f"  {title} {done}/{total}，約剩 {left:.0f} 秒", file=sys.stderr, flush=True)
+
+    return tick
+
+
+def check_conditions(game: str, parts: list[list[Draw]], slow: bool,
+                     only: str | None = None) -> bool:
     """Print one line per condition; True when every period agrees."""
-    ids = tuple(c for c in CONDITION_IDS if slow or c != "S13")
+    ids = tuple(c for c in CONDITION_IDS
+                if (slow or c != "S13") and (only is None or c == only))
     conditions = condition_ratio.request_for(game).conditions
-    series = [condition_ratio.observe(game, part, ids) for part in parts]
+    total = sum(map(len, parts))
+    name = f"{game} {only or '條件'}"
+    seen_before, series = 0, []
+    count = ticker(f"{name} 計算", total)
+    for part in parts:
+        series.append(condition_ratio.observe(
+            game, part, ids, lambda t, base=seen_before: count(base + t)))
+        seen_before += len(part)
+    compared, count = 0, ticker(f"{name} 比對", total)
     longest = max(range(len(parts)), key=lambda i: len(parts[i]))
     size = len(parts[longest])
     sampled = {t for t in (size // 3, 2 * size // 3, size - 1) if t >= 0}
     wrong: Counter = Counter()
     for i, (part, got) in enumerate(zip(parts, series)):
         for t, draw in enumerate(part):
+            count(compared)
+            compared += 1
             past = Past(tuple(part[:t]), GAMES[game].n)
             row = np.array([sorted(draw.main)], dtype=np.int64)
             for cid in ids:
@@ -274,7 +314,7 @@ def check_conditions(game: str, parts: list[list[Draw]], slow: bool) -> bool:
         print(f"{game} {cid}: {'PASS' if not wrong[cid] else 'FAIL'}"
               f"  不符={wrong[cid]}  可判期數={found.triggers}  評級={found.rating}")
         good = good and not wrong[cid]
-    if not slow:
+    if not slow and only is None:
         print(f"{game} S13: 未核對（加 --slow）")
     return good
 
@@ -282,7 +322,7 @@ def check_conditions(game: str, parts: list[list[Draw]], slow: bool) -> bool:
 def check_features(game: str, parts: list[list[Draw]]) -> bool:
     """S07 and S09 gaps at the end of every segment, against a plain reading."""
     wrong, numbers = 0, range(1, GAMES[game].n + 1)
-    for part in parts:
+    for part in filter(None, parts):  # no period, nothing to compare
         gaps = features.gap_summary(game, part)
         for x in numbers:
             at = [t for t, d in enumerate(part) if x in d.main]
@@ -315,33 +355,133 @@ def check_features(game: str, parts: list[list[Draw]]) -> bool:
     return not wrong
 
 
+def code_digest() -> str:
+    """Changes with any file the figures come from, so that old results are not reused."""
+    files = sorted((ROOT / "src" / "lotto_studio").rglob("*.py"))
+    files += [ROOT / "scripts" / "research_check.py", ROOT / "scripts" / "real_data_checks.py"]
+    out = hashlib.sha256(np.__version__.encode())
+    for path in files:
+        out.update(path.relative_to(ROOT).as_posix().encode() + b"\0" + path.read_bytes())
+    return out.hexdigest()
+
+
+def items(game: str, parts: list[list[Draw]], slow: bool) -> list[tuple[str, Callable[[], bool]]]:
+    """The work of one game in the order run; S13, the slow one, comes last."""
+    def condition(cid: str) -> Callable[[], bool]:
+        return lambda: check_conditions(game, parts, True, cid)
+
+    ids = [c for c in CONDITION_IDS if c != "S13"]
+    out = [("規則", lambda: check(game, parts))]
+    out += [(cid, condition(cid)) for cid in ids]
+    out.append(("遺漏與尾數", lambda: check_features(game, parts)))
+    if slow:
+        out.append(("S13", condition("S13")))
+    return out
+
+
+def load_state(path: Path | None, code: str) -> dict:
+    """Results of earlier runs of the same code; anything unreadable counts as none."""
+    if path is None:
+        return {}
+    try:
+        stored = json.loads(path.read_text("utf-8"))
+        done = stored["done"] if stored["code"] == code else {}
+        return {k: v for k, v in done.items()
+                if isinstance(v["ok"], bool) and isinstance(v["text"], str)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def save_state(path: Path | None, code: str, done: dict) -> None:
+    if path is None:
+        return
+    spare = path.with_name(path.name + ".new")
+    spare.write_text(json.dumps({"code": code, "done": done}, ensure_ascii=False), "utf-8")
+    os.replace(spare, path)  # a stop halfway leaves the earlier file whole
+
+
+class Tee(io.StringIO):
+    """Shows each line at once and keeps it for the state file."""
+
+    def __init__(self, out) -> None:
+        super().__init__()
+        self.out = out
+
+    def write(self, text: str) -> int:
+        self.out.write(text)
+        self.out.flush()
+        return super().write(text)
+
+
+def run(work: list[tuple[str, str, Callable[[], bool]]], state: Path | None,
+        minutes: float | None) -> tuple[int, int, bool]:
+    """Items as (key, title, work). Returns how many are finished, how many disagree, and
+    whether the run stopped early."""
+    code, started = code_digest(), time.monotonic()
+    done = load_state(state, code)
+    finished = bad = 0
+    stopped = False
+    for number, (key, title, job) in enumerate(work, 1):
+        if key in done:
+            print(done[key]["text"], end="", flush=True)
+            print(f"  （{title} 沿用先前同版本、同資料的結果）", file=sys.stderr, flush=True)
+            ok = done[key]["ok"]
+        elif stopped or (minutes is not None and time.monotonic() - started >= minutes * 60):
+            stopped = True
+            continue
+        else:
+            print(f"[{number}/{len(work)}] {title} 開始（已用 {time.monotonic() - started:.0f} 秒）",
+                  file=sys.stderr, flush=True)
+            kept = Tee(sys.stdout)
+            try:
+                with contextlib.redirect_stdout(kept):
+                    ok = bool(job())
+            except KeyboardInterrupt:
+                stopped = True
+                continue
+            done[key] = {"ok": ok, "text": kept.getvalue()}
+            save_state(state, code, done)
+        finished += 1
+        bad += not ok
+    return finished, bad, stopped
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--slow", action="store_true")
+    parser.add_argument("--state", type=Path)
+    parser.add_argument("--minutes", type=float)
     args = parser.parse_args(argv)
-    data_dir = args.data_dir
-    seen, good = 0, True
-    for game in GAMES:
-        path = data_dir / "observations" / f"draws_{game}.csv"
-        if not path.is_file():
-            print(f"{game}: 沒有資料檔")
-            continue
-        try:
+    seen, work, game = 0, [], ""
+    try:
+        for game in GAMES:
+            path = args.data_dir / "observations" / f"draws_{game}.csv"
+            if not path.is_file():
+                print(f"{game}: 沒有資料檔", flush=True)
+                continue
+            data = hashlib.sha256(path.read_bytes()).hexdigest()
             parts = segments(path)
             if not parts:
-                print(f"{game}: 沒有已驗證的連續區段")
+                print(f"{game}: 沒有已驗證的連續區段", flush=True)
                 continue
             seen += sum(map(len, parts))
-            good = check(game, parts) and good
-            good = check_conditions(game, parts, args.slow) and good
-            good = check_features(game, parts) and good
-        except Exception as exc:  # a message or a traceback could quote a row: the kind only
-            print(f"{game}: 無法核對（{type(exc).__name__}）")
-            return 2
-    if not seen:
-        return 3
-    return 0 if good else 1
+            work += [(f"{game}:{data}:{name}", f"{game} {name}", job)
+                     for name, job in items(game, parts, args.slow)]
+        if not seen:
+            return 3
+        work.sort(key=lambda item: item[1].endswith(" S13"))  # both games' quick items first
+        finished, bad, stopped = run(work, args.state, args.minutes)
+    except Exception as exc:  # a message or a traceback could quote a row: the kind only
+        print(f"{game}: 無法核對（{type(exc).__name__}）", flush=True)
+        return 2
+    left = len(work) - finished
+    print(f"總結：完成 {finished}/{len(work)} 項，不符 {bad} 項"
+          + ("" if args.slow else "；S13 未核對，不是全量結果")
+          + (f"；尚有 {left} 項未完成，以同一指令再執行會續跑" if left else ""), flush=True)
+    if bad:
+        return 1
+    return 4 if left or stopped else 0
 
 
 if __name__ == "__main__":
