@@ -239,7 +239,8 @@ def render(request: Mapping[str, Any], response: Response, seconds: float | None
         assert found is not None  # these two states always hold tickets
         st.markdown("**選號結果**")
         _tickets(response, found)
-        source = {"user": USER_INPUT, "history": "歷史資料"}.get(response.previous_source or "")
+        source = {"user": USER_INPUT, "daily": "每日來源（待年度檔核對）",
+                  "history": "歷史資料"}.get(response.previous_source or "")
         st.caption(f"亂數種子：{response.seed}"
                    + (f"　上期號碼來源：{source}" if source else "")
                    + f"　版本：{response.rng_version}")

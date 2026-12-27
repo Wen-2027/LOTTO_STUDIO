@@ -118,7 +118,7 @@ def _validate(raw: Mapping[str, Any]) -> Record:
     previous = raw.get("previous_draw")
     record["previous_draw"] = None if previous is None else _numbers(game, previous, "上期號碼")
     source = raw.get("previous_source")
-    if source not in (None, "user", "history"):
+    if source not in (None, "user", "daily", "history"):
         raise RecordError("previous_source 格式不符")
     record["previous_source"] = source
     settings = raw.get("settings")

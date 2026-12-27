@@ -58,7 +58,8 @@ def render() -> None:
             "第一區": " ".join(f"{x:02d}" for x in r["main"]),
             "第二區": "" if r["second"] is None else f"{r['second']:02d}",
             "種子": "" if r["seed"] is None else str(r["seed"]),
-            "上期來源": USER_INPUT if r["previous_source"] == "user" else r["previous_source"] or "",
+            "上期來源": {"user": USER_INPUT, "daily": "每日來源"}.get(r["previous_source"] or "",
+                                                              r["previous_source"] or ""),
         } for r in rows], hide_index=True)
         st.download_button("下載 JSON（含產生設定）", to_json(rows), "lotto_records.json",
                            "application/json", on_click="ignore")

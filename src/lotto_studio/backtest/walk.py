@@ -215,7 +215,7 @@ class EngineStrategy:
     """
 
     def __init__(self, settings: Mapping[str, Any]) -> None:
-        if {"history", "previous_draw"} & set(settings):
+        if {"history", "previous_draw", "previous_from"} & set(settings):
             raise ValueError("history and previous_draw come from the walk itself")
         if type(settings.get("seed")) is not int:
             raise ValueError("a back-test needs a fixed integer seed")

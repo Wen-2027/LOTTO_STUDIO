@@ -63,10 +63,9 @@ def _data_status(data: local_data.LocalData | None) -> None:
             f"（期別 {data.first_period}～{data.last_period}），資料截止 {data.last_date}。")
     corroborated_warning("本段歷史", years)
     if data.newer_unverified:
-        st.warning("資料檔另有較新但未通過驗證的期別，未納入；"
-                   "上期號碼可能不是最近一期，可手動輸入覆蓋。")
+        st.warning("資料檔另有較新但未通過驗證的期別，未納入。")
     if data.stale:
-        st.warning("資料最新一期距今超過 7 天；上期號碼可能不是最近一期，可手動輸入覆蓋。")
+        st.warning("資料最新一期距今超過 7 天。")
     for note in data.notes:
         st.caption(note)
 
@@ -115,60 +114,78 @@ def condition_card(game: GameSpec, cid: str, has_history: bool) -> tuple[dict[st
     return {"enabled": enabled, "locked": locked, "params": params}, state
 
 
-def _daily(game: GameSpec, newer: Mapping[str, Any]) -> dict[str, list[int]] | None:
-    """A daily draw that does not continue the history is the previous draw only while its
-    switch is on and nothing was typed. No number of it enters the session state: each run
-    takes it from the data at hand, so it goes with the data."""
-    main = sorted(newer["main"])
-    if not (len(set(main)) == PICK and 1 <= main[0] and main[-1] <= game.n):
-        return None
-    chosen = st.session_state.get(f"w_{game.code}_daily_{newer['period']}")
-    return {"main": main} if chosen and not st.session_state.get(f"w_{game.code}_previous") else None
+def previous_basis(history_end: str, newer_date: str | None,
+                   overdue: Sequence[str]) -> str:
+    """Which draw may stand as the previous one when nothing is typed (ISO dates; L-A00
+    8121516002): "daily" the newest daily draw, "history" the end of the history, or
+    "none": a later draw is due and held nowhere, so no older draw is passed off."""
+    missing = overdue[-1] if overdue else ""
+    if newer_date and newer_date > missing:
+        return "daily"
+    return "none" if newer_date or missing > history_end else "history"
 
 
-def _offer_daily(game: GameSpec, newer: Mapping[str, Any]) -> None:
-    """Advanced layer: the newer daily draw is shown only, with its switch (SPEC 8.5)."""
-    main = sorted(newer["main"])
-    st.caption(f"每日來源較新一期（期別 {newer['period']}，{newer['date']}）："
-               f"{'、'.join(map(str, main))}。取自發行機構每日結果頁，待年度檔核對，不會自動使用。")
-    if len(set(main)) == PICK and 1 <= main[0] and main[-1] <= game.n:
-        st.toggle("用這一期當上期", key=f"w_{game.code}_daily_{newer['period']}",
-                  disabled=bool(st.session_state.get(f"w_{game.code}_previous")),
-                  help="手動欄（設定頁）有號碼時以手動號碼為準。")
+def _six(game: GameSpec, draw: Mapping[str, Any]) -> list[int] | None:
+    main = sorted(draw["main"])
+    fit = len(main) == PICK and len(set(main)) == PICK and 1 <= main[0] and main[-1] <= game.n
+    return main if fit else None
 
 
-def _previous_value(game: GameSpec, newer: Mapping[str, Any] | None
-                    ) -> dict[str, list[int]] | None:
-    numbers = st.session_state.get(f"w_{game.code}_previous", [])
-    if numbers:
-        return {"main": sorted(numbers)}
-    return _daily(game, newer) if newer else None
+def _previous(game: GameSpec, latest: local_data.LocalData | None,
+              newer: Mapping[str, Any] | None, overdue: Sequence[str]
+              ) -> tuple[dict[str, list[int]] | None, str | None]:
+    """(previous_draw, previous_from) of the request. No number of the data enters the
+    session state: each run takes it from the data at hand, so it goes with the data."""
+    if typed := st.session_state.get(f"w_{game.code}_previous", []):
+        return {"main": sorted(typed)}, None
+    if latest is None:
+        return None, None
+    numbers = _six(game, newer) if newer else None
+    basis = ("none" if newer and not numbers
+             else previous_basis(latest.last_date, newer and newer["date"], overdue))
+    if basis == "daily":
+        return {"main": numbers}, "daily"
+    return None, "none" if basis == "none" else None
+
+
+def _newest_text(game: GameSpec, newer: Mapping[str, Any]) -> str:
+    numbers = "、".join(f"{n:02d}" for n in sorted(newer["main"]))
+    extra = newer.get("extra")
+    name = "第二區" if game.second_n else "特別號"
+    return (f"最近一期（每日來源，待年度檔核對）：期別 {newer['period']}（{newer['date']}）"
+            f"　{'第一區' if game.second_n else '號碼'} {numbers}"
+            + ("" if extra is None else f"　{name} {extra:02d}"))
 
 
 def _previous_notes(game: GameSpec, latest: local_data.LocalData | None,
-                    newer: Mapping[str, Any] | None, overdue: tuple[str, ...]) -> None:
-    """What is used as the previous draw and what is missing; shown in every layer."""
-    numbers = st.session_state.get(f"w_{game.code}_previous", [])
-    daily = _daily(game, newer) if newer else None
+                    newer: Mapping[str, Any] | None, overdue: tuple[str, ...],
+                    came_from: str | None) -> None:
+    """The newest draw, what is used as the previous one and what is missing; every layer."""
+    typed = st.session_state.get(f"w_{game.code}_previous", [])
     needed = [c for c in NEEDS_PREVIOUS if st.session_state.get(f"w_{game.code}_{c}_enabled", True)]
+    if newer:
+        st.info(_newest_text(game, newer))
     if overdue:
         st.warning(f"缺期：{GAME_NAMES[game.code]}有 {len(overdue):,} 期應入庫而未入庫"
                    f"（最近一個缺的開獎日 {overdue[-1]}）。")
-    if len(numbers) == PICK:  # fewer is not used: the message below asks for six
+    if latest is not None and (newer or (overdue and overdue[-1] > latest.last_date)):
+        st.caption(f"歷史統計類條件（S06、S07、S13）只算到 {latest.last_date}，不含之後的開獎。")
+    if len(typed) == PICK:  # fewer is not used: the message below asks for six
         st.caption(f"本次上期使用手動輸入的號碼（{USER_INPUT}；在「設定」頁修改或清空）。")
-    if daily:
-        st.caption(f"本次上期使用每日來源較新一期（期別 {newer['period']}，{newer['date']}）。")
-    if latest is not None and not numbers and not daily:
-        st.caption(f"未輸入時，使用{local_data.label()}末期（期別 {latest.last_period}，"
-                   f"{latest.last_date}）的號碼。")
-        if overdue and overdue[-1] > latest.last_date:
-            st.warning("上述末期不是最近一次開獎，請到「設定」頁手動輸入"
-                       + ("或在進階模式改用每日來源那一期。" if newer else "。"))
-    elif needed and len(numbers) != PICK and not daily:
+    if came_from == "daily":
+        st.caption("本次上期使用上述每日來源的最近一期。")
+    elif latest is not None and not typed:
+        if came_from == "none":
+            st.warning("上一期號碼目前無法確認（之後有開獎未取得）。需要上期號碼的條件本次不執行"
+                       "（鎖定時停止選號）；可到「設定」頁手動輸入。")
+        else:
+            st.caption(f"未輸入時，使用{local_data.label()}末期（期別 {latest.last_period}，"
+                       f"{latest.last_date}）的號碼。")
+    elif needed and len(typed) != PICK:
         names = "、".join(condition_label(c) for c in needed)
         empty = ("清空時本次會暫停這些條件，鎖定時則停止選號。本工具不會代填號碼。"
-                 if latest is None else f"清空時改用{local_data.label()}末期的號碼。")
-        st.info(f"{names}需要上一期號碼（已選 {len(numbers)} 個，需剛好 6 個或全部清空；"
+                 if latest is None else "清空時改由系統依資料判定上期。")
+        st.info(f"{names}需要上一期號碼（已選 {len(typed)} 個，需剛好 6 個或全部清空；"
                 f"在「設定」頁輸入）。{empty}")
 
 
@@ -291,7 +308,8 @@ def _manual_inputs(game: GameSpec) -> None:
 
 
 def read_request(game: GameSpec, loaded: local_data.LocalData | None,
-                 previous: Mapping[str, Any] | None) -> dict[str, Any]:
+                 previous: Mapping[str, Any] | None,
+                 came_from: str | None = None) -> dict[str, Any]:
     request: dict[str, Any] = {
         "game": game.code, "m": int(st.session_state.get("w_m", DEFAULT_TICKETS)),
         "mode": st.session_state.get("w_mode", "auto_relax"),
@@ -302,6 +320,8 @@ def read_request(game: GameSpec, loaded: local_data.LocalData | None,
     }
     if game.second_n:
         request["h6_second_disjoint"] = st.session_state.get("w_h6", True)
+    if came_from:
+        request["previous_from"] = came_from
     if loaded is not None:
         request["history"] = list(loaded.history)
     if (seed := _seed()) is not None:
@@ -350,6 +370,8 @@ def summary(request: Mapping[str, Any], gaps: Mapping[str, str]) -> str:
         parts.append("H6 關")
     if st.session_state.get(f"w_{game.code}_previous"):
         parts.append("上期：手動")
+    elif came_from := request.get("previous_from"):
+        parts.append("上期：每日來源" if came_from == "daily" else "上期：無法確認")
     if "seed" in request:
         parts.append(f"種子 {request['seed']}")
     if request["relax_order"] != list(DEFAULT_RELAX_ORDER):
@@ -383,7 +405,7 @@ def _states(slots: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]],
                                                       else ""))
 
 
-def _advanced(game: GameSpec, newer: Mapping[str, Any] | None) -> None:
+def _advanced(game: GameSpec) -> None:
     """Switches of the advanced layer that the request depends on."""
     st.radio("模式", list(MODE_NAMES), format_func=MODE_NAMES.__getitem__, horizontal=True,
              key=init("w_mode", "auto_relax"))
@@ -405,8 +427,6 @@ def _advanced(game: GameSpec, newer: Mapping[str, Any] | None) -> None:
         with grid.cell():
             st.toggle("H6 第二區跨組不重複", key=init("w_h6", True))
             st.caption("各注的第二區號碼互不重複。第二區為均勻抽樣，不受 14 項策略影響。")
-    if newer:
-        _offer_daily(game, newer)
 
 
 def _strategies(game: GameSpec, request: Mapping[str, Any],
@@ -451,10 +471,10 @@ def build_request() -> tuple[dict[str, Any], dict[str, str]]:
                       "任一種都不影響單注中獎機率。")
     _manual_inputs(game)
     if layer == "advanced":
-        _advanced(game, newer)
-    previous = _previous_value(game, newer)
-    _previous_notes(game, loaded, newer, overdue)
-    request = read_request(game, loaded, previous)
+        _advanced(game)
+    previous, came_from = _previous(game, loaded, newer, overdue)
+    _previous_notes(game, loaded, newer, overdue, came_from)
+    request = read_request(game, loaded, previous, came_from)
     gaps = _gaps(request)          # outside any fold: an invalid setting is always visible
     tails = st.session_state.get(f"w_{code}_tails", [])
     if both := sorted(set(request.get("include", ())) & set(tail_numbers(game.n, tails))):
@@ -464,7 +484,8 @@ def build_request() -> tuple[dict[str, Any], dict[str, str]]:
         _strategies(game, request, loaded, gaps)
         with st.expander("通過組合比例", key="ratio_box"):
             pass_ratio.render(code, request["conditions"], previous, loaded,
-                              manual_numbers(game))
+                              {**manual_numbers(game),
+                               **({"previous_from": came_from} if came_from else {})})
     return request, gaps
 
 
