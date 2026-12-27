@@ -16,7 +16,7 @@ from lotto_studio.domain import CONDITION_IDS, DEFAULT_RELAX_ORDER  # noqa: E402
 from lotto_studio.domain.conditions import default_conditions, param_bounds  # noqa: E402
 from lotto_studio.domain.games import GAMES  # noqa: E402
 from lotto_studio.engine import count_passes, generate as engine_generate  # noqa: E402
-from lotto_studio.ui import app as app_module, results  # noqa: E402
+from lotto_studio.ui import app as app_module, panel, results  # noqa: E402
 from lotto_studio.ui.messages import shortfall  # noqa: E402
 from lotto_studio.ui.texts import BUSY_NOTE, FOOTER, NO_DATA_NOTICE, NOT_ENABLED  # noqa: E402
 
@@ -361,6 +361,39 @@ class AppTestCase(unittest.TestCase):
             app.toggle(key=f"w_P_{cid}_enabled").set_value(False).run()
         self.assert_clean(app)
         self.assertNotIn("缺資料", summary(app))
+
+    def test_excluded_tails_become_excluded_numbers(self) -> None:
+        for n in (49, 38):
+            for mask in range(1 << 10):     # every set of tails
+                tails = [d for d in range(10) if mask >> d & 1]
+                got = panel.tail_numbers(n, tails)
+                self.assertEqual(got, sorted(set(got)))
+                self.assertTrue(all((a in got) == (a % 10 in tails) for a in range(1, n + 1)))
+
+        def summary(app: AppTest) -> str:
+            return next(m.value for m in app.markdown if m.value.startswith("威力彩｜"))
+
+        app = start("P")
+        app.multiselect(key="w_P_exclude").set_value([2]).run()
+        app.multiselect(key="w_P_tails").set_value([1, 0]).run()
+        layer(app, "simple")                # kept and named while the control is out of sight
+        self.assertIn("排除尾數 0、1｜排除 2", summary(app))
+        button(app, "產生號碼").click()
+        app.run()
+        self.assert_clean(app)
+        request, response = app.session_state["last_result"][:2]
+        self.assertEqual(request["exclude"], [1, 2, 10, 11, 20, 21, 30, 31])
+        self.assertTrue(response.tickets)
+        for ticket in response.tickets:
+            self.assertFalse(set(ticket.main) & set(request["exclude"]))
+        app.multiselect(key="w_P_include").set_value([3, 11]).run()
+        self.assertTrue(any("必選號 11 的尾數" in w.value for w in app.warning))
+        page(app, "設定")
+        button(app, "恢復預設值").click()
+        app.run()
+        page(app, "策略選號")
+        self.assert_clean(app)
+        self.assertNotIn("排除", summary(app))
 
     def test_presets_apply_and_are_named_from_what_is_in_effect(self) -> None:
         app = start("P", "simple")

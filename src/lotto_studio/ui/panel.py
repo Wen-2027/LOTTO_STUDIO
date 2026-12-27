@@ -7,7 +7,7 @@ in effect.
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 import streamlit as st
 
@@ -253,13 +253,22 @@ def _apply_preset() -> None:
         profile_view.write_conditions(code, preset_conditions(GAMES[code], preset))
 
 
+def tail_numbers(n: int, tails: Sequence[int]) -> list[int]:
+    """First-zone numbers 1..n whose last digit is one of the tails."""
+    wanted = set(tails)
+    return [a for a in range(1, n + 1) if a % 10 in wanted]
+
+
 def manual_numbers(game: GameSpec) -> dict[str, Any]:
     """The included / excluded numbers of the request; nothing when none is chosen."""
     out: dict[str, Any] = {}
     for field, suffix in MANUAL_KEYS.items():
         if field.endswith("second") and not game.second_n:
             continue
-        if numbers := st.session_state.get(f"w_{game.code}_{suffix}", []):
+        numbers = set(st.session_state.get(f"w_{game.code}_{suffix}", []))
+        if field == "exclude":  # an excluded tail is the same hard condition, spelled out
+            numbers |= set(tail_numbers(game.n, st.session_state.get(f"w_{game.code}_tails", [])))
+        if numbers:
             out[field] = sorted(numbers)
     scope = st.session_state.get("w_include_scope", "set")
     if scope != "set" and ("include" in out or "include_second" in out):
@@ -322,7 +331,12 @@ def summary(request: Mapping[str, Any], gaps: Mapping[str, str]) -> str:
         parts.append(note)
     for field, short in (("include", "必選"), ("exclude", "排除"),
                          ("include_second", "二區必選"), ("exclude_second", "二區排除")):
-        if numbers := request.get(field):
+        numbers = request.get(field)
+        if field == "exclude":  # tails are named as such, not as the numbers they stand for
+            if tails := st.session_state.get(f"w_{game.code}_tails"):
+                parts.append(f"排除尾數 {'、'.join(map(str, sorted(tails)))}")
+                numbers = sorted(st.session_state.get(f"w_{game.code}_exclude", []))
+        if numbers:
             parts.append(f"{short} {'、'.join(map(str, numbers))}")
     if request.get("include_scope") == "each":
         parts.append("每注都含")
@@ -374,6 +388,10 @@ def _advanced(game: GameSpec, newer: Mapping[str, Any] | None) -> None:
     st.radio("模式", list(MODE_NAMES), format_func=MODE_NAMES.__getitem__, horizontal=True,
              key=init("w_mode", "auto_relax"))
     st.caption("自動放寬：只有證明無解時，才依順序放寬未鎖定的條件並列出紀錄。嚴格：不更動任何條件。")
+    st.multiselect("排除尾數", list(range(10)), key=init(f"w_{game.code}_tails", []),
+                   placeholder="不排除")
+    st.caption("尾數指號碼的個位數；等同把該尾數的號碼全部加入排除號（只作用於第一區）。"
+               "設定檔存的是展開後的號碼。")
     st.radio("必選號範圍", list(SCOPE_NAMES), format_func=SCOPE_NAMES.__getitem__,
              horizontal=True, key=init("w_include_scope", "set"))
     st.caption(f"固定套用（硬性條件，永不放寬）：號碼在 1～{game.n}、每注 {PICK} 個且不重複"
@@ -438,6 +456,10 @@ def build_request() -> tuple[dict[str, Any], dict[str, str]]:
     _previous_notes(game, loaded, newer, overdue)
     request = read_request(game, loaded, previous)
     gaps = _gaps(request)          # outside any fold: an invalid setting is always visible
+    tails = st.session_state.get(f"w_{code}_tails", [])
+    if both := sorted(set(request.get("include", ())) & set(tail_numbers(game.n, tails))):
+        st.warning(f"必選號 {'、'.join(map(str, both))} 的尾數在「排除尾數」中："
+                   "請移除這些必選號，或取消該尾數。")
     if layer == "advanced":
         _strategies(game, request, loaded, gaps)
         with st.expander("通過組合比例", key="ratio_box"):

@@ -24,6 +24,7 @@ def apply(request: Request) -> None:
     state["relax_order"] = list(request.relax_order)
     state[f"w_{code}_include"] = list(request.include)
     state[f"w_{code}_exclude"] = list(request.exclude)
+    state[f"w_{code}_tails"] = []  # the request holds numbers only
     if request.game.second_n:
         state[f"w_{code}_include2"] = list(request.include_second)
         state[f"w_{code}_exclude2"] = list(request.exclude_second)
