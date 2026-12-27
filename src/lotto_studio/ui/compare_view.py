@@ -56,21 +56,41 @@ def walk_together(game: str, draws: Sequence[Draw], strategies: Mapping[str, Str
 
 def rows(results: Mapping[str, Backtest],
          settings: Mapping[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """First-zone hits of each preset against its exact random baseline."""
+    """One row per preset: its first-zone hits against its exact random baseline. A preset
+    that made no ticket keeps its row, with nothing to compare."""
     judged = [(name, result) for name, result in results.items()
               if any(p.tickets for p in result.periods)]
     configurations = backtest_view.count_runs(
         [("engine", settings[name], result) for name, result in judged])
     out = []
-    for name, result in judged:
-        report = backtest_view.assess(result, settings[name], configurations, h4=True, h6=True)
-        hits = report["checks"][0]  # baseline.compare lists the first-zone total first
-        out.append({"策略": PRESET_NAMES[name], "判定期數": report["judged_periods"],
-                    "沒有號碼": report["periods_without_tickets"], "注期數": report["tickets"],
-                    "第一區命中總數": hits["observed"], "隨機期望": f"{hits['expected']:.2f}",
-                    "p 值": f"{hits['p_value']:.4f}",
-                    "超出隨機範圍": "是" if hits["significant"] else "否"})
+    for name, result in results.items():
+        row = {"策略": PRESET_NAMES[name], "判定期數": len(result.periods),
+               "沒有號碼": len(result.periods), "注期數": 0, "第一區命中總數": "—",
+               "隨機期望": "—", "p 值": "—", "超出隨機範圍": "—",
+               "達時間上限期別": "", "精修達上限期別": ""}
+        if any(p.tickets for p in result.periods):
+            report = backtest_view.assess(result, settings[name], configurations,
+                                          h4=True, h6=True)
+            hits = report["checks"][0]  # baseline.compare lists the first-zone total first
+            row.update({"沒有號碼": report["periods_without_tickets"],
+                        "注期數": report["tickets"], "第一區命中總數": str(hits["observed"]),
+                        "隨機期望": f"{hits['expected']:.2f}",
+                        "p 值": f"{hits['p_value']:.4f}",
+                        "超出隨機範圍": "是" if hits["significant"] else "否",
+                        "達時間上限期別": "、".join(report["time_limited_period_ids"]),
+                        "精修達上限期別": "、".join(report["refine_limited_period_ids"])})
+        out.append(row)
     return out
+
+
+def span(results: Mapping[str, Backtest]) -> tuple[str, str] | None:
+    """(what was judged, history hash), the same for every preset; None before any period."""
+    result = next((r for r in results.values() if r.periods), None)
+    if result is None:
+        return None
+    first, last = result.periods[0].period, result.periods[-1].period
+    return (f"判定期別 {first}～{last}（{len(result.periods)} 期），之前有 {result.warmup:,} 期"
+            "可作歷史；每期只讀取該期之前的資料。", result.history_hash)
 
 
 def render(game: str, draws: Sequence[Draw]) -> None:
@@ -106,7 +126,14 @@ def render(game: str, draws: Sequence[Draw]) -> None:
     if not table:
         st.info("判定期間內沒有產生任何號碼，無法比較。")
         return
+    if judged_span := span(results):
+        st.caption(judged_span[0])
     st.dataframe(table, hide_index=True)
+    if any(row["達時間上限期別"] or row["精修達上限期別"] for row in table):
+        st.warning("表中列有期別的策略，該期達到引擎時間或放寬精修上限，結果不保證可重現。")
+    if judged_span:
+        st.markdown("**歷史雜湊 history_hash**")
+        st.code(judged_span[1], language=None, wrap_lines=True)
     judged = min(row["判定期數"] for row in table)
     if judged < count:
         st.warning(f"達到總時間上限 {TIME_BUDGET_S} 秒，只完成 {count} 期中較早的 {judged} 期。")

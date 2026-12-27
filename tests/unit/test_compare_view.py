@@ -10,7 +10,8 @@ from streamlit.testing.v1 import AppTest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from lotto_studio.domain.models import parse_request  # noqa: E402
+from lotto_studio.backtest import Backtest  # noqa: E402
+from lotto_studio.domain.models import history_hash, parse_request  # noqa: E402
 from lotto_studio.ui import compare_view  # noqa: E402
 
 
@@ -28,6 +29,13 @@ class CompareViewTests(unittest.TestCase):
 
     def test_no_period_gives_no_result(self) -> None:
         self.assertEqual(compare_view.walk_together("L", (), {}, 0, 0, 1.0), {})
+
+    def test_a_preset_without_tickets_keeps_its_row(self) -> None:
+        """A walk that has judged no period: nothing to compare, nothing made up."""
+        walk = Backtest("L", history_hash(()), ("", ""), 0)
+        [row] = compare_view.rows({"shape": walk}, {"shape": {}})
+        self.assertEqual((row["判定期數"], row["注期數"], row["p 值"]), (0, 0, "—"))
+        self.assertIsNone(compare_view.span({"shape": walk}))
 
     def test_without_history_nothing_can_be_run(self) -> None:
         def page() -> None:
