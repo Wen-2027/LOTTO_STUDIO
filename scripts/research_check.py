@@ -163,7 +163,12 @@ def check(game: str, parts: list[list[Draw]]) -> bool:
         good = good and not wrong
     print(f"{game} 基準：誤排率={percent(PICK / GAMES[game].n)}"
           f"  中3以上={percent(metrics.hit_baseline(game))}")
-    print(f"{game} 全部規則遮罩重算耗時={seconds:.2f} 秒")
+    joined = [(rule, np.concatenate(masks[rule])) for rule in rules]
+    started = time.perf_counter()
+    metrics.relaxation(game, TICKETS, joined)
+    giving = time.perf_counter() - started
+    print(f"{game} 整段重算耗時={seconds + giving:.2f} 秒"
+          f"（規則遮罩 {seconds:.2f}＋併用放寬 {giving:.2f}，{TICKETS}注）")
     together = check_together(game, parts, masks)
     unseen = check_never_seen(game, parts)
     extended = check_incremental(game, parts, masks)  # all always run and print
