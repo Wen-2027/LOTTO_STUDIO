@@ -4,7 +4,7 @@ from __future__ import annotations
 import streamlit as st
 
 from . import (bought_view, deploy_data, local_data, pages, panel, prize_view, remote,
-               selection)
+               research_view, selection)
 from .texts import FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE
 from .widgets import init
 
@@ -23,11 +23,16 @@ PAGES = {
     "設定": panel.render_settings,
 }
 
-# Streamlit's tallest button is 2.5rem, 37.5 px here. The rule holds no input and only adds
-# height: should Streamlit rename a class, the buttons fall back to that size.
+# Streamlit's tallest button is 2.5rem, 37.5 px here. Streamlit sets columns side by side
+# above 640px, which a phone reaches in desktop-site mode and in some in-app browsers; an
+# upright touch screen or a narrow window gets one column. The rules hold no input: should
+# Streamlit rename a class or test id, sizes and columns fall back to its own.
 TOUCH_STYLE = """<style>
 @media (max-width: 640px), (pointer: coarse) {
   .stButton button, .stDownloadButton button, .st-key-w_page button { min-height: 44px; }
+}
+@media (max-width: 900px), (pointer: coarse) and (orientation: portrait) {
+  [data-testid="stColumn"] { flex: 1 1 100% !important; min-width: 100% !important; }
 }
 </style>"""
 
@@ -51,8 +56,11 @@ def main() -> None:
         remote.panel()
     else:
         st.info(LOCAL_DATA_NOTICE if local_data.configured() else NO_DATA_NOTICE)
-    page = st.segmented_control("頁面", list(PAGES), required=True, wrap=True, size="large",
-                                key=init("w_page", next(iter(PAGES))), label_visibility="collapsed")
-    PAGES[page]()
+    offered = dict(PAGES)
+    if research_view.enabled():
+        offered[research_view.PAGE] = research_view.render
+    page = st.segmented_control("頁面", list(offered), required=True, wrap=True, size="large",
+                                key=init("w_page", next(iter(offered))), label_visibility="collapsed")
+    offered[page]()
     st.divider()
     st.caption(FOOTER)

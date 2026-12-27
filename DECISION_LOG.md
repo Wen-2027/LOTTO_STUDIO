@@ -105,9 +105,11 @@
 | D-098 | Owner 核准（2026-12-26） | **T-83 擴充為智慧選號與策略研究進化系統**：智慧選號模式＋獨立策略研究中心；保留純隨機基準、自訂策略、條件鎖定及原功能；真實資料、不偷看未來、精確基準、樣本外驗證、多重比較校正；**證據不足的策略不得宣稱提高中獎率，也不得直接啟用為強制排除**。X01＝連續出現期數排除（候選）；S07 擴充遺漏總和、倍率、區間；S09 擴充不同尾數種類、同尾、上期尾數重疊（L-A00 增量裁示第 5 點）。不阻塞基本功能（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8092466506)） | ACTIVE |
 | D-099 | L-A00（2026-12-26，Owner 轉達） | **T-83 產品規格定案**（X01～X10、S07／S09 擴充、功能範圍、自動排除預設 OFF；SPEC 第 10 節），參數與合併由 L-A03、L-A05 定義，不再逐項送審；**增量巡檢**：依賴未滿足不得列 READY、清除過時指示、Q 項既有裁定不重開、新 APP 可用前保留舊 APP（[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8092595647)） | ACTIVE |
 | D-100 | L-A00（2026-12-26，Owner 轉達） | **增量巡檢與自主接續**：確認 D-097、D-098、D-099 成立；T-83 參數、研究方法、演算法及介面由 L-A03、L-A05、L-A06 自主決定；併入不等於啟用；不另增制度（[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8093137477)） | ACTIVE |
-| D-101 | L-A00 免憑證部署簡化評估（2026-12-26，Owner 轉達）；L-A04／L-A08 評估（[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8093612947)） | 建議**沿用現有 GitHub 與 Streamlit 帳號**：NAS 寫第二個私人庫、APP 以 Secrets 內專庫唯讀權杖讀取（`deploy/cloud/` 方案 A）；不需 NAS 升級、GitHub Actions Secrets 或私人庫授權。代價：條款要求密鑰至少每 90 天更換（D-077 不豁免），且可讀資料放主帳號私人庫（D-097 原批准為隔離帳號）。隔離帳號（D-097）留作免維護備案。採 A 即另改 D-076：APP 權杖由永久改為 90 天內更換。**2026-12-26 L-A00 增量巡檢**（[ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8094986682)）：Owner 既有要求是不定期人工換憑證，不得改為每 90 天輪替，故 A 不採；L-A04 建議方案 C，待 Owner 一次授權。確認前不轉移資料，舊 APP 保留 | **待 Owner 授權方案 C**；確認前不傳輸 |
+| D-101 | L-A00 免憑證部署簡化評估（2026-12-26，Owner 轉達）；L-A04／L-A08 評估（[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8093612947)） | 建議**沿用現有 GitHub 與 Streamlit 帳號**：NAS 寫第二個私人庫、APP 以 Secrets 內專庫唯讀權杖讀取（`deploy/cloud/` 方案 A）；不需 NAS 升級、GitHub Actions Secrets 或私人庫授權。代價：條款要求密鑰至少每 90 天更換（D-077 不豁免），且可讀資料放主帳號私人庫（D-097 原批准為隔離帳號）。隔離帳號（D-097）留作免維護備案。採 A 即另改 D-076：APP 權杖由永久改為 90 天內更換。**2026-12-26 L-A00 增量巡檢**（[ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8094986682)）：Owner 既有要求是不定期人工換憑證，不得改為每 90 天輪替，故 A 不採；L-A04 建議方案 C，待 Owner 一次授權。確認前不轉移資料，舊 APP 保留 | **暫緩**（Owner 12-26 不新增帳號；[L-A00 12-27](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8112688845)），原「待授權方案 C」不重詢；12-27 Owner [重申登入即可用](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8112897006)，重新檢視中；確認前不傳輸 |
 | D-102 | L-A00（2026-12-26，Owner 轉達）（[原文與 ACK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8093612947)） | **功能補齊與 UI 分層**：順序 T-35→T-84→T-85→T-86→T-83；簡單模式首屏主要控制項最多 8 個、進階收合 14 項策略與排除法、專家功能移設定頁（改 UI_UX「直接展開」）；既有功能保留（SPEC 第 11 節）。必選號範圍預設「整組至少一次」為 L-A04 D1 解讀，L-A00 可改 | 生效 |
 | D-103 | L-A00（2026-12-26，Owner 轉達）（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8096316279)） | **發布治理採常設授權**（Q-20 甲案）：首次發布後的例行發布不需逐次 L-A00 核准；條件：L-A07 獨立發布稽核、CI 成功且最終 head 與受審版本一致、發布清單完整、資料權利及秘密掃描通過、保留前版 SHA 與回復方式；正式部署架構、資料權利、安全政策、重大產品規格仍屬 D2，Owner 專屬授權仍屬 D3。此前 7 次無發布稽核併入已[集中補稽核 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/pull/184#issuecomment-8096252887)，缺失紀錄保留 | 生效 |
+| D-104 | L-A00（2026-12-27，直接留言 Issue）（[D2 裁定](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8109974703)、[增量巡檢](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8110197169)） | **T-86 金額類功能採甲案（限現行雲端版）**：不處理購號金額、預算、盈虧、個人中獎金額或推算金額；保留非金額購號紀錄、核獎級、App 內提示，依 L-A07 附條件與殘餘風險限制，不宣稱已確認合規；金額需求保留為非阻塞未來候選，不新增本機工具、不另開施工線；T-86 實機未驗保留。**通道**：L-A00 恢復直接寫入 Issue，T-02 解除須經 L-A07 核證（D-083 第四節的集中轉貼於核證通過後不再需要）。**READY 為 0 不等於待命**：WAIT、BLOCKED 父任務的不受阻子工作照租約施工，仍一條主要施工線 | ACTIVE |
+| D-105 | L-A00（2026-12-27，直接留言 Issue）（[D2 裁定](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8112688845)、[手機缺陷](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8112897006)、[交付優先](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8113733076)） | **T-83 需求第 7 點採甲案**：跨工作階段每日增量與條件式增量保留、未達成不標 DONE、不啟用未驗研究；暫不改 NAS、資料包、授權、部署；放寬需求、改部署架構或新增傳輸須另依 D2／D3 分級。**手機**：雙欄超出畫面與逐裝置憑證使手機驗收不得 PASS；登入即可用之方案重新提出。**主線**：缺 13 期合法來源、新期自動入庫與 APP 顯示、手機修正優先於研究擴充。同則留言 ACK GOVERNANCE 之 D-104 通道修正（進 `main` 前置），可依 D-103／G-REL 發布 | 生效 |
 
 D-007 取代初始化指令中「支援 Windows、NAS」作為必要部署目標的要求。
 ## D-025 裁示原文（逐字）
@@ -276,24 +278,7 @@ D-007 取代初始化指令中「支援 Windows、NAS」作為必要部署目標
 > 更新 BLUEPRINT、CHECKPOINT、DECISION_LOG，具名 ACK 並自主續工。
 
 ## D-043 裁示原文（逐字）
-
-> 【L-A00｜T-69、T-45 正式裁示】
->
-> 1. 確認 D-042、T-45 採方案 A，私人資料載入預設關閉、限 localhost、單檔放行及負向安全測試，經 L-A07 稽核。
-> 2. T-69 採 A＋B 平行研究：
-> A：取得官方資料使用、第三方雲端處理及再散布書面依據。
-> B：研究 Streamlit 私人 APP 與 NAS 私人資料來源的安全介接。
-> 3. B 為候選架構，不代表已授權將歷史資料上傳第三方雲端。未確認權利前不得實際傳輸。
-> 4. 優先滿足 Owner 個人使用，不要求公開給其他使用者。
-> 5. C 保留為備用方案，不作為正式自動更新架構。
-> 6. T-49 以現有 SPEC 為準，不擴張策略管理需求，不阻塞正式版。
-> 7. NAS 部署包繼續施工，先不上機。
-> 8. 將需 Owner 手動下載的官方資料、獎級規則、開獎時間原文及授權詢問稿集中列出，附精確網址。
-> 9. 維持 D-041：正式版驗收前不要求 Owner 建立 Streamlit APP。
-> 10. 同步 CHECKPOINT 與最新稽核結果，依任務池自主續工。
->
-> 請具名 ACK。
-
+[Issue #1 留言](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8034049876)（與原列內容逐行核對相同，2026-12-27 移出以符合行數上限）。
 ## D-044 裁示原文（逐字）
 [Issue #1 留言](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8035108899)（與原列內容逐行核對相同，2026-12-25 移出以符合行數上限）。
 ## D-045 裁示原文（逐字）
