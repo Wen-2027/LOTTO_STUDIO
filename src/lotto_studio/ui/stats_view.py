@@ -12,7 +12,7 @@ from . import charts, local_data
 from .attribution import attribution_line
 from .messages import translate
 from .texts import NO_DATA, NOT_ENABLED
-from .widgets import corroborated_warning, init, window_input
+from .widgets import capped_input, corroborated_warning, init, window_input
 
 PANELS = {"L": "大樂透特別號", "P": "威力彩第二區"}
 
@@ -64,8 +64,7 @@ def _panel(game: str) -> None:
               ("theta", "幾期以上未開出算遺漏", default.theta, 1, 200),
               ("r", "鄰號距離", default.r, 1, 5))
     with st.grid(2, min_column_width=130, gap="xsmall", vertical_alignment="bottom"):
-        params = {name: int(st.number_input(label, low, high, step=1,
-                                            key=init(prefix + name, value), disabled=off))
+        params = {name: capped_input(label, label, low, high, init(prefix + name, value), off)
                   for name, label, value, low, high in fields}
     if off:
         return

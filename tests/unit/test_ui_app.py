@@ -121,7 +121,7 @@ class AppTestCase(unittest.TestCase):
         generate(app)
         self.assert_clean(app)
         self.assertEqual(ticket_lines(app), [])
-        self.assertIn("DATA_UNAVAILABLE", app.error[0].value)
+        self.assertIn("資料不足", app.error[0].value)
         self.assertTrue(any("S06 冷熱號需要至少 50 期" in m.value for m in app.markdown))
 
     def test_saved_records_and_settings_survive_page_switches(self) -> None:
@@ -225,7 +225,7 @@ class AppTestCase(unittest.TestCase):
         generate(app)
         self.assert_clean(app)
         self.assertEqual(ticket_lines(app), [])
-        self.assertIn("INFEASIBLE", app.error[0].value)
+        self.assertIn("無解", app.error[0].value)
         self.assertTrue(any("可以調整" in m.value for m in app.markdown))
 
     def test_size_ratio_choices(self) -> None:
@@ -240,7 +240,7 @@ class AppTestCase(unittest.TestCase):
         app.session_state["w_P_S05_big"] = []
         app.run()
         generate(app)
-        self.assertIn("INVALID_REQUEST", app.error[0].value)
+        self.assertIn("設定有誤", app.error[0].value)
         self.assertTrue(any("請至少選 1 種" in m.value for m in app.markdown))
 
     def test_custom_window_and_order_reach_the_request(self) -> None:

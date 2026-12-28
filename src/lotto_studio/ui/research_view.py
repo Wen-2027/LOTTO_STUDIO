@@ -21,7 +21,7 @@ from .attribution import attribution_line
 from .main_stats_view import data_problem
 from .pages import RESEARCH_FLAG as FLAG, RESEARCH_PAGE as PAGE, research_enabled as enabled  # noqa: F401
 from .texts import CONDITIONS, GAME_NAMES, NO_DATA, NOT_ENABLED, segment_name
-from .widgets import corroborated_warning, init
+from .widgets import capped_input, corroborated_warning, init
 
 HALF = (("X04", (3,)), ("X07", (5,)))  # ARCHITECTURE 6.2: must say so
 DEFAULT_TICKETS = 5
@@ -169,8 +169,8 @@ def render() -> None:
 
 
 def _rules(game: str, draws: Sequence[Draw]) -> None:
-    m = int(st.number_input("注數（看容不容得下、要不要放寬）", 1, GAMES[game].n // PICK, step=1,
-                            key=init(f"w_research_m_{game}", DEFAULT_TICKETS)))
+    m = capped_input("注數", "注數（看容不容得下、要不要放寬）", 1, GAMES[game].n // PICK,
+                     init(f"w_research_m_{game}", DEFAULT_TICKETS))
     if not st.button("計算排除規則研究", type="primary", size="large", width="stretch"):
         return
     with st.spinner("計算中"):  # kept in this session only; new periods are added to it
