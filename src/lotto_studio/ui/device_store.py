@@ -17,9 +17,10 @@ the user typed it, never when it came from a data source.
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 import streamlit as st
 
@@ -183,6 +184,17 @@ def _screen() -> str:
     state = st.session_state
     return json.dumps([[profile_of(code), sorted(state.get(f"w_{code}_tails", []))]
                        for code in GAMES] + [state.get("w_include_scope", "set")])
+
+
+@contextmanager
+def app_change() -> Iterator[None]:
+    """Around a correction the app itself makes to a setting: it is not the user's change,
+    so it does not give up the stored settings (T-89)."""
+    state = st.session_state
+    untouched = state.get(_BASE) is not None and _screen() == state[_BASE]
+    yield
+    if untouched:
+        state[_BASE] = _screen()
 
 
 def _adopt() -> None:

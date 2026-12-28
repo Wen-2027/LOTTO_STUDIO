@@ -159,6 +159,15 @@ class RoundTripTest(unittest.TestCase):
             url_settings.OPENED + url_settings.KEPT_NUMBERS + url_settings.DROPPED])
         self.assertIsNotNone(param(app))
 
+    def test_the_settings_page_says_what_the_address_holds(self) -> None:
+        for numbers in (True, False):
+            with self.subTest(numbers=numbers):
+                app = settings_page(app_with({"cfg": made_link(numbers, **CHOSEN)}))
+                self.assertFalse(tick(app).value)  # a new session's choice
+                shown = [w.value for w in app.warning] + [c.value for c in app.caption]
+                self.assertEqual(url_settings.HOLDS_NUMBERS in shown, numbers)
+                self.assertEqual(url_settings.WITHOUT_NUMBERS in shown, not numbers)
+
     def test_remove_takes_only_this_parameter(self) -> None:
         app = app_with({"probe": "other"})
         settings_page(app)
@@ -234,6 +243,19 @@ def opened(message: object, early: dict) -> None:
     device_store.sync()
 
 
+def opened_app(message: object) -> None:
+    """The whole app on an address, the browser answering with its stored copy."""
+    import streamlit as st
+
+    from lotto_studio.ui import app, device_store, url_settings
+
+    if "done" not in st.session_state:
+        st.session_state["done"] = True
+        url_settings.begin()
+        device_store.receive(message)
+    app.main()
+
+
 def sent(app: AppTest) -> dict:
     element, = app.get("bidi_component")
     return json.loads(element.proto.json)
@@ -262,15 +284,16 @@ class StoredCopyTest(unittest.TestCase):
         cls.rows = records.from_result({"game": "L", "m": 2, "seed": 4},
                                        generate({"game": "L", "m": 2, "seed": 4}))
 
-    def open_both(self, link: str, early: dict | None = None,
+    def open_both(self, link: str, early: dict | None = None, whole: bool = False,
                   **stored_state: object) -> tuple[AppTest, dict]:
         """The address, then this device's copy of the given settings and the records."""
         data = payload(made_link(True, **stored_state))
         stored = device_store.pack(
             data["g"], {code: json.dumps(p) for code, p in data["p"].items()}, data["t"],
             data["s"], records.to_json(self.rows))
-        app = AppTest.from_function(opened, args=({"value": stored}, early or {}),
-                                    default_timeout=180)
+        script, args = ((opened_app, ({"value": stored},)) if whole
+                        else (opened, ({"value": stored}, early or {})))
+        app = AppTest.from_function(script, args=args, default_timeout=180)
         app.query_params["cfg"] = link
         app.run()
         self.assertFalse(app.exception)
@@ -320,6 +343,19 @@ class StoredCopyTest(unittest.TestCase):
         app, stored = self.open_both(link, w_m=7)
         self.assert_held(app, stored)
         button(app, device_store.ADOPT_LABEL).click().run()
+        self.assert_saved(app, 3)
+
+    def test_tickets_the_app_takes_back_are_not_the_users_change(self) -> None:
+        link = made_link(w_m=8)  # more than the other game allows
+        app, stored = self.open_both(link, whole=True, w_m=2)
+        self.assert_held(app, stored)
+        app.radio(key="w_game").set_value("P").run()
+        self.assertEqual(app.session_state["w_m"], 6)  # taken back to this game's limit
+        app.run()
+        app.segmented_control(key="w_page").set_value("歷史統計").run()
+        self.assert_held(app, stored)
+        app.segmented_control(key="w_page").set_value("策略選號").run()
+        app.number_input(key="w_m").set_value(3).run()  # the user's own change
         self.assert_saved(app, 3)
 
     def test_a_change_made_before_the_copy_was_read_is_saved(self) -> None:

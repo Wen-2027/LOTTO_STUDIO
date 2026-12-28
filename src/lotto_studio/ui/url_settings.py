@@ -41,6 +41,8 @@ KEPT_NUMBERS = "網址不含必選號、排除號與排除尾數，您原有的�
 DROPPED = "之後改動網址所帶的任何設定（含彩種），網址裡的設定會自動移除。"
 EXPOSED = ("**勾選會曝露個人選號**（編碼不是加密）：必選號、排除號與尾數會出現在網址列、瀏覽紀錄、"
            "書籤同步，平台的請求紀錄也可能記下，拿到網址的人都看得到。")
+HOLDS_NUMBERS = "**目前網址含必選號、排除號與尾數**：分享或轉傳這個網址，就是把這些號碼交給對方。"
+WITHOUT_NUMBERS = "未勾選：網址不含這些號碼，開啟時也不會清掉那台裝置上原有的。"
 
 
 def snapshot(numbers: bool) -> str:
@@ -149,6 +151,16 @@ def _remove() -> None:
     st.session_state.pop(_LINK, None)
 
 
+def _holds_numbers() -> bool:
+    """Whether the address as it is now carries numbers, whatever the box says."""
+    if (value := st.query_params.get(PARAM)) is None:
+        return False
+    try:
+        return decode(value).numbers
+    except ProfileError:
+        return False
+
+
 def controls() -> None:
     """The action on the settings page."""
     st.subheader("帶到別的裝置")
@@ -158,8 +170,10 @@ def controls() -> None:
     # a changed choice takes the address made under the old one away
     numbers = st.checkbox(NUMBERS_LABEL, key=init(_WITH, False), on_change=_remove)
     st.warning(EXPOSED)
-    if not numbers:
-        st.caption("未勾選：網址不含這些號碼，開啟時也不會清掉那台裝置上原有的。")
+    if _holds_numbers():
+        st.warning(HOLDS_NUMBERS)
+    elif not numbers:
+        st.caption(WITHOUT_NUMBERS)
     try:
         decode(encode(snapshot(numbers)))
     except ProfileError as exc:
