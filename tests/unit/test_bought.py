@@ -1,6 +1,14 @@
-"""T-86: bought marks. Inputs are the engine's own tickets and what a user types; no draws."""
+"""T-86: bought marks. Tickets are the engine's own; no period, purchase or draw is made up (D-089).
+
+Run: refusing half a mark or an amount field, leaving unmarked tickets out, and the page up to
+where a period is needed. SourceTest is STATIC: it only reads the source, and is not equivalent
+to running it. Unverified at run time: a mark surviving export and import, marking and undoing
+a real purchase, a marked ticket whose period is missing, and the check against real draws.
+"""
 from __future__ import annotations
 
+import ast
+import dataclasses
 import json
 import sys
 import unittest
@@ -12,9 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 from lotto_studio.engine import generate  # noqa: E402
-from lotto_studio.ui import bought, records  # noqa: E402
-
-PERIOD = "115000001"
+from lotto_studio.ui import bought, bought_view, prize, records  # noqa: E402
 
 
 def saved(game: str = "L") -> list[records.Record]:
@@ -22,45 +28,44 @@ def saved(game: str = "L") -> list[records.Record]:
     return records.from_result(request, generate(request))
 
 
-def marked(game: str = "L") -> list[records.Record]:
-    rows = saved(game)
-    rows[0].update(bought=True, draw_period=PERIOD)
-    return rows
-
-
-def reimport(rows: list, **change: object) -> tuple[list, list[str]]:
-    data = json.loads(records.to_json(rows))
-    data["records"][0].update(change)
-    return records.parse_upload("r.json", json.dumps(data).encode("utf-8"))
+def statements(module: object, name: str) -> list[str]:
+    """Every statement inside one function of the shipped source."""
+    tree = ast.parse(Path(module.__file__).read_text("utf-8"))
+    function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
+    return [ast.unparse(n) for n in ast.walk(function) if isinstance(n, ast.stmt)]
 
 
 class RecordTests(unittest.TestCase):
-    def test_the_mark_survives_export_and_import(self) -> None:
+    def test_an_unmarked_ticket_stays_unmarked_over_export_and_import(self) -> None:
         for game in ("L", "P"):
             with self.subTest(game=game):
-                rows = marked(game)
+                rows = saved(game)
                 again, problems = records.parse_upload("r.json", records.to_json(rows).encode())
-                self.assertEqual(problems, [])
-                self.assertEqual(again[0]["draw_period"], PERIOD)
-                self.assertTrue(again[0]["bought"])
-                self.assertNotIn("bought", again[1])
+                self.assertEqual((again, problems), (rows, []))
+                self.assertNotIn("bought", again[0])
 
     def test_no_amount_or_half_a_mark_is_accepted(self) -> None:
-        for change in ({"amount": 100}, {"bought": False}, {"draw_period": "115000000"},
-                       {"draw_period": None}, {"bought": "true"}):
+        """One field of a real export is altered; no period is written."""
+        for change, said in (({"amount": None}, "欄位不符"), ({"bought": True}, "購買標記"),
+                             ({"bought": False}, "購買標記"), ({"bought": "true"}, "購買標記"),
+                             ({"draw_period": ""}, "購買標記")):
             with self.subTest(change=change):
-                again, problems = reimport(marked(), **change)
+                data = json.loads(records.to_json(saved()))
+                data["records"][0].update(change)
+                again, problems = records.parse_upload("r.json", json.dumps(data).encode())
                 self.assertEqual((len(again), len(problems)), (1, 1))
+                self.assertIn(said, problems[0])
 
-    def test_without_that_period_nothing_is_judged(self) -> None:
-        result = bought.check("L", marked(), bought.known_draws((), {}, ()))
-        self.assertEqual([(x.index, x.known, x.hits, x.tier) for x in result],
-                         [(1, None, None, "")])  # the unmarked ticket is left out
-        self.assertEqual(bought.check("P", marked(), {}), [])
+    def test_unmarked_tickets_are_left_out(self) -> None:
+        self.assertEqual(bought.known_draws((), {}, ()), {})
+        for game in ("L", "P"):
+            with self.subTest(game=game):
+                self.assertEqual(bought.check(game, saved(game), {}), [])
 
 
 class PageTests(unittest.TestCase):
     def test_marking_needs_a_period_and_can_be_undone(self) -> None:
+        """Only the refusal runs, and undo on a ticket that was never marked."""
         app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180).run()
         next(b for b in app.button if b.label == "產生號碼").click().run()
         next(b for b in app.button if b.label == "存入我的紀錄").click().run()
@@ -68,6 +73,7 @@ class PageTests(unittest.TestCase):
         self.assertTrue(any(warning in c.value for c in app.caption))
         app.segmented_control(key="w_page").set_value("我的購號").run()
         app.multiselect(key="w_bought_pick").set_value([0]).run()
+        before = [dict(r) for r in app.session_state["records"]]
 
         def press(label: str) -> None:
             next(b for b in app.button if b.label == label).click().run()
@@ -75,14 +81,51 @@ class PageTests(unittest.TestCase):
 
         press("標記為實際購買")
         self.assertIn("期別", app.error[0].value)
-        self.assertNotIn("bought", app.session_state["records"][0])
-        app.text_input(key="w_bought_period").set_value(PERIOD).run()
-        press("標記為實際購買")
-        self.assertEqual(app.session_state["records"][0]["draw_period"], PERIOD)
-        self.assertTrue(any("無法核對" in i.value for i in app.info))  # no data source here
-        self.assertEqual(len(app.table), 0)
+        self.assertEqual(app.session_state["records"], before)
         press("改回僅產生")
-        self.assertNotIn("bought", app.session_state["records"][0])
+        self.assertEqual(app.session_state["records"], before)
+
+
+class SourceTest(unittest.TestCase):
+    """STATIC checks of code structure; nothing here marks a ticket or names a period."""
+
+    def test_a_mark_is_whole_or_refused_and_is_exported(self) -> None:
+        self.assertIn("if bought is not None or period is not None:\n"
+                      "    if bought is not True or not isinstance(period, str) "
+                      "or (not _PERIOD.fullmatch(period)):\n"
+                      "        raise RecordError('購買標記須同時有 bought=true 與 9 位期別')\n"
+                      "    record.update(bought=True, draw_period=period)",
+                      statements(records, "_validate"))
+        # the same form as a typed period, which refuses the sequence 000000
+        self.assertEqual(records._PERIOD.pattern, prize._PERIOD.pattern)
+        self.assertIn("(?!000000)", records._PERIOD.pattern)
+        self.assertLessEqual({"bought", "draw_period"}, records._RECORD_KEYS)
+        self.assertNotIn("amount", records._RECORD_KEYS)
+        self.assertIn("row = {k: v for k, v in record.items() if k != 'settings'}",
+                      statements(records, "to_json"))
+
+    def test_a_period_that_is_not_loaded_is_not_judged(self) -> None:
+        code = statements(bought, "check")
+        self.assertIn("if record['game'] != game or not record.get('bought'):\n    continue", code)
+        self.assertIn("if found is None:\n    out.append(Checked(index, record, None))\n"
+                      "    continue", code)
+        default = {f.name: f.default for f in dataclasses.fields(bought.Checked)}
+        self.assertEqual((default["hits"], default["bonus"], default["tier"]), (None, None, ""))
+
+    def test_marking_takes_a_read_period_and_undoing_drops_both(self) -> None:
+        code = statements(bought_view, "_marking")
+        self.assertIn("period, problem = read_period(typed)", code)
+        self.assertIn("for index in picked:\n"
+                      "    if buy:\n"
+                      "        rows[index].update(bought=True, draw_period=period)\n"
+                      "    else:\n"
+                      "        rows[index].pop('bought', None)\n"
+                      "        rows[index].pop('draw_period', None)", code)
+
+    def test_without_a_data_source_nothing_is_tabled(self) -> None:
+        self.assertIn("if data is None or health is None:\n"
+                      "    st.info(f'{NOT_ENABLED}（{NO_DATA}）。無法核對。')\n"
+                      "    return", statements(bought_view, "_game"))
 
 
 if __name__ == "__main__":

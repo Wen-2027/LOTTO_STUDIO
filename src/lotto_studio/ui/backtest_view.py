@@ -12,6 +12,7 @@ import json
 import re
 import time
 from collections import Counter
+from collections.abc import Mapping
 from typing import Any, Sequence
 
 import streamlit as st
@@ -47,12 +48,16 @@ _NOT_SETTINGS = ("history", "previous_draw", "previous_from", "seed", "include",
                  "include_second", "exclude_second", "include_scope")
 
 
+def remember_settings(request: Mapping[str, Any]) -> None:
+    """Keep the settings of a selection-page request, one per game, without any draw data."""
+    st.session_state.setdefault("selection_settings", {})[request["game"]] = {
+        k: v for k, v in request.items() if k not in _NOT_SETTINGS}
+
+
 def _saved_settings(game: str) -> dict[str, Any] | None:
-    """Settings of the last request of the selection page, if it was for this game."""
-    last = st.session_state.get("last_result")
-    if not last or last[0].get("game") != game:
-        return None
-    return {k: v for k, v in last[0].items() if k not in _NOT_SETTINGS}
+    """Settings of this game's last request of the selection page; another game keeps its own."""
+    saved = st.session_state.get("selection_settings", {}).get(game)
+    return None if saved is None else dict(saved)
 
 
 def _settings(game: str, strategy: str) -> dict[str, Any]:
