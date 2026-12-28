@@ -18,7 +18,8 @@ from lotto_studio.domain.games import GAMES  # noqa: E402
 from lotto_studio.engine import count_passes, generate as engine_generate  # noqa: E402
 from lotto_studio.ui import analysis, app as app_module, panel, results  # noqa: E402
 from lotto_studio.ui.messages import shortfall  # noqa: E402
-from lotto_studio.ui.texts import BUSY_NOTE, FOOTER, NO_DATA_NOTICE, NOT_ENABLED  # noqa: E402
+from lotto_studio.ui.texts import (BUSY_NOTE, DOWNLOAD_HINT, FOOTER, NO_DATA_NOTICE,  # noqa: E402
+                                   NOT_ENABLED)
 
 NEEDS_DATA = ["S01", "S06", "S07", "S13", "S14"]  # suspended while there is no data
 
@@ -100,6 +101,27 @@ class AppTestCase(unittest.TestCase):
             sheets = [e.proto.body for e in app.get("html")]
             self.assertEqual(sheets, [app_module.TOUCH_STYLE], page)
         self.assertIn("min-height: 44px", sheets[0])
+
+    def test_phone_rule_enlarges_the_small_close_buttons(self) -> None:
+        """T-90: sizes need a browser; this only keeps the two rules."""
+        for rule in ('[data-testid="stMultiSelect"] [data-tag] button',
+                     '[data-testid="stToast"] button'):
+            self.assertIn(rule, app_module.TOUCH_STYLE)
+
+    def test_every_download_says_what_a_restart_does_to_it(self) -> None:
+        """T-115: the link of an old page is dead and the click never reaches the server."""
+        def hints(app: AppTest) -> int:
+            self.assert_clean(app)
+            return [c.value for c in app.caption].count(DOWNLOAD_HINT)
+
+        app = start()
+        self.assertEqual(hints(app), 0)  # no records yet: nothing to download
+        generate(app)
+        button(app, "存入我的紀錄").click()
+        app.run()
+        self.assertEqual(hints(app), 1)
+        self.assertEqual(hints(page(app, "我的購號")), 1)
+        self.assertEqual(hints(page(app, "設定")), 1)
 
     def test_defaults_without_data_suspend_and_say_so(self) -> None:
         app = generate(start("P"))
