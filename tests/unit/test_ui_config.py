@@ -1,6 +1,7 @@
 """伺服器端設定防護：上傳上限與使用統計。"""
 from __future__ import annotations
 
+import inspect
 import sys
 import tomllib
 import unittest
@@ -63,6 +64,12 @@ class ServerConfigTest(unittest.TestCase):
             self.assertGreaterEqual(contrast(rgb(ink), rgb(fill)), 4.49, fill)
         light = [luminance(rgb(fill)) for fill in charts.RAMP]
         self.assertEqual(light, sorted(light))  # one direction: brighter means more
+
+    def test_heat_map_says_its_colours_are_relative(self) -> None:
+        """Static: without draws no heat map is drawn, so the caption is read from source."""
+        source = inspect.getsource(charts.heat)
+        self.assertIn("顏色只表示本圖內的相對高低", source)
+        self.assertIn("不能跨圖或跨期間比較", source)
 
     def test_option_names_are_known_to_streamlit(self) -> None:
         options = st_config.get_config_options()
