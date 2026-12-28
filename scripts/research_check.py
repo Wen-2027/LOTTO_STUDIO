@@ -14,6 +14,8 @@ The work is cut into items (per game: the rules, the conditions, the gap figures
 blocks of S13_BLOCK periods). With --state each finished item is written to FILE (the printed
 lines, and for S13 the running totals of its test; no draw) and not run again
 for the same code and data; --minutes starts no further item once N minutes have passed.
+FILE must lie outside DIR and the program folder, and be new or a state file of this tool;
+anything else is refused (exit 2) and left unchanged.
 Progress goes to stderr. An interrupted or unfinished run is not a PASS, nor is a run in
 which one game had no data (「未全部核對」).
 
@@ -31,7 +33,7 @@ import hashlib
 import io
 import json
 import math
-import os
+import re
 import sys
 import time
 from collections import Counter
@@ -49,6 +51,7 @@ from real_data_checks import Past, holds  # noqa: E402
 
 from lotto_studio.backtest import (condition_ratio, exclusion, exclusion_state,  # noqa: E402
                                    features, incremental, metrics, research_state)
+from lotto_studio.data.store import write_atomic  # noqa: E402
 from lotto_studio.domain.conditions import CONDITION_IDS  # noqa: E402
 from lotto_studio.domain.games import GAMES, PICK  # noqa: E402
 from lotto_studio.domain.models import Draw  # noqa: E402
@@ -534,12 +537,33 @@ def load_state(path: Path | None, code: str) -> dict:
         return {}
 
 
+def own_state(path: Path) -> bool:
+    """True if nothing is there yet, or it is a file save_state wrote (any code version)."""
+    try:
+        if not path.exists():
+            return True
+        if not path.is_file():
+            return False
+        stored = json.loads(path.read_bytes().decode("utf-8"))
+        return (set(stored) == {"code", "done"}
+                and re.fullmatch("[0-9a-f]{64}", stored["code"]) is not None
+                and all(set(v) == {"ok", "text", "carry"} for v in stored["done"].values()))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return False
+
+
+def refusal(state: Path, data_dir: Path) -> str:
+    """Why --state may not be written to; empty if it may."""
+    if any(state.is_relative_to(folder) for folder in (ROOT, data_dir.resolve())):
+        return "須放在資料目錄與程式資料夾之外"
+    return "" if own_state(state) else "指到的不是本工具的狀態檔"
+
+
 def save_state(path: Path | None, code: str, done: dict) -> None:
     if path is None:
         return
-    spare = path.with_name(path.name + ".new")
-    spare.write_text(json.dumps({"code": code, "done": done}, ensure_ascii=False), "utf-8")
-    os.replace(spare, path)  # a stop halfway leaves the earlier file whole
+    body = json.dumps({"code": code, "done": done}, ensure_ascii=False)
+    write_atomic(path, body.encode("utf-8"))  # a stop halfway leaves the earlier file whole
 
 
 class Tee(io.StringIO):
@@ -616,6 +640,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     seen, work, game, without = 0, [], "", []
     try:
+        if args.state is not None:
+            args.state = args.state.resolve()
+            why = refusal(args.state, args.data_dir)
+            if why:
+                print(f"拒絕執行：--state {why}；未改動任何檔案，請改用另一個檔名。")
+                return 2
         for game in GAMES:
             path = args.data_dir / "observations" / f"draws_{game}.csv"
             if not path.is_file():
