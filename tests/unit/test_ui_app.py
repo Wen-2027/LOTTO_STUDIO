@@ -13,12 +13,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from lotto_studio.domain import CONDITION_IDS, DEFAULT_RELAX_ORDER  # noqa: E402
-from lotto_studio.domain.conditions import default_conditions, param_bounds  # noqa: E402
+from lotto_studio.domain.conditions import S06_MAX_W, default_conditions, param_bounds  # noqa: E402
 from lotto_studio.domain.games import GAMES  # noqa: E402
 from lotto_studio.engine import count_passes, generate as engine_generate  # noqa: E402
 from lotto_studio.ui import analysis, app as app_module, panel, results  # noqa: E402
 from lotto_studio.ui.messages import shortfall  # noqa: E402
-from lotto_studio.ui.texts import BUSY_NOTE, FOOTER, NO_DATA_NOTICE, NOT_ENABLED  # noqa: E402
+from lotto_studio.ui.texts import (BUSY_NOTE, CUSTOM_WINDOW, FOOTER, NO_DATA_NOTICE,  # noqa: E402
+                                    NOT_ENABLED)
 
 NEEDS_DATA = ["S01", "S06", "S07", "S13", "S14"]  # suspended while there is no data
 
@@ -78,7 +79,7 @@ class AppTestCase(unittest.TestCase):
         self.assert_footer(app)
         self.assertEqual(app.radio(key="w_game").value, "L")
         self.assertEqual(app.radio(key="w_mode").value, "auto_relax")
-        self.assertEqual((app.number_input(key="w_m").value, app.number_input(key="w_m").max), (5, 8))
+        self.assertEqual((app.number_input(key="w_m").value, app.number_input(key="w_m").label), (5, "注數（目前上限 8）"))
         for cid in CONDITION_IDS:
             self.assertTrue(app.toggle(key=f"w_L_{cid}_enabled").value, cid)
             self.assertFalse(app.checkbox(key=f"w_L_{cid}_locked").value, cid)
@@ -152,7 +153,7 @@ class AppTestCase(unittest.TestCase):
         def state() -> tuple[int, int]:
             self.assert_clean(app)
             box = app.number_input(key="w_m")
-            return box.value, box.max
+            return box.value, int(box.label.split("上限 ")[1].rstrip("）"))
 
         app.toggle(key="w_h4").set_value(False).run()
         self.assertEqual(state(), (5, 50))
@@ -166,6 +167,34 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(state(), (6, 8))  # second zone without repeats
         app.toggle(key="w_h6").set_value(False).run()
         self.assertEqual(state(), (6, 50))
+
+    def test_a_typed_number_above_the_limit_is_capped_and_said(self) -> None:
+        """T-109: the old value must not stay silently; the request of the same run is held
+        to the limit too, so no invalid-settings warning appears."""
+        app = start()
+
+        def typed(key: str, value: int, limit: int, name: str) -> None:
+            app.number_input(key=key).set_value(value).run()
+            self.assert_clean(app)
+            self.assertEqual(app.number_input(key=key).value, limit, key)
+            self.assertIn(f"{name}已調整為目前上限 {limit}。", [c.value for c in app.caption])
+            # hot_n + cold_n and cmax <= W are rules of their own, said by the engine
+            self.assertFalse([w.value for w in app.warning if "設定不合法" in w.value
+                              and not any(rule in w.value for rule in ("合計", "統計期數"))], key)
+
+        typed("w_m", 999, 8, "注數")
+        game = GAMES["L"]
+        for cid, condition in default_conditions(game).items():
+            for name in condition.params:
+                key = f"w_L_{cid}_{name}"
+                if key not in [box.key for box in app.number_input]:
+                    continue
+                high = param_bounds(game, cid)[name][1]
+                label = app.number_input(key=key).label
+                typed(key, high + 1, high, label)
+                app.number_input(key=key).set_value(condition.params[name]).run()
+        app.selectbox(key="w_L_S06_Wsel").set_value(CUSTOM_WINDOW).run()
+        typed("w_L_S06_Wcustom", S06_MAX_W + 1, S06_MAX_W, "自訂期數")
 
     def test_partial_result_shows_numbers_count_and_reason(self) -> None:
         app = start("P")
@@ -307,9 +336,11 @@ class AppTestCase(unittest.TestCase):
                     key = prefix + ("Wsel" if (cid, name) == ("S06", "W") else name)
                     self.assertIn(key, folded)
                 for name, (low, high) in param_bounds(game, cid).items():
-                    boxes = [b for b in [*app.number_input, *app.slider] if b.key == prefix + name]
-                    for box in boxes:
+                    for box in [b for b in app.slider if b.key == prefix + name]:
                         self.assertEqual((box.min, box.max), (low, high), prefix + name)
+                    # a number box has no upper bound of its own: capped_input holds it (T-109)
+                    for box in [b for b in app.number_input if b.key == prefix + name]:
+                        self.assertEqual(box.min, low, prefix + name)
 
     def test_the_simple_layer_has_at_most_eight_main_controls(self) -> None:
         """Page navigation is not counted; the second zone is one folded control."""

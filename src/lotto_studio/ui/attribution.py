@@ -62,10 +62,23 @@ def attribution_lines(health: local_data.Health) -> list[str]:
     return lines
 
 
-def attribution_line(game: str) -> None:
-    """SPEC 8.4 attribution under other pages that show figures from the same file."""
-    health = local_data.current_health(game)
-    if health is None or health.problem or not health.dataset_72921:
+def attribution_title(subject: str = "") -> str:
+    """The header of the folded attribution: provider, licence and its open question."""
+    return f"資料來源顯名{subject}：{PROVIDER}資料集 72921，{LICENCE_NAME}（年度檔適用性未完全核實）"
+
+
+def attribution_line(*games: str) -> None:
+    """SPEC 8.4 attribution under other pages that show figures from the same file: one
+    folded box per page (T-123), for the games whose figures are on it."""
+    shown = {}
+    for game in dict.fromkeys(games):
+        health = local_data.current_health(game)
+        if health is not None and not health.problem and health.dataset_72921:
+            shown[game] = health
+    if not shown:
         return
-    st.caption("  \n".join([f"**資料來源顯名（{GAME_NAMES[game]}）**", *attribution_lines(health),
-                           "來源檔網址與 SHA-256 見「資料健康」頁。"]))
+    with st.expander(attribution_title(f"（{'、'.join(GAME_NAMES[g] for g in shown)}）")):
+        for game, health in shown.items():
+            st.caption("  \n".join([f"**資料來源顯名（{GAME_NAMES[game]}）**",
+                                   *attribution_lines(health)]))
+        st.caption("來源檔網址與 SHA-256 見「資料健康」頁。")

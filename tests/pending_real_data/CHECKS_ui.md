@@ -41,7 +41,7 @@
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
 - AppTestCase.test_phone_buttons_are_tall_enough
 - AppTestCase.test_defaults_without_data_suspend_and_say_so
-- AppTestCase.test_ticket_cap_follows_the_switches
+- AppTestCase.test_ticket_cap_follows_the_switches → `test_ui_app.py::AppTestCase.test_ticket_cap_follows_the_switches`
 - AppTestCase.test_partial_result_shows_numbers_count_and_reason
 - AppTestCase.test_relaxation_log_is_above_numbers_and_apart_from_suspensions
 - AppTestCase.test_no_generation_or_counting_without_a_button
