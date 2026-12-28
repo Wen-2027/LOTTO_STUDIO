@@ -66,10 +66,14 @@ def _gaps(game: str, draws: Sequence[Draw]) -> None:
     st.caption(f"公平遊戲的理論平均遺漏為 {features.mean_gap(game):.2f} 期。理論百分位是遺漏不超過"
                f"該值的機率，倍率是該值除以理論平均；「末期」為 {draws[-1].date}，"
                "兩者都不代表「快開了」。")
-    if (short := features.window_mean_gap(game, len(draws))) is not None:
-        st.caption(f"「平均」「中位數」「最長」只算首尾都在期間內的遺漏，期間越短越偏低："
-                   f"{len(draws):,} 期時，平均的理論期望約 {short:.2f} 期。下方區間分布與總和在短期間"
-                   "同樣偏向短遺漏。")
+    pooled = features.window_mean_gap(game, len(draws))
+    each = features.number_mean_gap(game, len(draws))
+    if pooled is not None and each is not None:
+        st.caption(f"「平均」「中位數」「最長」只算首尾都在期間內的遺漏，期間越短越偏低。"
+                   f"{len(draws):,} 期時有兩個算法不同的理論期望：表格逐號「平均」的單號期望"
+                   f"（該號有完成的遺漏時）約 {each:.2f} 期；所有號碼完成的遺漏合併計算的合併值"
+                   f"（期望總長度÷期望個數）約 {pooled:.2f} 期。下方區間分布與總和在短期間同樣偏向"
+                   "短遺漏。")
     totals = features.gap_totals(game, draws)
     if totals.bands is None or totals.mean_sum is None:
         st.info("資料不足：所選期間內，尚未每個號碼都開出過，無法計算區間分布。")
