@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from .attribution import export_notes
 from .records import MAX_ROWS, Record, not_held, parse_upload, to_csv, to_json
 from .texts import DOWNLOAD_HINT, GAME_NAMES, USER_INPUT
 
@@ -97,12 +98,15 @@ def render() -> None:
             "上期來源": {"user": USER_INPUT, "daily": "每日來源", "history": "歷史資料"}.get(
                 r["previous_source"] or "", r["previous_source"] or ""),
         } for r in rows], hide_index=True)
-        st.download_button("下載 JSON（含產生設定）", to_json(rows), "lotto_records.json",
+        notes = export_notes(rows)
+        st.download_button("下載 JSON（含產生設定）", to_json(rows, notes), "lotto_records.json",
                            "application/json", on_click="ignore")
         # BOM so that spreadsheet programs read UTF-8
-        st.download_button("下載 CSV", to_csv(rows).encode("utf-8-sig"), "lotto_records.csv",
+        st.download_button("下載 CSV", to_csv(rows, notes).encode("utf-8-sig"), "lotto_records.csv",
                            "text/csv", on_click="ignore")
         st.caption(DOWNLOAD_HINT)
+        if notes:
+            st.caption("下載的檔案附資料來源顯名（CSV 附在紀錄之後的幾列）。")
         _clear_button(len(rows))
     else:
         st.write("目前沒有紀錄。")

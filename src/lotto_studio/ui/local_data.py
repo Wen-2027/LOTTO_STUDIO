@@ -7,8 +7,9 @@ bound to a loopback address (server.address), so other machines cannot see it.
 Remote: the bundle this session's browser brought (remote.py) takes the place of the
 local directory, which is then never read.
 
-All checks are the data and domain modules' own. Nothing read is cached here, and
-every failure becomes "no data" plus a reason. The reason never contains a path, a
+All checks are the data and domain modules' own. Within one script run (one_run) each
+game's data is parsed once; nothing read is kept after the run or shared between
+sessions. Every failure becomes "no data" plus a reason. The reason never contains a path, a
 secret, the repository name or file contents.
 """
 from __future__ import annotations
@@ -16,10 +17,12 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Hashable, Iterator
 
 import streamlit as st
 
@@ -32,6 +35,34 @@ LOOPBACK = ("localhost", "127.0.0.1", "::1")
 NOT_LOOPBACK = ("只在伺服器限定本機位址時載入（server.address 須為 localhost、127.0.0.1 或 ::1）。"
                 "請用 `streamlit run streamlit_app.py --server.address localhost` 啟動。")
 _UTC_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+# what this script run has parsed; None outside a run, where nothing is kept
+_RUN: ContextVar[dict | None] = ContextVar("lotto_studio_run", default=None)
+
+
+@contextmanager
+def one_run() -> Iterator[None]:
+    """One script run: what is parsed inside is reused until it ends, however it ends."""
+    token = _RUN.set({})
+    try:
+        yield
+    finally:
+        _RUN.reset(token)
+
+
+def _once(key: Hashable, make: Callable[[], Any]) -> Any:
+    """make(), at most once per run and key; a failure is the run's answer too."""
+    kept = _RUN.get()
+    if kept is None:
+        return make()
+    if key not in kept:
+        try:
+            kept[key] = (make(), None)
+        except Exception as exc:
+            kept[key] = (None, exc)
+    value, failure = kept[key]
+    if failure is not None:
+        raise failure.with_traceback(None)
+    return value
 
 
 @dataclass(frozen=True)
@@ -143,7 +174,7 @@ def label() -> str:
 
 
 def current(game: str) -> LocalData | None:
-    """None when not configured. Reads the file again on every call."""
+    """None when not configured. Looks at the source again on every call."""
     if not configured():
         return None
     if remote():
@@ -247,7 +278,7 @@ def _daily(root: Path, game: str) -> tuple[Any, str]:
     """(usable rows of the daily result page or None, why not)."""
     from ..data import daily
 
-    return daily.read(root, game)
+    return _once(("daily", str(root), game), lambda: daily.read(root, game))
 
 
 def _daily_member(opened: Any, game: str) -> tuple[Any, str]:
@@ -259,13 +290,22 @@ def _daily_member(opened: Any, game: str) -> tuple[Any, str]:
         return None, ""
     if name not in opened.members:
         return None, opened.daily_skipped.get(name, "")
-    return daily.check_rows(opened.members[name], game)
+    content = opened.members[name]
+    return _once(("daily member", content, game), lambda: daily.check_rows(content, game))
 
 
 def _assess(content: bytes, game: str, daily_rows: Any = None
             ) -> tuple[Any, Any, dict[str, Any], Any]:
     """(observations, resolved, health report) of one game's observation file, continued
-    by the daily rows that directly follow, and all daily rows still unconfirmed."""
+    by the daily rows that directly follow, and all daily rows still unconfirmed.
+    Within a run the same file and daily rows are parsed once: callers must not change
+    what they get."""
+    # the daily rows are the run's one object (_once), which the entry keeps alive
+    return _once(("assess", game, content, id(daily_rows)),
+                 lambda: (_parse(content, game, daily_rows), daily_rows))[0]
+
+
+def _parse(content: bytes, game: str, daily_rows: Any) -> tuple[Any, Any, dict[str, Any], Any]:
     from ..data import draws, quality
 
     observations = draws.load_canonical(content)  # verifies every row hash

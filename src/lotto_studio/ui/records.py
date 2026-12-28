@@ -12,7 +12,7 @@ import re
 from typing import Any, Mapping, Sequence
 
 from ..domain.games import GAMES, PICK
-from ..domain.models import RequestError, parse_request
+from ..domain.models import RequestError, history_hash, parse_request
 from .messages import translate
 
 MAX_BYTES = 1_000_000  # 與瀏覽器端 1 MB 上限一致
@@ -20,6 +20,7 @@ MAX_ROWS = 1000
 FORMAT = "lotto_studio_records"
 CSV_COLUMNS = ("game", *(f"n{i}" for i in range(1, PICK + 1)), "second", "seed",
                "rng_version", "history_hash", "previous_draw", "previous_source")
+NOTE_MARK = "#來源顯名"  # first cell of a CSV row that carries attribution, not a record
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n", "＝", "＋", "－", "＠")
 _SETTING_KEYS = frozenset({"m", "mode", "h4_disjoint", "h6_second_disjoint", "conditions",
                            "relax_order", "include", "exclude", "include_second",
@@ -51,8 +52,19 @@ def from_result(request: Mapping[str, Any], response: Any) -> list[Record]:
     } for t in response.tickets]
 
 
-def to_json(records: Sequence[Record]) -> str:
-    """Identical settings are stored once and referenced, to stay within the import limit."""
+def official_use(records: Sequence[Record]) -> tuple[list[str], list[str]]:
+    """(games with records made with loaded history, games with records whose previous draw
+    came from the daily result page): what an exported file has to attribute (SPEC 8.4)."""
+    without = (None, history_hash(()))
+    history = {r["game"] for r in records
+               if r.get("previous_source") == "history" or r.get("history_hash") not in without}
+    daily = {r["game"] for r in records if r.get("previous_source") == "daily"}
+    return [g for g in GAMES if g in history], [g for g in GAMES if g in daily]
+
+
+def to_json(records: Sequence[Record], notes: Sequence[str] = ()) -> str:
+    """Identical settings are stored once and referenced, to stay within the import limit.
+    `notes` is the attribution of an exported file; importing passes over it."""
     settings: list[str] = []
     rows = []
     for record in records:
@@ -63,7 +75,8 @@ def to_json(records: Sequence[Record]) -> str:
                 settings.append(text)
             row["settings_ref"] = settings.index(text)
         rows.append(row)
-    return json.dumps({"format": FORMAT, "version": 1,
+    head = {"attribution": list(notes)} if notes else {}
+    return json.dumps({"format": FORMAT, "version": 1, **head,
                        "settings": [json.loads(s) for s in settings], "records": rows},
                       ensure_ascii=False, separators=(",", ":"))
 
@@ -74,7 +87,8 @@ def safe_cell(value: Any) -> str:
     return "'" + text if text.startswith(FORMULA_PREFIXES) else text
 
 
-def to_csv(records: Sequence[Record]) -> str:
+def to_csv(records: Sequence[Record], notes: Sequence[str] = ()) -> str:
+    """`notes` follow the records, one row each, so that the header stays the first line."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\r\n")
     writer.writerow(CSV_COLUMNS)
@@ -84,6 +98,7 @@ def to_csv(records: Sequence[Record]) -> str:
             r["game"], *r["main"], r.get("second"), r.get("seed"), r.get("rng_version"),
             r.get("history_hash"), " ".join(map(str, previous)) if previous else "",
             r.get("previous_source"))])
+    writer.writerows((NOTE_MARK, safe_cell(line)) for line in notes)
     return out.getvalue()
 
 
@@ -201,6 +216,11 @@ def _from_row(cells: list[str]) -> Record:
     })
 
 
+def _is_note(cells: list[str]) -> bool:
+    """A spreadsheet program pads a short row with empty cells when it saves."""
+    return cells[0] == NOTE_MARK and not any(cells[2:])
+
+
 def _from_csv(text: str) -> tuple[list[Record], list[str]]:
     try:
         reader = csv.reader(io.StringIO(text, newline=""), strict=True)
@@ -208,7 +228,7 @@ def _from_csv(text: str) -> tuple[list[Record], list[str]]:
             raise RecordError("標題列必須是：" + ",".join(CSV_COLUMNS))
         rows = []
         for cells in reader:
-            if cells:
+            if cells and not _is_note(cells):
                 rows.append((reader.line_num, cells))
                 _check_rows(len(rows))
     except csv.Error as exc:

@@ -84,6 +84,11 @@ def keep_widget_values() -> None:
 
 
 def main() -> None:
+    with local_data.one_run():  # each game's data is parsed once per run (T-166)
+        _page()
+
+
+def _page() -> None:
     st.set_page_config(page_title="LOTTO STUDIO", layout="wide")
     if passkey_probe.requested():  # temporary probe: nothing else of the app runs
         passkey_probe.render()

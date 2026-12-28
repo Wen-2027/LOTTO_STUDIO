@@ -1,8 +1,9 @@
 """Record export / import of really generated candidate tickets (D-089).
 
-T-148 import de-duplication and T-149 clear confirmation are at the end.
+T-148 import de-duplication, T-149 clear confirmation and T-165 export attribution are at the end.
 No record or file is written by hand; the checks that needed them are preserved, not run,
-under the pending register.
+under the pending register. Unverified at run time (T-165): the attribution of records made
+with draw history or with a previous draw of the daily page, since both need real draw data.
 """
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -18,8 +20,10 @@ from streamlit.testing.v1 import AppTest  # noqa: E402
 
 from lotto_studio.domain import DEFAULT_RELAX_ORDER  # noqa: E402
 from lotto_studio.engine import generate  # noqa: E402
-from lotto_studio.ui.records import (MAX_BYTES, from_result, not_held,  # noqa: E402
-                                     parse_upload, to_csv, to_json)
+from lotto_studio.ui import local_data, records_view  # noqa: E402
+from lotto_studio.ui.attribution import STATEMENT, attribution_lines, export_notes  # noqa: E402
+from lotto_studio.ui.records import (MAX_BYTES, NOTE_MARK, from_result,  # noqa: E402
+                                     not_held, official_use, parse_upload, to_csv, to_json)
 
 
 def made(**extra: object) -> list[dict]:
@@ -153,6 +157,51 @@ class ClearTest(unittest.TestCase):
         press("清除本次紀錄")
         press("確定清除")
         self.assertEqual((labels(), app.session_state["records"], stored()), (set(), [], 0))
+
+
+class AttributionTest(unittest.TestCase):
+    """The attribution lines are the product's own, those for "nothing loaded"."""
+
+    def test_records_made_without_draw_data_carry_none(self) -> None:
+        records = made()
+        self.assertEqual((official_use(records), export_notes(records)), (([], []), []))
+        self.assertNotIn("attribution", json.loads(to_json(records)))
+        self.assertNotIn(NOTE_MARK, to_csv(records))
+
+    def test_files_with_attribution_still_import(self) -> None:
+        records, notes = made(), attribution_lines(local_data.Health())
+        self.assertIn(STATEMENT, notes)
+        self.assertIn("未載入資料", notes[0])
+        text = to_json(records, notes)
+        self.assertEqual(json.loads(text)["attribution"], notes)
+        self.assertEqual(parse_upload("a.json", text.encode()), (records, []))
+        text = to_csv(records, notes)
+        self.assertEqual(text.splitlines()[0], to_csv(records).splitlines()[0])
+        self.assertIn(STATEMENT, text)
+        plain = [{**r, "settings": None} for r in records]
+        # as exported, and as a spreadsheet program saves it: every row padded to one width
+        width = text.splitlines()[0].count(",") + 1
+        padded = "".join(line + "," * (width - 2) + "\r\n" if line.startswith(NOTE_MARK)
+                         else line + "\r\n" for line in text.splitlines())
+        for saved in (text, padded):
+            self.assertEqual(parse_upload("a.csv", saved.encode("utf-8-sig")), (plain, []))
+
+    def test_both_pages_hand_the_attribution_to_the_downloads(self) -> None:
+        said = attribution_lines(local_data.Health())
+        app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180)
+        app.session_state["records"] = made()
+        with mock.patch.object(records_view, "export_notes", return_value=said), \
+                mock.patch.object(records_view, "to_json", wraps=to_json) as as_json, \
+                mock.patch.object(records_view, "to_csv", wraps=to_csv) as as_csv:
+            app.run()
+        self.assertFalse(app.exception)
+        self.assertEqual((as_json.call_args.args[1], as_csv.call_args.args[1]), (said, said))
+        from lotto_studio.ui import bought_view
+        with mock.patch.object(bought_view, "export_notes", return_value=said), \
+                mock.patch.object(bought_view, "to_json", wraps=to_json) as as_json:
+            app.segmented_control(key="w_page").set_value("我的購號").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(as_json.call_args.args[1], said)
 
 
 if __name__ == "__main__":

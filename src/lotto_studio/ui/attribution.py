@@ -1,11 +1,14 @@
-"""SPEC 8.4 attribution, shown by every page that shows figures from the data file."""
+"""SPEC 8.4 attribution: under every page that shows figures from the data file, and in
+exported record files that were made with it."""
 from __future__ import annotations
 
+import re
 from typing import Sequence
 
 import streamlit as st
 
 from . import local_data
+from .records import Record, official_use
 from .texts import GAME_NAMES
 
 # SPEC 8.4 attribution; title and licence read from the data.gov.tw metadata of dataset 72921
@@ -30,13 +33,19 @@ COVERAGE = ("年度開獎檔由該資料集連結、發行機構提供，"
             "是否適用上述授權條款尚未完全核實。")
 
 
+DAILY_PAGE = "https://lotto.ctbcbank.com/result_all.htm"  # data.fetch.DAILY_URL
+_LINK = re.compile(r"\[([^\]]*)\]\(([^)]*)\)")
+
+
 def _span(times: Sequence[str]) -> str:
     return "未記錄" if not times else "～".join(dict.fromkeys((min(times), max(times))))
 
 
 def attribution_lines(health: local_data.Health) -> list[str]:
-    """Markdown lines; call only when health.dataset_72921. File values are pre-validated."""
-    years = "、".join(str(y) for y in health.years) or "期別格式不符，無法判定"
+    """Markdown lines; call only when health.dataset_72921, or with an empty Health() when
+    nothing is loaded. File values are pre-validated."""
+    years = "、".join(str(y) for y in health.years) or (
+        "期別格式不符，無法判定" if health.rows else "未載入資料，無法列出")
     version = f"資料集版本號：平臺未提供；詮釋資料上架 {PUBLISHED}、更新 {MODIFIED}（{LISTING_CHECKED} 查核）"
     if health.index_file is not None:
         version += f"；下載連結清單取得時間（UTC）{health.index_file.time}"
@@ -60,6 +69,30 @@ def attribution_lines(health: local_data.Health) -> list[str]:
     if health.other_rows:
         lines.append(f"資料檔另有 {health.other_rows:,} 列觀測來自其他來源，不適用上述顯名與授權。")
     return lines
+
+
+def export_notes(records: Sequence[Record]) -> list[str]:
+    """Plain-text attribution of an exported record file; empty when no record used data
+    from a source. The yearly files and the daily result page are named apart."""
+    history, daily = official_use(records)
+    out: list[str] = []
+    for game in history:
+        health = local_data.current_health(game)
+        loaded = health is not None and not health.problem and health.dataset_72921
+        out.append(f"【{GAME_NAMES[game]}：年度開獎檔】部分紀錄產生時載入了開獎歷史資料。" + (
+            "以下年份與時間依匯出當下載入的資料。" if loaded
+            else "匯出當下沒有可列出年份與取得時間的資料。"))
+        out += attribution_lines(health if loaded else local_data.Health())
+        if loaded and health.daily_used:
+            out.append("匯出當下載入的歷史另含取自發行機構每日開獎結果頁、待年度檔核對的期別；"
+                       "該部分不適用上述授權。")
+    if daily:
+        names = "、".join(GAME_NAMES[g] for g in daily)
+        out.append(f"【{names}：每日來源】部分紀錄以發行機構（{ISSUER}）每日開獎結果頁的號碼"
+                   f"作為上期號碼，待年度檔核對：{DAILY_PAGE}")
+        out.append("每日開獎結果頁不是年度開獎檔，不適用政府資料開放平臺資料集 72921 的授權聲明。"
+                   + PROCESSED + NOT_AFFILIATED)
+    return [_LINK.sub(r"\1 \2", line) for line in out]
 
 
 def attribution_title(subject: str = "") -> str:
