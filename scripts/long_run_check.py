@@ -9,8 +9,8 @@
 沒有經過網頁畫面；資料只用年度檔匯入的觀測表，不含每日結果頁的列。
 
 只印相符或不符與期數、批數，不印期別、日期、號碼或逐期結果；例外只印類別名稱。
-結束碼：0 相符；1 不符；2 無法執行；3 沒有資料；4 無法判定（不同的期達引擎時間或精修
-上限，不可重現）或 Ctrl+C。引擎每期約需數秒，每期要算兩次。
+結束碼：0 兩彩種都相符；1 不符；2 無法執行；3 任一彩種沒有資料（已核對的照印，但未全部
+核對，不是通過）；4 無法判定（不同的期達引擎時間或精修上限，不可重現）或 Ctrl+C。引擎每期約需數秒，每期要算兩次。
 """
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse(argv)
-    codes, game = [], ""
+    codes, without, game = [], [], ""
     try:
         for game in GAMES:
             path = args.data_dir / "observations" / f"draws_{game}.csv"
@@ -102,6 +102,7 @@ def main(argv: list[str] | None = None) -> int:
                      and len(path.read_bytes().splitlines()) > 1 else [])
             if not found:
                 print(f"{game}: 沒有資料檔或已驗證的連續區段", flush=True)
+                without.append(game)
                 continue
             codes.append(compare(game, found[-1], args.strategy, args.periods, args.batch))
     except KeyboardInterrupt:
@@ -112,7 +113,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if not codes:
         return 3
-    return next((code for code in (1, 2, 4) if code in codes), 0)
+    code = next((code for code in (1, 2, 4) if code in codes), 0)
+    if without:
+        print(f"總結：未全部核對（{'、'.join(without)} 沒有資料，未核對）", flush=True)
+        return code or 3
+    return code
 
 
 if __name__ == "__main__":

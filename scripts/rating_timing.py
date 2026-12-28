@@ -8,7 +8,8 @@
 列舉全部組合，預設只量最後 --s13-periods 期；設成大於區段期數即量整段（很久），0 為不量。
 
 只印耗時與期數，不印評級、期別、日期或號碼；例外只印類別名稱。耗時只代表這台電腦。
-結束碼：0 量完；2 無法執行；3 沒有資料；4 Ctrl+C。
+結束碼：0 兩彩種都量完；2 無法執行；3 任一彩種沒有資料（量到的照印，但未全部核對）；
+4 Ctrl+C。
 """
 from __future__ import annotations
 
@@ -67,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.s13_periods < 0:
         parser.error("--s13-periods 不可為負")
-    seen, game = False, ""
+    without, game = [], ""
     try:
         for game in GAMES:
             path = args.data_dir / "observations" / f"draws_{game}.csv"
@@ -76,8 +77,8 @@ def main(argv: list[str] | None = None) -> int:
                      and len(path.read_bytes().splitlines()) > 1 else [])
             if not found:
                 print(f"{game}: 沒有資料檔或已驗證的連續區段", flush=True)
+                without.append(game)
                 continue
-            seen = True
             measure(game, found[-1], args.s13_periods)
     except KeyboardInterrupt:
         print("中斷：未完成", flush=True)
@@ -85,7 +86,9 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # a message or a traceback could quote a row: the kind only
         print(f"{game}: 無法量測（{type(exc).__name__}）", flush=True)
         return 2
-    return 0 if seen else 3
+    if 0 < len(without) < len(GAMES):
+        print(f"總結：未全部核對（{'、'.join(without)} 沒有資料，未量）", flush=True)
+    return 3 if without else 0
 
 
 if __name__ == "__main__":
