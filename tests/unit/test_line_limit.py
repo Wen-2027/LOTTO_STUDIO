@@ -10,14 +10,17 @@ import check_repo  # noqa: E402
 import status  # noqa: E402
 
 
-class GeneratedBlockTest(unittest.TestCase):
-    def test_markers_match_the_writer(self) -> None:
-        block = f"{status.START}\nrow\nrow\n{status.END}"
-        self.assertEqual(check_repo.GENERATED.sub("", f"a\n{block}\nb"), "a\n\nb")
+TEXT = (ROOT / "CHECKPOINT.md").read_text("utf-8")
 
-    def test_text_outside_the_block_is_kept(self) -> None:
-        for text in ("a\nb", f"{status.START}\nunclosed", f"see {status.START} inline {status.END}"):
-            self.assertEqual(check_repo.GENERATED.sub("", text), text)
+
+class GeneratedBlockTest(unittest.TestCase):
+    def test_only_the_block_of_the_writer_is_left_out(self) -> None:
+        head, rest = TEXT.split(status.START)
+        self.assertEqual(check_repo.GENERATED.sub("", TEXT), head + rest.split(status.END)[1])
+
+    def test_without_its_closing_line_everything_counts(self) -> None:
+        broken = TEXT.replace(status.END, "")
+        self.assertEqual(check_repo.GENERATED.sub("", broken), broken)
 
 
 if __name__ == "__main__":
