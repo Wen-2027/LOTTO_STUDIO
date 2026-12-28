@@ -440,7 +440,8 @@ class AccessEndsTest(unittest.TestCase):
         self.in_order(forgot, "st.session_state.pop(KEPT, None)", "remote._drop()")
         reset = {remote._SEEN, remote._GONE, remote._WHY}  # a signature, a code, a message
         kept = {"records", "import_report", "saved_result", "relax_order", "profile_report",
-                "backtest_runs"}  # settings and period ids stay, with no drawn number
+                "backtest_runs",  # settings and period ids stay, with no drawn number
+                "selection_settings"}  # per game; history and previous draw are left out
         self.assertEqual({k for k in written if not k.startswith("w_")},
                          dropped | reset | kept)
         # keys made at run time, one line per write: widgets' own "w_" keys, read in the source
