@@ -53,6 +53,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 設計規則：
 - 依賴檔為根目錄 `requirements.txt` 並鎖版本；只放 `pyproject.toml` 會被當 Poetry 處理。
+- 相依稽核（T-98，2026-12-28）：鎖定檔的套件與雜湊和 `uv pip compile --universal` 重新解析相同、和 PyPI 各版本全部檔案相同，無撤回版；兩個 workflow 的 Actions 固定完整 SHA。`pip-audit`（PyPI 來源）一筆：pillow 13.0.0，CVE-2026-137940（GHSA-rr9w-vmjp-9cg9，當日無修正版），需對影像做 `ImageMath` 除法或取餘才觸發，本庫與所裝 Streamlit、Altair、pydeck 原始碼未見 `ImageMath`。未查：OSV API（`api.osv.dev` 被本次網路設定拒絕）、NAS 映像內的系統套件漏洞。
 - Beta 為內部里程碑，不公開部署（D-041）；正式版通過發布 Gate 後才由 Owner 部署。
 - 本機私人資料：僅在設定 `LOTTO_STUDIO_DATA_DIR` 且伺服器位址為本機時讀取（D-042；擋不住反向代理或通訊埠轉發）。
 - 正式版為 Streamlit Community Cloud，不做 NAS 私人完整版分軌；NAS 作私人儲存、自動更新與內部驗收（D-051）。保留手機與外出使用（D-044）；第 4 節雲端條件（D-068）未達成前不傳輸任何歷史資料。

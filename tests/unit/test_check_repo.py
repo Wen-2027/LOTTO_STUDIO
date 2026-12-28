@@ -113,6 +113,17 @@ class CiWorkflowTest(unittest.TestCase):
             with self.subTest(action=action):
                 self.assertRegex(action, r"@[0-9a-f]{40}$")
 
+    def test_every_workflow_file_pins_its_actions(self) -> None:
+        # The deploy template too: its copy runs with write access to the deployment repository.
+        files = [*(ROOT / ".github" / "workflows").glob("*.y*ml"),
+                 ROOT / "deploy" / "cloud" / "sync-app.yml"]
+        for path in files:
+            uses = re.findall(r"(?m)^[ \t-]*uses:\s*(\S+)", path.read_text("utf-8"))
+            self.assertTrue(uses, path.name)
+            for action in uses:
+                with self.subTest(file=path.name, action=action):
+                    self.assertRegex(action, r"@[0-9a-f]{40}$")
+
 
 class LockTest(unittest.TestCase):
     entries = [
@@ -157,6 +168,38 @@ class LockTest(unittest.TestCase):
             for req in map(Requirement, dist.requires or []):
                 if req.marker is None or any(req.marker.evaluate({"extra": e}) for e in {"", *extras}):
                     todo.append((canonicalize_name(req.name), frozenset(req.extras)))
+
+    def test_lock_has_no_unused_pin_and_covers_windows(self) -> None:
+        # The Owner's PC installs the same lock on Windows; CI only installs it on Linux.
+        try:
+            from packaging.requirements import Requirement
+            from packaging.utils import canonicalize_name
+        except ImportError:
+            self.skipTest("requirements.txt is not installed")
+        python = {"python_version": "3.12", "python_full_version": "3.12.0"}
+        targets = (python, {**python, "sys_platform": "win32", "platform_system": "Windows",
+                            "os_name": "nt"})
+        pins = {canonicalize_name(r.name): r for r in map(Requirement, self.lines)}
+        todo = [(name, frozenset()) for name in
+                ("cryptography", "numpy", "pandas", "streamlit")]
+        seen = set()
+        while todo:
+            name, extras = todo.pop()
+            if (name, extras) in seen:
+                continue
+            seen.add((name, extras))
+            self.assertIn(name, pins)
+            try:
+                dist = metadata.distribution(name)
+            except metadata.PackageNotFoundError:
+                if pins[name].marker and not pins[name].marker.evaluate():
+                    continue  # pinned for another platform only
+                self.skipTest(f"{name} is not installed")
+            for req in map(Requirement, dist.requires or []):
+                if req.marker is None or any(req.marker.evaluate({**target, "extra": e})
+                                             for target in targets for e in {"", *extras}):
+                    todo.append((canonicalize_name(req.name), frozenset(req.extras)))
+        self.assertEqual(sorted(set(pins) - {name for name, _ in seen}), [])
 
 
 if __name__ == "__main__":
