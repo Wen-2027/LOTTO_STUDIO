@@ -24,7 +24,7 @@ for extra in ("src", "scripts", "deploy/nas"):
 import data_cli  # noqa: E402
 import install  # noqa: E402
 
-from lotto_studio.data import (download, draws, lock, provenance, runs,  # noqa: E402
+from lotto_studio.data import (daily, download, draws, lock, provenance, runs,  # noqa: E402
                                snapshot, store, update)
 
 TABLE = (",".join(draws.CANONICAL) + "\n").encode()
@@ -172,6 +172,24 @@ class SnapshotOfDamagedCopyTests(unittest.TestCase):
         damage(copy)
         damage(newer)
         self.refused()
+
+    def test_a_newer_copy_that_is_gone_replaces_nothing(self) -> None:
+        copy = self.save(TABLE, FIRST)
+        newer = self.save(OTHER, FIRST)
+        damage(copy)
+        newer.unlink()  # no damaged file is left to refuse on its own account
+        self.refused()
+
+    def test_a_page_of_another_day_replaces_nothing(self) -> None:
+        """The daily page is one address with another draw each day. The label of this file
+        stands in for its id, so that no table is recorded as a page of that source."""
+        self.assertIn(daily.SOURCE_ID, store.PER_DATE_SOURCES)
+        copy = self.save(TABLE, FIRST)
+        self.save(OTHER, FIRST)
+        damage(copy)
+        with mock.patch.object(store, "PER_DATE_SOURCES", frozenset({SOURCE})):
+            self.refused()
+        self.left_out(copy)  # the same records under a source that is not per date
 
     def test_a_download_replaces_a_registration_of_the_same_origin(self) -> None:
         copy = self.save(TABLE, f"owner_supplied:{FIRST}", f"{SOURCE}:owner_supplied")

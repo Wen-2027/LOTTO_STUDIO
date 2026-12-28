@@ -216,6 +216,14 @@ class AttributionTest(unittest.TestCase):
         self.assertIn("attribution_lines(health if loaded else local_data.Health(), kept)",
                       source(export_notes))
 
+    def test_records_without_years_beside_ones_with_them_are_told(self) -> None:
+        """Static only: both kinds of record need real draws."""
+        tree = ast.parse(inspect.getsource(export_notes))
+        told, = (n for n in ast.walk(tree) if isinstance(n, ast.If)
+                 and "另有紀錄沒有記下產生時的資料年份" in ast.unparse(n.body[0]))
+        self.assertEqual(ast.unparse(told.test), "kept and (not loaded) and (not all(held))")
+        self.assertTrue(ast.unparse(told.body[0]).startswith("out.append("))
+
     def test_both_pages_hand_the_attribution_to_the_downloads(self) -> None:
         said = attribution_lines(local_data.Health())
         app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180)
