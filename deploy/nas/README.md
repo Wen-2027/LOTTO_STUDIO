@@ -279,14 +279,14 @@
     $ErrorActionPreference = 'Stop'
     try {
         $o = Get-Content C:\ls-nas\owner.json -Raw -ErrorAction Stop | ConvertFrom-Json
-        ssh -t -p $o.port $o.ssh "readlink /volume1/LOTTO_STUDIO/current && sudo /usr/local/bin/docker logs --since 1s lotto-studio-nas_updater_1 >/dev/null 2>&1 && { sudo /usr/local/bin/docker logs -t --since 24h lotto-studio-nas_updater_1 2>&1 | grep -E 'daily page|unchanged|bytes|failed|FAILED|Error|run finished'; echo == end; }"
+        ssh -t -p $o.port $o.ssh "readlink /volume1/LOTTO_STUDIO/current && sudo /usr/local/bin/docker logs --since 1s lotto-studio-nas_updater_1 >/dev/null 2>&1 && { sudo /usr/local/bin/docker logs -t --since 24h lotto-studio-nas_updater_1 2>&1 | grep -E 'daily page|unchanged|bytes|failed|FAILED|Error|sudo:|run finished'; echo == end; }"
         if ($LASTEXITCODE) { throw "沒有完成（結束碼 $LASTEXITCODE）" }
         'DELTA-COLLECTED'
     } catch { "停止：$_" }
 }
 ```
 
-預期第一行 `code/68e930d…`；某次 `no read of the daily page is due` 的下一行出現 `"unchanged": 1`（舊版這裡沒有這一行），接著 `exit code 0`。改成含 `bytes` 表示補送了未送出的包。00:30 的 `nothing to fetch` 之後兩版都會發布，不算證據。整天沒有 `no read…` 行＝未驗到，隔日再看。出現「停止：」（密碼錯或讀不到容器紀錄）、`failed`／`FAILED`／`Error`、或沒有 `== end`：回傳輸出到對話，不貼 GitHub。年度檔單檔失敗要來源實際發生才驗得到（輸出 `download failed: <年>`），不製造情境。
+預期第一行 `code/68e930d…`；某次 `no read of the daily page is due` 的下一行出現 `"unchanged": 1`（舊版這裡沒有這一行），接著 `exit code 0`。改成含 `bytes` 表示補送了未送出的包。00:30 的 `nothing to fetch` 之後兩版都會發布，不算證據。整天沒有 `no read…` 行＝未驗到，隔日再看。出現「停止：」（密碼錯或讀不到容器紀錄）、`failed`／`FAILED`／`Error`／`sudo:`、或沒有 `== end`（即使印了 `DELTA-COLLECTED` 也算沒收到）：回傳輸出到對話，不貼 GitHub。年度檔單檔失敗要來源實際發生才驗得到（輸出 `download failed: <年>`），不製造情境。
 
 **3. 回復到 `19951fd`**（升級成功後才發現問題時；自動回復已發生就不需要）：
 
