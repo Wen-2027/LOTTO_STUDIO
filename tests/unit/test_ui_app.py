@@ -520,6 +520,18 @@ class AppTestCase(unittest.TestCase):
         self.assertTrue(app.number_input(key="w_L_S09_M").disabled)
         self.assertFalse(app.number_input(key="w_L_S01_r").disabled)
 
+    def test_each_game_keeps_its_own_last_settings(self) -> None:
+        app = start()
+        next(b for b in app.button if b.label == "產生號碼").click().run()
+        first = dict(app.session_state["selection_settings"]["L"])
+        app.radio(key="w_game").set_value("P").run()
+        next(b for b in app.button if b.label == "產生號碼").click().run()
+        self.assert_clean(app)
+        kept = app.session_state["selection_settings"]
+        self.assertEqual(sorted(kept), ["L", "P"])
+        self.assertEqual(kept["L"], first)
+        self.assertNotIn("history", kept["P"])
+
     def test_prize_check_starts_empty(self) -> None:
         app = start()
         app.segmented_control(key="w_page").set_value("我的購號").run()
