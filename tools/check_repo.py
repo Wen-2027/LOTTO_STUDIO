@@ -1,4 +1,5 @@
-"""Repository gate: file allowlist, document limits, local links, secrets, session links/IDs.
+"""Repository gate: file allowlist, document limits, local links, secrets, session links/IDs,
+leftover merge conflict markers.
 
 Standard library only. Checks git-tracked files; exit code 1 on any violation.
 It also holds the D-089 freeze: see tests/pending_real_data/README.md.
@@ -37,6 +38,10 @@ LINE_LIMITS: dict[str, int] = {
 }
 # tools/status.py rewrites this block and it grows with open leases and PRs, so it is not counted.
 GENERATED = re.compile(r"(?ms)^<!-- 以下由 tools/status\.py 產生，不手改 -->$.*?^<!-- 產生結束 -->$")
+GENERATED_MARK = re.compile(r"(?m)^<!-- (?:以下由 tools/status\.py 產生，不手改|產生結束) -->$")
+# What git leaves at the start of a line. A bare ======= is not listed: it is also a setext heading
+# underline, and in an unresolved conflict the other markers stand beside it.
+CONFLICT = re.compile(r"(?m)^(?:<{7}|\|{7}|>{7}) ")
 REQUIRED: tuple[str, ...] = (
     *LINE_LIMITS,
     ".gitignore",
@@ -178,6 +183,11 @@ def check_links(root: Path, path: Path, rel: str, text: str) -> list[str]:
     return errors
 
 
+def hand_written(text: str) -> str:
+    """CHECKPOINT without its generated block, only if it has exactly one pair of marker lines."""
+    return GENERATED.sub("", text) if len(GENERATED_MARK.findall(text)) == 2 else text
+
+
 def check_file(root: Path, path: Path) -> list[str]:
     rel = path.relative_to(root).as_posix()
     if not is_allowed(rel):
@@ -198,8 +208,12 @@ def check_file(root: Path, path: Path) -> list[str]:
         errors.append(f"{rel}: credentials in dependency URL")
     if has_session_reference(text):
         errors.append(f"{rel}: session link or ID")
+    conflict = CONFLICT.search(text)
+    if conflict:
+        number = text.count("\n", 0, conflict.start()) + 1
+        errors.append(f"{rel}: merge conflict marker at line {number}")
     limit = LINE_LIMITS.get(rel)
-    lines = len((GENERATED.sub("", text) if rel == "CHECKPOINT.md" else text).splitlines())
+    lines = len((hand_written(text) if rel == "CHECKPOINT.md" else text).splitlines())
     if limit is not None and lines > limit:
         errors.append(f"{rel}: {lines} lines exceeds limit {limit}")
     if path.suffix.lower() == ".md":
