@@ -40,6 +40,7 @@ _PENDING, _ACK, _RUN = "persist_pending", "persist_ack", "persist_run"
 MAX_RETRIES = 5
 _SHARED = ("w_game", "w_m", "w_mode", "w_h4", "w_h6", "w_include_scope", "relax_order")
 _LOADED, _FORGET, _NO_STORAGE = "persist_loaded", "persist_forget", "persist_unavailable"
+_FROM_URL = "persist_from_url"  # T-89: the address's settings win over the stored ones
 _PROBLEMS, _LAST, _SKIPPED = "persist_problems", "persist_last", "persist_skipped"
 _COMPONENT = "device_store"
 _JS = Path(__file__).with_name("device_store.js").read_text("utf-8")
@@ -97,7 +98,7 @@ def unpack(text: str) -> Stored:
                 or type(raw.get("version")) is not int or raw["version"] != VERSION):
             out.problems.append(UNREADABLE + "（格式或版本不符）")
             return out
-        _unpack_settings(raw, out)
+        unpack_settings(raw, out)
         out.records, errors = parse_upload("device.json", _bytes(raw.get("records")))
         out.problems += [f"紀錄：{e}" for e in errors]
     except Exception:  # a broken copy must never stop the page, whatever breaks on it
@@ -105,7 +106,7 @@ def unpack(text: str) -> Stored:
     return out
 
 
-def _unpack_settings(raw: Mapping[str, Any], out: Stored) -> None:
+def unpack_settings(raw: Mapping[str, Any], out: Stored) -> None:
     profiles, tails = raw.get("profiles"), raw.get("tails")
     if not isinstance(profiles, dict) or not isinstance(tails, dict):
         out.problems.append("設定：內容格式不符")
@@ -133,7 +134,7 @@ def _unpack_settings(raw: Mapping[str, Any], out: Stored) -> None:
         out.scope = raw["scope"]
 
 
-def _profile(code: str) -> str:
+def profile_of(code: str) -> str:
     """One game's settings as a settings file, excluded tails kept apart from the numbers."""
     state, game = st.session_state, GAMES[code]
     manual = panel.manual_numbers(game)
@@ -161,7 +162,7 @@ def _pristine() -> bool:
         if state.get(f"w_{code}_tails"):
             return False
         try:
-            if parse_profile(_profile(code).encode("utf-8")) != parse_profile(default.encode("utf-8")):
+            if parse_profile(profile_of(code).encode("utf-8")) != parse_profile(default.encode("utf-8")):
                 return False
         except ProfileError:
             return False
@@ -211,14 +212,10 @@ def _settle() -> None:
         del state[_PENDING]
 
 
-def _apply(stored: Stored) -> None:
-    """Callback time only: writes widget state. The chosen game goes last, so the settings
-    shared by both games are its own."""
+def _write_settings(stored: Stored) -> None:
+    """Widget state of the given settings (only before the widgets are drawn). The chosen
+    game goes last, so the settings shared by both games are its own."""
     state = st.session_state
-    chosen = state.get("w_game", "L")  # "L" is a new session's: anything else was tapped
-    for code in ("P", "L"):  # every key at its default first: what a stale browser sends back
-        profile_view.reset(code)
-    before = _widgets()
     for code in sorted(stored.settings, key=lambda c: c == stored.game):
         profile_view.apply(stored.settings[code])
     for code, digits in stored.tails.items():
@@ -227,6 +224,22 @@ def _apply(stored: Stored) -> None:
         state["w_game"] = stored.game
     if stored.scope:
         state["w_include_scope"] = stored.scope
+
+
+def apply_url(stored: Stored) -> None:
+    """Settings opened from the address (T-89): the stored copy then restores records only."""
+    _write_settings(stored)
+    st.session_state[_FROM_URL] = True
+
+
+def _apply(stored: Stored) -> None:
+    """Callback time only: writes widget state."""
+    state = st.session_state
+    chosen = state.get("w_game", "L")  # "L" is a new session's: anything else was tapped
+    for code in ("P", "L"):  # every key at its default first: what a stale browser sends back
+        profile_view.reset(code)
+    before = _widgets()
+    _write_settings(stored)
     if chosen != "L":
         state["w_game"] = chosen
     written = {key: (before.get(key), new) for key, new in _widgets().items()
@@ -240,8 +253,9 @@ def _restore(value: object) -> None:
     if value is None:
         return
     stored = unpack(value) if isinstance(value, str) else Stored(problems=[UNREADABLE])
-    skipped = bool(stored.settings) and not _pristine()
-    if stored.settings and not skipped:
+    from_url = bool(state.get(_FROM_URL))
+    skipped = not from_url and bool(stored.settings) and not _pristine()
+    if stored.settings and not skipped and not from_url:
         _apply(stored)
     state[_SKIPPED] = skipped
     if stored.records:  # what this session already holds stays, and has the room first
@@ -252,7 +266,8 @@ def _restore(value: object) -> None:
     state[_PROBLEMS] = stored.problems
     _set_on(not stored.problems and not skipped)  # never written over unasked
     if not stored.problems and not skipped:
-        st.toast(f"已還原這台裝置保存的內容（紀錄 {len(stored.records)} 筆）。")
+        kept = "；設定以網址帶入的為準" if from_url else ""
+        st.toast(f"已還原這台裝置保存的內容（紀錄 {len(stored.records)} 筆{kept}）。")
 
 
 def receive(message: object) -> None:
@@ -286,7 +301,7 @@ def _text() -> str | None:
     last: dict[str, str] = state.setdefault(_LAST, {})
     profiles, tails = {}, {}
     for code in GAMES:
-        text = _profile(code)
+        text = profile_of(code)
         try:
             parse_profile(text.encode("utf-8"))
         except ProfileError:  # invalid for now: the last valid one stays stored

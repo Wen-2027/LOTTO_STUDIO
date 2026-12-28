@@ -446,6 +446,8 @@ class AccessEndsTest(unittest.TestCase):
         kept |= {"persist_on", "persist_gen", "persist_loaded", "persist_forget",
                  "persist_unavailable", "persist_problems", "persist_skipped", "persist_last",
                  "persist_pending", "persist_ack", "persist_run"}
+        # T-89 url_settings: a flag, the settings-only address value and its refusal message
+        kept |= {"persist_from_url", "url_seen", "url_link", "url_problem"}
         self.assertEqual({k for k in written if not k.startswith("w_")},
                          dropped | reset | kept)
         # keys made at run time, one line per write: widgets' own "w_" keys, read in the source
