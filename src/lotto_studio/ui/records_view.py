@@ -1,4 +1,5 @@
-"""Records section. Data stays in st.session_state only (no cache, no files)."""
+"""Records section. The server keeps the data in st.session_state only (no cache, no files);
+an opt-in copy in the visitor's browser is device_store's."""
 from __future__ import annotations
 
 import streamlit as st
@@ -47,7 +48,10 @@ def _clear() -> None:
 
 def render() -> None:
     st.subheader("我的紀錄")
-    st.caption("只存在這次瀏覽的工作階段，重新整理或離開後就會消失；需要保存請下載。")
+    st.caption("已在這台裝置的瀏覽器記住（不跨裝置；在「設定」頁關閉或清除）。"
+               if st.session_state.get("persist_on") else
+               "只存在這次瀏覽的工作階段，重新整理或離開後就會消失；需要保存請下載，"
+               "或到「設定」頁開啟「在這台裝置記住設定與紀錄」。")
     rows = records()
     if rows:
         bought = sum(bool(r.get("bought")) for r in rows)

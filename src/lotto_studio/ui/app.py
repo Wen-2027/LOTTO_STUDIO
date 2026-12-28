@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import streamlit as st
 
-from . import (bought_view, deploy_data, local_data, pages, panel, passkey_probe, prize_view,
-               records_view, remote, research_view, selection)
+from . import (bought_view, deploy_data, device_store, local_data, pages, panel, passkey_probe,
+               prize_view, records_view, remote, research_view, selection)
 from .texts import FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE
 from .widgets import init
 
@@ -88,11 +88,15 @@ def main() -> None:
         remote.panel()
     else:
         st.info(LOCAL_DATA_NOTICE if local_data.configured() else NO_DATA_NOTICE)
+    device_store.begin()
     offered = dict(PAGES)
     if research_view.enabled():
         offered[research_view.PAGE] = research_view.render
     page = st.segmented_control("頁面", list(offered), required=True, wrap=True, size="large",
                                 key=init("w_page", next(iter(offered))), label_visibility="collapsed")
     offered[page]()
+    if page == "設定":
+        device_store.controls()
     st.divider()
     st.caption(FOOTER)
+    device_store.sync()  # last: what this run changed is what gets saved
