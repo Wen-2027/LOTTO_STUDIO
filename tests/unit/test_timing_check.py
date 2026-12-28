@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -47,9 +48,18 @@ class TimingCheckTests(unittest.TestCase):
             done = run_tool("--data-dir", folder)
         self.assertEqual(done.returncode, 3, done.stdout[-500:])
         self.assertIn("未全部量測（L、P 沒有資料）", done.stdout.decode("utf-8"))
+        self.assertRegex(done.stdout.decode("utf-8"), r"行程記憶體峰值 [1-9][0-9]* MiB")
         self.assertEqual(timing_check.ending([]), ("", 0))
         for game in ("L", "P"):
             self.assertEqual(timing_check.ending([game])[1], 3)
+
+    @unittest.skipUnless(sys.platform in ("linux", "win32"), "no known source")
+    def test_peak_memory_is_read_here_and_unknown_where_it_cannot_be(self) -> None:
+        self.assertGreater(timing_check.peak_memory(), 2**20)
+        with mock.patch.object(sys, "platform", "win32"), \
+                mock.patch("ctypes.WinDLL", side_effect=OSError, create=True):
+            self.assertIsNone(timing_check.peak_memory())
+        self.assertIn("行程記憶體峰值 unknown（", timing_check.memory_line(None))
 
     def test_an_unreadable_file_names_only_the_kind_of_error(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

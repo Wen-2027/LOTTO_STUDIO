@@ -11,16 +11,15 @@ NAS（`a2e71a7` 起，不必再升級）把「公鑰＋簽章後的整理資料�
 - 不需要 GitHub Actions 或其 Secrets。
 
 ### 步驟
+
+> **警告：步驟 3、4、6 不要執行。** 特別是不要在現有 APP 的 Secrets 填任何 `LOTTO_STUDIO_APP_*`（`LOTTO_STUDIO_APP_REPO`、`LOTTO_STUDIO_APP_TOKEN`，只填其中一個也一樣）：APP 會改走伺服器端資料路徑，而 Owner 驗證未啟用，結果是**拒絕顯示任何資料，連現在使用中的瀏覽器直讀也一起停用**。已經填了就刪掉這兩項，再按 Reboot app。
+
 1. 建立**私人**庫（例如 `lotto-app-data`），勾選「Add a README file」。
 2. 建兩個 fine-grained 權杖，都只選這一個庫：**NAS 寫入**（Contents 讀寫、不到期；只存 NAS）與 **APP 唯讀**（Contents 唯讀、90 天）。
-3. NAS 啟用寫入：**已停用（T-146）**，`install.py deploy-on` 一律拒絕；簽章分離啟用前不得寫出未加密資料。
-4. 現有 APP → Settings → Secrets（值不要貼到任何其他地方），存檔：
-```toml
-LOTTO_STUDIO_APP_REPO = "帳號/lotto-app-data"
-LOTTO_STUDIO_APP_TOKEN = "APP 唯讀權杖"
-```
+3. **不要執行。**（原為「NAS 啟用寫入」）已停用（T-146），`install.py deploy-on` 一律拒絕；簽章分離啟用前不得寫出未加密資料。
+4. **不要執行。**（原為在現有 APP → Settings → Secrets 填入部署庫名稱與唯讀權杖）`LOTTO_STUDIO_APP_REPO`、`LOTTO_STUDIO_APP_TOKEN` 一項都不要填，理由見本節開頭警告。
 5. 確認 Share 仍只有 Owner，未登入視窗打不開。GitHub「Settings → Applications → Authorized OAuth Apps → Streamlit」若顯示可完整控制私人庫（本方案不需要，且 L-A00 不接受廣泛授權）：先查 Streamlit 上有沒有部署自私人庫的其他 APP（含其他專案）。**有就不要撤銷，只回報**；沒有才在該頁按 Revoke、回 Streamlit 重新連接（能否只授予公開庫未核實），確認 APP 正常並回報。
-6. 資料正常後刪除不再使用的 `lotto-app-read` 權杖。
+6. **不要執行。**（原為資料正常後刪除 `lotto-app-read` 權杖）現行瀏覽器直讀用的讀取權杖就是這個名稱（見 [NAS 文件](../nas/README.md)），刪掉就讀不到資料。
 
 ## 方案 C：隔離帳號（零密鑰、免定期維護；2026-12-26 起 L-A04 建議）
 NAS 同樣寫入私人部署庫，但該庫屬另一個只放部署庫的帳號，APP 就部署自它，資料隨部署提供，Secrets 留空。程式碼由庫內的 [`sync-app.yml`](sync-app.yml) 每日自本公開庫鏡像。
