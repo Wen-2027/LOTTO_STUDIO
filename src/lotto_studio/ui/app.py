@@ -4,7 +4,7 @@ from __future__ import annotations
 import streamlit as st
 
 from . import (deploy_data, device_store, local_data, pages, panel, passkey_probe,
-               records_view, remote, selection)
+               records_view, remote, selection, url_settings)
 from .texts import FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE
 from .widgets import init
 
@@ -89,6 +89,7 @@ def main() -> None:
         remote.panel()
     else:
         st.info(LOCAL_DATA_NOTICE if local_data.configured() else NO_DATA_NOTICE)
+    url_settings.begin()  # before the stored copy: the address wins
     device_store.begin()
     offered = dict(PAGES)
     if pages.research_enabled():
@@ -97,6 +98,7 @@ def main() -> None:
                                 key=init("w_page", next(iter(offered))), label_visibility="collapsed")
     offered[page]()
     if page == "設定":
+        url_settings.controls()
         device_store.controls()
     st.divider()
     st.caption(FOOTER)
