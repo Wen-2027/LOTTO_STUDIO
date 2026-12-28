@@ -29,7 +29,7 @@ def boundary_name(year: int) -> str:
 def corroborated_notice(subject: str, years: Sequence[int]) -> str:
     return (f"{subject}含以「{CORROBORATED}」接合的跨年邊界："
             f"{'、'.join(boundary_name(y) for y in years)}。"
-            "這些邊界未經官方開獎日程核實，GAP_UNVERIFIED 標記保留。")
+            "這些邊界未經官方開獎日程核實，「期間未確認」（GAP_UNVERIFIED）標記保留。")
 
 
 def segment_name(years: Sequence[int]) -> str:

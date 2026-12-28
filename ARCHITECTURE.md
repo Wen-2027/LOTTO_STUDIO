@@ -54,6 +54,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 設計規則：
 - 依賴檔為根目錄 `requirements.txt` 並鎖版本；只放 `pyproject.toml` 會被當 Poetry 處理。
 - 相依稽核（T-98，2026-12-28）：鎖定檔的套件與雜湊和 `uv pip compile --universal` 重新解析相同、和 PyPI 各版本全部檔案相同，無撤回版；兩個 workflow 的 Actions 固定完整 SHA。`pip-audit`（PyPI 來源）一筆：pillow 13.0.0，CVE-2026-137940（GHSA-rr9w-vmjp-9cg9，當日無修正版），需對影像做 `ImageMath` 除法或取餘才觸發，本庫與所裝 Streamlit、Altair、pydeck 原始碼未見 `ImageMath`。未查：OSV API（`api.osv.dev` 被本次網路設定拒絕）、NAS 映像內的系統套件漏洞。
+- Pillow CVE-2026-137940 追查（T-108，2026-12-28）：建議維持 13.0.0，不升級、不降版、不移除。修正版：PyPI 的漏洞資料（GHSA-rr9w-vmjp-9cg9）`fixed_in` 為空，最新版仍是 13.0.0；抽查 9.2.0、10.4.0、11.3.0、12.2.0、12.3.0 都列同一漏洞。鎖定相容性：pillow 由 Streamlit 1.69.0（目前最新）帶入，限 `>=9.2.0,<14`；修正版若為 13.x，只需改鎖定的版本與雜湊，若為 14 以上須等 Streamlit 放寬。可達性：本庫未呼叫 `st.image`、`st.logo` 或設 `page_icon`，上傳只收 JSON、CSV；鎖定的 37 個套件中，除 `PIL/ImageMath.py` 本身外沒有任何 `.py` 提到 `ImageMath`（含 Pillow 其他模組；Streamlit 開圖片用的 `image_utils.py` 也沒有）；無資料下實跑預設頁沒有載入任何 PIL 模組。推論：現行程式走不到該漏洞。未驗：以字串組名的動態匯入、其他分頁的執行期、實際雲端環境（檢查在 Python 3.13，雲端與 CI 為 3.12）。安裝範圍：雲端、CI、驗收 `.venv` 裝整份鎖定檔（含 pillow）；NAS 容器與 Owner 的 `restore-venv` 只裝資料套件（不含 pillow）。看守：`tests/unit/test_check_repo.py` 在本庫或鎖定套件出現 `ImageMath` 時失敗；PyPI 列出修正版時重查。
 - Beta 為內部里程碑，不公開部署（D-041）；正式版通過發布 Gate 後才由 Owner 部署。
 - 本機私人資料：僅在設定 `LOTTO_STUDIO_DATA_DIR` 且伺服器位址為本機時讀取（D-042；擋不住反向代理或通訊埠轉發）。
 - 正式版為 Streamlit Community Cloud，不做 NAS 私人完整版分軌；NAS 作私人儲存、自動更新與內部驗收（D-051）。保留手機與外出使用（D-044）；第 4 節雲端條件（D-068）未達成前不傳輸任何歷史資料。
@@ -117,6 +118,11 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 - 國庫署另有回覆：[建議案 136623](https://data.gov.tw/suggests/136623)（指明可由 72921 下載）、[建議案 38702](https://data.gov.tw/suggests/38702)（開兌獎屬發行機構業務）。
 - 自動存取與授權分開認定：年度 ZIP 的程式私人下載依 D-031 有條件接受（先讀 `robots.txt`，拒絕或讀不到即停止，遵守 Crawl-delay）；台彩主站未表示許可，不自動讀取。開獎後 4 小時能否取得最新期**未驗**（CDN `robots.txt` 於工程環境持續 503，年度檔更新時效未知）。人工下載後 `import` 一律可用。工程環境連 `gaze.nta.gov.tw` 於 2026-12-24、25 皆被重置，原因未核實，Owner 的瀏覽器可取得；台彩歷史頁曾回 403。一律不繞過。
 - 取得途徑研究（D-027）：平台搜尋入口、API／M2M、資料集清單下載與其他合法端點；不新增付費服務。連結主機經 Owner 放行（[D-028](DECISION_LOG.md)），不等於網站許可自動讀取。
+- 缺期來源再查（T-101，2026-12-28 13:11～13:12 UTC；只讀平台詮釋資料，未讀開獎資料列、年度索引內容、發行機構或彩券網站）。
+  - 實查（皆 200，無拒絕）：`https://data.gov.tw/robots.txt`（`Allow: /`）；`https://data.gov.tw/api/v2/rest/dataset/72921`；資料集搜尋頁的內部端點 `https://data.gov.tw/api/front/dataset/list`（POST），關鍵字大樂透、威力彩、樂透、彩券、台灣彩券、公益彩券開獎、開獎號碼。
+  - 事實：72921 已上架、不定期更新、條款第1版、免費；詮釋資料最後修改 2025-06-13，平台資源品質檢測 2026-09-16（皆平台所示時間）；唯一資源仍是國庫署 D423F 的 CSV 索引（`gaze.nta.gov.tw`），欄位為年度、檔名、下載連結、屆次、機構，不含號碼。大樂透、樂透、台灣彩券、公益彩券開獎、開獎號碼各只回 72921；威力彩回 8 筆，另 7 筆為空氣品質檢驗；彩券回 129 筆（讀回不重複 128 筆），依欄位名與標題未見其他開獎資料集。
+  - 推論：未發現新的合法來源，缺期解除方式不變（[CHECKPOINT](CHECKPOINT.md)「12 月缺期」）。平台日期只反映詮釋資料與索引檢測，無法據以判斷 115 年度檔是否已含 12 月。
+  - 未核實：索引現行內容、年度檔實際更新時間與可達性、`gaze.nta.gov.tw`（本次未連）、72921 留言區有無新回覆；搜尋只涵蓋上列關鍵字。
 - 資料筆數只見 [CHECKPOINT](CHECKPOINT.md)。
 
 匯入流程：索引解析與主機分類（平台索引是快照；新年度尚未列入時，先讀 robots 再向國庫署 API `restful/D423F` 查該年度連結，查不到不影響既有年度）→ 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑、`lotto.ctbcbank.com` 的 robots.txt 與結果頁；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。

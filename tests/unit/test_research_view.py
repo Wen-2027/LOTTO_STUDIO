@@ -71,7 +71,7 @@ class ResearchPageTests(unittest.TestCase):
 
         app = AppTest.from_function(page, default_timeout=60).run()
         self.assertFalse(app.dataframe)
-        app.button(key="w_research_conditions").click().run()
+        app.button(key="research_conditions_run").click().run()
         self.assertFalse(app.exception)
         self.assertEqual(len(app.dataframe[0].value), 13)
         self.assertIn("本次計算 0 期", app.caption[-2].value)

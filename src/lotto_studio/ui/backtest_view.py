@@ -4,7 +4,8 @@ The walk, the exact baseline and the tests are the backtest module's own; this p
 chooses their inputs and shows the report. Nothing runs without the button, the number
 of judged periods is capped and a total time budget stops a slow run between periods.
 A long back-test (backtest.resumable) takes a range fixed in advance, in such batches, and
-shows nothing but progress until the whole range is judged.
+shows nothing but progress until the whole range is judged. Until then its settings are
+locked: they are listed as fixed at the start, and only a confirmed discard ends the run.
 """
 from __future__ import annotations
 
@@ -28,10 +29,11 @@ from . import charts, local_data
 from .limits import DEFAULT_TICKETS, ticket_cap
 from .attribution import attribution_line
 from .main_stats_view import data_problem
+from .messages import STATUS_NAMES
 from .prize import rule_notes
 from .texts import (GAME_NAMES, MODE_NAMES, NO_DATA, NOT_ENABLED, condition_label,
                     format_condition, segment_name)
-from .widgets import corroborated_warning, init, period_span
+from .widgets import capped_input, corroborated_warning, init, period_span
 
 STRATEGY_NAMES = {"engine": "本工具引擎", "random": "隨機選號（對照）"}
 SOURCE_NAMES = {"default": "預設條件", "selection": "策略選號頁上次產生號碼時的設定"}
@@ -41,6 +43,10 @@ TIME_BUDGET_S = 300  # checked between periods
 WAYS = {"short": "短回測（一次完成）", "long": "長回測（分批接續）"}
 LONG_RUNS = "backtest_batch"  # session: game -> resumable.LongRun (remote._drop clears it)
 LONG_PRESET = 100  # periods of the range offered at first
+LONG_NOTE = ("整段完成後才顯示命中與檢定，避免看到中途結果才決定何時停。開始後到整段完成前，策略、"
+             "設定、種子與期間會鎖定，要改須先捨棄進度（會再確認一次）；資料或計算程式更新時，"
+             "進度仍會捨棄。進度只存在本次工作階段：重新整理、斷線、登出或伺服器重啟後須從頭計算；"
+             "逐期結果會透露開獎號碼，不提供下載。")
 ALPHA = 0.05
 BASELINE_NAME = "隨機票券基準（精確計算）"
 # the walk supplies the first three itself; chosen numbers are not part of a strategy (SPEC 11)
@@ -71,8 +77,8 @@ def _settings(game: str, strategy: str) -> dict[str, Any]:
         st.caption("這個彩種在本次工作階段還沒有在策略選號頁產生過號碼，改用預設條件。")
     if saved is None:
         cap = ticket_cap(GAMES[game], True, True)
-        m = int(st.number_input(f"每期注數（上限 {cap}）", 1, cap, step=1,
-                                key=init(f"w_bt_{game}_m", DEFAULT_TICKETS)))
+        m = capped_input("每期注數", f"每期注數（上限 {cap}）", 1, cap,
+                         init(f"w_bt_{game}_m", DEFAULT_TICKETS))
         settings: dict[str, Any] = {"game": game, "m": m, "mode": "auto_relax",
                                     "h4_disjoint": True}
         if GAMES[game].second_n:
@@ -81,8 +87,8 @@ def _settings(game: str, strategy: str) -> dict[str, Any]:
         settings = saved
         st.caption(f"注數 {settings['m']}、模式 {MODE_NAMES.get(settings['mode'], settings['mode'])}，"
                    "沿用策略選號頁；手動輸入的上期號碼不使用。")
-    seed = st.number_input("亂數種子", 0, 2**32 - 1, step=1, key=init("w_bt_seed", 1))
-    return {**settings, "seed": int(seed)}
+    seed = capped_input("亂數種子", "亂數種子", 0, 2**32 - 1, init("w_bt_seed", 1))
+    return {**settings, "seed": seed}
 
 
 def _window(game: str, strategy: str, draws: Sequence[Draw]) -> tuple[int, int]:
@@ -94,14 +100,8 @@ def _window(game: str, strategy: str, draws: Sequence[Draw]) -> tuple[int, int]:
     end = st.selectbox("判定期間的最後一期", periods[::-1], key=init(end_key, periods[-1]))
     stop = periods.index(end) + 1
     most, preset = PERIOD_LIMITS[strategy]
-    cap = min(most, stop)
-    key = init(f"w_bt_periods_{strategy}", preset)
-    if st.session_state[key] > cap:
-        st.caption(f"判定期數已調整為目前上限 {cap}。")
-        st.session_state[key] = cap
-    # no max_value: a larger number typed in would stay on screen in red while the old result
-    # stands; without it the line above brings it back to the limit on the next run
-    count = int(st.number_input(f"判定期數（上限 {most}）", 1, step=1, key=key))
+    count = capped_input("判定期數", f"判定期數（上限 {most}）", 1, min(most, stop),
+                         init(f"w_bt_periods_{strategy}", preset))
     return stop - count, stop
 
 
@@ -223,7 +223,8 @@ def _caveats(name: str, outcome: dict[str, Any]) -> None:
                    f"較早的 {outcome['judged']} 期；完成期數依執行速度而定。")
     if name != "engine":
         return
-    st.caption("引擎各期狀態：" + "、".join(f"{k} {v} 期" for k, v in outcome["statuses"].items()))
+    st.caption("引擎各期狀態：" + "、".join(
+        f"{STATUS_NAMES.get(k, k)} {v} 期" for k, v in outcome["statuses"].items()))
     st.caption("某期之前的歷史不足時，引擎會暫停對應的未鎖定條件（鎖定時該期沒有號碼）；"
                "本頁不逐期列出暫停情形。")
 
@@ -320,6 +321,11 @@ def _body(game: str, data: local_data.LocalData) -> None:
     with left:
         way = st.radio("回測方式", list(WAYS), format_func=WAYS.__getitem__, horizontal=True,
                        key=init("w_bt_way", "short"))
+        unfinished = _unfinished(game, data.history_hash) if way == "long" else None
+    if unfinished:
+        _locked([d.period for d in data.draws], data.draws, unfinished, left, right)
+        return
+    with left:
         name = st.radio("策略", list(STRATEGY_NAMES), format_func=STRATEGY_NAMES.__getitem__,
                         horizontal=True, key=init("w_bt_strategy", "engine"))
         settings = _settings(game, name)
@@ -346,40 +352,131 @@ def _body(game: str, data: local_data.LocalData) -> None:
         _last(game, chosen, data.history_hash)
 
 
+def _unfinished(game: str, history_hash: str) -> resumable.LongRun | None:
+    """This game's unfinished long run, which locks the settings. What the widgets hold now
+    is not asked: the run keeps its own settings and range. One that cannot go on, because
+    the walk refused it or the data or the code changed, is dropped here and said so."""
+    runs = st.session_state.setdefault(LONG_RUNS, {})
+    current = runs.get(game)
+    if current is None or current.complete:
+        return None
+    if current.refused:
+        del runs[game]
+        _refused(current.refused)
+        return None
+    identity = resumable.run_identity(game, current.strategy, current.settings, current.warmup,
+                                      current.stop, history_hash)
+    if resumable.review(runs, game, identity, history_hash):
+        st.warning(f"先前未完成的長回測（已完成 {current.done:,}／{current.total:,} 期）"
+                   "已捨棄：資料或計算程式已改變。")
+        return None
+    return current
+
+
+def _batch_note(strategy: str) -> str:
+    return (f"每按一次跑一批：最多 {PERIOD_LIMITS[strategy][0]} 期，或超過 {TIME_BUDGET_S} 秒即停"
+            "（逐期之間檢查），累積到整段完成。")
+
+
+def _fixed_rows(current: resumable.LongRun, periods: Sequence[str]) -> list[dict[str, str]]:
+    """What was fixed when this run started."""
+    settings = current.settings
+    rows = [("策略", STRATEGY_NAMES[current.strategy])]
+    if current.strategy == "engine":
+        source = "selection" if "conditions" in settings else "default"
+        rows += [("引擎條件", SOURCE_NAMES[source]),
+                 ("模式", MODE_NAMES.get(settings["mode"], settings["mode"]))]
+    rows += [("每期注數", str(settings["m"])), ("亂數種子", str(settings["seed"])),
+             ("起始期別", periods[current.warmup]), ("結束期別", periods[current.stop - 1]),
+             ("判定期數", f"{current.total:,}")]
+    return [{"項目": k, "值": v} for k, v in rows]
+
+
+def _ask_discard(current: resumable.LongRun, asking: bool) -> None:
+    current.asking = asking
+
+
+def _discard_run(current: resumable.LongRun) -> None:
+    runs = st.session_state.get(LONG_RUNS, {})
+    if runs.get(current.game) is current:
+        del runs[current.game]
+
+
+def _discard(current: resumable.LongRun) -> None:
+    """The way out of the lock, in two steps: progress is never lost on one press."""
+    if not current.asking:
+        st.button("捨棄進度並解除鎖定", width="stretch", key="bt_discard",
+                  on_click=_ask_discard, args=(current, True))
+        return
+    st.warning(f"確定捨棄已完成的 {current.done:,}／{current.total:,} 期？捨棄後無法復原，"
+               "要再做須從頭計算。")
+    st.button("確定捨棄", width="stretch", key="bt_discard_yes",
+              on_click=_discard_run, args=(current,))
+    st.button("保留進度", width="stretch", key="bt_discard_no",
+              on_click=_ask_discard, args=(current, False))
+
+
+def _refused(why: str) -> None:
+    st.error("回測無法執行：這組設定不被接受，請到策略選號頁修正後重新產生號碼。")
+    st.caption(why)
+
+
+def _locked(periods: Sequence[str], draws: Sequence[Draw], current: resumable.LongRun,
+            left: Any, right: Any) -> None:
+    """An unfinished run: no control that would end it, the next batch and the discard."""
+    with left:
+        st.info("長回測尚未完成，下列設定已鎖定。在短回測或其他頁面改設定不影響這次長回測。")
+        st.table(_fixed_rows(current, periods), hide_index=True)
+        if current.strategy == "engine":
+            _conditions_table(current.settings)
+        st.caption(_batch_note(current.strategy) + "執行中操作畫面會中止本批，已完成的期數保留。")
+        # drawn before the batch runs: it stays on screen if the batch fails or is stopped
+        clicked = st.button("執行一批", type="primary", size="large", width="stretch",
+                            key="bt_batch")
+        if clicked:
+            current.asking = False
+        _discard(current)
+        st.caption(LONG_NOTE)
+    started, current.start = current.start, False
+    with right:
+        if clicked or started:
+            try:
+                _batch(current, draws)
+            except ValueError as exc:
+                current.refused = str(exc)
+                st.rerun()  # unlocked again, with the reason
+            if current.complete:
+                st.rerun()  # unlocked again, with the report
+        _long_state(current, current.identity)
+
+
 def _long(game: str, data: local_data.LocalData, name: str, settings: dict[str, Any],
           left: Any, right: Any) -> None:
+    """No unfinished run of this game: choose the range and start one."""
     periods = [d.period for d in data.draws]
     runs = st.session_state.setdefault(LONG_RUNS, {})
     with left:
         span = period_span((f"w_bt_{game}_first", f"w_bt_{game}_last"), periods, LONG_PRESET)
         identity = (None if span is None else
                     resumable.run_identity(game, name, settings, *span, data.history_hash))
-        if dropped := resumable.review(runs, game, identity, data.history_hash):
-            st.warning(f"先前未完成的長回測（已完成 {dropped.done:,}／{dropped.total:,} 期）已捨棄："
-                       "策略、設定、種子、期間、資料或計算程式已改變。")
+        resumable.review(runs, game, identity, data.history_hash)  # finished, of other data
         current = runs.get(game)
         same = current is not None and current.identity == identity
         if span is not None:
-            st.caption(f"判定 {span[1] - span[0]:,} 期。每按一次跑一批：最多 {PERIOD_LIMITS[name][0]} 期，"
-                       f"或超過 {TIME_BUDGET_S} 秒即停（逐期之間檢查），累積到整段完成。")
-        st.caption("整段完成後才顯示命中與檢定，避免看到中途結果才決定何時停。未完成時改動策略、設定、"
-                   "種子或期間，或資料更新，進度即捨棄。進度只存在本次工作階段：重新整理、斷線或"
-                   "伺服器重啟後須從頭計算；逐期結果會透露開獎號碼，不提供下載。")
+            st.caption(f"判定 {span[1] - span[0]:,} 期。" + _batch_note(name))
+        st.caption(LONG_NOTE)
         clicked = st.button("執行一批", type="primary", size="large", width="stretch",
-                            key="w_bt_batch", disabled=span is None or (same and current.complete))
+                            key="bt_batch", disabled=span is None or (same and current.complete))
     with right:
         try:
             if clicked:
-                if not same:
-                    current = runs[game] = resumable.LongRun(
-                        game, name, settings, *span, data.history_hash,
-                        (periods[0], periods[-1]))
-                _batch(current, data.draws)
+                runs[game] = resumable.LongRun(game, name, settings, *span, data.history_hash,
+                                               (periods[0], periods[-1]), start=True)
+                st.rerun()  # the settings are locked before the first period is judged
             _long_state(runs.get(game), identity)
         except ValueError as exc:
             runs.pop(game, None)
-            st.error("回測無法執行：這組設定不被接受，請到策略選號頁修正後重新產生號碼。")
-            st.caption(str(exc))
+            _refused(str(exc))
 
 
 def _long_state(current: resumable.LongRun | None, identity: str | None) -> None:
