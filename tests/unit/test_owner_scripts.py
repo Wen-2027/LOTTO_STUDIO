@@ -132,6 +132,14 @@ class OwnerScriptTest(unittest.TestCase):
         self.assertEqual(all_checks.one_game("L", 0, []), 1)
         self.assertEqual(all_checks.one_game("L", 2, []), 4)
 
+    def test_a_file_error_in_the_missing_game_check_is_told_without_paths(self) -> None:
+        """No data file at all: looking at its size raises a real OSError (T-161)."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = all_checks.missing_game_or_unknown(self.folder, self.folder / "work", {})
+        said = out.getvalue()
+        self.assertEqual((code, said), (4, "缺彩種處理：無法判定（FileNotFoundError）\n"))
+
     def test_the_direct_sums_are_the_two_figures_of_the_product(self) -> None:
         for game in ("L", "P"):
             for periods in (2, 3, 20, 500, 3000, 6000):

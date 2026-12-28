@@ -94,7 +94,26 @@ def span(results: Mapping[str, Backtest]) -> tuple[str, str] | None:
             "可作歷史；每期只讀取該期之前的資料。", result.history_hash)
 
 
-def render(game: str, draws: Sequence[Draw]) -> None:
+def _show(table: list[dict[str, Any]], judged_span: tuple[str, str] | None,
+          count: int) -> None:
+    if judged_span:
+        st.caption(judged_span[0])
+    st.dataframe(table, hide_index=True)
+    if any(row["達時間上限期別"] or row["精修達上限期別"] for row in table):
+        st.warning("表中列有期別的策略，該期達到引擎時間或放寬精修上限，結果不保證可重現。")
+    if judged_span:
+        st.markdown("**歷史雜湊 history_hash**")
+        st.code(judged_span[1], language=None, wrap_lines=True)
+    judged = min(row["判定期數"] for row in table)
+    if judged < count:
+        st.warning(f"達到總時間上限 {TIME_BUDGET_S} 秒，只完成 {count} 期中較早的 {judged} 期。")
+    st.caption("顯著水準已除以檢定數（含本工作階段比較過的其他設定）。「是」表示應檢查實作或資料，"
+               "不代表策略有效。")
+
+
+def render(game: str, draws: Sequence[Draw], held: dict[str, Any] | None = None) -> None:
+    """`held` keeps the last table of each game over reruns (research_view.STATE)."""
+    held = {} if held is None else held
     st.subheader("多策略比較")
     st.caption("三個策略預設在同一段期間走步回測（每期只讀之前的資料），各自對照精確的隨機基準。"
                "期數少時差異多半只是抽樣波動；這不是預測能力的證明。")
@@ -108,13 +127,28 @@ def render(game: str, draws: Sequence[Draw]) -> None:
     count = capped_input("判定期數", f"判定期數（最近；上限 {most}）", 1, most,
                          init(f"w_cmp_{game}_periods", min(PERIODS, most)))
     seed = capped_input("亂數種子", "亂數種子", 0, 2**32 - 1, init("w_cmp_seed", 1))
-    if not st.button("比較策略", width="stretch", key="research_compare_run"):
-        return
-    settings = {name: preset_settings(game, name, m, seed) for name in PRESETS}
+    name = f"{game} 比較"
+    if st.button("比較策略", width="stretch", key="research_compare_run"):
+        held.pop(name, None)  # a run that fails must not leave the old table as its result
+        _compare(game, draws, (m, count, seed), held, name)
+    last = held.get(name)
+    if last is None or last[0] != tuple(draws):
+        return  # none yet, or of other data: nothing of it is shown
+    _, used, table, judged_span = last
+    if used != (m, count, seed):
+        st.warning(f"**依先前設定**　設定已變更；下面是每期 {used[0]} 注、判定 {used[1]} 期、"
+                   f"種子 {used[2]} 的結果。要套用新設定請再按一次「比較策略」。")
+    _show(table, judged_span, used[1])
+
+
+def _compare(game: str, draws: Sequence[Draw], chosen: tuple[int, int, int],
+             held: dict[str, Any], name: str) -> None:
+    m, count, seed = chosen
+    settings = {preset: preset_settings(game, preset, m, seed) for preset in PRESETS}
     bar = st.progress(0.0, text="回測中……")
     try:
         results = walk_together(
-            game, draws, {name: EngineStrategy(settings[name]) for name in PRESETS},
+            game, draws, {preset: EngineStrategy(settings[preset]) for preset in PRESETS},
             len(draws) - count, len(draws), TIME_BUDGET_S,
             lambda done: bar.progress(done / count, text=f"回測中……已完成 {done}／{count} 期"))
         table = rows(results, settings, count)
@@ -127,16 +161,4 @@ def render(game: str, draws: Sequence[Draw]) -> None:
     if not table:
         st.info("判定期間內沒有產生任何號碼，無法比較。")
         return
-    if judged_span := span(results):
-        st.caption(judged_span[0])
-    st.dataframe(table, hide_index=True)
-    if any(row["達時間上限期別"] or row["精修達上限期別"] for row in table):
-        st.warning("表中列有期別的策略，該期達到引擎時間或放寬精修上限，結果不保證可重現。")
-    if judged_span:
-        st.markdown("**歷史雜湊 history_hash**")
-        st.code(judged_span[1], language=None, wrap_lines=True)
-    judged = min(row["判定期數"] for row in table)
-    if judged < count:
-        st.warning(f"達到總時間上限 {TIME_BUDGET_S} 秒，只完成 {count} 期中較早的 {judged} 期。")
-    st.caption("顯著水準已除以檢定數（含本工作階段比較過的其他設定）。「是」表示應檢查實作或資料，"
-               "不代表策略有效。")
+    held[name] = (tuple(draws), chosen, table, span(results))

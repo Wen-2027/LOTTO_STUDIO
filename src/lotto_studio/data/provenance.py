@@ -43,16 +43,16 @@ def is_valid(fact: SourceFact) -> bool:
 def read_facts(root: Path) -> tuple[tuple[SourceFact, ...], bool]:
     """(yearly files and the latest link list, whether something was skipped)."""
     try:
-        lines = (root / "manifest.jsonl").read_text("utf-8").splitlines()
+        lines = (root / "manifest.jsonl").read_bytes().split(b"\n")
     except FileNotFoundError:
         return (), False
-    except (OSError, UnicodeError):
+    except OSError:
         return (), True
     files: dict[tuple[str, bool], SourceFact] = {}
     index, skipped = None, False
-    for line in filter(None, lines):
-        try:
-            entry = json.loads(line)
+    for line in filter(bytes.strip, lines):
+        try:  # line by line: a cut inside one character must not drop the other records
+            entry = json.loads(line.decode("utf-8"))
             source_id, url = entry["source_id"], entry["origin"]
             digest, time = entry["sha256"], entry["retrieved_at"]
             yearly = is_yearly(source_id)
