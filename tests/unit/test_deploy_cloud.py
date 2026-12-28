@@ -2,6 +2,8 @@
 
 Draw data is never made up (D-089): the only bundle here has no draws at all
 (scripts/empty_bundle.py, D-087) and its key comes from the real generator.
+The file checks run past the Owner check of T-132 by replacing that one function; OwnerGateTest
+runs the real one. A verified log-in is not tested: it would need a made-up identity.
 """
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from lotto_studio.data import bundle, githubstore  # noqa: E402
 from lotto_studio.data.githubstore import BUNDLE_NAME, DEPLOY_NAME  # noqa: E402
-from lotto_studio.ui import deploy_data  # noqa: E402
+from lotto_studio.ui import deploy_data, owner_gate  # noqa: E402
 
 
 def load(name: str, path: Path):
@@ -37,6 +39,9 @@ class DeployDataTest(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir)
         self.file = self.dir / "draws.signed"
+        verified = mock.patch.object(owner_gate, "refusal", return_value="")
+        verified.start()
+        self.addCleanup(verified.stop)
 
     def opened(self, content: bytes):
         self.file.write_bytes(content)
@@ -102,6 +107,54 @@ class DeployDataTest(unittest.TestCase):
     def test_without_a_file_or_secrets_nothing_is_configured(self) -> None:
         with mock.patch.object(deploy_data, "FILE", self.file.with_name("absent")):
             self.assertFalse(deploy_data.configured())
+
+
+class OwnerGateTest(unittest.TestCase):
+    """T-132: with the real check, the dormant path reads and shows nothing."""
+
+    def setUp(self) -> None:
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.file = self.dir / "draws.signed"
+
+    def untouched(self):
+        off = AssertionError("nothing may be read")
+        return (mock.patch.object(deploy_data, "_fetched", side_effect=off),
+                mock.patch.object(bundle, "open_deploy", side_effect=off),
+                mock.patch.object(Path, "read_bytes", side_effect=off))
+
+    def test_neither_the_file_nor_the_repository_is_read(self) -> None:
+        key = os.urandom(32)
+        self.file.write_bytes(bundle.deploy_file(EMPTY.build(key, "0" * 40)[1]["2-latest"], key))
+        self.assertIs(owner_gate.ENABLED, False)
+        for file in (self.file, self.file.with_name("absent")):  # file, then token fetch
+            fetched, opened, read = self.untouched()
+            with mock.patch.object(deploy_data, "FILE", file), fetched, opened, read:
+                self.assertEqual(deploy_data.current(), (None, owner_gate.NOT_ENABLED))
+
+    def test_the_app_shows_no_data(self) -> None:
+        from streamlit.testing.v1 import AppTest
+
+        from lotto_studio.ui import local_data
+
+        key = os.urandom(32)
+        self.file.write_bytes(bundle.deploy_file(EMPTY.build(key, "0" * 40)[1]["2-latest"], key))
+        with mock.patch.object(deploy_data, "FILE", self.file):
+            self.assertEqual(local_data.current("L").problem, owner_gate.NOT_ENABLED)
+            self.assertEqual(local_data.current_health("P").problem, owner_gate.NOT_ENABLED)
+            app = AppTest.from_string(
+                f"import sys; sys.path.insert(0, {str(ROOT / 'src')!r})\n"
+                "from lotto_studio.ui import app\napp.main()\n", default_timeout=90).run()
+            self.assertEqual(len(app.exception), 0)
+            self.assertEqual(len(app.text_input), 0)
+
+    def test_the_check_refuses_by_default_and_on_anything_missing(self) -> None:
+        with mock.patch.object(owner_gate, "st", None):  # disabled: nothing is even looked at
+            self.assertEqual(owner_gate.refusal(), owner_gate.NOT_ENABLED)
+        with mock.patch.object(owner_gate, "ENABLED", True):
+            self.assertEqual(owner_gate.refusal(), owner_gate.INCOMPLETE)  # no settings here
+            with mock.patch.object(owner_gate, "st", None):  # an error inside
+                self.assertEqual(owner_gate.refusal(), owner_gate.NOT_OWNER)
 
 
 if __name__ == "__main__":
