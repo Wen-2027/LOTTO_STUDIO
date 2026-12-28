@@ -4,6 +4,7 @@ from __future__ import annotations
 import streamlit as st
 
 from . import local_data, records_view
+from .attribution import export_notes
 from .bought import Checked, check, known_draws
 from .prize import EXTRA_NAMES, PERIOD_FORMAT, read_period
 from .records import Record, to_json
@@ -110,6 +111,7 @@ def render() -> None:
         r.get("bought") and r["game"] == game for r in rows)]
     for game in bought:
         _game(game, rows)
-    st.download_button("下載 JSON（含購買標記）", to_json(rows), "lotto_records.json",
+    st.download_button("下載 JSON（含購買標記）", to_json(rows, export_notes(rows)),
+                       "lotto_records.json",
                        "application/json", on_click="ignore")
     st.caption(DOWNLOAD_HINT)
