@@ -18,12 +18,12 @@
 ## 數量（第二輪重算）
 | 範圍 | 合計 | 原樣執行 | 縮減版 | 未執行 |
 |---|---|---|---|---|
-| 第一輪原檔的原檢查 | 654 | 78 | 102 | 474 |
+| 第一輪原檔的原檢查 | 654 | 88 | 150 | 416 |
 | 第一輪新增、本輪受影響的檢查 | 28 | 3 | 9 | 16 |
 | 本輪新保存原檔的檢查 | 83 | 24 | 3 | 56 |
-| 清冊合計 | 765 | 105 | 114 | 546 |
+| 清冊合計 | 765 | 115 | 162 | 488 |
 
-未驗（縮減版加未執行）合計 660 項。第一輪的「235 項原樣執行」作廢，改為 86 項（D-094 守門清單與 T-83 後的任務紀錄測試調整後為 84 項；D-102 三層介面改版後為 78 項：6 項介面檢查因控制項搬層改了路徑，改列未驗；同檔其餘檢查經共用的 `start()` 改在進階層執行，斷言未改，L-A07 於 PR 181 判定等效，含 `test_ui_pass_ratio.start()` 2 項與 `test_ui_beta.OFFLINE_SCRIPT` 1 項；這些檢查不再涵蓋預設的簡單層）。內容沒有改動、也沒有受影響的測試檔不列入上表。
+未驗（縮減版加未執行）合計 650 項（T-88：NAS 四檔）。第一輪的「235 項原樣執行」作廢，改為 86 項（D-094 守門清單與 T-83 後的任務紀錄測試調整後為 84 項；D-102 三層介面改版後為 78 項：6 項介面檢查因控制項搬層改了路徑，改列未驗；同檔其餘檢查經共用的 `start()` 改在進階層執行，斷言未改，L-A07 於 PR 181 判定等效，含 `test_ui_pass_ratio.start()` 2 項與 `test_ui_beta.OFFLINE_SCRIPT` 1 項；這些檢查不再涵蓋預設的簡單層）。內容沒有改動、也沒有受影響的測試檔不列入上表。
 
 | 原檔 | 原樣執行 | 縮減版 | 未執行 |
 |---|---|---|---|
@@ -59,10 +59,10 @@
 | frozen_test_engine_properties.py | 5 | 5 | 8 |
 | frozen_test_engine_shared_bitmaps.py | 0 | 4 | 3 |
 | frozen_test_engine_solving.py | 24 | 12 | 17 |
-| frozen_test_nas_check_store.py | 1 | 0 | 6 |
-| frozen_test_nas_install.py | 1 | 5 | 46 |
-| frozen_test_nas_one_key.py | 0 | 2 | 14 |
-| frozen_test_nas_owner_pc.py | 0 | 1 | 10 |
+| frozen_test_nas_check_store.py | 1 | 4 | 2 |
+| frozen_test_nas_install.py | 7 | 35 | 10 |
+| frozen_test_nas_one_key.py | 1 | 9 | 6 |
+| frozen_test_nas_owner_pc.py | 3 | 8 | 0 |
 | frozen_test_stats_extra.py | 1 | 1 | 5 |
 | frozen_test_stats_main.py | 1 | 1 | 4 |
 | frozen_test_status.py | 2 | 1 | 13 |
@@ -99,6 +99,7 @@
 - 清冊與 settings.json：改壞真實副本須被擋；CHECKPOINT 只換產生區。
 - 密文包、寫入防護、拒絕設定、撤權與防回放的結構（`test_crypto_access.py`，範圍與缺口見 [CRYPTO_C_R](CRYPTO_C_R.md)）。
 - 精確隨機票券基準（`test_backtest_baseline.py`，T-59）：總和、閉式超幾何與二項、相依、跨期可加、尾端慣例，只用規則、合法參數與期數。不經走步結果，看不到接線、分期獎級表、缺特別號的錯誤；超限注數的拒絕未驗。
+- NAS（T-88，`test_nas_*.py`）：真實暫存資料夾、只含表頭的資料檔與改動位元組、本機 sh／tar／ssh（只連本機關閉埠）、靜態核證。逐項範圍見 [NAS](CHECKS_nas.md)；其中列「已有替代」者待 L-A07 核證。保留時段內執行時，一鍵工具的實跑分支只驗到「不開始」。
 
 ## 判定標準（L-A00 裁定，維持 Owner D-089）
 - 停止執行：虛構開獎資料、假伺服器回應、假權杖、假金鑰、虛構操作紀錄、模擬 DSM 輸出、人工編造的時間紀錄、手造檔案內容、替身 session_state、虛構庫名、手打期號與日期；改名亦同。有疑義一律列未驗。
