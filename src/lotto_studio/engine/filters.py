@@ -15,6 +15,10 @@ from .combos import to_masks
 from .context import Context
 
 Predicate = Callable[[np.ndarray, np.ndarray], np.ndarray]
+# Rows a predicate works on at a time. Every predicate judges each row by itself, so the
+# step changes no result; it keeps the temporary arrays small enough to be reused and to
+# stay in the processor's cache, which is much faster than one pass over a whole block.
+STEP_ROWS = 32_768
 
 
 def _within(values: np.ndarray, bounds: object) -> np.ndarray:
@@ -101,8 +105,24 @@ def _cooccurrence(bad: np.ndarray) -> Predicate:
     return predicate
 
 
+def _in_steps(predicate: Predicate) -> Predicate:
+    def stepped(chunk: np.ndarray, masks: np.ndarray) -> np.ndarray:
+        if len(masks) <= STEP_ROWS:
+            return predicate(chunk, masks)
+        keep = np.empty(len(masks), dtype=bool)
+        for start in range(0, len(masks), STEP_ROWS):
+            stop = start + STEP_ROWS
+            keep[start:stop] = predicate(chunk[start:stop], masks[start:stop])
+        return keep
+    return stepped
+
+
 def build_predicate(cid: str, condition: Condition, ctx: Context) -> Predicate:
     """S01 only re-weights and therefore has no predicate."""
+    return _in_steps(_row_predicate(cid, condition, ctx))
+
+
+def _row_predicate(cid: str, condition: Condition, ctx: Context) -> Predicate:
     p = condition.params
     numbers = np.arange(1, ctx.n + 1)
 
@@ -121,7 +141,7 @@ def build_predicate(cid: str, condition: Condition, ctx: Context) -> Predicate:
     if cid == "S05":
         big = mask_of(numbers[numbers > p["tau"]])
         allowed = np.isin(np.arange(PICK + 1), p["big"])
-        return lambda c, m: allowed[_hits(m, big)]
+        return lambda c, m: allowed.take(_hits(m, big), mode="clip")
     if cid == "S06":
         hot = counted(category(ctx.hot), p["hot_range"])
         cold = counted(category(ctx.cold), p["cold_range"])

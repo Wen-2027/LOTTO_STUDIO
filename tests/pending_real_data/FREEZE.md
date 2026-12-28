@@ -46,12 +46,12 @@
 | src/lotto_studio/domain/prizes.py | 2878433ad416004d00aed2af96bcc88407212d858d525aeaf8e39ba0d7663027 | 凍結於 D-089：backtest_walk 等 4 組檢查待驗 |
 | src/lotto_studio/engine/__init__.py | ddd5a6ecfb0af44b7af7f15b4bfa79c9d323afddfea7879231e750d49f56be00 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
 | src/lotto_studio/engine/api.py | c7466cd67f597b4d24f6a2789adee4f5e8c5b74ff1c2c47b533fada94b6492a7 | PR 180 L-A07 P2：set 範圍加覆蓋上界（精確列舉）。原理由：凍結於 D-089：backtest_walk 等 8 組檢查待驗；T-84：必選／排除號、第二區、engine-5、通過數套用 |
-| src/lotto_studio/engine/combos.py | 5effdbaa5cc12ae7d5d32351185c600ce4bf35ceeafcb96cb7a6593b6203d157 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
+| src/lotto_studio/engine/combos.py | 818b53b27b628b2fa765cde2883c171a282c35abf0b907502ce62d17dcc2d2d1 | T-50：iter_blocks 可只產生遮罩（numbers=False），不建號碼欄；遮罩逐列相同（新舊全組合比對）。原理由：凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
 | src/lotto_studio/engine/context.py | cb637dfad498eb7330160a14c61f28fea95a1fd4ebd2b312f54a58dd19342d88 | 凍結於 D-089：engine_concurrency 等 8 組檢查待驗 |
-| src/lotto_studio/engine/filters.py | 016a752e606d9fabf26f5a74f58d7475eb002bc4ee21d54ba3ed85a2ea1808b7 | 凍結於 D-089：engine_concurrency 等 8 組檢查待驗 |
+| src/lotto_studio/engine/filters.py | da8d6b10e2af5a074fd97cb8a76c1096d3e6d5cbb4db68b89abf0d104aaac35c | T-50：條件式每次只處理 32,768 列、S05 改用 take；結果不變（大樂透、威力彩全組合新舊比對；歷史型條件未實測）。原理由：凍結於 D-089：engine_concurrency 等 8 組檢查待驗 |
 | src/lotto_studio/engine/proofs.py | 8e3d1c564e7d4807dd1b7574b7eff2bbf5346b54d679401ab1041299a86a8c42 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗；T-84：容量與計數證明計入必選／排除號 |
 | src/lotto_studio/engine/relax.py | 58b27a89b6947bf730396ae5e6b18f7ad034b38a0f580e51d77a73c40e94ea67 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
-| src/lotto_studio/engine/sampler.py | 2af3800035d2f4411d1850bbef9d54d783ad6913e4900b7e5f206fabf9a40c98 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗；T-84：候選遮罩與覆蓋搜尋；未指定時路徑不變 |
+| src/lotto_studio/engine/sampler.py | b68a97773eaa55d4748a4fbcd0017fd197cb85f2d71ae6bcffa671f30c30ac09 | T-50：快取齊備時建 F 不建號碼欄；_can_hold 號碼聯集足夠即停；相同請求結果不變（新舊比對）。原理由：凍結於 D-089：engine_concurrency 等 7 組檢查待驗；T-84：候選遮罩與覆蓋搜尋；未指定時路徑不變 |
 | src/lotto_studio/engine/verify.py | 99f57c692dbc9236217a6d7954d3d55957b1cc227cf4e406f4c1fb911390001c | T-31（L-A00 8121516002）：獨立驗證同步：previous_from=none 時視為缺上期。原理由：凍結於 D-089：engine_concurrency 等 7 組檢查待驗；T-84：獨立複核必選／排除號 |
 | src/lotto_studio/stats/__init__.py | 4f4022dc33885db7e5d2f9e4eec1bfa5a82467a07bed374b424acda7abfc6cb6 | 凍結於 D-089：stats_extra 等 2 組檢查待驗 |
 | src/lotto_studio/stats/extra.py | d4df9d75f9fa52a0b29137b075f4fa71ab825ea9a172bbc839d329a7c4c3d8f2 | 凍結於 D-089：stats_extra檢查待驗 |

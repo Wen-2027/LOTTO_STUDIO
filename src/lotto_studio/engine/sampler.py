@@ -26,6 +26,7 @@ Candidates = list[np.ndarray]
 Excluded = list[list[int]]        # per bucket, sorted indices
 FIRST_RESTART_BUDGET = 64
 FILTER_BLOCK = 1 << 16             # rows per step, caps temporary memory
+UNION_BLOCK = 1 << 14              # rows per step while collecting the numbers still held
 # Filters whose predicate reads only the pool size and its own params, never the history
 # or the previous draw, so a pass bitmap is the same for every period. Only these may be
 # shared between requests.
@@ -184,17 +185,19 @@ class CandidateBuilder:
         weights, lookup, near, repeat = _buckets(conditions, ctx)
         parts: list[list[np.ndarray]] = [[] for _ in weights]
         bits: list[np.ndarray] = []
-        for index, (chunk, masks) in enumerate(iter_blocks(ctx.n)):
+        # the numbers as columns are only for predicates still to be evaluated
+        blocks = iter_blocks(ctx.n, numbers=bool(predicates))
+        for index, (chunk, masks) in enumerate(blocks):
             check_deadline(deadline)
             for cid, predicate in predicates:
                 passed = predicate(chunk, masks)
                 passed_rows[cid] += int(np.count_nonzero(passed))
                 fresh[cid].append(np.packbits(passed))
-            combined = np.full((len(chunk) + 7) // 8, 255, dtype=np.uint8)
+            combined = np.full((len(masks) + 7) // 8, 255, dtype=np.uint8)
             for cid in active:
                 entry = known[cid]
                 combined &= (fresh[cid] if entry is None else entry[1])[index]
-            keep = np.unpackbits(combined, count=len(chunk)).view(bool)
+            keep = np.unpackbits(combined, count=len(masks)).view(bool)
             if self.banned:
                 keep &= (masks & self.banned) == 0
             if self.required:
@@ -420,7 +423,9 @@ class Search:
         if remaining == 1:
             return True
         union = 0
-        for a in candidates:
-            if len(a):
-                union |= int(np.bitwise_or.reduce(a))
-        return union.bit_count() >= PICK * remaining
+        for a in candidates:                     # stop as soon as enough numbers are seen
+            for start in range(0, len(a), UNION_BLOCK):
+                union |= int(np.bitwise_or.reduce(a[start:start + UNION_BLOCK]))
+                if union.bit_count() >= PICK * remaining:
+                    return True
+        return False
