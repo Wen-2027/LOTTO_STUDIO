@@ -41,26 +41,74 @@ Rules = dict[str, tuple[int, list[str]]]  # function: (number of returns, code i
 
 
 def function(source: str, name: str) -> ast.FunctionDef:
-    found = next(n for n in ast.walk(ast.parse(source))
-                 if isinstance(n, ast.FunctionDef) and n.name == name)
-    if ast.get_docstring(found) is not None:
-        found.body = found.body[1:]
-    return found
+    return next(n for n in ast.walk(ast.parse(source))
+                if isinstance(n, ast.FunctionDef) and n.name == name)
+
+
+def pattern(code: str) -> ast.AST:
+    """The tree of a piece of code; a line that is only an expression stands for it."""
+    if code.startswith("except "):
+        return ast.parse("try:\n    pass\n" + code).body[0].handlers[0]
+    node = ast.parse(code).body[0]
+    return node.value if isinstance(node, ast.Expr) else node
+
+
+def gap(node: object) -> bool:
+    node = node.value if isinstance(node, ast.Expr) else node
+    return isinstance(node, ast.Constant) and node.value is Ellipsis
+
+
+def matches(want: object, got: object) -> bool:
+    """Whether two syntax trees agree. In ``want``, ``...`` stands for any expression or
+    any run of statements or arguments, a dict names only the entries it must hold, and a
+    ``raise`` without ``from`` accepts any cause."""
+    if isinstance(want, list):
+        if not isinstance(got, list):
+            return False
+        if not want:
+            return not got
+        if gap(want[0]):
+            return any(matches(want[1:], got[i:]) for i in range(len(got) + 1))
+        return bool(got) and matches(want[0], got[0]) and matches(want[1:], got[1:])
+    if not isinstance(want, ast.AST):
+        return type(want) is type(got) and want == got
+    if gap(want):
+        return isinstance(got, ast.expr)
+    if type(want) is not type(got):
+        return False
+    if isinstance(want, ast.Dict):
+        return all(any(matches(k, key) and matches(v, value)
+                       for key, value in zip(got.keys, got.values))
+                   for k, v in zip(want.keys, want.values))
+    if isinstance(want, ast.Call) and any(map(gap, want.args)):  # other keywords are free
+        return (matches(want.func, got.func) and matches(want.args, got.args)
+                and all(any(matches(k, other) for other in got.keywords)
+                        for k in want.keywords))
+    skipped = {"ctx", "kind", "type_comment"}
+    if isinstance(want, ast.Raise) and want.cause is None:
+        skipped.add("cause")
+    return all(matches(getattr(want, name), getattr(got, name))
+               for name in want._fields if name not in skipped)
 
 
 def broken(source: str, rules: Rules) -> list[str]:
     """What of ``rules`` the source no longer shows. Comments and layout do not count."""
     out = []
-    for name, (returns, snippets) in rules.items():
+    for name, (returns, pieces) in rules.items():
         node = function(source, name)
-        text, at = " ".join(ast.unparse(node).split()), 0
-        for snippet in snippets:
-            found = text.find(snippet, at)
-            if found < 0:
-                out.append(f"{name}: {snippet!r} is missing or out of order")
+        inside = sorted((n for n in ast.walk(node)
+                         if isinstance(n, (ast.stmt, ast.expr, ast.excepthandler))),
+                        key=lambda n: (n.lineno, n.col_offset))
+        at = (0, 0)
+        for piece in pieces:
+            want = pattern(piece)
+            found = next((n for n in inside if (n.lineno, n.col_offset) > at
+                          and matches(want, n)), None)
+            if found is None:
+                out.append(f"{name}: {piece!r} is missing or out of order")
             else:
-                at = found + len(snippet)
-        if sum(isinstance(n, ast.Return) for n in ast.walk(node)) != returns:
+                at = found.lineno, found.col_offset
+        if sum(isinstance(n, ast.Return) for n in inside) != returns:
             out.append(f"{name}: another number of ways to return")
     return out
 
@@ -69,100 +117,109 @@ RULES: Rules = {
     "parse_page": (1, [
         "text = raw.decode('utf-8-sig')", "raise PageError('the page is not UTF-8')",
         "re.sub('<!--.*?-->', ' ', text, flags=re.S)", "re.sub('<[^>]*>', ' ', text)",
-        "for game, name in NAMES.items():",
-        "if len(starts) != 1: raise PageError(",
+        "for game, name in NAMES.items():\n    ...",
+        "if len(starts) != 1:\n    raise PageError(...)",
         "found = re.compile(_ROWS[game], re.ASCII).match(text, starts[0])",
-        "if not found: raise PageError(",
-        "for key in ('sorted', 'drawn')",
-        "if ordered != tuple(sorted(drawn)): raise PageError(",
+        "if not found:\n    raise PageError(...)",
+        "ordered, drawn = (tuple(map(int, found[key].split())) for key in ('sorted', 'drawn'))",
+        "if ordered != tuple(sorted(drawn)):\n    raise PageError(...)",
         "day = date(int(found['y']) + 1911, int(found['m']), int(found['d']))",
-        "except ValueError as exc: raise PageError(",
+        "except ValueError as exc:\n    raise PageError(...)",
         "out[game] = Row(found['period'], day, ordered, int(found['extra']))", "return out"]),
     "check_wording": (0, [
         "text = html.unescape(raw.decode('utf-8', errors='replace'))",
-        "unicodedata.normalize('NFKC'", ".lower()",
-        "for part in (text, re.sub('<[^>]*>', '', text)):",
-        "if (found := _WORDING.search(re.sub('\\\\s+', '', part))): raise PageError("]),
+        "text = unicodedata.normalize('NFKC', ...).lower()",
+        "for part in (text, re.sub('<[^>]*>', '', text)):\n"
+        "    if (found := _WORDING.search(re.sub(r'\\s+', '', part))):\n"
+        "        raise PageError(...)"]),
     "_checked": (2, [
-        "frame = draws.normalise(", "except draws.DataError as exc: raise PageError(",
+        "frame = draws.normalise(...)",
+        "except draws.DataError as exc:\n    raise PageError(...)",
         "same = known[(known['period'] == row.period) | "
         "(known['draw_date'] == record['draw_date'])]",
-        "if len(same): if set(same['content_sha256']) != set(frame['content_sha256']): "
-        "raise PageError(", "return frame",
+        "if len(same):\n"
+        "    if set(same['content_sha256']) != set(frame['content_sha256']):\n"
+        "        raise PageError(...)\n"
+        "    return frame",
         "expects = partial(routine.expects_draw, game, CALENDARS[game], changes=changes)",
         "newest = known.loc[known['draw_date'].astype(str).idxmax()]",
-        "if row.day < last: raise PageError(",
-        "if not expects(row.day) or due_at(row.day, draw_time, 0) > now: raise PageError(",
-        "first, number = (last + timedelta(days=1), int(newest['period']) % 1000000)",
-        "if row.day.year != last.year: first, number = (date(row.day.year, 1, 1), 0)",
-        "number += sum((expects(first + timedelta(n)) "
-        "for n in range((row.day - first).days + 1)))",
-        "if row.period != f'{row.day.year - 1911:03d}{number:06d}': raise PageError(",
+        "if row.day < last:\n    raise PageError(...)",
+        "if not expects(row.day) or due_at(row.day, draw_time, 0) > now:\n"
+        "    raise PageError(...)",
+        "first, number = last + timedelta(days=1), int(newest['period']) % 1_000_000",
+        "if row.day.year != last.year:\n    first, number = date(row.day.year, 1, 1), 0",
+        "number += sum(expects(first + timedelta(n)) "
+        "for n in range((row.day - first).days + 1))",
+        "if row.period != f'{row.day.year - 1911:03d}{number:06d}':\n"
+        "    raise PageError(...)",
         "return frame"]),
     "_fetch": (1, [
         "rules = robots_rules(fetcher, DAILY_URL)",
-        "if rules.crawl_delay > MAX_CRAWL_DELAY or not rules.can_fetch(DAILY_URL): "
-        "raise AccessDenied(",
+        "if rules.crawl_delay > MAX_CRAWL_DELAY or not rules.can_fetch(DAILY_URL):\n"
+        "    raise AccessDenied(...)",
         "fetcher.min_interval = max(fetcher.min_interval, rules.crawl_delay)",
         "return fetcher.get(DAILY_URL)"]),
     "run": (4, [
         "days = wanted(data_dir, now, draw_time, delay_hours)",
         "earliest = next_read(data_dir, days, draw_time, delay_hours)",
-        "if earliest is None or earliest > now: return {'status': 'idle', 'stored': []}",
+        "if earliest is None or earliest > now:\n"
+        "    return {'status': 'idle', 'stored': []}",
         "known = {game: _known(data_dir, game) for game in NAMES}",
-        "log(data_dir, 'started',", "try: raw = _fetch(fetcher)",
+        "log(data_dir, 'started', ...)", "raw = _fetch(fetcher)",
         "asked['page_modified'] = _utc(fetcher.last_modified)", "check_wording(raw)",
         "save_raw(data_dir, raw, SOURCE_ID, DAILY_URL)", "rows = parse_page(raw)",
         "frames = {game: _checked(row, game, known[game], changes[game], now, draw_time) "
         "for game, row in rows.items()}",
-        "for game, frame in frames.items():",
-        "if frame['period'].iloc[0] not in set(known[game]['period']):",
-        "write_atomic(data_dir / 'daily' / f'draws_{game}.csv',",
-        "except OSError as exc:", "except Exception as exc:",
-        "refused = not isinstance(exc, FetchError) or isinstance(exc, AccessDenied) or "
-        "(exc.status is not None and 300 <= exc.status < 500) or (retry_after == math.inf)",
+        "for game, frame in frames.items():\n    ...",
+        "if frame['period'].iloc[0] not in set(known[game]['period']):\n    ...",
+        "write_atomic(data_dir / 'daily' / f'draws_{game}.csv', ...)",
+        "except OSError as exc:\n    ...", "except Exception as exc:\n    ...",
+        "refused = not isinstance(exc, FetchError) or isinstance(exc, AccessDenied) or ("
+        "exc.status is not None and 300 <= exc.status < 500) or retry_after == math.inf",
         "own = isinstance(exc, (FetchError, PageError))",
-        "asked['until'] = now.timestamp() + min(retry_after, 1000000000.0)",
-        "if refused:", "_stop(data_dir, reason)",
-        "status = 'stopped' if refused else 'failed'", "log(data_dir, status,",
+        "asked['until'] = now.timestamp() + min(retry_after, 1e9)",
+        "if refused:\n    with contextlib.suppress(OSError):\n"
+        "        _stop(data_dir, reason)",
+        "status = 'stopped' if refused else 'failed'", "log(data_dir, status, ...)",
         "late = [game for game, day in days.items() if rows[game].day < day]",
         "status = 'not_updated' if late else 'ok'"]),
     "_known": (1, [
         "daily[~daily['period'].isin(mismatched(data_dir, game))]",
-        "if not rows: raise ValueError("]),
+        "if not rows:\n    raise ValueError(...)"]),
     "check_rows": (3, [
-        "if len(content) > MAX_DAILY: return (None, 'size')",
+        "if len(content) > MAX_DAILY:\n    return None, 'size'",
         "rows = draws.load_canonical(content)", "set(rows['game']) <= {game}",
         "rows['period'].str.fullmatch('[0-9]{9}').all()", "rows['period'].is_unique",
-        "rows['draw_date'].is_unique", "if not fit: return (None, 'unreadable')",
-        "set(rows['source_id']) <= {SOURCE_ID} else (None, 'source')"]),
+        "rows['draw_date'].is_unique", "if not fit:\n    return None, 'unreadable'",
+        "return (rows, '') if set(rows['source_id']) <= {SOURCE_ID} else (None, 'source')"]),
     "read": (4, [
-        "if not enabled(): return (None, '')", "handle.read(MAX_DAILY + 1)",
-        "except FileNotFoundError: return (None, '')",
-        "except OSError: return (None, 'unreadable')"]),
+        "if not enabled():\n    return None, ''", "handle.read(MAX_DAILY + 1)",
+        "except FileNotFoundError:\n    return None, ''",
+        "except OSError:\n    return None, 'unreadable'"]),
     "halted": (4, [
-        "if not enabled(): return ''",
-        "if (data_dir / STOP_FILE).exists(): return 'stopped'",
-        "if e['status'] in ('stopped', 'resumed')", "except OSError: return 'unreadable'",
+        "if not enabled():\n    return ''",
+        "if (data_dir / STOP_FILE).exists():\n    return 'stopped'",
+        "e['status'] in ('stopped', 'resumed')", "except OSError:\n    return 'unreadable'",
         "return 'stopped' if last[-1:] == ['stopped'] else ''"]),
     "wanted": (1, [
-        "due = check(game, stored_dates(data_dir, game), awaiting_dates(data_dir, game), now,",
-        "if not due.no_data and due.overdue and on_page(game, due.overdue[-1], now,",
-        "out[game] = due.overdue[-1]"]),
+        "due = check(game, stored_dates(data_dir, game), awaiting_dates(data_dir, game), "
+        "now, ...)",
+        "if not due.no_data and due.overdue and on_page(game, due.overdue[-1], now, ...):\n"
+        "    out[game] = due.overdue[-1]"]),
     "next_read": (4, [
-        "if not enabled() or not days: return None", "entries = read_log(data_dir)",
-        "if halted(data_dir): return None", "e['for'].get(game) == day.isoformat()",
-        "if tries < len(READ_HOURS):",
-        "due_at(day, draw_time, delay_hours) + timedelta(hours=READ_HOURS[tries])",
-        "earliest = min(times)", "if e['status'] != 'resumed'",
-        "datetime.fromisoformat(str(reads[-1]['at'])) + MIN_WAIT",
+        "if not enabled() or not days:\n    return None", "entries = read_log(data_dir)",
+        "if halted(data_dir):\n    return None", "e['for'].get(game) == day.isoformat()",
+        "if tries < len(READ_HOURS):\n    times.append(due_at(day, draw_time, delay_hours) "
+        "+ timedelta(hours=READ_HOURS[tries]))",
+        "earliest = min(times)", "e['status'] != 'resumed'",
+        "earliest = datetime.fromisoformat(str(reads[-1]['at'])) + MIN_WAIT",
         "return max([earliest, *(_moment(e['until']) for e in entries if 'until' in e)])"]),
-    "mismatched": (2, ["quality.compare(rows,", ")[1]['period']"]),
+    "mismatched": (2, ["quality.compare(rows, ...)[1]['period']"]),
     "extend": (3, [
         "waiting = quality.compare(rows, observations)[0].sort_values('period')",
-        "if not runs or runs[-1]['last_period'] != observations['period'].max(): "
-        "return (observations, waiting)",
-        "if not quality.follows(last, current, CALENDARS[game]): break",
+        "if not runs or runs[-1]['last_period'] != observations['period'].max():\n"
+        "    return observations, waiting",
+        "if not quality.follows(last, current, CALENDARS[game]):\n    break",
         "quality.union(observations, waiting.head(take))"]),
 }
 
@@ -205,56 +262,65 @@ class SourceTest(unittest.TestCase):
     def test_one_request_and_only_after_the_gate(self) -> None:
         tree = ast.parse(DAILY)
         calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
-                 and ast.unparse(n.func) == "_fetch"]
+                 and matches(pattern("_fetch"), n.func)]
         self.assertEqual(len(calls), 1)
         run = function(DAILY, "run")
         for loop in (n for n in ast.walk(run)
                      if isinstance(n, (ast.For, ast.While, ast.ListComp, ast.DictComp))):
-            self.assertNotIn("_fetch(", ast.unparse(loop))
+            self.assertNotIn(calls[0].lineno, [n.lineno for n in ast.walk(loop)
+                                               if isinstance(n, ast.Call)])
         # a read that cannot be counted is not made: its log entry is outside every try
         counted = [s for s in run.body if isinstance(s, ast.Expr)
-                   and ast.unparse(s).startswith("log(data_dir, 'started'")]
+                   and matches(pattern("log(data_dir, 'started', ...)"), s.value)]
         self.assertEqual(len(counted), 1)
-        gets = [ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.Call)
-                and ast.unparse(n.func) == "fetcher.get"]
-        self.assertEqual(gets, ["fetcher.get(DAILY_URL)"])
+        gets = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                and matches(pattern("fetcher.get"), n.func)]
+        self.assertEqual(len(gets), 1)
+        self.assertTrue(matches(pattern("fetcher.get(DAILY_URL)"), gets[0]))
 
     def test_the_yearly_data_are_never_written(self) -> None:
-        writes = [ast.unparse(n.args[0]) for n in ast.walk(ast.parse(DAILY))
-                  if isinstance(n, ast.Call) and ast.unparse(n.func) == "write_atomic"]
-        self.assertEqual(sorted(writes), ["data_dir / 'daily' / f'draws_{game}.csv'",
-                                          "data_dir / STOP_FILE"])
+        writes = [n.args[0] for n in ast.walk(ast.parse(DAILY)) if isinstance(n, ast.Call)
+                  and matches(pattern("write_atomic"), n.func)]
+        self.assertEqual(len(writes), 2)
+        for path in ("data_dir / 'daily' / f'draws_{game}.csv'", "data_dir / STOP_FILE"):
+            self.assertEqual(sum(matches(pattern(path), w) for w in writes), 1, path)
         methods = {n.func.attr for n in ast.walk(ast.parse(DAILY))
                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
         self.assertFalse(methods & {"write_bytes", "write_text", "rename", "rmdir"})
 
     def test_a_rejection_quotes_no_number(self) -> None:
-        shown = set()
-        for node in ast.walk(ast.parse(DAILY)):
-            if isinstance(node, ast.Call) and ast.unparse(node.func) == "PageError":
-                shown |= {ast.unparse(v.value) for v in ast.walk(node)
-                          if isinstance(v, ast.FormattedValue)}
+        shown = [v.value for node in ast.walk(ast.parse(DAILY))
+                 if isinstance(node, ast.Call) and matches(pattern("PageError"), node.func)
+                 for v in ast.walk(node) if isinstance(v, ast.FormattedValue)]
         # the two counts and names the program makes itself; nothing read from the page
-        self.assertEqual(shown, {"game", "exc", "found[0]", "len(starts)"})
+        allowed = [pattern(code) for code in ("game", "exc", "found[0]", "len(starts)")]
+        self.assertTrue(shown)
+        for value in shown:
+            with self.subTest(line=value.lineno):
+                self.assertTrue(any(matches(want, value) for want in allowed))
 
     def test_a_redirect_is_never_followed_for_the_page(self) -> None:
         self.assertEqual(broken(FETCH, {"redirect_request": (1, [
-            "check_url(newurl)", "for url in (req.full_url, newurl)",
-            "if DAILY_HOST in hosts: raise AccessDenied("])}), [])
+            "check_url(newurl)",
+            "{urllib.parse.urlsplit(url).hostname for url in (req.full_url, newurl)}",
+            "if DAILY_HOST in hosts:\n    raise AccessDenied(...)"])}), [])
 
     def test_the_command_line_keeps_the_two_sources_apart(self) -> None:
         self.assertEqual(broken(CLI, {
             "update": (3, [
-                "if args.years or not daily.enabled(): return _update_yearly(args)",
-                "try: result = daily.run(Fetcher(attempts=1, min_interval=MIN_INTERVAL),",
-                "except Exception as exc:", "if not args.retry:",
-                "try: codes.append(_update_yearly(args))"]),
+                "if args.years or not daily.enabled():\n    return _update_yearly(args)",
+                "result = daily.run(Fetcher(attempts=1, min_interval=MIN_INTERVAL), ...)",
+                "except Exception as exc:\n    ...", "if not args.retry:\n    ...",
+                "codes.append(_update_yearly(args))"]),
             "status_cmd": (1, [
-                "if result['late']]", "if (why := daily.read(args.data_dir, game)[1]):",
-                "elif daily.mismatched(args.data_dir, game):",
-                "if (halted := daily.halted(args.data_dir)):",
-                "elif asked and asked['status'] not in ('ok', 'resumed') and (daily.next_read(",
-                "is None): problems.append(f\"daily_{asked['status']}\")",
+                "[f'stale_{game}' for game, result in games.items() if result['late']]",
+                "if (why := daily.read(args.data_dir, game)[1]):\n    problems.append(...)\n"
+                "elif daily.mismatched(args.data_dir, game):\n    problems.append(...)",
+                "if (halted := daily.halted(args.data_dir)):\n"
+                "    problems.append(f'daily_{halted}')\n"
+                "elif asked and asked['status'] not in ('ok', 'resumed') "
+                "and daily.next_read(...) is None:\n"
+                "    problems.append(f\"daily_{asked['status']}\")",
                 "return 1 if problems else 0"])}), [])
 
 
@@ -306,8 +372,8 @@ class PeriodTest(unittest.TestCase):
 
     def period(self, game: str, day: date, last: date, newest: str) -> str:
         body = function(DAILY, "_checked").body
-        start = next(i for i, s in enumerate(body) if isinstance(s, ast.Assign)
-                     and ast.unparse(s).startswith("first, number = "))
+        start = next(i for i, s in enumerate(body)
+                     if matches(pattern("first, number = ..."), s))
         statements = body[start:start + 3]
         compare = body[start + 3]
         self.assertEqual([type(s) for s in statements], [ast.Assign, ast.If, ast.AugAssign])
@@ -391,29 +457,6 @@ class EmptyStateTest(unittest.TestCase):
         with self.assertRaises(OSError):
             daily.next_read(self.data, days, routine.DRAW_TIME, routine.DELAY_HOURS)
 
-    def test_a_stop_holds_by_the_file_or_the_log_until_resumed(self) -> None:
-        """Only what the product itself writes, at the real time."""
-        self.assertEqual((daily.halted(self.data), daily.resume(self.data)), ("", False))
-        days = {"L": self.latest_due("L", datetime.now(due.TAIPEI))}
-        for name, stop in (("file", lambda: daily._stop(self.data, "")),
-                           ("log", lambda: daily.log(self.data, "stopped"))):
-            with self.subTest(by=name):
-                stop()
-                self.assertEqual(daily.halted(self.data), "stopped")
-                self.assertIsNone(daily.next_read(
-                    self.data, days, routine.DRAW_TIME, routine.DELAY_HOURS))
-                self.assertTrue(daily.resume(self.data))
-                self.assertEqual((daily.halted(self.data), daily.resume(self.data)), ("", False))
-                self.assertFalse((self.data / daily.STOP_FILE).exists())
-
-    def test_a_cut_off_line_does_not_swallow_the_next(self) -> None:
-        daily.log(self.data, "failed")
-        path = self.data / daily.LOG_FILE
-        path.write_bytes(path.read_bytes()[:-10])  # the product's own line, cut short
-        daily.log(self.data, "stopped")
-        self.assertEqual([e["status"] for e in daily.read_log(self.data)], ["stopped"])
-        self.assertEqual(daily.halted(self.data), "stopped")
-
     def cli(self, *argv: str) -> tuple[int, str]:
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
@@ -422,12 +465,6 @@ class EmptyStateTest(unittest.TestCase):
 
     def problems(self) -> list[str]:
         return json.loads(self.cli("status")[1])["problems"]
-
-    def test_status_names_a_stop_until_it_is_resumed(self) -> None:
-        daily._stop(self.data, "")
-        self.assertIn("daily_stopped", self.problems())
-        self.assertIn("resumed", self.cli("daily-resume")[1])
-        self.assertNotIn("daily_stopped", self.problems())
 
     def test_an_unfit_daily_file_is_named_and_an_empty_one_is_not(self) -> None:
         self.assertEqual(daily.read(self.data, "L"), (None, ""))

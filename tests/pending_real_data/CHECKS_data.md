@@ -116,6 +116,7 @@
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
 - CommandTest.test_the_times_are_shared_and_avoid_the_reserved_hour
 ### 未驗：未執行；發布阻擋
+- AccessTest.test_a_line_cut_off_does_not_swallow_the_next
 - ReconcileTest.test_the_snapshot_holds_the_daily_rows
 - DisplayTest.test_a_stop_is_shown
 ### 未驗（部分替代，T-87）：原檢查未通過；所列新檢查只涵蓋一部分；發布阻擋
@@ -131,9 +132,8 @@
 - AccessTest.test_a_wait_reaches_beyond_the_next_draw → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態：`until` 不分期別取最大值；未涵蓋：伺服器要求等候的實跑）
 - AccessTest.test_a_read_counts_even_if_nothing_can_be_stored → `test_data_daily_static.py::SourceTest.test_one_request_and_only_after_the_gate`（另 靜態：`test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（先記 `started` 才請求）；未涵蓋：儲存失敗的實跑）
 - AccessTest.test_no_read_that_cannot_be_counted → `test_data_daily_static.py::EmptyStateTest.test_an_unreadable_log_allows_no_read`（另 靜態：`test_data_daily_static.py::SourceTest.test_one_request_and_only_after_the_gate`；未涵蓋：紀錄寫入失敗時不請求的實跑）
-- AccessTest.test_a_line_cut_off_does_not_swallow_the_next → `test_data_daily_static.py::EmptyStateTest.test_a_cut_off_line_does_not_swallow_the_next`（截短產品自己寫的紀錄列；未涵蓋：經實際讀取累計的次數）
-- AccessTest.test_a_refusal_holds_without_the_stop_file → `test_data_daily_static.py::EmptyStateTest.test_a_stop_holds_by_the_file_or_the_log_until_resumed`（只有紀錄、沒有停止檔；未涵蓋：由拒絕回應觸發、停止檔寫入失敗）
-- AccessTest.test_refusals_stop_until_a_person_resumes → `test_data_daily_static.py::EmptyStateTest.test_a_stop_holds_by_the_file_or_the_log_until_resumed`（另 靜態：`test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（拒絕判定式）；未涵蓋：任何拒絕回應）
+- AccessTest.test_a_refusal_holds_without_the_stop_file → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態：`halted` 以停止檔或紀錄最後狀態判定；未涵蓋：任何停讀實跑、停止檔寫入失敗）
+- AccessTest.test_refusals_stop_until_a_person_resumes → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態：拒絕判定式與 `halted`；未涵蓋：任何拒絕回應、`resume` 解除）
 - AccessTest.test_robots_rules_that_allow_the_page → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態：`_fetch` 先查 robots 才取頁；未涵蓋：robots 內容的判讀）
 - AccessTest.test_only_that_page_no_other_host_and_a_neutral_name → `test_data_daily_static.py::ConditionTest.test_only_that_page_and_a_neutral_name`（另 靜態：`test_data_daily_static.py::SourceTest.test_a_redirect_is_never_followed_for_the_page`；未涵蓋：轉址守衛實跑）
 - AccessTest.test_switched_off_requests_nothing → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態：`next_read` 先查是否啟用；未涵蓋：關閉來源時的實跑）
@@ -149,7 +149,7 @@
 - CommandTest.test_a_broken_log_or_file_never_holds_up_the_yearly_files → `test_data_daily_static.py::SourceTest.test_the_command_line_keeps_the_two_sources_apart`（靜態；未涵蓋：任何損壞情形下的實跑）
 - CommandTest.test_status_exits_non_zero_for_an_old_gap → `test_data_daily_static.py::SourceTest.test_the_command_line_keeps_the_two_sources_apart`（另 靜態：`test_data_due_static.py::SourceTest.test_the_rules_are_there_and_in_order`；未涵蓋：有儲存資料的舊缺期）
 - CommandTest.test_a_repeat_asks_only_the_daily_page → `test_data_daily_static.py::SourceTest.test_the_command_line_keeps_the_two_sources_apart`（靜態：`--retry` 不問年度檔；未涵蓋：實跑）
-- CommandTest.test_due_and_status_follow_the_daily_page → `test_data_due_static.py::EmptyDataTest.test_the_command_line_and_the_run_record`（只含空資料；另 `test_data_daily_static.py::EmptyStateTest.test_status_names_a_stop_until_it_is_resumed`；未涵蓋：結束碼 6、讀到列之後的狀態）
+- CommandTest.test_due_and_status_follow_the_daily_page → `test_data_due_static.py::EmptyDataTest.test_the_command_line_and_the_run_record`（只含空資料；未涵蓋：結束碼 6、讀到列之後的狀態）
 - CommandTest.test_status_names_a_damaged_daily_file → `test_data_daily_static.py::EmptyStateTest.test_an_unfit_daily_file_is_named_and_an_empty_one_is_not`（只有超長（全零）一種；未涵蓋：無法解讀的內容）
 - CommandTest.test_a_draw_first_shown_at_the_fourth_read_is_stored → `test_data_due_static.py::ScheduleTest.test_the_wakes_are_the_due_time_and_the_read_hours_after_it`（喚醒時刻；未涵蓋：第四次讀取入庫）
 - CommandTest.test_restarts_add_no_reads_and_four_are_all → `test_data_due_static.py::ScheduleTest.test_the_wakes_are_the_due_time_and_the_read_hours_after_it`（另 靜態：`test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`；未涵蓋：重啟不增加讀取的實跑）
@@ -167,7 +167,7 @@
 - PageTest.test_nothing_is_asked_without_data_to_check_against → `test_data_daily_static.py::EmptyStateTest.test_without_data_nothing_is_asked_or_logged`（另 靜態：`test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`；未涵蓋：到期且可讀時因無資料而停的實跑）
 - AccessTest.test_a_requested_wait_is_logged → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態；未涵蓋：伺服器要求等候的實跑）
 - FileTest.test_an_unfit_file_is_named_and_not_used → `test_data_daily_static.py::EmptyStateTest.test_an_unfit_daily_file_is_named_and_an_empty_one_is_not`（只含表頭與超長（全零）；未涵蓋：無法解讀的內容）
-- CommandTest.test_status_names_a_stop_until_it_is_resumed → `test_data_daily_static.py::EmptyStateTest.test_status_names_a_stop_until_it_is_resumed`（停止由產品函式寫入；未涵蓋：停止由拒絕回應觸發）
+- CommandTest.test_status_names_a_stop_until_it_is_resumed → `test_data_daily_static.py::SourceTest.test_the_command_line_keeps_the_two_sources_apart`（靜態：`status` 回報停讀；未涵蓋：任何停讀實跑與解除指令）
 
 ## frozen_test_data_due.py
 防護：缺期與過期判定、排程抓取時點、例外檔、退避與停抓

@@ -36,57 +36,63 @@ SETTINGS = routine.DRAW_TIME, routine.DELAY_HOURS
 NONE = routine.Exceptions()
 
 RULES: Rules = {
-    "due_at": (1, ["if not match or not 0 <= delay_hours < 24: raise ValueError(",
+    "due_at": (1, ["if not match or not 0 <= delay_hours < 24:\n    raise ValueError(...)",
                    "return at + timedelta(hours=delay_hours)"]),
     "overdue": (1, [
-        "if now.tzinfo is None: raise ValueError(",
-        "have, held = (set(stored), set(waiting))", "held |= have",
+        "if now.tzinfo is None:\n    raise ValueError(...)",
+        "have, held = set(stored), set(waiting)", "held |= have",
         "today = now.astimezone(TAIPEI).date()",
         "first = today - timedelta(days=lookback_days)",
-        "if have: first = max(min(first, max(have) + timedelta(days=1)), min(have))",
+        "if have:\n    first = max(min(first, max(have) + timedelta(days=1)), min(have))",
         "days = [d for d in days if due_at(d, draw_time, delay_hours) <= now]",
-        "if d not in held and (expects(d) if expects else scheduled)",
+        "d not in held and (expects(d) if expects else scheduled)",
         "recent = [due_at(d, draw_time, delay_hours) > now - FRESH for d in missing]",
-        "if scheduled is None and d not in held",
-        "fresh=any(recent), no_data=not have, late=not all(recent))"]),
-    "check": (1, ["return overdue(calendar, stored, now, draw_time, delay_hours, waiting=waiting,",
-                  "expects=partial(routine.expects_draw, game, calendar, changes=changes))"]),
+        "return Due(..., fresh=any(recent), no_data=not have, late=not all(recent))",
+        "scheduled is None and d not in held"]),
+    "check": (1, [
+        "return overdue(calendar, stored, now, draw_time, delay_hours, waiting=waiting, "
+        "expects=partial(routine.expects_draw, game, calendar, changes=changes))"]),
     "awaiting_dates": (2, [
-        "rows, yearly = (read(data_dir, game)[0], "
-        "data_dir / 'observations' / f'draws_{game}.csv')",
-        "if rows is None: return set()",
+        "rows, yearly = read(data_dir, game)[0], "
+        "data_dir / 'observations' / f'draws_{game}.csv'",
+        "if rows is None:\n    return set()",
         "rows = quality.compare(rows, draws.load_canonical(yearly.read_bytes()))[0]",
-        "for d in rows['draw_date']}"]),
+        "return {date.fromisoformat(d) for d in rows['draw_date']}"]),
     "stored_dates": (2, ["path = data_dir / 'canonical' / f'draws_{game}.csv'",
-                         "if not path.is_file(): return []"]),
+                         "if not path.is_file():\n    return []"]),
     "report": (1, [
         "waiting = awaiting_dates(data_dir, game)",
-        "due = check(game, stored_dates(data_dir, game), waiting, now,",
-        "for d in due.overdue if not calendar.is_draw_day(d)",
-        "'retry_useful': due.fresh, 'late': due.late"]),
-    "status": (1, ["'NO_DATA': self.no_data, 'STALE': bool(self.overdue), "
-                   "'SCHEDULE_UNVERIFIED': bool(self.unverified)", "or ['OK']"]),
+        "due = check(game, stored_dates(data_dir, game), waiting, now, ...)",
+        "[d.isoformat() for d in due.overdue if not calendar.is_draw_day(d)]",
+        "due.fresh", "due.late"]),
+    "status": (1, [
+        "flags = {'NO_DATA': self.no_data, 'STALE': bool(self.overdue), "
+        "'SCHEDULE_UNVERIFIED': bool(self.unverified)}",
+        "return [name for name, on in flags.items() if on] or ['OK']"]),
 }
 PRECEDENCE: Rules = {"expects_draw": (3, [
-    "if day in changes.cancelled: return False", "if day in changes.added: return True",
+    "if day in changes.cancelled:\n    return False",
+    "if day in changes.added:\n    return True",
     "official = calendar.is_draw_day(day)",
     "return day.weekday() in WEEKDAYS[game] if official is None else official"])}
 RETRIES: Rules = {
     "run_scheduled": (2, [
         "sha = check_code(env, root)", "retries, minutes = retry_settings(env)",
         "deadline = next_run(clock(), draw_time, delay)",
-        "if _due_code(env, root, run) == NOTHING_DUE:", "return publish(env, root, run, sha)",
-        "for attempt in range(retries + 1):",
-        "except subprocess.SubprocessError as exc:", "code = 1",
-        "if code == REFUSED or attempt == retries: break",
-        "if _due_code(env, root, run) != RETRY_USEFUL: break",
+        "if _due_code(env, root, run) == NOTHING_DUE:\n    ...\n"
+        "    return publish(env, root, run, sha)",
+        "for attempt in range(retries + 1):\n    ...",
+        "except subprocess.SubprocessError as exc:\n    ...\n    code = 1",
+        "if code == REFUSED or attempt == retries:\n    break",
+        "if _due_code(env, root, run) != RETRY_USEFUL:\n    break",
         "commands = 4 if _publishes(env) else 3",
         "if clock() + timedelta(minutes=minutes, seconds=commands * _run_timeout(env)) "
-        ">= deadline: break", "sleep(minutes * 60)"]),
+        ">= deadline:\n    break", "sleep(minutes * 60)"]),
     "run_daily": (2, [
         "sha = check_code(env, root)",
-        "if run(_due(env, root), timeout=_run_timeout(env)).returncode != DAILY_USEFUL:",
-        "return publish(env, root, run, sha)", "return run_once(env, root, run, again=True)"]),
+        "if run(_due(env, root), timeout=_run_timeout(env)).returncode != DAILY_USEFUL:\n"
+        "    ...\n    return publish(env, root, run, sha)",
+        "return run_once(env, root, run, again=True)"]),
 }
 
 
