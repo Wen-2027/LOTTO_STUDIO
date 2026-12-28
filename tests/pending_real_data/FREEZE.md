@@ -11,7 +11,7 @@
 | deploy/nas/owner_pc.py | b49a4e408e5e4767e29d64973a5be217fcfa7ab9a58f3fbebb2978cdc63c0d45 | 凍結於 D-089：nas_install 等 3 組檢查待驗 |
 | deploy/nas/owner_report.py | 166e3710337ca4d332f5a8772fcfff2e330ff37dbfbfb77b457e7d4ff454bdfa | 凍結於 D-089：nas_install 等 3 組檢查待驗 |
 | scripts/acceptance_checks.py | 9ac9e4ef6b62c7b33c94e17f233353ac0f04967253630cc628064261b5a8b810 | T-59：random_control 改用精確組合分布的 99.9% 區間，移除模擬（D-089、SPEC 6.2/6.3）。data_acceptance 檢查仍待驗，真實資料未核證 |
-| scripts/data_cli.py | 8052b6051235709f19a0e68a7511eec94113bade976d4f871fa46ad70d05a9a7 | T-59 C2 F3：手動 probe、index、years 受停讀紀錄約束並記錄拒絕。data_acceptance 等 6 組檢查仍待驗，實際拒絕情境未核證；D-097：publish 另寫 APP 私人部署庫 |
+| scripts/data_cli.py | efc35e1782d5835c94944f12de493937c927948e1723f8f8bb1e0307cab11d23 | T-31：有年度檔抓不到時紀錄為 failed、結束碼 4。僅靜態核證。原理由：T-59 C2 F3：手動 probe、index、years 受停讀紀錄約束並記錄拒絕。data_acceptance 等 6 組檢查仍待驗，實際拒絕情境未核證；D-097：publish 另寫 APP 私人部署庫 |
 | scripts/owner_acceptance.py | 687aa5e91044fc205a1d92487c5f833f3c3c04303edcc53fb2a49ebadc6c18d1 | T-59：回測基準改呼叫 exact_baseline，報告欄位 simulation 改為 baseline（D-089）。data_acceptance 檢查仍待驗，真實資料未核證 |
 | src/lotto_studio/backtest/__init__.py | 146119f0272c993cc79bce7804b13e36eb2160e83519e3122bd237e8bddb13b0 | T-59：匯出改為精確基準介面，移除模擬介面（D-089）。backtest_walk 檢查仍待驗 |
 | src/lotto_studio/backtest/baseline.py | f895c793aad73a3a7cc223f504e7e772e80db1999026603ce557c65c4dcdc953 | T-59：抽樣模擬開獎位置改為精確組合計算（D-089、SPEC 6.2）。backtest_walk、ui_backtest 檢查仍待驗，原檔須改寫介面才能執行 |
@@ -20,7 +20,7 @@
 | src/lotto_studio/data/blobstore.py | 26d330c84fc0b19d5b5ba1d504559abbc17d5d4b2a5287e5f6b489e5b0617558 | 凍結於 D-089：data_bundle 等 2 組檢查待驗 |
 | src/lotto_studio/data/bundle.py | 49a66db155fdabc14c0e30902b17de3aff2b601a2a7e1c7cb250e8525671cb45 | 凍結於 D-089：data_bundle 等 5 組檢查待驗；D-097：部署資料檔（公鑰＋簽章明文）的產生與開啟 |
 | src/lotto_studio/data/daily.py | 907f343a4286c0b4578cf98865973a7985cd7752f136aeb6a4d2f55c3a9dd375 | T-31：漏讀期別在下一期前補讀、分期計次；`--daily` 手動入口。原理由：凍結於 D-089：data_bundle 等 4 組檢查待驗 |
-| src/lotto_studio/data/download.py | e72e26c1e2e985639854c53075da177e1848a63baa638e5e89bdc9173f37f027 | 凍結於 D-089：data_pipeline檢查待驗 |
+| src/lotto_studio/data/download.py | 4272255631eeac4eeafc6849f83d45581038e40c76c536e96d84c738c518ef4c | T-31：單一年度檔不存在（404／410）或非可用 ZIP 時不擋其他年度；拒絕、限流、伺服器與連線錯誤仍整輪停止。只驗分類判定，下載迴圈未以失敗檔實跑。原理由：凍結於 D-089：data_pipeline檢查待驗 |
 | src/lotto_studio/data/draws.py | fe034a13fb9ffa0340c24b9ac91b38900658fa355a9c44ae0d33cd453de24be6 | 凍結於 D-089：data_corroboration 等 4 組檢查待驗 |
 | src/lotto_studio/data/due.py | a6ffa8fcd82233e600c68380a6be46ac35ae6e8e5a88ea0ef18ba5f82911d3f3 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
 | src/lotto_studio/data/fetch.py | 632af09fe8daff71f4562ef1093452a31d8a55981fbabcd9930e65040fd390d2 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
@@ -38,7 +38,7 @@
 | src/lotto_studio/data/schedule.py | 55a0c768de298fc70e56dce008dabf08e45ad133b86751c9099441709490fd31 | 凍結於 D-089：data_corroboration 等 3 組檢查待驗 |
 | src/lotto_studio/data/snapshot.py | 151d04cdd34f1314a23e5622fc9c1d172a69f876e6ea32a06111e854baec4cd7 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
 | src/lotto_studio/data/store.py | 2f46574ac564380724516061238b568d660ae347572ae8d37052310d254c6ce0 | 凍結於 D-089：data_nas 等 3 組檢查待驗 |
-| src/lotto_studio/data/update.py | 9e21f8f32396cb607889a84b5f90cfaccbe0b38b73cda3dd98957c70e8ec322f | T-59 C2 F1：主管機關拒絕後，其後任一步失敗仍寫停讀紀錄；request_hold 改為公開名稱。僅靜態核證；data_due 等 2 組檢查仍待驗 |
+| src/lotto_studio/data/update.py | d3fc4b996ba5ea980596b06abf19bb9f063507223d42c31efecc6ce2188ecdff | T-31：抓不到的年度檔列入 download_failures，其餘照常匯入。僅靜態核證。原理由：T-59 C2 F1：主管機關拒絕後，其後任一步失敗仍寫停讀紀錄；request_hold 改為公開名稱。僅靜態核證；data_due 等 2 組檢查仍待驗 |
 | src/lotto_studio/domain/__init__.py | 0b3912fa125d442df6b3b5cba9b95f4a6abdf947ca59f7f5f23a44c949929718 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
 | src/lotto_studio/domain/conditions.py | 95eb66e66c8c4ae9f37e9a5b88ce63a3925dce549c4b490d89cc8a27c0440dab | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
 | src/lotto_studio/domain/games.py | e8454157f208e7ff7969cdb75378fe27a215ce85d332362f3b0a76afcea8ccba | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
