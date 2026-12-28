@@ -263,6 +263,7 @@ def _drop(why: str = "", gone: str = "") -> None:
     if last and "history" in last[0]:
         del state["last_result"]
     state.pop("backtest_result", None)
+    state.pop("backtest_batch", None)  # backtest_view.LONG_RUNS: tickets and hits per period
     state.pop("research_state", None)  # research_view.STATE: it holds the draws themselves
     cache = state.get("pass_cache", {})
     for key in [k for k in cache if not k.endswith("}")]:  # settings JSON + data hash
