@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import streamlit as st
 
-from . import (bought_view, deploy_data, device_store, local_data, pages, panel, passkey_probe,
-               prize_view, records_view, remote, research_view, selection)
+from . import (deploy_data, device_store, local_data, pages, panel, passkey_probe,
+               records_view, remote, selection)
 from .texts import FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE
 from .widgets import init
 
 def _bought_page() -> None:
+    from . import bought_view, prize_view  # on first use: not paid for at cold start (T-96)
     bought_view.render()
     st.divider()
     # the history prize check is not needed day to day (D-109): kept, off the navigation
@@ -90,8 +91,8 @@ def main() -> None:
         st.info(LOCAL_DATA_NOTICE if local_data.configured() else NO_DATA_NOTICE)
     device_store.begin()
     offered = dict(PAGES)
-    if research_view.enabled():
-        offered[research_view.PAGE] = research_view.render
+    if pages.research_enabled():
+        offered[pages.RESEARCH_PAGE] = pages.research
     page = st.segmented_control("頁面", list(offered), required=True, wrap=True, size="large",
                                 key=init("w_page", next(iter(offered))), label_visibility="collapsed")
     offered[page]()
