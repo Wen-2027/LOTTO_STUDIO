@@ -261,10 +261,57 @@ echo '{"L": {"added": ["2027-02-05"], "cancelled": []}, "P": {"added": [], "canc
   - `Retry-After`：依要求的時間等滿（超過一天也一樣）；格式無法解讀時比照上列拒絕。
   - 429、5xx 未帶 `Retry-After`：不暫停，隔日排程照常請求。
   - 確認可提早恢復時，刪除該檔即可；檔案損毀時也不發請求，需刪除。手動的 `index`、`years`、`probe` 不受此檔限制。
+- 某個年度檔抓不到（HTTP 404、410，或回應不是可用的 ZIP）時，其他年度照常下載與匯入；該次在 `update_log.jsonl` 記為 `failed`、結束碼 4。拒絕、限流、要求等候、伺服器錯誤與連線錯誤仍整輪停止（需含此修正的版本；較舊版本任一檔失敗即整輪停止）。
 - 某個年度檔匯不進來時，其他年度照常匯入並建立快照；`update` 回結束碼 4，失敗的年度、彩種與原因寫在輸出與 `update_log.jsonl`（狀態 `partial`）。這些年度不會只因缺資料而每天重抓；修正後可用 `years --years <年> --refresh <年>` 手動重抓。
 - 若實測發現來源是月更，可把 `LOTTO_RETRY_MAX` 設為 0（執行含每日來源的版本時，年度檔已不每小時重試，此值沒有作用）。
 
-### 每日來源（發行機構結果頁；已啟用程式，**NAS 尚未升級到此版**）
+### 年度檔手動匯入（115 年，NAS 抓不到時；D-030）
+只在 NAS 的排程抓不到、而 Owner 用瀏覽器下載得到**含 12 月**的 115 年檔時使用。只登記檔案不夠：`cdn.taiwanlottery.com.tw` 的 `robots.txt` 讀不到時，排程在讀它那一步就中止，不會去匯入已登記的檔案，所以要照下列步驟直接匯入。**驗證程度**：指令參數與失敗時的停止已在空資料目錄實跑；`docker exec`、`sudo`、以真實年度檔登記與匯入、快照、發布成功**未實跑**。
+
+1. 以瀏覽器下載資料集 72921 所列的 115 年檔（檔名 `2026.zip`），存成同名，用 DSM File Station 上傳到 `LOTTO_ROOT` 最上層。
+2. 在本庫 Issue 留一則交付紀錄（不附檔案、不寫號碼），複製該留言的網址。
+3. 在 SSH 內執行（避開 19:45～20:15 與 00:15～04:30）。資料夾不同時改第一行的路徑；第二行的 `<交付留言網址>` 換成步驟 2 的網址：
+
+```bash
+sudo /usr/local/bin/docker exec -i lotto-studio-nas_updater_1 sh -c 'cat > /tmp/2026.zip' < /volume1/LOTTO_STUDIO/2026.zip
+sudo /usr/local/bin/docker exec -i lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B - '<交付留言網址>' <<'PY'
+import fnmatch, hashlib, json, subprocess, sys
+sys.path.insert(0, "/app/src")
+from lotto_studio.data.archive import read_members
+from lotto_studio.data.layout import DATE_FORMAT, LAYOUT
+cli = [sys.executable, "-I", "-B", "/app/scripts/data_cli.py", "--data-dir", "/data"]
+path = "/tmp/2026.zip"
+url = "https://cdn.taiwanlottery.com.tw/app/FilesForDownload/Download/LottoResult/2026.zip"
+with open(path, "rb") as handle:
+    raw = handle.read()
+members, digest, found = read_members(raw), hashlib.sha256(raw).hexdigest(), {}
+for game, (pattern, mapping) in LAYOUT.items():
+    names = [name for name in members if fnmatch.fnmatchcase(name, pattern)]
+    if len(names) != 1:
+        sys.exit(f"{game}: ZIP 內符合的檔案有 {len(names)} 個，不匯入")
+    found[game] = names[0]
+    with open(f"/tmp/{game}.json", "w", encoding="utf-8") as out:
+        json.dump(mapping, out)
+
+def step(*args):
+    if subprocess.run([*cli, *args]).returncode:
+        sys.exit(f"停止：{args[0]} 沒有成功")
+
+step("register", "--zip", path, "--url", url, "--owner-supplied", "--decision", sys.argv[1])
+for game, member in found.items():
+    step("import", "--game", game, "--archive", digest, "--member", member,
+         "--mapping", f"/tmp/{game}.json", "--date-format", DATE_FORMAT)
+step("snapshot")
+step("publish", "--github")
+print("IMPORT-OK")
+PY
+```
+
+4. 預期最後一行 `IMPORT-OK`。出現「停止：」或其他錯誤就回報該行，不重試改參數；停在 `publish` 時匯入與快照已完成，下次更新會再送。
+5. 用「日常指令」的 `cli due` 核對：`awaiting_yearly` 與 12 月的 `overdue` 應已清空（1 月新期另計）。仍有 12 月日期表示該檔不含那些期別。
+6. 清除暫存：`sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 rm /tmp/2026.zip`，並刪除 `LOTTO_ROOT` 最上層的 `2026.zip`。
+
+### 每日來源（發行機構結果頁；NAS `19951fd` 已含，**定時自動取得與入庫尚未驗收**）
 `update` 每次先讀每日結果頁、再處理年度檔，任一失敗不擋另一個；只有一方成功時結束碼 4，仍建立快照。
 - 期別到期後讀一次；頁面尚未更新視同失敗，兩者合計至多再試 3 次（每期觸發至多 4 次讀取，兩彩種各自計次；窗口重疊時，同一頁仍可能因另一彩種再被讀）、間隔至少 60 分鐘，不受 `LOTTO_RETRY_*` 影響。漏讀的期別在該彩種下一期開獎前仍會於之後的時點補讀。手動讀一次：`nas_run.py --daily`（同樣的限制與停止規則）。每次請求前先記一筆 `started`，寫不進紀錄就不讀；來源以 `Retry-After` 要求的等待跨期別仍有效；不跟隨任何轉址。
 - 讀取時點為 00:30、01:45、07:30、13:00（到期後 0、1.25、7、12.5 小時），後三次只讀每日頁，不請求年度檔。頁面何時更新未核實，**最新期可能到隔日 13:00 才入庫**；在那之前 `status` 不把「尚未更新」列為問題，四次用完才列。容器重啟後依 `daily_log.jsonl` 接續，不多讀。
@@ -287,7 +334,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 | 目的 | 指令 |
 |---|---|
 | 立即更新並快照（不重試；會連官方來源） | `sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/deploy/nas/nas_run.py --once` |
-| 只讀每日頁並發布（有應讀期別才讀；`a2e71a7` 尚無此參數） | `sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/deploy/nas/nas_run.py --daily` |
+| 只讀每日頁並發布（有應讀期別才讀） | `sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/deploy/nas/nas_run.py --daily` |
 | 查逾期開獎日 | `cli due` |
 | 來源連線測試（不下載號碼、不存檔；國庫署先讀 robots） | `cli probe` |
 | 監看（有問題時結束碼 1） | `cli status` |
@@ -432,7 +479,7 @@ py -3.12 -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
 
 - 更新與快照成功後自動發布；更新失敗時也發布該次結果與原有資料，供 APP 警示。兩個觀測檔、更新紀錄、金鑰與程式版本都沒變就不重送（紀錄在 `data/publish_state.json`）。
 - 每次寫入前都確認該庫回報 `private=true`，否則不送；一律拒絕公開程式庫。
-- 失敗（權杖、網路、庫非私人等）時，該次執行結束碼非 0，`status` 列 `publish_failed`。隔日 00:30 自動再送，或用上面的重送區塊。
+- 失敗（權杖、網路、庫非私人等）時，該次執行結束碼非 0，`status` 列 `publish_failed`。之後沒有應讀期別的喚醒（01:45、07:30、13:00）與隔日 00:30 會自動再送（需含此修正的版本；較舊版本只在隔日 00:30），或用上面的重送區塊。
 - 回復到尚無發布功能的 `a0283d9` 時不會傳送，`status` 也不會提示；裝回新版即恢復。
 
 ### 停止傳輸

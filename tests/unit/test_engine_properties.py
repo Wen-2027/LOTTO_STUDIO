@@ -12,7 +12,7 @@ import numpy as np
 from test_engine_support import DATA_CONDITIONS, only
 
 from lotto_studio.domain import parse_request
-from lotto_studio.engine import generate, sampler, verify_tickets
+from lotto_studio.engine import filters, generate, sampler, verify_tickets
 from lotto_studio.engine.combos import from_mask, iter_blocks, iter_chunks, to_masks
 from lotto_studio.engine.context import build_context
 from lotto_studio.engine.filters import build_predicate
@@ -67,6 +67,36 @@ class PredicateAgreementTest(unittest.TestCase):
                             for r in chunk.tolist()]
                     with self.subTest(game=game, round=round_, cid=cid):
                         self.assertEqual(fast.tolist(), slow)
+
+
+class SpeedPathTest(unittest.TestCase):
+    """The faster paths give what the plain ones give, on the combination space."""
+
+    def test_masks_alone_equal_masks_with_numbers(self) -> None:
+        for n in (38, 49):
+            pairs = zip(iter_blocks(n), iter_blocks(n, numbers=False), strict=True)
+            for (_, masks), (none, alone) in pairs:
+                self.assertIsNone(none)
+                self.assertTrue(np.array_equal(masks, alone))
+
+    def test_predicate_in_steps_equals_one_pass(self) -> None:
+        chunk, masks = next(iter_blocks(38))
+        request = parse_request({"game": "P", "m": 1, "conditions": only(S08={"range": [6, 10]})})
+        predicate = build_predicate("S08", request.conditions["S08"], build_context(request))
+        for rows in (0, 1, filters.STEP_ROWS, filters.STEP_ROWS + 1, len(masks)):
+            stepped = predicate(chunk[:rows], masks[:rows])
+            with mock.patch.object(filters, "STEP_ROWS", len(masks)):
+                whole = predicate(chunk[:rows], masks[:rows])
+            self.assertTrue(np.array_equal(stepped, whole))
+
+    def test_early_stop_answers_as_the_full_union_does(self) -> None:
+        everything = np.concatenate([masks for _, masks in iter_blocks(38, numbers=False)])
+        for low in (2, 8, 14, 20, 26, 32):           # rows made of numbers 1..low left out
+            held = everything[(everything & np.uint64((1 << low) - 1)) == 0]
+            union = int(np.bitwise_or.reduce(held)).bit_count() if len(held) else 0
+            for remaining in range(1, 8):
+                expected = len(held) >= remaining and (remaining == 1 or union >= 6 * remaining)
+                self.assertEqual(sampler.Search._can_hold([held], [[]], remaining), expected)
 
 
 class CacheTest(unittest.TestCase):
