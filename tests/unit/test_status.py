@@ -1,8 +1,8 @@
 """tools/status.py on the real record, paths, commits and audit comments (D-089).
 
 No comment, pull request, repository or record is made up: AUDITS is what GitHub returned for
-pull request 281 (first lines only), and the other cases alter one field of it or of a copy of
-the real record. Checks that needed more are preserved, not run, under the pending register.
+pull request 281 (first lines only), and the other cases alter one field of it, of a real commit
+subject or of a copy of the real record. Checks that needed more are preserved, not run, under the pending register.
 """
 from __future__ import annotations
 
@@ -37,6 +37,14 @@ AUDITS = tuple(
          "head 7d3c80b03160903c88fab6cf5fbb35c8fbe52711｜**PASS**（P1 0、P2 0、P3 1）"),
     ))
 FAILED, PASSED = "a95c23dcaa74aa533ece6949f38fb83e7acdd575", "7d3c80b03160903c88fab6cf5fbb35c8fbe52711"
+# The squash of pull request 297 in next. Its record holds READY rows that commits already name,
+# whatever the queue holds today.
+RECORDED = "4088ce2e96effb46f0f88092045cbd48c20aec69"
+
+
+def git(*arguments: str) -> str:
+    return subprocess.run(["git", *arguments], cwd=ROOT, check=True, capture_output=True,
+                          encoding="utf-8").stdout
 
 
 class RulingsTest(unittest.TestCase):
@@ -111,13 +119,12 @@ class VerdictTest(unittest.TestCase):
 
 
 class EvidenceTest(unittest.TestCase):
-    """One open row of a copy of the real record, set to READY, and what evidence does."""
+    """One open row of a copy of the real record at RECORDED, set to READY, and what evidence
+    does."""
 
     def setUp(self) -> None:
-        text = (ROOT / status.NAME).read_text(encoding="utf-8")
-        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True,
-                              capture_output=True, text=True).stdout.strip()
-        self.head = head
+        text = git("show", f"{RECORDED}:{status.NAME}")
+        head = self.head = RECORDED
         row = next(line for line in text.splitlines()
                    if re.match(r"\| T-\d+ \|", line) and "| 依賴：無。" in line
                    and len(check_repo.cells(line)) == 11)
@@ -182,18 +189,53 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(count(landed, "可領 READY"), free - 1)
         self.assertEqual(count(landed, "併入紀錄待核對"), 1)
 
+    def test_the_ready_tasks_that_next_already_names_are_listed(self) -> None:
+        text = git("show", f"{RECORDED}:{status.NAME}")
+        merged = status.merged_tasks(git("log", "--format=%s", RECORDED).splitlines())
+        landed = status.shown(text, set(), {}, merged)[2]
+        self.assertEqual(landed, ["T-87", "T-91", "T-92", "T-98", "T-99", "T-103"])
+        self.assertIn(f"{check_repo.LANDED}{'、'.join(landed)}。",
+                      status.table([], [], self.head, (), landed).splitlines())
+        # leased or under review is not READY, so it is not listed
+        self.assertEqual(status.shown(text, {"T-87"}, {"T-91": "REVIEW"}, merged)[2], landed[2:])
+
 
 class NamedTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.subjects = git("log", "--format=%s", "HEAD").splitlines()
+
+    def subject(self, number: int) -> str:
+        found = [line for line in self.subjects if line.endswith(f"(#{number})")]
+        self.assertEqual(len(found), 1, number)
+        return found[0]
+
     def test_titles_branches_and_commits_as_they_really_were(self) -> None:
         self.assertEqual(status.named("引擎限制的可執行檢查（T-92）", "claude/t92-engine"), ["T-92"])
         self.assertEqual(status.named("佇列補深 T-99～T-104（D-111）", "claude/t08-queue2"), [])
         self.assertEqual(status.named("Temporary passkey PRF feasibility probe (off by default)",
                                       "claude/t35-probe"), ["T-35"])
-        subjects = subprocess.run(["git", "log", "--format=%s", "HEAD"], cwd=ROOT, check=True,
-                                  capture_output=True, encoding="utf-8").stdout.splitlines()
-        for number, tasks in (("280", {"T-91"}), ("281", set())):
-            found = [line for line in subjects if line.endswith(f"(#{number})")]
-            self.assertEqual((len(found), status.merged_tasks(found)), (1, tasks))
+        for number, tasks in ((280, {"T-91"}), (281, set())):
+            self.assertEqual(status.merged_tasks([self.subject(number)]), tasks)
+
+    def test_what_a_title_builds_counts(self) -> None:
+        for number, *tasks in ((243, "T-31"), (181, "T-84"), (262, "T-83"), (297, "T-99", "T-103"),
+                               (299, "T-105"), (134, "T-08"), (136, "T-31", "T-57"),
+                               (304, "T-97", "T-104", "T-110", "T-113")):
+            with self.subTest(number=number):
+                self.assertEqual(status.named(self.subject(number)), list(tasks))
+
+    def test_a_task_a_title_only_mentions_does_not_count(self) -> None:
+        for number, branch, *tasks in (
+                (205, "claude/t86-d104-g4", "T-86"), (193, "claude/t31-released-g22", "T-31"),
+                (141, "claude/t57-task-name-g3", "T-57"), (103, "claude/t41-accept", "T-41"),
+                (89, "claude/records-post-88")):
+            with self.subTest(number=number):
+                self.assertEqual(status.named(self.subject(number), branch), list(tasks))
+        self.assertEqual(status.merged_tasks([self.subject(186)]), set())
+        # a copy of a real subject, its closing item altered into a remark about the task
+        altered = self.subject(293).replace("（T-92）", "（T-92 實測）")
+        self.assertNotEqual(altered, self.subject(293))
+        self.assertEqual(status.named(altered), [])
 
 
 class TextTest(unittest.TestCase):

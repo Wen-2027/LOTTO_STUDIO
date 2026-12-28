@@ -15,7 +15,16 @@ from .main_stats_view import data_problem
 from .texts import CORROBORATED, GAME_NAMES, boundary_name, segment_name
 from .widgets import corroborated_warning, init
 
-# SPEC 8 status words and what they mean here
+# SPEC 8 status words as shown; SPEC 8.2 keeps the GAP_UNVERIFIED mark itself on screen
+STATUS_LABEL = {
+    "OK": "正常",
+    "STALE": "資料過期",
+    "GAP": "缺期",
+    "GAP_UNVERIFIED": "期間未確認（GAP_UNVERIFIED）",
+    "CONFLICT": "來源衝突",
+    "BLOCKED": "權利未確認",
+}
+# what they mean here
 STATUS_TEXT = {
     "OK": "目前沒有偵測到問題。",
     "STALE": "最新一期距今超過 7 天。",
@@ -191,9 +200,9 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
 
 def _summary(health: local_data.Health) -> None:
     years = health.corroborated_boundaries
-    st.markdown("**狀態：" + "、".join(health.status) + "**")
+    st.markdown("**狀態：" + "、".join(STATUS_LABEL.get(f, f) for f in health.status) + "**")
     for flag in health.status:
-        st.markdown(f"- {flag}：{STATUS_TEXT.get(flag, '未定義的狀態。')}")
+        st.markdown(f"- {STATUS_LABEL.get(flag, flag)}：{STATUS_TEXT.get(flag, '未定義的狀態。')}")
     corroborated_warning("本資料檔的區段", years)
     span = (f"{_plain(health.earliest)}～{_plain(health.latest)}" if health.latest
             else "無可用期別")

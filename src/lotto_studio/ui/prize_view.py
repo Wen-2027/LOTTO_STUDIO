@@ -13,7 +13,7 @@ from . import batch_view, records_view
 from .prize import (BONUS_NOTE, EXTRA_NAMES, PERIOD_FORMAT, draw_problem, match, read_period, rule_note,
                     tier_labels, unverified_reason)
 from .texts import GAME_NAMES, USER_INPUT
-from .widgets import init
+from .widgets import capped_input, init
 
 PAGE_SIZE = 50
 MODES = {"single": "單期（自行輸入開獎號碼）", "batch": "批次（依歷史期別）"}
@@ -43,10 +43,8 @@ def _page_slice(total: int) -> slice:
     pages = max(1, -(-total // PAGE_SIZE))
     if pages == 1:
         return slice(0, total)
-    if st.session_state.get("w_prize_page", 1) > pages:  # fewer records than before
-        st.session_state["w_prize_page"] = pages
-    page = int(st.number_input(f"頁次（共 {pages} 頁，每頁 {PAGE_SIZE} 注）", 1, pages,
-                               step=1, key="w_prize_page"))
+    page = capped_input("頁次", f"頁次（共 {pages} 頁，每頁 {PAGE_SIZE} 注）", 1, pages,
+                        init("w_prize_page", 1))
     return slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
 
