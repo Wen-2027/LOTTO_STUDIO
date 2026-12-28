@@ -27,13 +27,17 @@ def research() -> None:
 
 def statistics() -> None:
     st.header("歷史統計")
+    games: list[str] = []
     if local_data.configured():
         from . import main_stats_view
-        main_stats_view.render()
+        games = main_stats_view.render()
     else:
         st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
     from . import stats_view
-    stats_view.render()
+    games += stats_view.render()
+    if games:  # one attribution for the whole page (T-123)
+        from .attribution import attribution_line
+        attribution_line(*games)
 
 
 def backtest() -> None:

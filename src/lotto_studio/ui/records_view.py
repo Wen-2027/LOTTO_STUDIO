@@ -5,7 +5,7 @@ from __future__ import annotations
 import streamlit as st
 
 from .records import MAX_ROWS, Record, parse_upload, to_csv, to_json
-from .texts import GAME_NAMES, USER_INPUT
+from .texts import DOWNLOAD_HINT, GAME_NAMES, USER_INPUT
 
 SHOWN_ERRORS = 100
 
@@ -70,6 +70,7 @@ def render() -> None:
         # BOM so that spreadsheet programs read UTF-8
         st.download_button("下載 CSV", to_csv(rows).encode("utf-8-sig"), "lotto_records.csv",
                            "text/csv", on_click="ignore")
+        st.caption(DOWNLOAD_HINT)
         st.button("清除本次紀錄", on_click=_clear)
     else:
         st.write("目前沒有紀錄。")
