@@ -236,6 +236,76 @@
 
 輸入密碼三次（傳送、登入、`sudo`），約需數分鐘。預期 `TRANSFER-OK`、每一輪各有「完成。」（演練時共三輪，第二輪為「已回到前一版」），最後 `UPGRADE-OK`；任一輪失敗即停止，不做後面的，原因排除後重貼同一區塊。停在第二、三輪時，NAS 可能停在前一版，仍照常更新。**已啟用發布後的升級**若停在設定檔被其他帳號讀到，服務仍會繼續發布：先執行「[停止傳輸](#停止傳輸)」第 2 步的 `publish-off`，修正權限後再升級，不要只做 `rollback`。升級完成後發布不會自動恢復，需重做「NAS 設定」（`publish-on`）並再貼一次權杖與金鑰。
 
+### 備料：`19951fd` → `68e930d`（未部署）
+**只備料，現在不要貼下列任何區塊。** Owner 於 2026-12-29 晚看證據後裁定是否需要升級。裁定升級後，還須 L-A07 先重核 `68e930d`（D-068 第 9 點「改版須重核」；升級會自動重送資料包）。
+
+**NAS 上實際改變的行為**（依兩版差異）：
+- `deploy/nas/nas_run.py`：01:45、07:30、13:00 沒有應讀期別時，也補送上次沒送出的資料包（舊版等到 00:30）。
+- `data/download.py`、`data/update.py`、`scripts/data_cli.py`：單一年度檔 HTTP 404、410 或不是可用的 ZIP 時，其他年度照常。**`robots.txt` 或年度檔回 503 時兩版都整輪停止，升級解決不了。**
+- 「年度檔手動匯入」用到的程式兩版相同，不必為它升級。
+- 不變：compose、映像、套件（`deps` 代碼相同，不重裝）、安裝程式、資料格式（寫 `publish_state.json`、每日紀錄的程式未改；更新紀錄沿用 `failed`＋文字）。更新服務以同一映像重建；舊版讀得到新版寫的資料。版本碼在發布比對內，升級後與回復後的下一次發布各會重送一次。
+
+**時段**：平日 20:15～23:15（台北）開始；一鍵執行在 19:15～20:15 與 00:15～04:30 不會開始。先備好 NAS 密碼、讀取權杖、金鑰。
+
+**1. 升級**（即「一鍵執行」填好本版；不加演練，回復已演練過）：
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $sha = '68e930d88c655fa7d87790063d05486178afaabf'; $digest = '787a6755bf093d670368a73c1a1448b42bd723c585f5c69e40d9393885bb71bc'; $pin = '1af264301faa86c865827fcf9d1df3b879cd8cd9a19ef5d6eba0d69b98d3ef59'
+    $code = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas"
+    try {
+        if ("$(py -3.12 -V)" -notlike 'Python 3.12*') { throw '找不到 Python 3.12' }
+        Invoke-WebRequest "https://github.com/Wen-2027/LOTTO_STUDIO/archive/$sha.zip" -OutFile "$env:TEMP\ls.zip" -UseBasicParsing
+        Expand-Archive "$env:TEMP\ls.zip" C:\ls-nas -Force -ErrorAction Stop
+        if ((Get-FileHash $code\nas_run.py -ErrorAction Stop).Hash -ne $pin) { throw '程式雜湊不符' }
+        if ("$(py -3.12 -I -B $code\nas_run.py --print-digest)" -ne $digest) { throw '程式碼摘要不符' }
+        py -3.12 -I -B $code\owner_pc.py run --sha $sha --digest $digest
+        if ($LASTEXITCODE) { throw "沒有全部完成（結束碼 $LASTEXITCODE）" }
+        'ONE-KEY-OK'
+    } catch { "停止：$_" }
+}
+```
+
+預期 `ONE-KEY-OK`；報告的 `原版` 是 `19951fd…`、`現版` 是 `68e930d…`，`升級`、`發布`、`取回`、`比對` 皆 `通過`，`L`、`P` 期數不少於升級前。
+失敗時：出現「停止：」就回報該行。升級或驗證失敗會自動回到 `19951fd`；`服務` 為 `stopped`／`unknown` 時不要重貼；連線中斷可重貼。`現版` 已是 `68e930d` 而發布、取回或比對失敗時，停在新版，回報後再決定是否回復。
+
+**2. 差異驗證**（升級次日 20:15～23:15；唯讀，輸入登入與 `sudo` 密碼）：
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    try {
+        $o = Get-Content C:\ls-nas\owner.json -Raw -ErrorAction Stop | ConvertFrom-Json
+        ssh -t -p $o.port $o.ssh "readlink /volume1/LOTTO_STUDIO/current && sudo /usr/local/bin/docker logs -t --since 24h lotto-studio-nas_updater_1 2>&1 | grep -E 'daily page|unchanged|bytes|failed|FAILED|Error|sudo:|run finished'; echo == end"
+        if ($LASTEXITCODE) { throw "沒有完成（結束碼 $LASTEXITCODE）" }
+        'DELTA-COLLECTED'
+    } catch { "停止：$_" }
+}
+```
+
+預期第一行 `code/68e930d…`；某次 `no read of the daily page is due` 的下一行出現 `"unchanged": 1`（舊版這裡沒有這一行），接著 `exit code 0`。改成含 `bytes` 表示補送了未送出的包。00:30 的 `nothing to fetch` 之後兩版都會發布，不算證據。整天沒有 `no read…` 行＝未驗到，隔日再看。出現 `failed`／`FAILED`／`Error`／`sudo:`、或沒有 `== end`：回傳輸出到對話，不貼 GitHub。年度檔單檔失敗要來源實際發生才驗得到（輸出 `download failed: <年>`），不製造情境。
+
+**3. 回復到 `19951fd`**（升級成功後才發現問題時；自動回復已發生就不需要）：
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $sha = '68e930d88c655fa7d87790063d05486178afaabf'; $code = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas"; $share = '/volume1/LOTTO_STUDIO'
+    try {
+        $o = Get-Content C:\ls-nas\owner.json -Raw -ErrorAction Stop | ConvertFrom-Json
+        $h1, $h2 = 'install.py', 'nas_run.py' | ForEach-Object { (Get-FileHash "$code\$_" -ErrorAction Stop).Hash.ToLower() }
+        ssh -t -p $o.port $o.ssh "cd $share/incoming/code/deploy/nas && [ `$(readlink $share/current) = code/$sha ] && printf '%s  %s\n' $h1 install.py $h2 nas_run.py | sha256sum -c && sudo python3 -I -B install.py rollback && readlink $share/current"
+        if ($LASTEXITCODE) { throw "沒有回復（結束碼 $LASTEXITCODE）：現在不是 68e930d，或原因見上方" }
+        'ROLLBACK-OK'
+    } catch { "停止：$_" }
+}
+```
+
+預期「已回到前一版」、「完成。」、`code/19951fd…` 與 `ROLLBACK-OK`；資料不動。重貼不會再切回新版（已不是 `68e930d` 即不執行）。失敗就回報輸出，不重試改指令。
+
+**驗證程度**：`68e930d` 的摘要、雜湊、`prepare`（空資料夾）與兩版差異已在開發機核對；三個區塊的 PowerShell、SSH、`docker logs`、升級與回復**本次未實跑**（區塊 2、3 是新寫法）。
+
 ## 排程（D-049，Owner 固定設定）
 | 彩種 | 開獎（Asia/Taipei） | 自動更新 |
 |---|---|---|
