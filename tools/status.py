@@ -1,6 +1,6 @@
 """The live part of CHECKPOINT.md, made from what GitHub holds (D-083).
 
-  status.py           rewrite the leases, the open pull requests and the counts
+  status.py           rewrite the leases, the open pull requests, task states and counts
   status.py --push    the same, then send CHECKPOINT.md alone to next. HEAD must be the
                       newest next, and only status may differ: the generated part, the
                       date, a task's state, its 原因 and 下一步. The rest needs an audit
@@ -11,9 +11,20 @@
                       could not be read in full or an unanswered ruling says to hold;
                       status syncing is never held by it)
 
-Sources: CLAIM and RELEASE comments, lock branches, open pull requests, their checks and
-the auditor's comments. Only the owner's account counts (the repository is public). All
-roles share it, so who wrote a verdict is a record here, not a proof. Needs git and gh.
+Sources: CLAIM and RELEASE comments, lock branches, open pull requests, their checks, the
+auditor's comments and the subjects of the commits in next. Only the owner's account counts
+(the repository is public). Needs git and gh.
+
+The state cell of an open task follows that evidence: a live lease is LEASED, an open pull
+request that names the task is REVIEW or REWORK. The generated part records what a person
+had written there and puts it back when the evidence is gone; WAIT and BLOCKED are never
+touched. A READY task that a commit in next already names is listed and not counted as
+claimable; a title can name a task whose work is only partly in.
+
+Verdicts: a PASS counts only from the owner's account, posted through the Claude app, with
+"head <SHA>" on its first line. THIS DOES NOT TELL THE AUDITOR FROM THE BUILDER: every
+session posts under the same account and app, and GitHub records nothing else that differs.
+Who wrote a verdict is a record here, not a proof of independence.
 """
 from __future__ import annotations
 
@@ -23,7 +34,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -42,6 +53,7 @@ RISKS: tuple[tuple[str, str], ...] = (
     (r"tests/.*|ARCHITECTURE\.md|UI_UX\.md|AGENTS\.md", GENERAL),
 )
 AUDITOR = re.compile(r"\[L-A07\]")
+AUDIT_APP = "claude"                      # performed_via_github_app of an audit comment
 CHIEF = re.compile(r"\A\s*[\[【]L-A00")      # the project chief's ruling
 ANSWER = re.compile(r"\A\s*\[L-A04\]\[ACK")  # our acknowledgement; it names comment ids
 # a ruling that stops merging: 停併, or a "do not / not yet" word shortly before 併 or 整合
@@ -49,6 +61,10 @@ HOLD = re.compile(r"停併|(暫停|停止|暫緩|不得|不可|不要|勿|先不
 ANSWERED_BEFORE = 8109947286              # older rulings are recorded in DECISION_LOG
 VERDICT = re.compile(r"\*\*(PASS|FAIL|BLOCKED|NOT VERIFIED)")
 SHA = re.compile(r"(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])")
+NAMED_HEAD = re.compile(r"(?<![A-Za-z])head[\s:：=＝]*`?([0-9a-f]{7,40})(?![0-9a-f])")
+RANGE = re.compile(r"T-\d{2,}\s*[～~–-]\s*T-\d{2,}")  # tasks being added, not worked on
+EVIDENT = ("READY", "LEASED", "REVIEW", "REWORK")  # the states that follow the evidence
+CHANGE = re.compile(rf"(T-\d{{2,}}) ({'|'.join(EVIDENT)})→({'|'.join(EVIDENT)})")
 MADE_ON = re.compile(r"(?m)^產生時的 `next`：`([0-9a-f]{40})`。$")
 PART = re.compile(r"(原因|解除|方案|下一步|條件)：[^。]*(?:。|$)")
 FULL, WAITED = 3, timedelta(minutes=60)  # then a second auditor is called
@@ -61,10 +77,12 @@ def risk(paths: Iterable[str]) -> str:
     return max(levels, key=(LOW, GENERAL, CORE).index, default=CORE)
 
 
-def verdicts(comments: Sequence[dict[str, Any]], head: str) -> tuple[str, int]:
+def verdicts(comments: Sequence[dict[str, Any]], head: str, owner: str) -> tuple[str, int]:
     """(the auditor's last word on exactly this head, how often a head was sent back).
 
-    A FAIL stands until the head changes. A line with two different words says neither."""
+    A FAIL stands until the head changes. A line with two different words says neither.
+    What lets a change in is held to more than what keeps it out: only a PASS must come
+    from the owner's login through the audit app and name the head as such."""
     word, back = "", 0
     for comment in sorted(comments, key=lambda c: (c["created_at"], c["id"])):
         line = comment["body"].strip().split("\n")[0]
@@ -72,8 +90,14 @@ def verdicts(comments: Sequence[dict[str, Any]], head: str) -> tuple[str, int]:
         if comment["author_association"] != "OWNER" or not AUDITOR.match(line) or not found:
             continue
         said = found.pop() if len(found) == 1 else "NOT VERIFIED"
+        named_heads = SHA.findall(line)
+        if said == "PASS":
+            app = (comment.get("performed_via_github_app") or {}).get("slug")
+            if (comment.get("user") or {}).get("login") != owner or app != AUDIT_APP:
+                continue
+            named_heads = NAMED_HEAD.findall(line)
         back += said != "PASS"
-        if word != "FAIL" and any(head.startswith(sha) for sha in SHA.findall(line)):
+        if word != "FAIL" and any(head.startswith(sha) for sha in named_heads):
             word = said
     return word, back
 
@@ -86,12 +110,66 @@ def state(level: str, checks: Sequence[str | None], word: str) -> str:
     return "MERGE_READY" if done and (word == "PASS" or level == LOW) else "REVIEW"
 
 
-def table(leases: Sequence[Sequence[str]], pulls: Sequence[Sequence[str]], base: str) -> str:
+def named(title: str, branch: str = "") -> list[str]:
+    """The tasks a pull request works on: those of its title, or else of its branch."""
+    if check_repo.TASK.search(title):
+        return list(dict.fromkeys(check_repo.TASK.findall(RANGE.sub("", title))))
+    found = check_repo.TASK_BRANCH.match(branch)
+    return [f"T-{found[1]}"] if found else []
+
+
+def merged_tasks(subjects: Iterable[str]) -> set[str]:
+    """The tasks named by the squash commits of pull requests."""
+    return {task for subject in subjects if re.search(r"\(#\d+\)$", subject)
+            for task in named(subject)}
+
+
+def shown(text: str, leased: Collection[str], submitted: Mapping[str, str],
+          merged: Collection[str] = ()) -> tuple[str, list[str], list[str]]:
+    """(`text` with the state cells of open tasks made from the evidence, the cells that
+    differ from what a person wrote, the READY tasks that next already names).
+
+    The same evidence gives the same text again; without it the written state is back. A
+    cell changed by hand since the last run is what was written from then on."""
+    block = check_repo.GENERATED.search(text)
+    last = {task: (own, wrote) for line in (block[0].splitlines() if block else ())
+            if line.startswith(check_repo.REWRITTEN) for task, own, wrote in CHANGE.findall(line)}
+    changes: list[str] = []
+    landed: list[str] = []
+    lines, section = text.split("\n"), ""
+    for at, line in enumerate(lines):
+        if line.startswith("#"):
+            section = line
+        if not line.startswith("|") or "已完成" in section or "施工中" in section:
+            continue
+        row = check_repo.cells(line)
+        if len(row) != 11 or not check_repo.TASK.fullmatch(row[0]) or row[6] not in EVIDENT:
+            continue
+        task, now = row[0], row[6]
+        own, wrote = last.get(task, (now, now))
+        if wrote != now:
+            own = now
+        own = "READY" if own == "LEASED" else own  # nothing but a lease says LEASED
+        new = "LEASED" if task in leased else submitted.get(task, own)
+        if new != own:
+            changes.append(f"{task} {own}→{new}")
+        if new == "READY" and task in merged:
+            landed.append(task)
+        parts = line.split("|")
+        parts[7] = f" {new} "
+        lines[at] = "|".join(parts)
+    return "\n".join(lines), changes, landed
+
+
+def table(leases: Sequence[Sequence[str]], pulls: Sequence[Sequence[str]], base: str,
+          changes: Sequence[str] = (), landed: Sequence[str] = ()) -> str:
     def rows(head: str, lines: Sequence[Sequence[str]]) -> list[str]:
         return [head, "|" + "---|" * (head.count("|") - 1),
                 *(f"| {' | '.join(cell.replace('|', '／') for cell in line)} |" for line in lines)]
     return "\n".join([START, f"產生時的 `next`：`{base}`。", "", *rows("| ID | 代次 | 租約到期（UTC） | 施工者 |", leases), "",
-                      *rows("| 待審與待整合 | 任務 | 稽核分級 | 狀態 | 送審（UTC） | 退修 |", pulls), END])
+                      *rows("| 待審與待整合 | 任務 | 稽核分級 | 狀態 | 送審（UTC） | 退修 |", pulls), "",
+                      f"{check_repo.REWRITTEN}{'、'.join(changes) or '無'}。",
+                      f"{check_repo.LANDED}{'、'.join(landed) or '無'}。", END])
 
 
 def replaced(text: str, block: str) -> str:
@@ -203,11 +281,12 @@ def pull_row(repo: str, pull: dict[str, Any]) -> list[str]:
     number, head = pull["number"], pull["head"]["sha"]
     files = pages(f"{repo}/pulls/{number}/files")
     level = risk(p for f in files for p in (f["filename"], f.get("previous_filename")) if p)
-    word, back = verdicts(pages(f"{repo}/issues/{number}/comments"), head)
+    word, back = verdicts(pages(f"{repo}/issues/{number}/comments"), head,
+                          pull["base"]["repo"]["owner"]["login"])
     runs = json.loads(run("gh", "api", f"{repo}/commits/{head}/check-runs?per_page=100"))
     checks = [c["conclusion"] for c in runs["check_runs"] if c["name"] == "repo-gate"]
     commit = json.loads(run("gh", "api", f"{repo}/git/commits/{head}"))["committer"]["date"]
-    tasks = "、".join(dict.fromkeys(check_repo.TASK.findall(pull["title"]))) or "—"
+    tasks = "、".join(named(pull["title"], pull["head"]["ref"])) or "—"
     return [f"PR {number}", tasks, level, state(level, checks, word),
             max(pull["created_at"], commit), str(back)]
 
@@ -237,8 +316,14 @@ def rewrite(repo: str) -> None:
     text, base = path.read_text(encoding="utf-8"), run("git", "rev-parse", "origin/next")
     sent = run("git", "show", f"{base}:{NAME}") + "\n"
     held = leases(repo, now)
+    submitted = {task: "REWORK" if row[3] == "REWORK" else "REVIEW"  # the newest one says
+                 for row in sorted(rows, key=lambda row: int(row[0].split()[1]))
+                 for task in check_repo.TASK.findall(row[1])}
+    merged = merged_tasks(run("git", "log", "--format=%s", base).splitlines())
+    text, changes, landed = shown(text, {row[0] for row in held}, submitted, merged)
     for made_on in (*MADE_ON.findall(sent), base):  # nothing new: the same text as before
-        path.write_text(replaced(text, table(held, rows, made_on)), encoding="utf-8")
+        path.write_text(replaced(text, table(held, rows, made_on, changes, landed)),
+                        encoding="utf-8")
         check_repo.write_stats(path)
         if path.read_text(encoding="utf-8") == sent:
             break

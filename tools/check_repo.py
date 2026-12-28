@@ -1,4 +1,5 @@
-"""Repository gate: file allowlist, document limits, local links, secrets, session links/IDs.
+"""Repository gate: file allowlist, document limits, local links, secrets, session links/IDs,
+leftover merge conflict markers.
 
 Standard library only. Checks git-tracked files; exit code 1 on any violation.
 It also holds the D-089 freeze: see tests/pending_real_data/README.md.
@@ -37,6 +38,10 @@ LINE_LIMITS: dict[str, int] = {
 }
 # tools/status.py rewrites this block and it grows with open leases and PRs, so it is not counted.
 GENERATED = re.compile(r"(?ms)^<!-- 以下由 tools/status\.py 產生，不手改 -->$.*?^<!-- 產生結束 -->$")
+GENERATED_MARK = re.compile(r"(?m)^<!-- (?:以下由 tools/status\.py 產生，不手改|產生結束) -->$")
+# What git leaves at the start of a line. A bare ======= is not listed: it is also a setext heading
+# underline, and in an unresolved conflict the other markers stand beside it.
+CONFLICT = re.compile(r"(?m)^(?:<{7}|\|{7}|>{7}) ")
 REQUIRED: tuple[str, ...] = (
     *LINE_LIMITS,
     ".gitignore",
@@ -99,6 +104,12 @@ DEPENDS = re.compile(r"依賴：((?:T-\d{2,}、?)+|無)。")
 BLOCKED_FIELDS: tuple[str, ...] = ("原因", "解除", "方案", "下一步")
 RETIRED = "併入或取消"
 STATS = "統計（自動產生）："
+# Two lines of the generated part: what tools/status.py changed, and what it saw in next.
+REWRITTEN = "狀態欄由本工具改寫（原值→現值）："
+LANDED = "READY 但 `next` 已有併入紀錄（待核對 DONE 或剩餘工作，不計可領）："
+# One construction line of the 「施工線」 sentence: its letter, a title, its tasks.
+WORK_LINE = re.compile(
+    r"(?:^|[；：])\s*([甲乙丙丁戊己庚辛壬癸])\s[^；：]*?((?:T-\d{2,}[、，]?)+)")
 LAST_TASK = re.compile(r"(?m)^任務編號：T-01～T-(\d{2,})")  # typed, so that no task can vanish
 # The usual ways to write a count by hand, anywhere in the file; not every wording.
 TYPED_COUNT = re.compile(
@@ -172,6 +183,11 @@ def check_links(root: Path, path: Path, rel: str, text: str) -> list[str]:
     return errors
 
 
+def hand_written(text: str) -> str:
+    """CHECKPOINT without its generated block, only if it has exactly one pair of marker lines."""
+    return GENERATED.sub("", text) if len(GENERATED_MARK.findall(text)) == 2 else text
+
+
 def check_file(root: Path, path: Path) -> list[str]:
     rel = path.relative_to(root).as_posix()
     if not is_allowed(rel):
@@ -192,8 +208,12 @@ def check_file(root: Path, path: Path) -> list[str]:
         errors.append(f"{rel}: credentials in dependency URL")
     if has_session_reference(text):
         errors.append(f"{rel}: session link or ID")
+    conflict = CONFLICT.search(text)
+    if conflict:
+        number = text.count("\n", 0, conflict.start()) + 1
+        errors.append(f"{rel}: merge conflict marker at line {number}")
     limit = LINE_LIMITS.get(rel)
-    lines = len((GENERATED.sub("", text) if rel == "CHECKPOINT.md" else text).splitlines())
+    lines = len((hand_written(text) if rel == "CHECKPOINT.md" else text).splitlines())
     if limit is not None and lines > limit:
         errors.append(f"{rel}: {lines} lines exceeds limit {limit}")
     if path.suffix.lower() == ".md":
@@ -226,7 +246,7 @@ def check_tasks(text: str) -> tuple[list[str], str]:
     state: dict[str, str] = {}
     depends: dict[str, list[str]] = {}
     leases: list[str] = []
-    in_review, ready_to_merge = set(), 0  # from the pull request rows of tools/status.py
+    pulls: list[tuple[str, list[str]]] = []  # (state, tasks) of the rows of tools/status.py
     conditional: set[str] = set()  # these wait for something that is not a task
 
     def add(task: str, value: str) -> None:
@@ -250,8 +270,7 @@ def check_tasks(text: str) -> tuple[list[str], str]:
                     add(task, RETIRED if row[0] == RETIRED else "DONE")
         elif "施工中" in section and line.startswith("| PR "):
             row = cells(line)
-            in_review |= set(TASK.findall(row[1]) or [row[0]]) if row[3] == "REVIEW" else set()
-            ready_to_merge += row[3] == "MERGE_READY"
+            pulls.append((row[3], TASK.findall(row[1])))
         elif TASK.match(cells(line)[0]):
             row = cells(line)
             task = TASK.match(row[0])[0]
@@ -313,15 +332,45 @@ def check_tasks(text: str) -> tuple[list[str], str]:
 
     count = {name: list(state.values()).count(name) for name in (*STATES, RETIRED)}
     valid = sum(count[name] for name in STATES)
-    in_review |= {task for task, value in state.items() if value == "REVIEW"}
     rate = f"{count['DONE'] / valid:.1%}" if valid else "—"
     stats = (STATS + "、".join(f"{name} {count[name]}" for name in STATES)
              + f"；有效 {valid}（另{RETIRED} {count[RETIRED]}）；完成率 {rate}，不代表產品可用程度。")
-    stats += f"待審（任務與 PR 去重）{len(in_review)}、MERGE_READY {ready_to_merge}。"
+    stats += claimable(text, state, depends, leases, pulls)
     written = [line for line in text.splitlines() if line.startswith(STATS)]
     if written != [stats]:
         errors.append("counts do not match the tasks: run python3 tools/check_repo.py --write")
     return [f"CHECKPOINT.md: {error}" for error in errors], stats
+
+
+def claimable(text: str, state: dict[str, str], depends: dict[str, list[str]],
+              leases: list[str], pulls: list[tuple[str, list[str]]]) -> str:
+    """What can be taken now, per construction line, and what waits for audit or repair.
+
+    A pull request counts once; a task in REVIEW or REWORK without one counts by itself."""
+    submitted = {task for _, tasks in pulls for task in tasks}
+    generated = GENERATED.search(text)
+    landed = {task for line in (generated[0].splitlines() if generated else ())
+              if line.startswith(LANDED) for task in TASK.findall(line)}
+    ready = [task for task, value in state.items()
+             if value == "READY" and task not in leases and task not in submitted
+             and all(state.get(other) == "DONE" for other in depends.get(task, []))]
+    free = [task for task in ready if task not in landed]
+    lines = {name: TASK.findall(tasks)
+             for sentence in text.splitlines() if sentence.startswith("施工線")
+             for name, tasks in WORK_LINE.findall(sentence)}
+    parts = [f"{name} {sum(task in tasks for task in free)}" for name, tasks in lines.items()]
+    outside = sum(not any(task in tasks for tasks in lines.values()) for task in free)
+    if lines and outside:
+        parts.append(f"未列線 {outside}")
+
+    def total(name: str) -> int:
+        alone = [task for task, value in state.items() if value == name and task not in submitted]
+        return sum(word == name for word, _ in pulls) + len(alone)
+
+    return (f"可領 READY {len(free)}" + (f"（{'、'.join(parts)}）" if parts else "")
+            + f"，另已有併入紀錄待核對 {len(ready) - len(free)}；待審 {total('REVIEW')}、"
+            f"已過閘未併（MERGE_READY）{sum(word == 'MERGE_READY' for word, _ in pulls)}、"
+            f"退修 {total('REWORK')}。")
 
 
 def write_stats(path: Path) -> None:
