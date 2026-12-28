@@ -29,7 +29,13 @@ PAGES = {
 # Streamlit rename a class or test id, sizes and columns fall back to its own.
 TOUCH_STYLE = """<style>
 @media (max-width: 640px), (pointer: coarse) {
-  .stButton button, .stDownloadButton button, .st-key-w_page button { min-height: 44px; }
+  .stButton button, .stDownloadButton button, .st-key-w_page button,
+  [data-testid="stButtonGroup"] button, [data-testid="stFileUploader"] button,
+  [data-testid="stExpander"] summary { min-height: 44px; }
+  [data-testid="stNumberInputContainer"] { min-height: 46px; }
+  [data-testid="stSelectbox"] [role="group"],
+  [data-testid="stMultiSelect"] [role="group"] { min-height: 46px; }
+  [data-testid="stNumberInputContainer"] button { min-width: 44px; align-self: stretch; }
 }
 @media (max-width: 900px), (pointer: coarse) and (orientation: portrait) {
   [data-testid="stColumn"] { flex: 1 1 100% !important; min-width: 100% !important; }
