@@ -222,6 +222,52 @@ def _from_csv(text: str) -> tuple[list[Record], list[str]]:
     return records, errors
 
 
+def _identity(record: Record) -> tuple[str, str | None, str | None]:
+    """(ticket, settings, bought mark). A previous draw counts only when the user typed it:
+    the browser copy keeps no other (device_store.stored_record)."""
+    previous = record.get("previous_draw") if record.get("previous_source") == "user" else None
+    ticket = [record["game"], sorted(record["main"]), record.get("second"), record.get("seed"),
+              record.get("rng_version"), record.get("history_hash"),
+              previous and sorted(previous), record.get("previous_source")]
+    settings = record.get("settings")
+    mark = [record["draw_period"]] if record.get("bought") else None
+    return tuple(None if part is None else json.dumps(part, sort_keys=True)  # type: ignore[return-value]
+                 for part in (ticket, settings, mark))
+
+
+def not_held(held: Sequence[Record], incoming: Sequence[Record]) -> list[Record]:
+    """The incoming records an import still has to add, in file order (T-148).
+
+    A row is skipped when a held record already has everything in it: the same ticket, and
+    the same settings and bought mark where the row carries them (a CSV carries neither).
+    Each held record covers one row only, so rows that are equal within one file are all
+    kept, up to the number the file has.
+    """
+    free: dict[str, list[tuple[str | None, str | None]]] = {}
+    for record in held:
+        ticket, *rest = _identity(record)
+        free.setdefault(ticket, []).append(tuple(rest))  # type: ignore[arg-type]
+    keys = [_identity(record) for record in incoming]
+    covered: set[int] = set()
+
+    def cover(index: int, exact: bool) -> None:
+        ticket, settings, mark = keys[index]
+        spare = free.get(ticket, [])
+        for position, (has_settings, has_mark) in enumerate(spare):
+            if ((settings == has_settings or (not exact and settings is None))
+                    and (mark == has_mark or (not exact and mark is None))):
+                del spare[position]
+                covered.add(index)
+                return
+
+    for index in range(len(keys)):  # equal records first, so a poorer row takes no richer one
+        cover(index, exact=True)
+    for index in sorted(range(len(keys)), key=lambda i: keys[i][1:].count(None)):
+        if index not in covered:
+            cover(index, exact=False)
+    return [record for index, record in enumerate(incoming) if index not in covered]
+
+
 def parse_upload(filename: str, data: bytes) -> tuple[list[Record], list[str]]:
     """Return (valid records, problems). A file-level problem yields no records."""
     try:
