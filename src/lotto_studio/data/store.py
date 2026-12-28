@@ -73,6 +73,34 @@ def intact(path: Path, digest: str) -> bool:
         return False
 
 
+def superseded(root: Path) -> set[str]:
+    """Hashes whose every recorded origin was stored again later, with other bytes, and that
+    later copy is intact. Such a copy, if damaged, no fetch of its origin would repair.
+
+    An origin counts as the same whether downloaded or handed over by the Owner; a member of
+    an archive (``<sha256>!<name>``) is the same member of a later archive of the same origin.
+    """
+    entries = [(str(e["source_id"]).removesuffix(":owner_supplied"),
+                str(e["origin"]).removeprefix("owner_supplied:"), e["sha256"])
+               for e in read_manifest(root)]
+    fetched: dict[str, set[str]] = {}
+    for _, origin, digest in entries:
+        if "!" not in origin:
+            fetched.setdefault(digest, set()).add(origin)
+    latest: dict[tuple[str, str], str] = {}
+    held: dict[str, set[tuple[str, str]]] = {}
+    for source, origin, digest in entries:
+        archive, gap, name = origin.partition("!")
+        names = ([f"{url}!{name}" for url in fetched[archive]]
+                 if gap and archive in fetched else [origin])
+        for key in ((source, n) for n in names):
+            latest[key] = digest
+            held.setdefault(digest, set()).add(key)
+    return {digest for digest, keys in held.items()
+            if all(latest[k] != digest and intact(root / "raw" / f"{latest[k]}.bin", latest[k])
+                   for k in keys)}
+
+
 def recorded(root: Path, content: bytes, source_id: str, origin: str) -> bool:
     """True if these bytes are stored undamaged and the manifest already has this origin."""
     digest = hashlib.sha256(content).hexdigest()

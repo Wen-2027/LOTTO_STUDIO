@@ -1,6 +1,8 @@
 """T-83 research page without data: hidden by default, no figures. No draw is made up."""
 from __future__ import annotations
 
+import ast
+import inspect
 import itertools
 import math
 import os
@@ -17,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from lotto_studio.backtest import condition_ratio, exclusion, metrics, reverify  # noqa: E402
-from lotto_studio.ui import research_view  # noqa: E402
+from lotto_studio.ui import local_data, research_view  # noqa: E402
 from lotto_studio.ui.texts import PROGRESS_DOWNLOAD_HINT  # noqa: E402
 
 
@@ -136,6 +138,68 @@ class ResearchPageTests(unittest.TestCase):
         self.assertEqual([len(d.value) for d in app.dataframe],
                          [len(exclusion.registered("L")), 13])
         self.assertFalse([c for c in app.caption if c.value.startswith("重新驗證")])
+
+    def test_a_demotion_reaches_both_tables_and_their_notes(self) -> None:
+        """T-176: the rating constant stands in for what the re-verification found. One
+        earlier segment without a draw: what each table asks about must include it."""
+        def page() -> None:
+            from lotto_studio.ui import research_view
+            research_view._rules("L", (), ((),))
+            research_view._conditions("L", (), ((),))
+
+        rule = exclusion.registered("L")[0]
+        asked = []
+
+        def fallen(game, parts, items):
+            asked.append((game, parts))
+            return {"S02" if "S02" in items else rule: [exclusion.RETIRED]}
+
+        with mock.patch.object(research_view, "later_ratings", fallen):
+            app = AppTest.from_function(page, default_timeout=60).run()
+            app.button[0].click().run()
+            app.button(key="research_conditions_run").click().run()
+        self.assertFalse(app.exception)
+        self.assertTrue(asked)
+        self.assertEqual([a for a in asked if a != ("L", ((), ()))], [])
+        for shown in app.dataframe:
+            self.assertEqual(list(shown.value["評級"]).count(exclusion.RETIRED), 1)
+        self.assertEqual(len(app.dataframe), 2)
+        notes = [c.value for c in app.caption if c.value.startswith("重新驗證")]
+        self.assertEqual(len(notes), 2)
+        self.assertIn(research_view.describe(rule), notes[0])
+        self.assertIn("S02", notes[1])
+
+    def test_every_segment_is_read_once_the_game_has_an_entry(self) -> None:
+        """T-176: what the page asks the data for; it is answered "not configured" (None)."""
+        def page() -> None:
+            from lotto_studio.ui import research_view
+            research_view.render()
+
+        entry = reverify.Entry("L", "S02", date.today().isoformat())
+        for registry, wanted in (((), False), ((entry,), True)):
+            with mock.patch.object(reverify, "REGISTERED", registry), \
+                    mock.patch.object(local_data, "configured", return_value=True), \
+                    mock.patch.object(local_data, "current", return_value=None) as current:
+                app = AppTest.from_function(page, default_timeout=60).run()
+            self.assertFalse(app.exception)
+            current.assert_called_once_with("L", every_segment=wanted)
+
+    def test_the_earlier_segments_are_handed_on(self) -> None:
+        """T-176, static only: a history of two segments needs real draws."""
+        def source(function: object) -> str:
+            return ast.unparse(ast.parse(inspect.getsource(function)))  # type: ignore[arg-type]
+
+        render = source(research_view.render)
+        self.assertIn("_rules(game, data.draws, data.earlier)", render)
+        self.assertIn("_conditions(game, data.draws, data.earlier)", render)
+        read = source(local_data._read)
+        self.assertIn("earlier = tuple((_segment(resolved.clean, s, game)[2].history "
+                      "for s in report['segments'][:-1])) if every_segment else ()", read)
+        self.assertIn("earlier=earlier", read)
+        self.assertIn("game, _daily(path, game)[0], every_segment)", source(local_data.load))
+        current = source(local_data.current)
+        self.assertIn("_daily_member(opened, game)[0], every_segment)", current)
+        self.assertIn("return load(_setting(ENV_VAR), game, every_segment)", current)
 
     def test_only_a_rule_with_evidence_is_recommended(self) -> None:
         """The function reads ratings only: the four rating constants as arguments."""

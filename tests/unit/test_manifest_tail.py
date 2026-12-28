@@ -2,8 +2,10 @@
 up: every line is written by the product's own save_raw for a table with its header and no
 row (the empty state, D-086), under an id that says so; the test only cuts the file.
 
-Also a damaged raw copy of that same table (T-163), and a cut update_log.jsonl (T-167) whose
-records are those of real refusals: an update started while the directory is locked."""
+Also a damaged raw copy of that same table (T-163), what a snapshot does with a damaged copy
+(T-172, T-173; the other bytes there are another header of the product's own columns), and a cut
+update_log.jsonl (T-167, T-174) whose records are those of real refusals: an update started while
+the directory is locked."""
 from __future__ import annotations
 
 import contextlib
@@ -16,15 +18,18 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-for extra in ("src", "scripts"):
+for extra in ("src", "scripts", "deploy/nas"):
     sys.path.insert(0, str(ROOT / extra))
 
 import data_cli  # noqa: E402
+import install  # noqa: E402
 
-from lotto_studio.data import download, draws, lock, provenance, runs, store, update  # noqa: E402
+from lotto_studio.data import (download, draws, lock, provenance, runs,  # noqa: E402
+                               snapshot, store, update)
 
 TABLE = (",".join(draws.CANONICAL) + "\n").encode()
 DIGEST = hashlib.sha256(TABLE).hexdigest()
+OTHER = (",".join((*snapshot.ROW_FIELDS, "content_sha256")) + "\n").encode()
 SOURCE = "local:empty-table"
 FIRST, SECOND, THIRD = "empty-table:first", "empty-table:空表", "empty-table:third"
 
@@ -110,6 +115,99 @@ class DamagedRawCopyTests(unittest.TestCase):
             store.save_raw(self.root, TABLE, SOURCE, SECOND)
 
 
+def damage(path: Path) -> None:
+    """Cut a file in place, so that every hard link to it is cut too."""
+    path.chmod(0o644)  # a snapshot made it read-only
+    path.write_bytes(path.read_bytes()[:-5])
+
+
+class SnapshotOfDamagedCopyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def save(self, content: bytes, origin: str, source: str = SOURCE) -> Path:
+        return store.save_raw(self.root, content, source, origin)
+
+    def create(self) -> dict[str, str]:
+        return snapshot.create(self.root, "ref")
+
+    def left_out(self, copy: Path) -> None:
+        held = copy.read_bytes()
+        with self.assertLogs(snapshot.__name__, "WARNING") as said:
+            release = Path(self.create()["path"])
+        self.assertEqual(len(said.output), 1)
+        self.assertIn(copy.name, said.output[0])
+        self.assertEqual(snapshot.verify(release), [])
+        self.assertFalse((release / "raw" / copy.name).exists())
+        self.assertEqual(copy.read_bytes(), held)  # neither removed nor changed
+
+    def refused(self) -> None:
+        with self.assertRaisesRegex(ValueError, "raw files"):
+            self.create()
+
+    def test_other_bytes_of_the_same_origin_end_the_refusal(self) -> None:
+        self.assertNotEqual(OTHER, TABLE)
+        copy = self.save(TABLE, FIRST)
+        damage(copy)
+        self.refused()
+        self.save(OTHER, SECOND)  # another origin says nothing about this copy
+        self.refused()
+        self.save(OTHER, FIRST)
+        self.left_out(copy)
+
+    def test_every_origin_of_the_copy_must_be_stored_again(self) -> None:
+        copy = self.save(TABLE, FIRST)
+        self.save(TABLE, SECOND)
+        damage(copy)
+        self.save(OTHER, FIRST)
+        self.refused()
+        self.save(OTHER, SECOND)
+        self.left_out(copy)
+
+    def test_the_newer_copy_must_be_intact(self) -> None:
+        copy = self.save(TABLE, FIRST)
+        newer = self.save(OTHER, FIRST)
+        damage(copy)
+        damage(newer)
+        self.refused()
+
+    def test_a_download_replaces_a_registration_of_the_same_origin(self) -> None:
+        copy = self.save(TABLE, f"owner_supplied:{FIRST}", f"{SOURCE}:owner_supplied")
+        damage(copy)
+        self.save(OTHER, FIRST)
+        self.left_out(copy)
+
+    def test_a_member_of_a_replaced_archive(self) -> None:
+        """Stand-ins for the archive and its member: the two tables, then two repository files."""
+        first = self.save(TABLE, FIRST)
+        member = self.save(OTHER, f"{first.stem}!member")
+        damage(member)
+        second = self.save((ROOT / "requirements.txt").read_bytes(), FIRST)
+        self.refused()  # the new archive's member is not stored yet
+        self.save((ROOT / "AGENTS.md").read_bytes(), f"{second.stem}!member")
+        self.left_out(member)
+
+    def test_a_release_damaged_with_the_original_is_not_called_unchanged(self) -> None:
+        copy = self.save(TABLE, FIRST)
+        first = self.create()
+        release = Path(first["path"])
+        if not (release / "raw" / copy.name).samefile(copy):
+            self.skipTest("no hard links here")
+        damage(copy)
+        self.assertNotEqual(snapshot.verify(release), [])
+        self.save(TABLE, FIRST)  # repaired: a new file, the release keeps the cut one
+        with self.assertLogs(snapshot.__name__, "WARNING") as said:
+            second = self.create()
+        self.assertIn(release.name, said.output[0])
+        self.assertEqual(second["state"], "created")
+        self.assertNotEqual(second["path"], first["path"])
+        self.assertEqual(snapshot.verify(Path(second["path"]), second["sums_sha256"]), [])
+        self.assertNotEqual(snapshot.verify(release), [])  # the old one is left as it is
+        self.assertEqual(self.create(), {**second, "state": "unchanged"})
+
+
 class CutUpdateLogTests(unittest.TestCase):
     def test_the_next_record_starts_on_its_own_line(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -132,6 +230,12 @@ class CutUpdateLogTests(unittest.TestCase):
             self.assertEqual(runs.read_run(data).attempt, "failed")
             refused_run()  # a sound log gets no blank line
             self.assertEqual(len(log.read_bytes().split(b"\n")), 4)
+            told = install.recent_runs(log)  # T-174: what the NAS report takes from this log
+            self.assertEqual(told[0], ["", "unreadable", None, None])
+            self.assertEqual([row[1] for row in told[1:]], ["failed", "failed"])
+            log.write_bytes(log.read_bytes()[:-10])  # the last line, as a write cut off
+            self.assertEqual(install.recent_runs(log)[-1], ["", "unreadable", None, None])
+            self.assertEqual(install.recent_runs(data / "none.jsonl"), [])
 
 
 if __name__ == "__main__":

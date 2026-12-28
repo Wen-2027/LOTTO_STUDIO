@@ -40,10 +40,20 @@ class RecordError(ValueError):
     """Message is shown to the user."""
 
 
+def _years(history: Sequence[Mapping[str, Any]]) -> list[int]:
+    """ROC years of the 9-digit periods of a request's history."""
+    return sorted({int(item["period"][:-6]) for item in history
+                   if _PERIOD.fullmatch(item["period"])})
+
+
 def from_result(request: Mapping[str, Any], response: Any) -> list[Record]:
+    """A record made with history also keeps that history's years (`data_years`), which an
+    export needs when no data is loaded any more (SPEC 8.4). No draw is kept with them."""
     settings = {k: v for k, v in request.items() if k in _SETTING_KEYS}
     previous = request.get("previous_draw")
-    return [{
+    years = _years(request.get("history", ()))
+    kept = {"data_years": years} if years else {}
+    return [{**kept,
         "game": request["game"], "main": list(t.main), "second": t.second,
         "seed": response.seed, "rng_version": response.rng_version,
         "history_hash": response.history_hash,
@@ -52,30 +62,40 @@ def from_result(request: Mapping[str, Any], response: Any) -> list[Record]:
     } for t in response.tickets]
 
 
+def from_history(record: Record) -> bool:
+    """Whether the record was made with loaded history."""
+    return (record.get("previous_source") == "history"
+            or record.get("history_hash") not in (None, history_hash(())))
+
+
 def official_use(records: Sequence[Record]) -> tuple[list[str], list[str]]:
     """(games with records made with loaded history, games with records whose previous draw
     came from the daily result page): what an exported file has to attribute (SPEC 8.4)."""
-    without = (None, history_hash(()))
-    history = {r["game"] for r in records
-               if r.get("previous_source") == "history" or r.get("history_hash") not in without}
+    history = {r["game"] for r in records if from_history(r)}
     daily = {r["game"] for r in records if r.get("previous_source") == "daily"}
     return [g for g in GAMES if g in history], [g for g in GAMES if g in daily]
 
 
 def to_json(records: Sequence[Record], notes: Sequence[str] = ()) -> str:
     """Identical settings are stored once and referenced, to stay within the import limit.
-    `notes` is the attribution of an exported file; importing passes over it."""
+    `notes` is the attribution of an exported file; importing passes over it.
+    `data_years` is a list beside the rows, not a field of them: an earlier version, which
+    refuses a row with an unknown field, still imports the file."""
     settings: list[str] = []
     rows = []
     for record in records:
         row = {k: v for k, v in record.items() if k != "settings"}
+        row.pop("data_years", None)  # beside the rows, see above
         if record.get("settings") is not None:
             text = json.dumps(record["settings"], sort_keys=True, separators=(",", ":"))
             if text not in settings:
                 settings.append(text)
             row["settings_ref"] = settings.index(text)
         rows.append(row)
-    head = {"attribution": list(notes)} if notes else {}
+    head: dict[str, Any] = {"attribution": list(notes)} if notes else {}
+    years = [record.get("data_years") for record in records]
+    if any(years):
+        head["data_years"] = years
     return json.dumps({"format": FORMAT, "version": 1, **head,
                        "settings": [json.loads(s) for s in settings], "records": rows},
                       ensure_ascii=False, separators=(",", ":"))
@@ -147,6 +167,13 @@ def _validate(raw: Mapping[str, Any]) -> Record:
         except (ValueError, TypeError, OverflowError, RecursionError) as exc:
             raise RecordError("settings 內容不符合引擎格式") from exc
     record["settings"] = settings
+    years = raw.get("data_years")
+    if years is not None:
+        if (not isinstance(years, list) or not 0 < len(years) <= 1000
+                or any(type(y) is not int or not 0 <= y <= 999 for y in years)
+                or years != sorted(set(years))):
+            raise RecordError("data_years 格式不符")
+        record["data_years"] = years
     # both or neither: a ticket is bought for one period, else it was only generated
     bought, period = raw.get("bought"), raw.get("draw_period")
     if bought is not None or period is not None:
@@ -172,6 +199,9 @@ def _from_json(text: str) -> tuple[list[Record], list[str]]:
         raise RecordError("不是本工具匯出的紀錄格式")
     rows, settings = data["records"], data.get("settings", [])
     _check_rows(len(rows))
+    years = data.get("data_years")
+    if not isinstance(years, list) or len(years) != len(rows):  # cannot be told apart
+        years = [None] * len(rows)
     records, errors = [], []
     for index, row in enumerate(rows, 1):
         try:
@@ -183,7 +213,7 @@ def _from_json(text: str) -> tuple[list[Record], list[str]]:
                 if type(ref) is not int or not 0 <= ref < len(settings):
                     raise RecordError("settings_ref 不存在")
                 raw["settings"] = settings[ref]
-            records.append(_validate(raw))
+            records.append(_validate({**raw, "data_years": years[index - 1]}))
         except RecordError as exc:
             errors.append(f"第 {index} 筆：{exc}")
     return records, errors
