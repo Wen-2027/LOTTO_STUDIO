@@ -132,6 +132,10 @@ class OwnerScriptTest(unittest.TestCase):
         self.assertEqual(all_checks.one_game("L", 0, []), 1)
         self.assertEqual(all_checks.one_game("L", 2, []), 4)
 
+    def test_every_tool_is_also_run_with_one_game_only(self) -> None:
+        self.assertEqual([name for name, _ in all_checks.ONE_GAME],
+                         [name for name, _, _ in all_checks.TOOLS])
+
     def test_a_file_error_in_the_missing_game_check_is_told_without_paths(self) -> None:
         """No data file at all: looking at its size raises a real OSError (T-161)."""
         out = io.StringIO()

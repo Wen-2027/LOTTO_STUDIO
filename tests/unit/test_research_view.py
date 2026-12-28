@@ -6,6 +6,7 @@ import math
 import os
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -15,7 +16,7 @@ from streamlit.testing.v1 import AppTest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from lotto_studio.backtest import condition_ratio, exclusion, metrics  # noqa: E402
+from lotto_studio.backtest import condition_ratio, exclusion, metrics, reverify  # noqa: E402
 from lotto_studio.ui import research_view  # noqa: E402
 from lotto_studio.ui.texts import PROGRESS_DOWNLOAD_HINT  # noqa: E402
 
@@ -117,6 +118,25 @@ class ResearchPageTests(unittest.TestCase):
         self.assertEqual(len(app.dataframe), 2)
         self.assertEqual(len([w for w in app.warning if "依先前設定" in w.value]), 1)
 
+    def test_the_tables_show_with_something_registered(self) -> None:
+        """An empty history, so nothing is rated: only that the page's path runs."""
+        def page() -> None:
+            from lotto_studio.ui import research_view
+            research_view._rules("L", ())
+            research_view._conditions("L", ())
+
+        today = date.today().isoformat()
+        registry = tuple(reverify.Entry("L", item, today)
+                         for item in (exclusion.registered("L")[0], "S02"))
+        with mock.patch.object(reverify, "REGISTERED", registry):
+            app = AppTest.from_function(page, default_timeout=60).run()
+            app.button[0].click().run()
+            app.button(key="research_conditions_run").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual([len(d.value) for d in app.dataframe],
+                         [len(exclusion.registered("L")), 13])
+        self.assertFalse([c for c in app.caption if c.value.startswith("重新驗證")])
+
     def test_only_a_rule_with_evidence_is_recommended(self) -> None:
         """The function reads ratings only: the four rating constants as arguments."""
         ratings = (exclusion.TOO_FEW, exclusion.NOT_BEYOND_CHANCE, exclusion.SUPPORTED,
@@ -128,6 +148,44 @@ class ResearchPageTests(unittest.TestCase):
         table, _ = research_view.rows("L", ())
         empty = research_view.recommendation([(r["排除規則"], r["評級"]) for r in table])
         self.assertIn("不啟用", empty)
+
+    def test_nothing_registered_changes_no_row(self) -> None:
+        self.assertEqual(reverify.REGISTERED, ())  # revisit this test at the first entry
+        for game in ("L", "P"):
+            rules = exclusion.registered(game)
+            later = research_view.later_ratings(game, [()], rules)
+            self.assertEqual(later, {})
+            self.assertEqual(research_view.rows(game, (), later=later)[0],
+                             research_view.rows(game, ())[0])
+            self.assertEqual(
+                research_view.condition_rows(game, (), later=later)[0],
+                research_view.condition_rows(game, ())[0])
+        self.assertEqual(research_view.demoted_note([]), "")
+
+    def test_a_demoted_item_reads_retired_and_only_it(self) -> None:
+        """Rating constants as arguments, over an empty history."""
+        rule = exclusion.registered("L")[0]
+        later = {rule: [exclusion.TOO_FEW, exclusion.RETIRED]}
+        table, _ = research_view.rows("L", (), later=later)
+        self.assertEqual([row["評級"] for row in table],
+                         [exclusion.RETIRED] + [exclusion.TOO_FEW] * (len(table) - 1))
+        table, _ = research_view.condition_rows("L", (), later={"S02": [exclusion.RETIRED]})
+        self.assertEqual([row["條件"][:3] for row in table if row["評級"] == exclusion.RETIRED],
+                         ["S02"])
+
+    def test_later_ratings_are_of_the_registered_items_asked_for(self) -> None:
+        """Registrations of today over an empty history: nothing is rated."""
+        rule = exclusion.registered("L")[0]
+        today = date.today().isoformat()
+        registry = tuple(reverify.Entry("L", item, today) for item in (rule, "S13", "S02"))
+        with mock.patch.object(reverify, "REGISTERED", registry):
+            self.assertEqual(research_view.later_ratings("L", [()], research_view.RATED),
+                             {"S02": [exclusion.TOO_FEW]})
+            self.assertEqual(research_view.later_ratings("L", [()], exclusion.registered("L")),
+                             {rule: [exclusion.TOO_FEW]})
+            self.assertEqual(research_view.later_ratings("P", [()], research_view.RATED), {})
+        # the number j stays the position in the whole registry
+        self.assertEqual([r.j for r in reverify.review("L", [], registry, {"S02"})], [3])
 
     def test_the_two_rules_that_leave_out_half_say_so(self) -> None:
         for game in ("L", "P"):

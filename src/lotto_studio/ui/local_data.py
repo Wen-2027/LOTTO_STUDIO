@@ -143,6 +143,7 @@ class LocalData:
     notes: tuple[str, ...] = ()  # rights / origin notes of the health report
     corroborated_boundaries: tuple[int, ...] = ()  # those inside this segment (D-052)
     problem: str = ""
+    earlier: tuple[tuple[Draw, ...], ...] = ()  # verified segments before it, if asked for
 
 
 class _Unusable(Exception):
@@ -173,21 +174,23 @@ def label() -> str:
     return "遠端資料" if remote() else "本機資料"
 
 
-def current(game: str) -> LocalData | None:
-    """None when not configured. Looks at the source again on every call."""
+def current(game: str, every_segment: bool = False) -> LocalData | None:
+    """None when not configured. Looks at the source again on every call. every_segment also
+    fills `earlier` (the research page's re-verification reads the whole history)."""
     if not configured():
         return None
     if remote():
         result, problem = _from_bundle(
             lambda opened, minutes: (_read(opened.members[_member(game)], game,
-                                           _daily_member(opened, game)[0]), minutes))
+                                           _daily_member(opened, game)[0], every_segment),
+                                     minutes))
         if result is None:
             return LocalData(problem=problem)
         data, minutes = result
         return replace(data, notes=(unconfirmed_text(minutes), *data.notes)) if minutes else data
     if st.get_option("server.address") not in LOOPBACK:  # unset means all interfaces
         return LocalData(problem=NOT_LOOPBACK)
-    return load(_setting(ENV_VAR), game)
+    return load(_setting(ENV_VAR), game, every_segment)
 
 
 def current_health(game: str) -> Health | None:
@@ -206,10 +209,11 @@ def current_health(game: str) -> Health | None:
     return load_health(_setting(ENV_VAR), game)
 
 
-def load(root: str, game: str) -> LocalData:
+def load(root: str, game: str, every_segment: bool = False) -> LocalData:
     """Never raises."""
     path = Path(root).expanduser()
-    result, problem = _guarded(lambda: _read(_file(path, game), game, _daily(path, game)[0]))
+    result, problem = _guarded(
+        lambda: _read(_file(path, game), game, _daily(path, game)[0], every_segment))
     return LocalData(problem=problem) if result is None else result
 
 
@@ -430,26 +434,35 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
                         () if waiting is None else waiting["draw_date"], game, run))
 
 
-def _read(content: bytes, game: str, daily_rows: Any = None) -> LocalData:
+def _segment(clean: Any, segment: dict[str, Any], game: str
+             ) -> tuple[Any, list[dict[str, Any]], Any]:
+    """(rows, history items, parsed request) of one verified segment of the clean rows."""
     import pandas as pd
 
     from ..data import draws
 
-    observations, resolved, report, waiting = _assess(content, game, daily_rows)
-    if not report["segments"]:
-        raise _Unusable("沒有已驗證的連續區段。")
-    segment = report["segments"][-1]
-    first, last = segment["first_period"], segment["last_period"]
-    rows = resolved.clean[resolved.clean["period"].between(first, last)]
+    rows = clean[clean["period"].between(segment["first_period"], segment["last_period"])]
     if len(rows) != segment["rows"]:
-        raise _Unusable("壞檔：最新區段的期別不一致。")
+        raise _Unusable("壞檔：區段的期別不一致。")
     history = [{
         "period": str(row.period), "date": str(row.draw_date),
         "main": [int(getattr(row, m)) for m in draws.MAIN],
         "extra": None if pd.isna(row.extra) else int(row.extra),
     } for row in rows.itertuples(index=False)]
     # the request contract is the final check, so the engine cannot reject this history
-    parsed = parse_request({"game": game, "m": 1, "history": history})
+    return rows, history, parse_request({"game": game, "m": 1, "history": history})
+
+
+def _read(content: bytes, game: str, daily_rows: Any = None,
+          every_segment: bool = False) -> LocalData:
+    observations, resolved, report, waiting = _assess(content, game, daily_rows)
+    if not report["segments"]:
+        raise _Unusable("沒有已驗證的連續區段。")
+    segment = report["segments"][-1]
+    first, last = segment["first_period"], segment["last_period"]
+    rows, history, parsed = _segment(resolved.clean, segment, game)
+    earlier = tuple(_segment(resolved.clean, s, game)[2].history
+                    for s in report["segments"][:-1]) if every_segment else ()
     newer = (observations["period"] > last) | (observations["draw_date"] > segment["last_date"])
     unconfirmed = 0 if waiting is None else int(waiting["period"].isin(rows["period"]).sum())
     corroborated = tuple(y for y in report.get("corroborated_boundaries", ())
@@ -457,7 +470,7 @@ def _read(content: bytes, game: str, daily_rows: Any = None) -> LocalData:
     notes = tuple(report["notes"]) + (
         (f"最新 {unconfirmed:,} 期取自發行機構每日結果頁，待年度檔核對。",) if unconfirmed else ())
     return LocalData(
-        history=tuple(history), draws=parsed.history,
+        history=tuple(history), draws=parsed.history, earlier=earlier,
         history_hash=history_hash(parsed.history),
         first_period=first, last_period=last, last_date=segment["last_date"],
         stale="STALE" in report["status"],
