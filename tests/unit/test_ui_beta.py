@@ -34,6 +34,10 @@ for label in ("產生號碼", "計算通過比例"):
 for page in ("歷史統計", "策略回測", "我的購號", "資料健康", "設定"):
     app.segmented_control(key="w_page").set_value(page).run()
     assert not app.exception, page
+    if page == "我的購號":  # the prize check is drawn only when switched on (D-109)
+        app.toggle(key="w_show_prize").set_value(True).run()
+        assert not app.exception, page
+        assert app.radio(key="w_prize_mode").value == "single"
 assert not attempts, attempts
 loaded = [m for m in sys.modules if m.startswith("lotto_studio.data")]
 assert not loaded, loaded
