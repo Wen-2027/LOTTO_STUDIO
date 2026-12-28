@@ -22,7 +22,10 @@ USER_INPUT = "使用者輸入、未驗證"
 # still offers it and the browser only says the download failed (on_click="ignore": the
 # click never reaches the server, which therefore cannot say anything itself)
 DOWNLOAD_HINT = ("下載失敗或檔名是一串英數字：伺服器重啟後，舊畫面的下載連結會失效，請重新整理。"
-                 "沒開啟「在這台裝置記住設定與紀錄」時，重新整理後紀錄與設定會消失，請先截圖。")
+                 "沒開啟「在這台裝置記住設定與紀錄」時，重新整理後紀錄與設定會消失，請先截圖。")# T-159: the same dead link under the research page's progress file
+PROGRESS_DOWNLOAD_HINT = ("下載失敗或檔名是一串英數字：伺服器重啟後，舊畫面的下載連結會失效，請重新整理，"
+                          "再按「計算條件評級」後重新下載（手邊有先前的進度檔可一併上傳，只算新增期別）。"
+                          "沒開啟「在這台裝置記住設定與紀錄」時，重新整理後紀錄與設定會消失，請先截圖。")
 
 # D-052: year boundaries joined on the data's own consistency, never an official check
 CORROBORATED = "資料一致性佐證（非官方核實）"

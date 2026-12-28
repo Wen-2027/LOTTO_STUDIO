@@ -441,7 +441,8 @@ class AccessEndsTest(unittest.TestCase):
         reset = {remote._SEEN, remote._GONE, remote._WHY}  # a signature, a code, a message
         kept = {"records", "import_report", "saved_result", "relax_order", "profile_report",
                 "backtest_runs",  # settings and period ids stay, with no drawn number
-                "selection_settings"}  # per game; history and previous draw are left out
+                "selection_settings",  # per game; history and previous draw are left out
+                "confirm_clear"}  # T-149: how many records the question was about, a count only
         # T-86 device_store: switches and counters, plus the opt-in copy of what the user chose
         # and saved (its records keep no previous draw unless the user typed it)
         kept |= {"persist_on", "persist_gen", "persist_loaded", "persist_forget",
