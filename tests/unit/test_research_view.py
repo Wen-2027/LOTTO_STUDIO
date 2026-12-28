@@ -237,6 +237,16 @@ class ResearchPageTests(unittest.TestCase):
         self.assertEqual([row["條件"][:3] for row in table if row["評級"] == exclusion.RETIRED],
                          ["S02"])
 
+    def test_a_withdrawal_is_said_and_not_recommended(self) -> None:
+        """T-171: rating constants as arguments."""
+        note = research_view.demoted_note(["甲"])
+        for words in ("甲", "撤回推薦", f"不必滿 {exclusion.MIN_TRIGGERS} 觸發期", "證據成立"):
+            self.assertIn(words, note)
+        shown = reverify.standing(exclusion.SUPPORTED, [exclusion.RETIRED])
+        said = research_view.recommendation([("甲", shown)])
+        self.assertIn("不啟用", said)
+        self.assertNotIn("甲", said)
+
     def test_later_ratings_are_of_the_registered_items_asked_for(self) -> None:
         """Registrations of today over an empty history: nothing is rated."""
         rule = exclusion.registered("L")[0]

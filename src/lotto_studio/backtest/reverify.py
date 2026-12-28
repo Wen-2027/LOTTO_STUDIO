@@ -8,9 +8,10 @@ Flow
        anything added after the 81 registered tests, and the threshold 40 * 2^j.
     3. `review` rates it over the draws after that date only. What it excludes or keeps in
        those periods is still worked out from the whole history before each of them.
-    4. If it falls into 6.4 there (1/M at the retirement effect reaches 20), it is demoted to
-       已淘汰 (`standing`). As everywhere (6.5), under 100 triggers nothing is rated yet;
-       the peak of 1/M is kept, so a demotion is then only later, not lost.
+    4. As soon as it reaches the line of 6.4 there (1/M' at the retirement effect reaches 20),
+       it is demoted to 已淘汰 (`standing`), however few the triggers (T-171; derivation and
+       premises in ARCHITECTURE 6.5.1). 1/M' is a running maximum, so a later fall does not
+       undo it. 證據成立 over the later periods still needs the 100 triggers of 6.5.
 
 Why the error stays bounded
     The date is chosen from draws up to it, the later draws are independent of them under H0,
@@ -22,8 +23,9 @@ Why the error stays bounded
 """
 from __future__ import annotations
 
+import math
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Container, Iterable, Sequence
 
@@ -78,13 +80,31 @@ def check_registry(registry: Sequence[Entry]) -> None:
         last = day
 
 
+def first_later(dates: Sequence[str], registered: str) -> int:
+    """Where the periods that count begin in ascending ISO dates: after the day of
+    registration; a draw of that day does not count."""
+    return bisect_right(dates, registered)
+
+
+def finding_of(game: str, test: exclusion.Tally | condition_ratio.Running,
+               at: float) -> exclusion.Finding:
+    """What a re-verification rates from its totals (6.5.1). `worst` is the running maximum
+    of -log M' at the retirement effect: once on the line of 6.4 it is 已淘汰, also under the
+    minimum of triggers that `finding` asks for before it rates anything."""
+    found = (test.finding(game, at) if isinstance(test, exclusion.Tally)
+             else test.finding(at))
+    if test.worst >= math.log(exclusion.RETIRE_AT):
+        return replace(found, rating=exclusion.RETIRED)
+    return found
+
+
 def _assess(entry: Entry, parts: Sequence[Sequence[Draw]], at: float) -> exclusion.Finding:
     """The sequential test of one entry over the periods after its date, segment by segment."""
     game, item = entry.game, entry.item
     rule_test = not isinstance(item, str)
     test = exclusion.Tally() if rule_test else condition_ratio.Running(item)
     for part in parts:
-        start = bisect_right([draw.date for draw in part], entry.registered)
+        start = first_later([draw.date for draw in part], entry.registered)
         if start == len(part):
             continue
         if rule_test:
@@ -95,7 +115,7 @@ def _assess(entry: Entry, parts: Sequence[Sequence[Draw]], at: float) -> exclusi
             series = (cooccurrence.observe(game, part, start=start) if item == "S13" else
                       condition_ratio.observe(game, part, (item,), start=start)[item])
             test.add(game, condition_ratio.Series(series.passed[start:], series.share[start:]))
-    return test.finding(game, at) if rule_test else test.finding(at)
+    return finding_of(game, test, at)
 
 
 def review(game: str, parts: Sequence[Sequence[Draw]],
@@ -112,5 +132,5 @@ def review(game: str, parts: Sequence[Sequence[Draw]],
 
 def standing(rating: str, later: Iterable[str]) -> str:
     """The rating to show, given the ratings of the item's re-verifications: any one that
-    fell into 6.4 demotes it; nothing else changes it."""
+    reached the line of 6.4 demotes it; nothing else changes it."""
     return exclusion.RETIRED if exclusion.RETIRED in later else rating
