@@ -41,7 +41,6 @@
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
 - AppTestCase.test_phone_buttons_are_tall_enough
 - AppTestCase.test_defaults_without_data_suspend_and_say_so
-- AppTestCase.test_ticket_cap_follows_the_switches
 - AppTestCase.test_partial_result_shows_numbers_count_and_reason
 - AppTestCase.test_relaxation_log_is_above_numbers_and_apart_from_suspensions
 - AppTestCase.test_no_generation_or_counting_without_a_button
@@ -49,6 +48,9 @@
 - AppTestCase.test_values_carry_the_ticket_number
 - AppTestCase.test_disabled_condition_shows_locked_out_controls
 - AppTestCase.test_other_pages_have_no_figures
+### 已有替代（可執行）：由指名的 tests/unit 檢查取代（T-109，待 L-A07 核證）
+（原檢查讀數字欄的 `max` 屬性；該欄改用 `capped_input` 後不設 `max`。指名的檢查由標籤讀上限，並在每次切換出的上限打超限值，確認收回到該上限。）
+- AppTestCase.test_ticket_cap_follows_the_switches → `test_ui_app.py::AppTestCase.test_ticket_cap_follows_the_switches`
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
 - AppTestCase.test_loads_with_defaults
 - AppTestCase.test_saved_records_and_settings_survive_page_switches
