@@ -422,6 +422,7 @@ class AccessEndsTest(unittest.TestCase):
         drop = ast.unparse(function(self.REMOTE, "_drop"))
         for part in ("state.pop(_HELD, None)", "state[_SEEN], state[_GONE], state[_WHY] = ",
                      "del state['last_result']", "state.pop('backtest_result', None)",
+                     "state.pop('backtest_batch', None)",
                      "state.pop('research_state', None)",
                      "state.get('pass_cache', {})", "if not k.endswith('}')"):
             self.assertIn(part, drop)
@@ -430,7 +431,8 @@ class AccessEndsTest(unittest.TestCase):
             keys, others = session_uses(path.read_text("utf-8"))
             written |= keys
             unnamed += [f"{path.name}: {other}" for other in others]
-        dropped = {"last_result", "backtest_result", "pass_cache", "research_state",
+        dropped = {"last_result", "backtest_result", "backtest_batch", "pass_cache",
+                   "research_state",
                    remote._HELD, deploy_data.KEPT}
         fetched = ast.unparse(function(SRC / "ui" / "deploy_data.py", "_fetched"))
         self.in_order(fetched, "kept[1] is not None", "remote._drop()")
@@ -438,20 +440,34 @@ class AccessEndsTest(unittest.TestCase):
         self.in_order(forgot, "st.session_state.pop(KEPT, None)", "remote._drop()")
         reset = {remote._SEEN, remote._GONE, remote._WHY}  # a signature, a code, a message
         kept = {"records", "import_report", "saved_result", "relax_order", "profile_report",
-                "backtest_runs"}  # settings and period ids stay, with no drawn number
+                "backtest_runs",  # settings and period ids stay, with no drawn number
+                "selection_settings"}  # per game; history and previous draw are left out
+        # T-86 device_store: switches and counters, plus the opt-in copy of what the user chose
+        # and saved (its records keep no previous draw unless the user typed it)
+        kept |= {"persist_on", "persist_gen", "persist_loaded", "persist_forget",
+                 "persist_unavailable", "persist_problems", "persist_skipped", "persist_last",
+                 "persist_pending", "persist_ack", "persist_run"}
+        # T-89 url_settings: a flag, the settings-only address value and its refusal message
+        kept |= {"persist_from_url", "url_seen", "url_link", "url_problem"}
+        kept |= {"persist_held", "persist_base"}  # the stored settings, held as they were
         self.assertEqual({k for k in written if not k.startswith("w_")},
                          dropped | reset | kept)
         # keys made at run time, one line per write: widgets' own "w_" keys, read in the source
         self.assertEqual(sorted(unnamed), sorted([
-            "app.py: key", "backtest_view.py: end_key", "backtest_view.py: key",
-            "panel.py: key", "widgets.py: key", "widgets.py: key",
+            "app.py: key", "backtest_view.py: end_key",
+            "panel.py: key", "widgets.py: key", "widgets.py: key", "widgets.py: key",
             "profile_view.py: prefix + 'enabled'", "profile_view.py: prefix + 'locked'",
             "profile_view.py: prefix + 'Wsel'", "profile_view.py: prefix + 'Wcustom'",
             "profile_view.py: prefix + name", "profile_view.py: prefix + name",
             "profile_view.py: prefix + name",
             "profile_view.py: f'w_{code}_include'", "profile_view.py: f'w_{code}_exclude'",
             "profile_view.py: f'w_{code}_include2'", "profile_view.py: f'w_{code}_exclude2'",
-            "profile_view.py: f'w_{code}_tails'"]))  # digits 0-9, no drawn number
+            "profile_view.py: f'w_{code}_tails'",  # digits 0-9, no drawn number
+            # T-86: restored widget keys ("w_", relax_order) and the toggle's own key
+            "device_store.py: key", "device_store.py: key",
+            # T-89: the user's own number lists ("w_") kept, or restored from the stored copy
+            "device_store.py: key", "device_store.py: key", "device_store.py: key",
+            "device_store.py: f'w_{code}_tails'"]))
 
     def test_the_write_collector_sees_every_way_of_writing(self) -> None:
         """On small source texts, so that the check above cannot go blind unnoticed."""

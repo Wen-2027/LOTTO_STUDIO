@@ -2,6 +2,17 @@
 
 說明與規則見 [README](README.md)，分組與所需真實資料見 [GROUPS](GROUPS.md)。本檔列出的「未驗」全部未通過，不得寫成已驗證。
 
+## frozen_test_bought.py
+防護：購號紀錄：購買標記的往返、半套標記與金額欄拒絕、該期未載入不判定、標記與改回
+產品檔：src/lotto_studio/ui/bought.py, src/lotto_studio/ui/bought_view.py, src/lotto_studio/ui/records.py
+替代方式（擬，未執行）：擁有者以真實期別與實際購買紀錄在正式部署人工核對標記、匯出再匯入、改回與核對表；tests/unit/test_bought.py 的靜態檢查只讀原始碼，不主張等效
+### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- RecordTests.test_no_amount_or_half_a_mark_is_accepted
+- PageTests.test_marking_needs_a_period_and_can_be_undone
+### 未驗：未執行；發布阻擋
+- RecordTests.test_the_mark_survives_export_and_import
+- RecordTests.test_without_that_period_nothing_is_judged
+
 ## frozen_test_ui_analysis.py
 防護：畫面顯示的實測值與引擎判定一致（含歷史條件）
 產品檔：src/lotto_studio/ui/analysis.py, src/lotto_studio/ui/charts.py, src/lotto_studio/engine/filters.py, src/lotto_studio/engine/context.py
@@ -30,12 +41,9 @@
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
 - AppTestCase.test_phone_buttons_are_tall_enough
 - AppTestCase.test_defaults_without_data_suspend_and_say_so
-- AppTestCase.test_locked_condition_without_data_stops_the_request
 - AppTestCase.test_ticket_cap_follows_the_switches
 - AppTestCase.test_partial_result_shows_numbers_count_and_reason
 - AppTestCase.test_relaxation_log_is_above_numbers_and_apart_from_suspensions
-- AppTestCase.test_strict_mode_without_solution_shows_no_numbers
-- AppTestCase.test_size_ratio_choices
 - AppTestCase.test_no_generation_or_counting_without_a_button
 - AppTestCase.test_card_states_follow_the_settings_without_solving
 - AppTestCase.test_values_carry_the_ticket_number
@@ -47,6 +55,10 @@
 - AppTestCase.test_custom_window_and_order_reach_the_request
 - AppTestCase.test_untouched_settings_are_the_engine_defaults
 - AppTestCase.test_result_reports_time_nodes_and_coverage
+（T-124：下列 3 項只把 error 標題的狀態代碼斷言改為中文名稱，輸入與其餘斷言未改；是否等效待 L-A07 核證。）
+- AppTestCase.test_locked_condition_without_data_stops_the_request
+- AppTestCase.test_strict_mode_without_solution_shows_no_numbers
+- AppTestCase.test_size_ratio_choices
 ### 未驗：未執行；發布阻擋
 - AppTestCase.test_every_parameter_is_on_the_page_and_none_is_collapsed
 - AppTestCase.test_manual_previous_draw_is_used_and_labelled
@@ -115,15 +127,17 @@ T-59（回測基準改精確計算）後：原檔使用的 `decidable`、`simula
 產品檔：src/lotto_studio/ui/messages.py, src/lotto_studio/ui/app.py
 替代方式（擬，未執行）：以實際引擎取得各狀態的回應（忙碌用真實鎖、節點上限用合法參數）後核對提示
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
-- StatusNoticeTest.test_notice_and_statement_come_before_the_controls
+（D-109：下列前兩項改走「我的購號」；第一項只改分頁名稱、斷言不變，第二項的離線腳本另開啟歷史對獎開關以維持涵蓋。）
+- StatusNoticeTest.test_notice_and_statement_come_before_the_controls → `test_ui_beta.py::StatusNoticeTest.test_notice_and_statement_come_before_the_controls`
+- OfflineTest.test_app_never_connects_or_loads_the_data_layer → `test_ui_beta.py::OfflineTest.test_app_never_connects_or_loads_the_data_layer`
 - StatusNoticeTest.test_each_notice_states_its_setting_and_claims_no_release
 - StatusNoticeTest.test_statistics_inputs_are_disabled_without_data
-- BusyNoticeTest.test_busy_engine_shows_the_notice
 - BusyNoticeTest.test_normal_result_has_no_notice
-- OfflineTest.test_app_never_connects_or_loads_the_data_layer
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
 - StatusNoticeTest.test_history_conditions_are_marked_even_when_disabled
 - BusyNoticeTest.test_count_busy_shows_the_notice
+（T-124：下列 1 項只把 error 標題的狀態代碼斷言改為中文名稱，輸入與其餘斷言未改；是否等效待 L-A07 核證。）
+- BusyNoticeTest.test_busy_engine_shows_the_notice
 ### 未驗：未執行；發布阻擋
 - BusyNoticeTest.test_only_time_causes_count
 
@@ -186,6 +200,8 @@ T-59（回測基準改精確計算）後：原檔使用的 `decidable`、`simula
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
 - FormatTest.test_partial_shares_never_read_as_all_or_nothing
 - PassRatioAppTest.test_computed_only_on_request_and_dropped_when_settings_change
+### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+（T-124：下列 1 項只把 error 標題的狀態代碼斷言改為中文名稱，輸入與其餘斷言未改；是否等效待 L-A07 核證。）
 - PassRatioAppTest.test_locked_condition_without_data_gives_no_numbers
 ### 未驗：未執行；發布阻擋
 - PassRatioAppTest.test_failures_are_explained_without_numbers_and_can_be_retried

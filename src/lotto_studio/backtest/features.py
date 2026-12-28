@@ -62,6 +62,20 @@ def window_mean_gap(game: str, periods: int) -> float | None:
     return float((lengths * weight).sum() / weight.sum())
 
 
+def number_mean_gap(game: str, periods: int) -> float | None:
+    """What one number's own mean of completed gaps is expected to be over `periods` periods,
+    given that it has one (appears k >= 2 times): E[(periods-k)/(k+1) | k >= 2] with k binomial.
+    Not window_mean_gap, which pools all gaps. None while no gap fits; tends to mean_gap."""
+    if periods < 2:
+        return None
+    p = PICK / GAMES[game].n
+    q = 1 - p
+    none, one = q ** periods, periods * p * q ** (periods - 1)
+    # over every k the sum is (1 - q^(periods+1))/p - 1; take off the terms of k = 0 and 1
+    total = (1 - none * q) / p - 1 - periods * none - (periods - 1) / 2 * one
+    return max(0.0, total / (1 - none - one))  # 0 at two periods, never a rounded -0
+
+
 def gap_summary(game: str, segment: Sequence[Draw]) -> dict[int, Gap]:
     """Per number over one gap-free segment; {} without history."""
     if not segment:

@@ -146,7 +146,9 @@ def log_ratios(passed: np.ndarray, share: np.ndarray, phi: float) -> np.ndarray:
 
 class Running:
     """The sequential test of one condition, fed block after block in period order. What it
-    keeps is totals only, so a long run can be stopped between blocks and go on later."""
+    keeps is totals only, so a long run can be stopped between blocks and go on later.
+    Splitting changes no bit: log M_T = log M_s + sum of log L_t over s < t <= T, and the
+    peaks are running maxima."""
 
     def __init__(self, cid: str, kept: Mapping | None = None) -> None:
         self.cid = cid
@@ -166,11 +168,11 @@ class Running:
         if self.cid == "S01":
             K = share.astype(int)
             log_l = exclusion.log_ratios(game, 1 + S01_BETA)[K, passed]
-            paths = (self.totals[0] + np.cumsum(log_l))[None]
+            paths = exclusion.onward(self.totals[0], log_l)[None]
             mean = retire = paths[0]
             used = K > 0
         else:
-            paths = np.stack([total + np.cumsum(log_ratios(passed, share, phi))
+            paths = np.stack([exclusion.onward(total, log_ratios(passed, share, phi))
                               for total, phi in zip(self.totals, PHIS)])
             mean = np.logaddexp.reduce(paths, axis=0) - math.log(len(PHIS))
             retire = paths[PHIS.index(RETIRE_PHI)]
@@ -182,7 +184,7 @@ class Running:
         self.triggers += int(used.sum())
         if self.cid != "S01":
             self.hits += int(passed[used].sum())
-            self.base += float(share[used].sum())
+            self.base = float(np.cumsum(np.concatenate(([self.base], share[used])))[-1])
         return self
 
     def finding(self, threshold: float = exclusion.REGISTERED_AT) -> exclusion.Finding:
@@ -200,6 +202,26 @@ class Running:
         else:
             rating = exclusion.NOT_BEYOND_CHANCE
         return exclusion.Finding(self.triggers, success, success, base, self.peak, rating)
+
+
+Kept = tuple[tuple[Draw, ...], dict[str, dict]]  # periods counted, totals of each condition
+
+
+def go_on(game: str, draws: Sequence[Draw], ids: Sequence[str],
+          kept: Kept | None = None) -> tuple[dict[str, Running], Kept]:
+    """The tests of `ids` over one gap-free history. With `kept` (from an earlier call) only
+    the periods after the ones it covers are computed; it is dropped, and everything counted
+    again, unless its periods are the beginning of `draws` and it has totals for every id.
+    Row t still reads only the draws before t."""
+    draws = tuple(draws)
+    seen, totals = kept or ((), {})
+    if draws[:len(seen)] != seen or (seen and not set(ids) <= set(totals)):
+        seen, totals = (), {}
+    start = len(seen)
+    series = observe(game, draws, ids, start=start)
+    running = {cid: Running(cid, totals.get(cid)).add(game, Series(
+        series[cid].passed[start:], series[cid].share[start:])) for cid in ids}
+    return running, (draws, {cid: test.kept() for cid, test in running.items()})
 
 
 def assess(game: str, cid: str, series: Sequence[Series],

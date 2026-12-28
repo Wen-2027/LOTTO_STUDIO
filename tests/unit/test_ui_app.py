@@ -16,7 +16,7 @@ from lotto_studio.domain import CONDITION_IDS, DEFAULT_RELAX_ORDER  # noqa: E402
 from lotto_studio.domain.conditions import default_conditions, param_bounds  # noqa: E402
 from lotto_studio.domain.games import GAMES  # noqa: E402
 from lotto_studio.engine import count_passes, generate as engine_generate  # noqa: E402
-from lotto_studio.ui import app as app_module, panel, results  # noqa: E402
+from lotto_studio.ui import analysis, app as app_module, panel, results  # noqa: E402
 from lotto_studio.ui.messages import shortfall  # noqa: E402
 from lotto_studio.ui.texts import BUSY_NOTE, FOOTER, NO_DATA_NOTICE, NOT_ENABLED  # noqa: E402
 
@@ -121,7 +121,7 @@ class AppTestCase(unittest.TestCase):
         generate(app)
         self.assert_clean(app)
         self.assertEqual(ticket_lines(app), [])
-        self.assertIn("DATA_UNAVAILABLE", app.error[0].value)
+        self.assertIn("資料不足", app.error[0].value)
         self.assertTrue(any("S06 冷熱號需要至少 50 期" in m.value for m in app.markdown))
 
     def test_saved_records_and_settings_survive_page_switches(self) -> None:
@@ -225,7 +225,7 @@ class AppTestCase(unittest.TestCase):
         generate(app)
         self.assert_clean(app)
         self.assertEqual(ticket_lines(app), [])
-        self.assertIn("INFEASIBLE", app.error[0].value)
+        self.assertIn("無解", app.error[0].value)
         self.assertTrue(any("可以調整" in m.value for m in app.markdown))
 
     def test_size_ratio_choices(self) -> None:
@@ -240,7 +240,7 @@ class AppTestCase(unittest.TestCase):
         app.session_state["w_P_S05_big"] = []
         app.run()
         generate(app)
-        self.assertIn("INVALID_REQUEST", app.error[0].value)
+        self.assertIn("設定有誤", app.error[0].value)
         self.assertTrue(any("請至少選 1 種" in m.value for m in app.markdown))
 
     def test_custom_window_and_order_reach_the_request(self) -> None:
@@ -269,6 +269,24 @@ class AppTestCase(unittest.TestCase):
             button(page(app, "設定"), "還原原順序").click()
             app.run()
             self.assertEqual(app.session_state["relax_order"], list(DEFAULT_RELAX_ORDER))
+
+    def test_a_result_of_the_other_game_is_folded_away(self) -> None:
+        """T-121: after a change of game the old result is not on the page; it comes back
+        with its game and the saved records stay."""
+        app = generate(start("P"))
+        shown = ticket_lines(app)
+        button(app, "存入我的紀錄").click()
+        app.run()
+        app.radio(key="w_game").set_value("L").run()
+        self.assert_clean(app)
+        self.assertEqual(ticket_lines(app), [])
+        self.assertEqual([*app.success, *app.error], [])
+        self.assertFalse(any("依先前設定" in w.value for w in app.warning))
+        self.assertTrue(any("威力彩的上一次結果已收起" in c.value for c in app.caption))
+        self.assertEqual(len(app.session_state["records"]), 5)
+        app.radio(key="w_game").set_value("P").run()
+        self.assertEqual(ticket_lines(app), shown)
+        self.assertFalse(any("結果已收起" in c.value for c in app.caption))
 
     def test_no_generation_or_counting_without_a_button(self) -> None:
         with mock.patch("lotto_studio.ui.selection.generate", wraps=engine_generate) as engine, \
@@ -512,6 +530,35 @@ class AppTestCase(unittest.TestCase):
         for index, item in enumerate(text.split(), 1):
             self.assertEqual((unicodedata.numeric(item[0]), item[2:]), (index, str(index)))
 
+    def test_many_tickets_keep_the_actual_value_cells_short(self) -> None:
+        app = start("P")
+        app.toggle(key="w_h4").set_value(False).run()
+        app.toggle(key="w_h6").set_value(False).run()
+        for count in (results.SHOWN_VALUES, 50):
+            app.number_input(key="w_m").set_value(count).run()
+            generate(app)
+            self.assert_clean(app)
+            found = analysis.analyse(*app.session_state["last_result"][:2])
+            rows = app.table[1].value
+            for check, cell in zip(found.checks, rows["實際值（①＝第 1 注）"]):
+                if check.actual is None:
+                    self.assertEqual(cell, results.NOT_AVAILABLE)
+                    continue
+                shown = results._numbered(check.actual[:results.SHOWN_VALUES])
+                more = "" if count == results.SHOWN_VALUES else f" …（共 {count} 注）"
+                self.assertEqual(cell, shown + more)
+            said = any(c.value.startswith("「實際值」只列前") for c in app.caption)
+            self.assertEqual(said, count > results.SHOWN_VALUES)
+        # what the table leaves out is read ticket by ticket, up to the last one
+        box = next(b for b in app.selectbox if b.label == "查看哪一注")
+        box.set_value(49).run()
+        found = analysis.analyse(*app.session_state["last_result"][:2])
+        lines = next(m.value for m in app.markdown
+                     if m.value.startswith("- ") and "：本注 " in m.value)
+        for check in found.checks:
+            if check.actual is not None:
+                self.assertIn(f"：本注 {check.actual[49]}　", lines)
+
     def test_disabled_condition_shows_locked_out_controls(self) -> None:
         app = start()
         app.toggle(key="w_L_S09_enabled").set_value(False).run()
@@ -520,9 +567,24 @@ class AppTestCase(unittest.TestCase):
         self.assertTrue(app.number_input(key="w_L_S09_M").disabled)
         self.assertFalse(app.number_input(key="w_L_S01_r").disabled)
 
+    def test_each_game_keeps_its_own_last_settings(self) -> None:
+        app = start()
+        next(b for b in app.button if b.label == "產生號碼").click().run()
+        first = dict(app.session_state["selection_settings"]["L"])
+        app.radio(key="w_game").set_value("P").run()
+        next(b for b in app.button if b.label == "產生號碼").click().run()
+        self.assert_clean(app)
+        kept = app.session_state["selection_settings"]
+        self.assertEqual(sorted(kept), ["L", "P"])
+        self.assertEqual(kept["L"], first)
+        self.assertNotIn("history", kept["P"])
+
     def test_prize_check_starts_empty(self) -> None:
         app = start()
-        app.segmented_control(key="w_page").set_value("歷史對獎").run()
+        app.segmented_control(key="w_page").set_value("我的購號").run()
+        self.assert_clean(app)
+        self.assertEqual(len(app.multiselect), 0)  # off until asked for
+        app.toggle(key="w_show_prize").set_value(True).run()
         self.assert_clean(app)
         self.assert_footer(app)
         self.assertEqual(app.multiselect(key="w_prize_L_main").value, [])

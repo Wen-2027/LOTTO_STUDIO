@@ -1,4 +1,5 @@
-"""Records section. Data stays in st.session_state only (no cache, no files)."""
+"""Records section. The server keeps the data in st.session_state only (no cache, no files);
+an opt-in copy in the visitor's browser is device_store's."""
 from __future__ import annotations
 
 import streamlit as st
@@ -47,19 +48,22 @@ def _clear() -> None:
 
 def render() -> None:
     st.subheader("我的紀錄")
-    st.caption("只存在這次瀏覽的工作階段，重新整理或離開後就會消失；需要保存請下載。")
+    st.caption("已在這台裝置的瀏覽器記住（不跨裝置；在「設定」頁關閉或清除）。"
+               if st.session_state.get("persist_on") else
+               "只存在這次瀏覽的工作階段，重新整理或離開後就會消失；需要保存請下載，"
+               "或到「設定」頁開啟「在這台裝置記住設定與紀錄」。")
     rows = records()
     if rows:
         bought = sum(bool(r.get("bought")) for r in rows)
         if bought:
-            st.info(f"有 {bought} 筆已購紀錄，到「歷史對獎」頁的「我的購號」看核對結果。")
+            st.info(f"有 {bought} 筆已購紀錄，到「我的購號」頁看核對結果。")
         st.dataframe([{
             "彩種": GAME_NAMES[r["game"]],
             "第一區": " ".join(f"{x:02d}" for x in r["main"]),
             "第二區": "" if r["second"] is None else f"{r['second']:02d}",
             "種子": "" if r["seed"] is None else str(r["seed"]),
-            "上期來源": {"user": USER_INPUT, "daily": "每日來源"}.get(r["previous_source"] or "",
-                                                              r["previous_source"] or ""),
+            "上期來源": {"user": USER_INPUT, "daily": "每日來源", "history": "歷史資料"}.get(
+                r["previous_source"] or "", r["previous_source"] or ""),
         } for r in rows], hide_index=True)
         st.download_button("下載 JSON（含產生設定）", to_json(rows), "lotto_records.json",
                            "application/json", on_click="ignore")

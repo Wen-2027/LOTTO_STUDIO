@@ -1,4 +1,5 @@
-"""Repository gate: file allowlist, document limits, local links, secrets, session links/IDs.
+"""Repository gate: file allowlist, document limits, local links, secrets, session links/IDs,
+leftover merge conflict markers.
 
 Standard library only. Checks git-tracked files; exit code 1 on any violation.
 It also holds the D-089 freeze: see tests/pending_real_data/README.md.
@@ -35,6 +36,12 @@ LINE_LIMITS: dict[str, int] = {
     "CHECKPOINT.md": 120,  # D-040: the full task pool lives here
     "DECISION_LOG.md": 300,
 }
+# tools/status.py rewrites this block and it grows with open leases and PRs, so it is not counted.
+GENERATED = re.compile(r"(?ms)^<!-- 以下由 tools/status\.py 產生，不手改 -->$.*?^<!-- 產生結束 -->$")
+GENERATED_MARK = re.compile(r"(?m)^<!-- (?:以下由 tools/status\.py 產生，不手改|產生結束) -->$")
+# What git leaves at the start of a line. A bare ======= is not listed: it is also a setext heading
+# underline, and in an unresolved conflict the other markers stand beside it.
+CONFLICT = re.compile(r"(?m)^(?:<{7}|\|{7}|>{7}) ")
 REQUIRED: tuple[str, ...] = (
     *LINE_LIMITS,
     ".gitignore",
@@ -49,7 +56,7 @@ ALLOWED_SUFFIXES: frozenset[str] = frozenset({".md", ".py", ".yml", ".yaml", ".t
 ALLOWED_FILES: frozenset[str] = frozenset(
     {".gitignore", ".claude/settings.json", "requirements.txt", "packages.txt", "uv.lock",
      "deploy/nas/backup_task.ps1", "src/lotto_studio/ui/remote.js",
-     "src/lotto_studio/ui/passkey_probe.js"}
+     "src/lotto_studio/ui/passkey_probe.js", "src/lotto_studio/ui/device_store.js"}
 )
 REQUIRED_DENY: frozenset[str] = frozenset({"mcp__Gemini", "mcp__Zapier"})
 SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -97,13 +104,18 @@ DEPENDS = re.compile(r"依賴：((?:T-\d{2,}、?)+|無)。")
 BLOCKED_FIELDS: tuple[str, ...] = ("原因", "解除", "方案", "下一步")
 RETIRED = "併入或取消"
 STATS = "統計（自動產生）："
+# Two lines of the generated part: what tools/status.py changed, and what it saw in next.
+REWRITTEN = "狀態欄由本工具改寫（原值→現值）："
+LANDED = "READY 但 `next` 已有併入紀錄（待核對 DONE 或剩餘工作，不計可領）："
+# One construction line of the 「施工線」 sentence: its letter, a title, its tasks.
+WORK_LINE = re.compile(
+    r"(?:^|[；：])\s*([甲乙丙丁戊己庚辛壬癸])\s[^；：]*?((?:T-\d{2,}[、，]?)+)")
 LAST_TASK = re.compile(r"(?m)^任務編號：T-01～T-(\d{2,})")  # typed, so that no task can vanish
 # The usual ways to write a count by hand, anywhere in the file; not every wording.
 TYPED_COUNT = re.compile(
     rf"(?:{'|'.join(STATES)})`?\s*[:：]?\s*\d+|(?<![\w-])\d+\s*[項個件]?\s*`?(?:{'|'.join(STATES)})"
     r"|完成率\D{0,6}\d|(?:已完成|待審|待辦|阻塞|有效|任務)\s*[:：]?\s*(?:共\s*)?\d+\s*[項個件號]|共\s*\d+\s*號")
 NOTHING: frozenset[str] = frozenset({"", "—", "-", "－", "無", "待定", "未定", "暫無", "TBD", "N/A"})
-MAX_LEASES = 3
 MAX_LEASE = timedelta(hours=2)
 LEASE_CLAIM = re.compile(r"\[L-A[0-9]{2}\]\[CLAIM\] [^\n]*?(?<![0-9A-Za-z])(T-[0-9]{2,}) gen=([0-9]+)\b")
 LEASE_UNTIL = re.compile(r"until=(\d{4}-\d\d-\d\dT\d\d:\d\dZ)")
@@ -117,6 +129,16 @@ ORIGINAL = "frozen_"
 SECOND = ORIGINAL + "g8_"  # a second copy of one file: lists only what the first lacks
 FREEZE_ROW = re.compile(r"\| (\S+) \| ([0-9a-f]{64}) \|([^|]*)\|")
 REPLACED = "已有替代"
+# The README repeats the register in numbers. A replacement counts in 「原樣執行」 if it names no
+# other check or its heading says one of these (T-92: L-A07, PR 293); else it is 「另寫替代」.
+AS_ORIGINAL = ("同一檢查原樣", "T-92")
+PARTIAL, NOT_RUN = ("未驗（部分）",), ("未驗（部分替代", "未驗：未執行")
+KINDS = ("原樣執行", "另寫替代", "縮減版", "未執行")  # the order of the columns of the total
+FILE_ROW = re.compile(
+    rf"\| ({ORIGINAL}\S+?\.py)(?:（另有 (\d+) 項另寫替代）)? \| (\d+) \| (\d+) \| (\d+) \|")
+SCOPE_ROW = re.compile(r"\| ([^|]+?) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \|")
+TOTAL = "清冊合計"
+UNRUN = re.compile(r"未驗（縮減版加未執行）合計 (\d+) 項")
 UNVERIFIED = ("protection is unverified (D-089); change the hash only with a stated reason "
               "and an independent audit")
 
@@ -171,6 +193,11 @@ def check_links(root: Path, path: Path, rel: str, text: str) -> list[str]:
     return errors
 
 
+def hand_written(text: str) -> str:
+    """CHECKPOINT without its generated block, only if it has exactly one pair of marker lines."""
+    return GENERATED.sub("", text) if len(GENERATED_MARK.findall(text)) == 2 else text
+
+
 def check_file(root: Path, path: Path) -> list[str]:
     rel = path.relative_to(root).as_posix()
     if not is_allowed(rel):
@@ -191,8 +218,12 @@ def check_file(root: Path, path: Path) -> list[str]:
         errors.append(f"{rel}: credentials in dependency URL")
     if has_session_reference(text):
         errors.append(f"{rel}: session link or ID")
+    conflict = CONFLICT.search(text)
+    if conflict:
+        number = text.count("\n", 0, conflict.start()) + 1
+        errors.append(f"{rel}: merge conflict marker at line {number}")
     limit = LINE_LIMITS.get(rel)
-    lines = len(text.splitlines())
+    lines = len((hand_written(text) if rel == "CHECKPOINT.md" else text).splitlines())
     if limit is not None and lines > limit:
         errors.append(f"{rel}: {lines} lines exceeds limit {limit}")
     if path.suffix.lower() == ".md":
@@ -225,7 +256,7 @@ def check_tasks(text: str) -> tuple[list[str], str]:
     state: dict[str, str] = {}
     depends: dict[str, list[str]] = {}
     leases: list[str] = []
-    in_review, ready_to_merge = set(), 0  # from the pull request rows of tools/status.py
+    pulls: list[tuple[str, list[str]]] = []  # (state, tasks) of the rows of tools/status.py
     conditional: set[str] = set()  # these wait for something that is not a task
 
     def add(task: str, value: str) -> None:
@@ -249,8 +280,7 @@ def check_tasks(text: str) -> tuple[list[str], str]:
                     add(task, RETIRED if row[0] == RETIRED else "DONE")
         elif "施工中" in section and line.startswith("| PR "):
             row = cells(line)
-            in_review |= set(TASK.findall(row[1]) or [row[0]]) if row[3] == "REVIEW" else set()
-            ready_to_merge += row[3] == "MERGE_READY"
+            pulls.append((row[3], TASK.findall(row[1])))
         elif TASK.match(cells(line)[0]):
             row = cells(line)
             task = TASK.match(row[0])[0]
@@ -295,8 +325,8 @@ def check_tasks(text: str) -> tuple[list[str], str]:
         if task in reached:
             errors.append(f"{task}: depends on itself")
 
-    if len(leases) > MAX_LEASES or len(set(leases)) != len(leases):
-        errors.append(f"leases: more than {MAX_LEASES}, or one task twice")
+    if len(set(leases)) != len(leases):  # no fixed number of lines since D-107
+        errors.append("leases: one task twice")
     errors += [f"{task}: leased but not open" for task in leases if task not in depends]
     errors += [f"{task}: LEASED without a lease" for task, value in state.items()
                if value == "LEASED" and task not in leases]
@@ -312,15 +342,45 @@ def check_tasks(text: str) -> tuple[list[str], str]:
 
     count = {name: list(state.values()).count(name) for name in (*STATES, RETIRED)}
     valid = sum(count[name] for name in STATES)
-    in_review |= {task for task, value in state.items() if value == "REVIEW"}
     rate = f"{count['DONE'] / valid:.1%}" if valid else "—"
     stats = (STATS + "、".join(f"{name} {count[name]}" for name in STATES)
              + f"；有效 {valid}（另{RETIRED} {count[RETIRED]}）；完成率 {rate}，不代表產品可用程度。")
-    stats += f"待審（任務與 PR 去重）{len(in_review)}、MERGE_READY {ready_to_merge}。"
+    stats += claimable(text, state, depends, leases, pulls)
     written = [line for line in text.splitlines() if line.startswith(STATS)]
     if written != [stats]:
         errors.append("counts do not match the tasks: run python3 tools/check_repo.py --write")
     return [f"CHECKPOINT.md: {error}" for error in errors], stats
+
+
+def claimable(text: str, state: dict[str, str], depends: dict[str, list[str]],
+              leases: list[str], pulls: list[tuple[str, list[str]]]) -> str:
+    """What can be taken now, per construction line, and what waits for audit or repair.
+
+    A pull request counts once; a task in REVIEW or REWORK without one counts by itself."""
+    submitted = {task for _, tasks in pulls for task in tasks}
+    generated = GENERATED.search(text)
+    landed = {task for line in (generated[0].splitlines() if generated else ())
+              if line.startswith(LANDED) for task in TASK.findall(line)}
+    ready = [task for task, value in state.items()
+             if value == "READY" and task not in leases and task not in submitted
+             and all(state.get(other) == "DONE" for other in depends.get(task, []))]
+    free = [task for task in ready if task not in landed]
+    lines = {name: TASK.findall(tasks)
+             for sentence in text.splitlines() if sentence.startswith("施工線")
+             for name, tasks in WORK_LINE.findall(sentence)}
+    parts = [f"{name} {sum(task in tasks for task in free)}" for name, tasks in lines.items()]
+    outside = sum(not any(task in tasks for tasks in lines.values()) for task in free)
+    if lines and outside:
+        parts.append(f"未列線 {outside}")
+
+    def total(name: str) -> int:
+        alone = [task for task, value in state.items() if value == name and task not in submitted]
+        return sum(word == name for word, _ in pulls) + len(alone)
+
+    return (f"可領 READY {len(free)}" + (f"（{'、'.join(parts)}）" if parts else "")
+            + f"，另已有併入紀錄待核對 {len(ready) - len(free)}；待審 {total('REVIEW')}、"
+            f"已過閘未併（MERGE_READY）{sum(word == 'MERGE_READY' for word, _ in pulls)}、"
+            f"退修 {total('REWORK')}。")
 
 
 def write_stats(path: Path) -> None:
@@ -433,22 +493,24 @@ def checks_of(path: Path) -> dict[str, str]:
     return found
 
 
-def register(root: Path) -> tuple[list[tuple[str, str, bool, str]], set[str]]:
-    """(entries (original file, check, replaced, replacement), product files) of CHECKS*.md."""
-    entries: list[tuple[str, str, bool, str]] = []
+def register(root: Path) -> tuple[list[tuple[str, str, bool, str, str]], set[str]]:
+    """(entries (original file, check, replaced, replacement, heading), product files) of
+    CHECKS*.md."""
+    entries: list[tuple[str, str, bool, str, str]] = []
     products: set[str] = set()
     for doc in sorted((root / PENDING).glob("CHECKS*.md")):
-        section, replaced = "", False
+        section, replaced, heading = "", False, ""
         for line in doc.read_text("utf-8").splitlines():
             if line.startswith("## "):
-                section, replaced = line[3:], False
+                section, replaced, heading = line[3:], False, ""
             elif line.startswith("### "):
-                replaced = line[4:].startswith(REPLACED)
+                heading = line[4:]
+                replaced = heading.startswith(REPLACED)
             elif line.startswith("產品檔："):
                 products |= set(line[4:].split(", ")) - {"無"}
             elif section and line.startswith("- "):
                 check, _, target = line[2:].partition(" → ")
-                entries.append((section, check, replaced, target.strip("`")))
+                entries.append((section, check, replaced, target.strip("`"), heading))
     return entries, products
 
 
@@ -475,6 +537,57 @@ def check_frozen(root: Path) -> tuple[list[str], set[str]]:
         elif hashlib.sha256(path.read_bytes()).hexdigest() != row[2]:
             errors.append(f"{name}: frozen file changed; its {UNVERIFIED}")
     return errors, named
+
+
+def kind(replaced: bool, target: str, heading: str) -> str:
+    """The column of the README a register entry counts in; "" if its heading says none."""
+    if replaced:
+        same = not target or any(word in heading for word in AS_ORIGINAL)
+        return KINDS[0] if same else KINDS[1]
+    return KINDS[2] if heading.startswith(PARTIAL) else KINDS[3] if heading.startswith(NOT_RUN) else ""
+
+
+def check_counts(root: Path, entries: list[tuple[str, str, bool, str, str]]) -> list[str]:
+    """The numbers in the README of the register are those of its entries, file by file."""
+    path = root / PENDING / "README.md"
+    if not path.is_file():
+        return [f"{PENDING}/README.md: missing"]
+    text = path.read_text("utf-8")
+    errors = [f"register: {name}: {check} stands under no known heading"
+              for name, check, *rest in entries if not kind(*rest)]
+    found: dict[str, dict[str, int]] = {}
+    total = dict.fromkeys(KINDS, 0)
+    for name, _, *rest in entries:
+        column = kind(*rest)
+        if column:
+            found.setdefault(name, dict.fromkeys(KINDS, 0))[column] += 1
+            total[column] += 1
+    rows: dict[str, dict[str, int]] = {}
+    for line in text.splitlines():
+        row = FILE_ROW.fullmatch(line)
+        if not row:
+            continue
+        if row[1] in rows:
+            errors.append(f"{PENDING}/README.md: {row[1]} has two rows")
+        rows[row[1]] = dict(zip(KINDS, map(int, (row[3], row[2] or 0, row[4], row[5]))))
+
+    def shown(counts: dict[str, int] | None) -> str:
+        return "、".join(f"{k} {n}" for k, n in counts.items()) if counts else "無此列"
+
+    errors += [f"{PENDING}/README.md: per-file row of {name}: {shown(rows.get(name))}；"
+               f"register: {shown(found.get(name))}"
+               for name in sorted(set(rows) | set(found)) if rows.get(name) != found.get(name)]
+    scopes = {row[1]: [int(n) for n in row.groups()[1:]]
+              for row in map(SCOPE_ROW.fullmatch, text.splitlines()) if row}
+    wanted = [sum(total.values()), *total.values()]
+    parts = [numbers for name, numbers in scopes.items() if name != TOTAL]
+    if (scopes.get(TOTAL) != wanted or [sum(column) for column in zip(*parts)] != wanted
+            or any(numbers[0] != sum(numbers[1:]) for numbers in scopes.values())):
+        errors.append(f"{PENDING}/README.md: the totals by scope do not add up to the register "
+                      f"({shown(total)})")
+    if UNRUN.findall(text) != [str(total[KINDS[2]] + total[KINDS[3]])]:
+        errors.append(f"{PENDING}/README.md: 未驗（縮減版加未執行）合計 differs from the register")
+    return errors
 
 
 def check_pending(root: Path) -> list[str]:
@@ -507,7 +620,7 @@ def check_pending(root: Path) -> list[str]:
         if sorted(entry[1] for entry in listed) != sorted(kept):
             errors.append(f"register: {name}: each preserved check must be listed exactly once")
         unit = checks_of(root / "tests" / "unit" / base)
-        for _, check, replaced, target in listed:
+        for _, check, replaced, target, _ in listed:
             if not replaced:
                 continue
             file, _, other = target.partition("::")
@@ -520,7 +633,7 @@ def check_pending(root: Path) -> list[str]:
     for path in sorted((root / "tests" / "unit").rglob("*.py")):
         if banned.search(path.read_text("utf-8", "replace")):
             errors.append(f"tests/unit/{path.name}: refers to the pending originals (D-089)")
-    return errors
+    return errors + check_counts(root, entries)
 
 
 def pending_summary(root: Path) -> str:

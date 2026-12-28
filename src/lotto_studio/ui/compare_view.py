@@ -18,7 +18,7 @@ from ..domain.models import Draw
 from . import backtest_view, panel
 from .limits import DEFAULT_TICKETS, ticket_cap
 from .texts import PRESET_NAMES
-from .widgets import init
+from .widgets import capped_input, init
 
 PRESETS = ("default", "shape", "random")  # the named presets of the selection page
 MOST_PERIODS, PERIODS = 30, 5  # the engine takes seconds per period and preset
@@ -101,13 +101,13 @@ def render(game: str, draws: Sequence[Draw]) -> None:
         st.caption("需要歷史資料。")
         return
     cap = ticket_cap(GAMES[game], True, True)
-    m = int(st.number_input(f"每期注數（上限 {cap}）", 1, cap, step=1,
-                            key=init(f"w_cmp_{game}_m", min(DEFAULT_TICKETS, cap))))
+    m = capped_input("每期注數", f"每期注數（上限 {cap}）", 1, cap,
+                     init(f"w_cmp_{game}_m", min(DEFAULT_TICKETS, cap)))
     most = min(MOST_PERIODS, len(draws))
-    count = int(st.number_input(f"判定期數（最近；上限 {most}）", 1, most, step=1,
-                                key=init(f"w_cmp_{game}_periods", min(PERIODS, most))))
-    seed = int(st.number_input("亂數種子", 0, 2**32 - 1, step=1, key=init("w_cmp_seed", 1)))
-    if not st.button("比較策略", width="stretch", key="w_research_compare"):
+    count = capped_input("判定期數", f"判定期數（最近；上限 {most}）", 1, most,
+                         init(f"w_cmp_{game}_periods", min(PERIODS, most)))
+    seed = capped_input("亂數種子", "亂數種子", 0, 2**32 - 1, init("w_cmp_seed", 1))
+    if not st.button("比較策略", width="stretch", key="research_compare_run"):
         return
     settings = {name: preset_settings(game, name, m, seed) for name in PRESETS}
     bar = st.progress(0.0, text="回測中……")

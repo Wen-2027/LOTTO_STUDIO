@@ -16,6 +16,7 @@ from .texts import (BUSY_NOTE, GAME_NAMES, MANUAL_NAMES, MODE_NAMES, SCOPE_NAMES
 
 NOT_AVAILABLE = "未取得"
 SHOWN_PAIRS = 10
+SHOWN_VALUES = 10    # per-ticket values in one cell of the check table
 
 
 def _changed(entry: RelaxationEntry) -> tuple[str, str]:
@@ -110,6 +111,14 @@ def _numbered(values: Sequence[str]) -> str:
     return " ".join(f"{mark}\u2060{value}" for mark, value in zip(marks, values))
 
 
+def _actual(values: Sequence[str] | None) -> str:
+    """One cell of the check table: past SHOWN_VALUES tickets it says how many there are."""
+    if values is None:
+        return NOT_AVAILABLE
+    more = f" …（共 {len(values)} 注）" if len(values) > SHOWN_VALUES else ""
+    return _numbered(values[:SHOWN_VALUES]) + more
+
+
 def _verdict(check: analysis.Check) -> str:
     if check.passed is not None:
         met, total = sum(check.passed), len(check.passed)
@@ -132,8 +141,11 @@ def _applied(request: Mapping[str, Any], response: Response, found: analysis.Ana
     st.markdown("\n".join(lines))
     st.table([{"策略": condition_label(c.condition) + ("（鎖定）" if c.final.locked else ""),
                "設定值": _setting(c),
-               "實際值（①＝第 1 注）": "未取得" if c.actual is None else _numbered(c.actual),
+               "實際值（①＝第 1 注）": _actual(c.actual),
                "符合": _verdict(c)} for c in found.checks], hide_index=True)
+    if len(response.tickets) > SHOWN_VALUES:
+        st.caption(f"「實際值」只列前 {SHOWN_VALUES} 注，其餘各注請在下方「逐注解釋」選注查看；"
+                   "「符合」仍計全部注數。")
     st.caption("「符合」採引擎自己的判定式；引擎回傳前另已獨立複核全部條件。")
 
 
@@ -223,7 +235,7 @@ def render(request: Mapping[str, Any], response: Response, seconds: float | None
            found: analysis.Analysis | None = None, *, outdated: bool = False) -> None:
     status = response.status.value
     title = (f"{'依先前設定｜' if outdated else ''}{GAME_NAMES[request['game']]}｜"
-             f"{MODE_NAMES[request['mode']]}模式｜{STATUS_NAMES[status]}（{status}）")
+             f"{MODE_NAMES[request['mode']]}模式｜{STATUS_NAMES[status]}")
     # shortfall, suspensions and the relaxation log always precede the numbers, never collapsed
     produced = status in ("FEASIBLE", "PARTIAL")
     (st.success if status == "FEASIBLE" else st.warning if produced else st.error)(title)

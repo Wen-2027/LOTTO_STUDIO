@@ -45,7 +45,8 @@ import numpy as np  # noqa: E402
 
 from real_data_checks import Past, holds  # noqa: E402
 
-from lotto_studio.backtest import condition_ratio, exclusion, features, incremental, metrics  # noqa: E402
+from lotto_studio.backtest import (condition_ratio, exclusion, exclusion_state,  # noqa: E402
+                                   features, incremental, metrics, research_state)
 from lotto_studio.domain.conditions import CONDITION_IDS  # noqa: E402
 from lotto_studio.domain.games import GAMES, PICK  # noqa: E402
 from lotto_studio.domain.models import Draw  # noqa: E402
@@ -185,8 +186,9 @@ def check(game: str, parts: list[list[Draw]]) -> bool:
           f"（規則遮罩 {seconds:.2f}＋併用放寬 {giving:.2f}，{TICKETS}注）")
     together = check_together(game, parts, masks)
     unseen = check_never_seen(game, parts)
-    extended = check_incremental(game, parts, masks)  # all always run and print
-    return together and unseen and extended and good
+    extended = check_incremental(game, parts, masks)
+    resumed = check_resume(game, parts, masks)  # all always run and print
+    return together and unseen and extended and resumed and good
 
 
 def check_together(game: str, parts: list[list[Draw]], masks: dict) -> bool:
@@ -238,6 +240,62 @@ def check_incremental(game: str, parts: list[list[Draw]], masks: dict) -> bool:
     return not wrong
 
 
+def upto(parts: list[list[Draw]], count: int) -> list[list[Draw]]:
+    """The first `count` periods, the segments kept apart."""
+    out = []
+    for part in parts:
+        out.append(part[:count])
+        count -= len(out[-1])
+    return [part for part in out if part]
+
+
+def cannot_go_on(game: str, parts: list[list[Draw]], state: exclusion_state.State) -> bool:
+    try:
+        exclusion_state.go_on(game, parts, state)
+    except exclusion_state.Rejected:
+        return True
+    return False
+
+
+def check_resume(game: str, parts: list[list[Draw]], masks: dict) -> bool:
+    """Totals saved to a file and gone on with (T-93) equal one pass bit for bit, which
+    equals the figures from the full masks; histories that do not fit are refused."""
+    total, slowest = sum(map(len, parts)), 0.0
+    once = exclusion_state.go_on(game, parts)
+    found = exclusion_state.findings(once)
+    wrong = 0
+    for rule in exclusion.registered(game):
+        h, k = zip(*(exclusion.outcome(mask, exclusion.appearances(game, part))
+                     for part, mask in zip(parts, masks[rule])))
+        whole = exclusion.assess(game, np.concatenate(h), np.concatenate(k))
+        wrong += found[label(rule)] != whole
+    ends = [sum(map(len, parts[:i + 1])) for i in range(len(parts))]
+    for cut in sorted({0, total // 2, max(total - 1, 0), total, *ends}):
+        early = upto(parts, cut)
+        blob = exclusion_state.dump(exclusion_state.go_on(game, early))
+        loaded = exclusion_state.load(blob, game, parts)
+        wrong += exclusion_state.go_on(game, parts, loaded) != once
+    state = exclusion_state.go_on(game, upto(parts, max(total - 50, 0)))
+    for end in range(max(total - 50, 0) + 1, total + 1):
+        started = time.perf_counter()
+        state = exclusion_state.go_on(game, upto(parts, end), state)
+        slowest = max(slowest, time.perf_counter() - started)
+    wrong += state != once
+    last = next((part for part in reversed(parts) if part), [])
+    if len(last) > 1:  # shorter, beginning gone, out of order, repeated
+        before = [part for part in parts if part][:-1]
+        for bad in (before + [last[:-1]], before + [last[1:]],
+                    before + [last[:-2] + [last[-1], last[-2]]], before + [last + last[-1:]]):
+            wrong += not cannot_go_on(game, bad, once)
+    if total > 1:  # long enough but another beginning: the fingerprint has to catch it
+        half = exclusion_state.go_on(game, upto(parts, total // 2))
+        first, *rest = [part for part in parts if part]
+        wrong += not cannot_go_on(game, [first[1:], *rest], half)
+    print(f"{game} 排除規則接續: {'PASS' if not wrong else 'FAIL'}  不符={wrong}"
+          f"  新增一期最長耗時={slowest * 1000:.1f} 毫秒")
+    return not wrong
+
+
 def check_never_seen(game: str, parts: list[list[Draw]]) -> bool:
     wrong = 0
     for part in parts:
@@ -284,28 +342,38 @@ def disagrees(cid: str, params, draw: Draw, past: Past, passed, share: float) ->
     return bool(passed) != bool(holds(cid, params, row, past)[0])
 
 
+def refused(blob: bytes, game: str, ids: tuple[str, ...], history: list[Draw]) -> bool:
+    try:
+        research_state.load(blob, game, ids, history)
+    except research_state.Rejected:
+        return True
+    return False
+
+
 def check_condition_increment(game: str, parts: list[list[Draw]], ids: tuple[str, ...],
                               series: list, fixed: float, full: float) -> bool:
-    """Stop before the newest period of each segment, keep the totals, then add that period
-    alone: the outcome must be that of one pass. Also says what each costs; neither of the
-    two passes includes the counts for the fixed shares, made once per process."""
+    """Stop halfway and before the newest period of each segment, save the progress file,
+    load it against the whole segment and go on: the totals must be exactly those of one
+    pass. The file must be refused once its beginning is gone or its history is shorter.
+    Also says what one added period costs, loading included; neither time includes the
+    counts for the fixed shares, made once per process."""
     wrong, slowest = 0, 0.0
     for part, whole in zip(parts, series):
         if not part:
             continue
-        last = len(part) - 1
-        kept = {cid: condition_ratio.Running(cid).add(game, condition_ratio.Series(
-            whole[cid].passed[:last], whole[cid].share[:last])).kept() for cid in ids}
-        started = time.perf_counter()
-        added = condition_ratio.observe(game, part, ids, start=last)
-        stepped = {cid: condition_ratio.Running(cid, kept[cid]).add(game, condition_ratio.Series(
-            added[cid].passed[last:], added[cid].share[last:])).kept() for cid in ids}
-        slowest = max(slowest, time.perf_counter() - started)
-        for cid in ids:
-            once = condition_ratio.Running(cid).add(game, whole[cid]).kept()
-            got = stepped[cid]
-            wrong += any(not same(a, b) for a, b in zip(got.pop("totals"), once.pop("totals")))
-            wrong += any(not same(got[key], once[key]) for key in once)
+        once = {cid: condition_ratio.Running(cid).add(game, whole[cid]).kept() for cid in ids}
+        for cut in sorted({len(part) // 2, len(part) - 1}):
+            _, kept = condition_ratio.go_on(game, part[:cut], ids)
+            blob = research_state.dump(game, kept)
+            started = time.perf_counter()
+            _, (_, got) = condition_ratio.go_on(
+                game, part, ids, research_state.load(blob, game, ids, part))
+            if cut == len(part) - 1:
+                slowest = max(slowest, time.perf_counter() - started)
+            wrong += sum(got[cid] != once[cid] for cid in ids)
+            if cut:
+                wrong += not refused(blob, game, ids, part[1:])
+                wrong += not refused(blob, game, ids, part[:cut - 1])
     print(f"{game} 條件增量（不含 S13）: {'PASS' if not wrong else 'FAIL'}  不符組數={wrong}"
           f"  固定占比計數（一次性）={fixed:.2f} 秒  全量耗時={full:.2f} 秒"
           f"  新增一期最長耗時={slowest * 1000:.1f} 毫秒")

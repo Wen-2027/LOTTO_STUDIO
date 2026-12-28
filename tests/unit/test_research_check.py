@@ -60,20 +60,21 @@ class ResumeTest(unittest.TestCase):
         self.assertIn("全量耗時=", line)
 
     def test_a_test_fed_in_two_blocks_equals_one_pass_over_every_outcome(self) -> None:
-        """All pass/fail sequences of five periods, cut at every place; no draw involved."""
-        share = condition_ratio.fixed_shares("L", condition_ratio.request_for("L"))["S02"]
-        for outcomes in itertools.product((0, 1), repeat=5):
-            passed, pi = np.array(outcomes), np.full(5, share)
-            whole = condition_ratio.assess("L", "S02", [condition_ratio.Series(passed, pi)])
-            for cut in range(6):
+        """Nine periods whose pi are the nine exact fixed shares, every pass/fail sequence,
+        cut at every place; no draw involved. Equal to the last bit, not to some decimals."""
+        shares = condition_ratio.fixed_shares("L", condition_ratio.request_for("L"))
+        pi = np.array([shares[cid] for cid in condition_ratio.FIXED])
+        for outcomes in itertools.product((0, 1), repeat=len(pi)):
+            passed = np.array(outcomes)
+            whole = condition_ratio.Running("S02").add(
+                "L", condition_ratio.Series(passed, pi)).kept()
+            for cut in range(len(pi) + 1):
                 first = condition_ratio.Running("S02").add(
                     "L", condition_ratio.Series(passed[:cut], pi[:cut]))
                 kept = json.loads(json.dumps(first.kept()))
-                found = condition_ratio.Running("S02", kept).add(
-                    "L", condition_ratio.Series(passed[cut:], pi[cut:])).finding()
-                self.assertEqual((found.triggers, found.rating), (whole.triggers, whole.rating))
-                for name in ("success", "retention_base", "peak_log_m"):
-                    self.assertAlmostEqual(getattr(found, name), getattr(whole, name), 12)
+                second = condition_ratio.Running("S02", kept).add(
+                    "L", condition_ratio.Series(passed[cut:], pi[cut:]))
+                self.assertEqual(second.kept(), whole, (outcomes, cut))
 
     def test_a_second_run_repeats_the_figures_without_working_them_out(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

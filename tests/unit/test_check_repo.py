@@ -84,6 +84,29 @@ class PendingChecksTest(unittest.TestCase):
             text = register.read_text("utf-8")
             line = re.search(r"(?m)^- .*\n", text)[0]
             refused(register, text.replace(line, "", 1).encode(), "listed exactly once")
+            readme = root / check_repo.PENDING / "README.md"
+            text = readme.read_text("utf-8")
+            row = next(line for line in text.splitlines(True)
+                       if check_repo.FILE_ROW.fullmatch(line.rstrip("\n")))
+            found = check_repo.FILE_ROW.fullmatch(row.rstrip("\n"))
+            name, as_is, part = found[1], found[3], found[4]
+            moved = row.replace(f"| {as_is} | {part} |", f"| {int(as_is) + 1} | {int(part) - 1} |")
+            self.assertNotEqual(moved, row)
+            for altered in (moved, "", row + row):  # other numbers, no row, the row twice
+                words = "two rows" if altered == row + row else f"per-file row of {name}"
+                refused(readme, text.replace(row, altered, 1).encode(), words)
+            total = next(line for line in text.splitlines()
+                         if line.startswith(f"| {check_repo.TOTAL} |"))
+            refused(readme, text.replace(total, total.replace("|", "| 1", 2), 1).encode(),
+                    "totals by scope")
+            unrun = check_repo.UNRUN.search(text)[0]
+            refused(readme, text.replace(unrun, unrun.replace("合計 ", "合計 1"), 1).encode(),
+                    "differs from the register")
+            register = root / check_repo.PENDING / "CHECKS_engine.md"
+            text = register.read_text("utf-8")
+            heading = re.search(r"(?m)^### 未驗：.*$", text)[0]
+            refused(register, text.replace(heading, "### " + heading[7:], 1).encode(),
+                    "no known heading")
             self.assertEqual(check_repo.check_pending(root), [])
 
 
@@ -112,6 +135,17 @@ class CiWorkflowTest(unittest.TestCase):
         for action in uses:
             with self.subTest(action=action):
                 self.assertRegex(action, r"@[0-9a-f]{40}$")
+
+    def test_every_workflow_file_pins_its_actions(self) -> None:
+        # The deploy template too: its copy runs with write access to the deployment repository.
+        files = [*(ROOT / ".github" / "workflows").glob("*.y*ml"),
+                 ROOT / "deploy" / "cloud" / "sync-app.yml"]
+        for path in files:
+            uses = re.findall(r"(?m)^[ \t-]*uses:\s*(\S+)", path.read_text("utf-8"))
+            self.assertTrue(uses, path.name)
+            for action in uses:
+                with self.subTest(file=path.name, action=action):
+                    self.assertRegex(action, r"@[0-9a-f]{40}$")
 
 
 class LockTest(unittest.TestCase):
@@ -157,6 +191,58 @@ class LockTest(unittest.TestCase):
             for req in map(Requirement, dist.requires or []):
                 if req.marker is None or any(req.marker.evaluate({"extra": e}) for e in {"", *extras}):
                     todo.append((canonicalize_name(req.name), frozenset(req.extras)))
+
+    def test_lock_has_no_unused_pin_and_covers_windows(self) -> None:
+        # The Owner's PC installs the same lock on Windows; CI only installs it on Linux.
+        try:
+            from packaging.requirements import Requirement
+            from packaging.utils import canonicalize_name
+        except ImportError:
+            self.skipTest("requirements.txt is not installed")
+        python = {"python_version": "3.12", "python_full_version": "3.12.0"}
+        targets = (python, {**python, "sys_platform": "win32", "platform_system": "Windows",
+                            "os_name": "nt"})
+        pins = {canonicalize_name(r.name): r for r in map(Requirement, self.lines)}
+        todo = [(name, frozenset()) for name in
+                ("cryptography", "numpy", "pandas", "streamlit")]
+        seen = set()
+        while todo:
+            name, extras = todo.pop()
+            if (name, extras) in seen:
+                continue
+            seen.add((name, extras))
+            self.assertIn(name, pins)
+            try:
+                dist = metadata.distribution(name)
+            except metadata.PackageNotFoundError:
+                if pins[name].marker and not pins[name].marker.evaluate():
+                    continue  # pinned for another platform only
+                self.skipTest(f"{name} is not installed")
+            for req in map(Requirement, dist.requires or []):
+                if req.marker is None or any(req.marker.evaluate({**target, "extra": e})
+                                             for target in targets for e in {"", *extras}):
+                    todo.append((canonicalize_name(req.name), frozenset(req.extras)))
+        self.assertEqual(sorted(set(pins) - {name for name, _ in seen}), [])
+
+    def test_nothing_reaches_pillow_imagemath(self) -> None:
+        """Static (T-108): CVE-2026-137940 needs PIL.ImageMath, and no fixed Pillow was
+        published on 2026-12-28. Neither this repository nor a locked package names it."""
+        try:
+            from packaging.requirements import Requirement
+        except ImportError:
+            self.skipTest("requirements.txt is not installed")
+        files = [ROOT / "streamlit_app.py", *(path for folder in ("src", "scripts", "deploy", "tools")
+                                              for path in (ROOT / folder).rglob("*.py"))]
+        for pin in map(Requirement, self.lines):
+            try:
+                dist = metadata.distribution(pin.name)
+            except metadata.PackageNotFoundError:
+                if pin.marker and not pin.marker.evaluate():
+                    continue
+                self.skipTest(f"{pin.name} is not installed")
+            files += [Path(dist.locate_file(name)) for name in dist.files or []
+                      if name.suffix == ".py" and name.as_posix() != "PIL/ImageMath.py"]
+        self.assertEqual([str(path) for path in files if b"ImageMath" in path.read_bytes()], [])
 
 
 if __name__ == "__main__":

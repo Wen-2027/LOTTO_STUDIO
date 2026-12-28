@@ -51,26 +51,58 @@ def _param_widget(game: GameSpec, cid: str, name: str, default: Any, disabled: b
     return int(st.number_input(label, low, high, step=1, key=key, disabled=disabled))
 
 
-def _data_status(data: local_data.LocalData | None) -> None:
-    """Nothing at all when no private data directory is configured."""
+def _status_line(latest: local_data.LocalData, health: local_data.Health | None,
+                 overdue: Sequence[str], drawn: Sequence[str] | None) -> tuple[str, bool]:
+    """(the one line of the data box, whether it reports trouble). What must not be folded
+    away (SPEC 8.2, 8.5) is here: data date, STALE, missing periods, the D-052 mark."""
+    gaps = health is not None and bool(health.missing)  # in the period numbers: health page
+    trouble = []
+    if drawn is None:
+        trouble.append("缺期無法確認")
+    elif overdue:
+        trouble.append(f"缺 {len(overdue):,} 期")
+    if gaps:
+        trouble.append("期別序號有缺")
+    if latest.stale or overdue:
+        trouble.append("資料過期（STALE）")
+    if latest.newer_unverified:
+        trouble.append("有較新期別未納入")
+    if health is not None and health.unconfirmed:
+        trouble.append("同步失敗")
+    parts = [f"資料截止 {latest.last_date}（期別 {latest.last_period}）"]
+    if drawn is not None and not overdue and not gaps:  # no "0 missing" beside a gap
+        parts.append("缺 0 期")
+    parts += [f":orange[{text}]" for text in trouble]
+    if latest.corroborated_boundaries:
+        parts.append("GAP_UNVERIFIED：含非官方核實接合")
+    return "｜".join(parts), bool(trouble)
+
+
+def _data_status(data: local_data.LocalData | None, health: local_data.Health | None,
+                 overdue: Sequence[str], drawn: Sequence[str] | None) -> None:
+    """One line with the details inside, then the source notes. Nothing at all when no
+    private data is configured; data that cannot be loaded is never folded."""
     if data is None:
         return
     if data.problem:
         st.warning(f"{local_data.label()}未載入：{data.problem}依無資料狀態運作。")
         return
     years = data.corroborated_boundaries
-    st.info(f"{local_data.label()}：最新{segment_name(years)} {len(data.history):,} 期"
-            f"（期別 {data.first_period}～{data.last_period}），資料截止 {data.last_date}。")
-    corroborated_warning("本段歷史", years)
-    if data.newer_unverified:
-        st.warning("資料檔另有較新但未通過驗證的期別，未納入。")
-    if data.stale:
-        st.warning("資料最新一期距今超過 7 天。")
-    for note in data.notes:
-        st.caption(note)
+    line, trouble = _status_line(data, health, overdue, drawn)
+    icon = ":material/warning:" if trouble else ":material/info:"
+    with st.expander(line, icon=icon, key="data_box"):
+        st.info(f"{local_data.label()}：最新{segment_name(years)} {len(data.history):,} 期"
+                f"（期別 {data.first_period}～{data.last_period}），資料截止 {data.last_date}。")
+        corroborated_warning("本段歷史", years)
+        if data.newer_unverified:
+            st.warning("資料檔另有較新但未通過驗證的期別，未納入。")
+        if data.stale:
+            st.warning("資料最新一期距今超過 7 天。")
+    if data.notes:  # SPEC 8.2: the joined boundaries and source notes are never folded
+        st.caption("｜".join(data.notes))
 
 
-def _freshness(game: GameSpec, latest: local_data.LocalData | None
+def _freshness(latest: local_data.LocalData | None, health: local_data.Health | None
                ) -> tuple[dict[str, Any] | None, tuple[str, ...], tuple[str, ...] | None]:
     """(daily draw later than the history's end or None, draw days due and not stored,
     draw days already held and not stored; the last is None when that cannot be told).
@@ -79,7 +111,6 @@ def _freshness(game: GameSpec, latest: local_data.LocalData | None
     """
     if latest is None:
         return None, (), ()
-    health = local_data.current_health(game.code)
     if health is None or health.problem:
         return None, (), None
     draw = health.daily_draw
@@ -228,7 +259,9 @@ def _tickets_input(game: GameSpec) -> None:
     key = init("w_m", DEFAULT_TICKETS)
     if st.session_state[key] > cap:
         st.caption(f"注數已由 {st.session_state[key]} 調整為目前上限 {cap}。")
-        st.session_state[key] = cap
+        from . import device_store  # here: it imports this module
+        with device_store.app_change():
+            st.session_state[key] = cap
     st.number_input(f"注數（目前上限 {cap}）", 1, cap, step=1, key=key)
 
 
@@ -472,9 +505,10 @@ def build_request() -> tuple[dict[str, Any], dict[str, str]]:
                     horizontal=True, key=init("w_game", "L"))
     game = GAMES[code]
     data = local_data.current(code)
-    _data_status(data)
     loaded = data if data is not None and not data.problem else None
-    newer, overdue, drawn = _freshness(game, loaded)
+    health = None if loaded is None else local_data.current_health(code)
+    newer, overdue, drawn = _freshness(loaded, health)
+    _data_status(data, health, overdue, drawn)
     _tickets_input(game)
     st.session_state["w_preset"] = preset_of(game, all_cards(game))  # shows what is in effect
     st.selectbox("策略預設", list(PRESET_NAMES), format_func=PRESET_NAMES.__getitem__,

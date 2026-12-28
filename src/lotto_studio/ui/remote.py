@@ -64,6 +64,7 @@ REFUSALS = {  # the server's own checks, by exception class name
 BAD_BUNDLE = "資料包格式不符，拒絕載入。"
 WAITING = "正在等待瀏覽器讀取並解密。"
 EXPIRED = "已載入超過 12 小時，等待瀏覽器重新讀取。"
+LOGOUTS = ("logout", "kept", "unmarked")  # the codes remote.js sends for a log-out
 GONE = {  # why the browser has nothing to send; also why remote.js did not save
     "setup": "此裝置尚未設定唯讀權杖與金鑰。",
     "logout": "此裝置已登出，本次連線的資料已清除。",
@@ -263,6 +264,7 @@ def _drop(why: str = "", gone: str = "") -> None:
     if last and "history" in last[0]:
         del state["last_result"]
     state.pop("backtest_result", None)
+    state.pop("backtest_batch", None)  # backtest_view.LONG_RUNS: tickets and hits per period
     state.pop("research_state", None)  # research_view.STATE: it holds the draws themselves
     cache = state.get("pass_cache", {})
     for key in [k for k in cache if not k.endswith("}")]:  # settings JSON + data hash
@@ -278,6 +280,9 @@ def receive(message: object) -> None:
         code = message["gone"]
         code = code if isinstance(code, str) and code in GONE else "odd"
         _drop(GONE[code], code)
+        if code in LOGOUTS:  # the copy kept in this browser goes with the log-out
+            from . import device_store
+            device_store.forget()
         return
     late = message.get("late")
     reached = (time.monotonic() - 60 * late
