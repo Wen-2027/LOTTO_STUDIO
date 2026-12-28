@@ -49,6 +49,15 @@ class CappedInputTest(unittest.TestCase):
         app.run()
         self.assertEqual((app.number_input[0].value, len(app.caption)), (8, 0))
 
+    def test_a_smaller_number_is_raised_to_the_limit(self):
+        """T-142: the box has no min of its own, or the browser would keep the number back."""
+        app = AppTest.from_function(_capped).run()
+        app.number_input[0].set_value(0).run()
+        self.assertEqual(app.number_input[0].value, 1)
+        self.assertEqual([c.value for c in app.caption], ["注數已調整為下限 1。"])
+        app.run()
+        self.assertEqual((app.number_input[0].value, len(app.caption)), (1, 0))
+
 
 class WidgetKeyTest(unittest.TestCase):
     def test_no_unsettable_widget_is_kept_across_runs(self):

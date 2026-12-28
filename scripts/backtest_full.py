@@ -15,7 +15,8 @@
 全部判定完才印命中與檢定（避免看到中途結果才決定何時停）。引擎每期約需數秒，全歷史
 可能要數小時以上。回測只用來檢查實作，不是預測能力的證明。
 
-結束碼：0 完成（或自我核對一致）；1 自我核對不一致；2 無法執行或拒絕接續；3 沒有資料；
+結束碼：0 完成（或自我核對一致）；1 自我核對不一致；2 無法執行或拒絕接續；3 沒有資料，或
+自我核對時任一彩種沒有資料（未全部核對）；
 4 尚未完成（時間到或 Ctrl+C，以同一指令再執行），或自我核對因引擎達時間上限而無法判定。
 進度檔所在資料夾會多一個 .lock 檔；同一資料夾同時只能跑一個。
 """
@@ -27,7 +28,7 @@ import json
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -326,10 +327,19 @@ def self_check(strategy: str, m: int, seed: int, parts: Mapping[str, list[list[D
     return worst
 
 
+def self_check_end(worst: int, without: Sequence[str]) -> tuple[str, int]:
+    """自我核對的結語（兩彩種都有資料時為空字串）與結束碼；缺彩種不算通過（T-145）。"""
+    if not without:
+        return "", worst
+    found = {0: "已核對的部分一致", 1: "有不符"}.get(worst, "有無法判定的部分")
+    return f"總結：{found}，但未全部核對（{'、'.join(without)} 沒有資料）", worst or 3
+
+
 def parse(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="全歷史走步回測：分批、可接續、只印彙總。詳細說明見本檔開頭。",
-        epilog="結束碼：0 完成；1 自我核對不一致；2 無法執行或拒絕接續；3 沒有資料；4 尚未完成。")
+        epilog="結束碼：0 完成；1 自我核對不一致；2 無法執行或拒絕接續；3 沒有資料（自我核對時任一"
+               "彩種沒有資料亦同）；4 尚未完成。")
     parser.add_argument("--data-dir", type=Path, required=True,
                         help="data_cli.py 的資料目錄（只讀）")
     parser.add_argument("--state", type=Path,
@@ -372,7 +382,9 @@ def run(args: argparse.Namespace) -> int:
     parts: dict[str, list[list[Draw]]] = {}
     for game in GAMES:
         path = args.data_dir / "observations" / f"draws_{game}.csv"
-        found = segments(path) if path.is_file() else []
+        # 只有表頭是沒有資料，不是無法執行
+        found = (segments(path) if path.is_file()
+                 and len(path.read_bytes().splitlines()) > 1 else [])
         if found:
             parts[game] = found
         else:
@@ -382,7 +394,11 @@ def run(args: argparse.Namespace) -> int:
         print("沒有可判定的期別。")
         return 3
     if args.self_check is not None:
-        return self_check(args.strategy, args.m, args.seed, parts, args.self_check)
+        worst = self_check(args.strategy, args.m, args.seed, parts, args.self_check)
+        line, code = self_check_end(worst, [game for game in GAMES if game not in parts])
+        if line:
+            print(line, flush=True)
+        return code
     ident = identity(args.strategy, args.m, args.seed, args.warmup, parts)
     totals = {game: len(where) for game, where in todo.items()}
     made: dict[str, object] = {}

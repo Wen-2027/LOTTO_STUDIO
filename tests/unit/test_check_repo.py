@@ -38,13 +38,17 @@ class TaskRecordTest(unittest.TestCase):
     def test_the_real_record_is_consistent_and_no_task_can_vanish(self) -> None:
         text = (ROOT / "CHECKPOINT.md").read_text(encoding="utf-8")
         self.assertEqual(check_repo.check_tasks(text)[0], [])
-        last = check_repo.LAST_TASK.search(text)[1]
+        last = int(check_repo.LAST_TASK.search(text)[1])
         head, tail = text.split("## 已完成", 1)
-        row = re.search(rf"(?m)^\| T-{last} \|.*\n", text)  # not done yet: it has a table row
-        cut = (text.replace(row[0], "", 1) if row
-               else head + "## 已完成" + tail.replace(f"T-{last}、", "", 1))
-        self.assertNotEqual(cut, text)
-        self.assertIn(f"T-{last}: missing", "\n".join(check_repo.check_tasks(cut)[0]))
+        # Every number, so that a done line's first, middle and last entry are all tried.
+        for task in (f"T-{number:02d}" for number in range(1, last + 1)):
+            row = re.search(rf"(?m)^\| {task} \|.*\n", head)  # not done yet: it has a table row
+            # A finished one is taken out of its table line, not out of the prose around it.
+            cut = (text.replace(row[0], "", 1) if row else head + "## 已完成"
+                   + re.sub(rf"(?m)^(\|.*?)、?{task}(?!\d)", r"\1", tail, count=1))
+            with self.subTest(task=task):
+                self.assertNotEqual(cut, text)
+                self.assertIn(f"{task}: missing", "\n".join(check_repo.check_tasks(cut)[0]))
 
 
 class PendingChecksTest(unittest.TestCase):
@@ -107,11 +111,42 @@ class PendingChecksTest(unittest.TestCase):
             heading = re.search(r"(?m)^### 未驗：.*$", text)[0]
             refused(register, text.replace(heading, "### " + heading[7:], 1).encode(),
                     "no known heading")
+            # T-133: 「同一檢查原樣」 with a → is compared too, body by body
+            unit = root / "tests" / "unit" / "test_ui_beta.py"
+            text = unit.read_text("utf-8")
+            line = re.search(r"(?m)^    def test_app_never_connects.*\n", text)[0]
+            refused(unit, text.replace(line, line + "        pass\n", 1).encode(),
+                    "not the same check")
+            register = root / check_repo.PENDING / "CHECKS_ui.md"
+            text = register.read_text("utf-8")
+            name = "StatusNoticeTest.test_notice_and_statement_come_before_the_controls"
+            first = "- OfflineTest.test_app_never_connects"
+            # its page was renamed (D-109): calling it the same check again is refused
+            back = text.replace(f"- {name}\n", "", 1).replace(
+                first, f"- {name} → `test_ui_beta.py::{name}`\n{first}", 1)
+            self.assertEqual(back.count(name), 2)
+            refused(register, back.encode(), f"{name} is called replaced")
             self.assertEqual(check_repo.check_pending(root), [])
 
 
 class CiWorkflowTest(unittest.TestCase):
     text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+    def test_only_documents_no_unit_test_names_skip_the_tests(self) -> None:
+        """Static (T-164). A test that starts to read a listed document makes this fail; one
+        that reads it without writing its file name (a glob) is not seen here."""
+        parts = re.findall(r"(?m)^ +unread\+?='([^']+)'$", self.text)
+        listed = [name.replace("\\.", ".") for name in "".join(parts).split("|")]
+        self.assertIn('''! printf '%s\\n' "$changed" | grep -qvxE "$unread"; then run=false''',
+                      self.text)
+        self.assertEqual(self.text.count("run=false"), 2)  # this one and the audited push
+        tests = "".join(path.read_text("utf-8") for path in (ROOT / "tests").rglob("*.py")
+                        if path.parent.name == "unit")
+        for name in listed:
+            with self.subTest(document=name):
+                self.assertTrue(name.endswith(".md") and (ROOT / name).is_file())
+                self.assertFalse(name.startswith("tests/"))  # the register is read by pattern
+                self.assertNotIn(name.rsplit("/", 1)[-1], tests)
 
     def test_checkout_keeps_full_history_of_the_reviewed_head(self) -> None:
         # A shallow checkout would hide older commit messages from scan_messages.

@@ -387,28 +387,25 @@ def publish_cmd(args: argparse.Namespace) -> int:
     from lotto_studio.data.blobstore import DirectoryStore
     from lotto_studio.data.bundle import BundleError
 
-    state, target, deploy = None, "", None
+    state, target = None, ""
     if args.github:
         state = args.data_dir / PUBLISH_STATE
         if args.force:
             state.unlink(missing_ok=True)
     try:
         if args.github:  # settings from the environment only, never the command line
-            from lotto_studio.data.githubstore import DEPLOY_NAME, GitHubWriter
+            from lotto_studio.data.githubstore import GitHubWriter
 
+            # T-146: settings an earlier deploy-on left must not write plaintext
+            if os.environ.get("LOTTO_STUDIO_DEPLOY_REPO", "").strip():
+                print("部署庫設定已忽略：簽章分離啟用前不寫出未加密的部署檔（T-146）。"
+                      "清除請在 NAS 執行 publish-off，再重新 publish-on。", file=sys.stderr)
             target = os.environ.get("LOTTO_STUDIO_BUNDLE_REPO", "")
             store = GitHubWriter(target, os.environ.get("LOTTO_STUDIO_BUNDLE_WRITE_TOKEN", ""))
-            deployed = os.environ.get("LOTTO_STUDIO_DEPLOY_REPO", "").strip()
-            if deployed:  # optional (D-097): the app's private deployment repository
-                if deployed.lower() == target.strip().lower():
-                    raise BundleError("the deployment repository must not be the data repository")
-                deploy = GitHubWriter(
-                    deployed, os.environ.get("LOTTO_STUDIO_DEPLOY_TOKEN", ""), DEPLOY_NAME)
-                target = f"{target} {deployed}"  # enabling it sends again
         else:
             store = DirectoryStore(check_data_dir(args.to))
         result = publishing.publish(args.data_dir, store, os.environ.get("LOTTO_BUNDLE_KEY", ""),
-                                    args.code_ref, state, target, deploy)
+                                    args.code_ref, state, target)
     except publishing.TransferDenied as exc:
         print(f"DENIED: {exc}", file=sys.stderr)
         if state is None or not publishing.CLOUD_TRANSFER_ALLOWED:

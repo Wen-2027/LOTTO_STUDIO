@@ -6,7 +6,6 @@ server error means stop (RFC 9309: unreachable robots.txt = disallow all).
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import urllib.parse
 from pathlib import Path
@@ -15,7 +14,7 @@ from .archive import ArchiveError, read_members
 from .fetch import (
     CDN_HOST, MAX_BYTES, AccessDenied, FetchError, Fetcher, check_url, user_agent)
 from .robots import Robots, RobotsError
-from .store import save_raw
+from .store import intact, read_manifest, save_raw
 
 SOURCE_ID = "tlc:72921-linked-zip"
 # The same files handed over by the Owner: origin is claimed, not observed.
@@ -44,13 +43,13 @@ def robots_rules(fetcher: Fetcher, url: str) -> Robots:
 
 
 def known_origins(data_dir: Path) -> dict[str, str]:
-    """``origin URL -> sha256`` of the latest snapshot that is still on disk."""
-    manifest = data_dir / "manifest.jsonl"
-    if not manifest.exists():
-        return {}
-    entries = [json.loads(line) for line in manifest.read_text("utf-8").splitlines() if line]
-    return {e["origin"]: e["sha256"] for e in entries
-            if (data_dir / "raw" / f"{e['sha256']}.bin").exists()}
+    """``origin URL -> sha256`` of the latest snapshot that is still on disk.
+
+    An origin whose copy is damaged is left out, so that it is fetched again."""
+    latest = {e["origin"]: e["sha256"] for e in read_manifest(data_dir)
+              if (data_dir / "raw" / f"{e['sha256']}.bin").exists()}
+    return {origin: digest for origin, digest in latest.items()
+            if intact(data_dir / "raw" / f"{digest}.bin", digest)}
 
 
 def is_decision_url(text: str) -> bool:
@@ -82,9 +81,7 @@ def register_owner_supplied(
 
 def read_recorded(data_dir: Path, sha256: str) -> tuple[bytes, str]:
     """Return ``(zip bytes, source id)`` only for a recorded download or registration."""
-    manifest = data_dir / "manifest.jsonl"
-    lines = manifest.read_text("utf-8").splitlines() if manifest.exists() else []
-    found = {e["source_id"] for e in (json.loads(line) for line in lines if line)
+    found = {e["source_id"] for e in read_manifest(data_dir)
              if e["sha256"] == sha256 and e["source_id"] in _ORIGIN_PREFIX
              and e["origin"].startswith(_ORIGIN_PREFIX[e["source_id"]])
              and (e["source_id"] != OWNER_SOURCE_ID

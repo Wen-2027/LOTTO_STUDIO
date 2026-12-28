@@ -2,18 +2,23 @@
 
 ``releases/<UTC stamp>/`` is never overwritten. Files that are only ever replaced
 (raw, CSVs) are hard-linked to save space; logs, which are appended in place, are
-copied. A snapshot is not a backup: copy it to other media.
+copied. A snapshot is not a backup: copy it to other media. A file damaged in place is
+damaged in every release that links it: such a release is left as it is and no longer
+counts as the current one.
 """
 from __future__ import annotations
 
 import csv
 import hashlib
 import json
+import logging
 import os
 import shutil
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+
+from .store import intact, superseded
 
 TREES = ("raw", "observations", "canonical", "quarantine", "daily")
 LOGS = ("manifest.jsonl", "update_log.jsonl", "daily_log.jsonl")
@@ -21,6 +26,9 @@ SUMS_NAME = "SHA256SUMS"
 META_NAME = "META.json"
 # Same columns and order as the row hash written by the importer.
 ROW_FIELDS = ("game", "period", "draw_date", "m1", "m2", "m3", "m4", "m5", "m6", "extra")
+
+
+log = logging.getLogger(__name__)
 
 
 def sha256_file(path: Path) -> str:
@@ -70,8 +78,11 @@ def _place(source: Path, target: Path, link: bool) -> None:
 
 
 def create(data_dir: Path, code_ref: str) -> dict[str, str]:
-    """Snapshot the current data; nothing new is written if the data is unchanged.
+    """Snapshot the current data; nothing new is written if the data is unchanged and the
+    latest release still holds the bytes it lists.
 
+    A damaged raw file stops the run, unless a later copy of its origin replaced it
+    (``store.superseded``): then it is left out of the release, and stays in raw/.
     The caller must hold the data lock.
     """
     releases = data_dir / "releases"
@@ -92,11 +103,23 @@ def create(data_dir: Path, code_ref: str) -> dict[str, str]:
         sums = {rel: sha256_file(work / rel) for rel in _files(work)}
         damaged = [r for r, d in sums.items() if r.startswith("raw/") and r != f"raw/{d}.bin"]
         if damaged:
-            raise ValueError(f"raw files do not match their names: {damaged}")
+            replaced = {f"raw/{digest}.bin" for digest in superseded(data_dir)}
+            if blocking := [r for r in damaged if r not in replaced]:
+                raise ValueError(f"raw files do not match their names: {blocking}")
+            for rel in damaged:
+                (work / rel).unlink()  # the link or copy in work only
+                del sums[rel]
+                log.warning("%s 已損壞；同一來源之後另存了完好的版本，本次快照不收它，檔案原地保留", rel)
         older = sorted(p for p in releases.iterdir() if not p.name.startswith("."))
-        if older and _content(read_sums(older[-1] / SUMS_NAME)) == _content(sums):
-            return {"path": str(older[-1]), "state": "unchanged",
-                    "sums_sha256": sha256_file(older[-1] / SUMS_NAME)}
+        if older:
+            listed = read_sums(older[-1] / SUMS_NAME)
+            if _content(listed) == _content(sums):
+                broken = [r for r, d in listed.items() if not intact(older[-1] / r, d)]
+                if not broken:
+                    return {"path": str(older[-1]), "state": "unchanged",
+                            "sums_sha256": sha256_file(older[-1] / SUMS_NAME)}
+                log.warning("快照 %s 的檔案與清單不符，另建新快照，舊快照保留原狀：%s",
+                            older[-1].name, broken[:10])
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         meta = {"created_at": stamp, "code_ref": code_ref}
         (work / META_NAME).write_text(json.dumps(meta) + "\n", "utf-8")

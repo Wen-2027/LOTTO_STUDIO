@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from math import comb
 from pathlib import Path
 from unittest import mock
 
@@ -11,6 +12,8 @@ from streamlit.testing.v1 import AppTest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from lotto_studio.domain.conditions import default_conditions  # noqa: E402
+from lotto_studio.domain.games import GAMES  # noqa: E402
 from lotto_studio.engine import api, count_passes  # noqa: E402
 from lotto_studio.ui.pass_ratio import format_ratio  # noqa: E402
 
@@ -40,7 +43,36 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(format_ratio(total // 4, total), "25.00%")
 
 
+class ChosenNumbersTest(unittest.TestCase):
+    """T-155: what the note under the table says, held against the engine."""
+
+    def test_which_rows_apply_required_and_excluded_numbers(self) -> None:
+        conditions = {cid: {**c.to_dict(), "enabled": cid == "S04"}
+                      for cid, c in default_conditions(GAMES["P"]).items()}
+        conditions["S04"]["params"] = {"c": 6}  # any run of six passes: all combinations
+
+        def count(**chosen: object):
+            result = count_passes({"game": "P", "m": 1, "conditions": conditions, **chosen})
+            self.assertIsNone(result.error)
+            return result.total_count, result.pass_count_by_condition["S04"], result.joint_count
+
+        every = comb(38, 6)
+        self.assertEqual(count(), (every, every, every))
+        self.assertEqual(count(exclude=[1]), (every, every, comb(37, 6)))
+        self.assertEqual(count(include=[2]), (every, every, every))  # whole set: not applied
+        self.assertEqual(count(include=[2], include_scope="each"), (every, every, comb(37, 5)))
+        self.assertEqual(count(include_second=[1], exclude_second=[2], include_scope="each"),
+                         (every, every, every))
+
+
 class PassRatioAppTest(unittest.TestCase):
+    def test_the_table_says_where_chosen_numbers_apply(self) -> None:
+        app = press(start())
+        note, = [c.value for c in app.caption if c.value.startswith("必選號與排除號")]
+        for part in ("各條件列只算該條件本身", "「全部同時通過」列**套用**排除號",
+                     "「整組至少一次」時**不套用**", "第二區的必選與排除不影響本表"):
+            self.assertIn(part, note)
+
     def test_computed_only_on_request_and_dropped_when_settings_change(self) -> None:
         with mock.patch(TARGET, wraps=count_passes) as counting:
             app = start()

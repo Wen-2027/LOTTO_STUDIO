@@ -10,7 +10,7 @@ import streamlit as st
 from ..domain.games import GAMES
 from . import deploy_data, local_data
 from .attribution import (DATASET_NAME, LICENCE_URL, PROVIDER,  # noqa: F401 (re-exported)
-                          VERIFIED_ON, attribution_lines)
+                          VERIFIED_ON, attribution_lines, attribution_title)
 from .main_stats_view import data_problem
 from .texts import CORROBORATED, GAME_NAMES, boundary_name, segment_name
 from .widgets import corroborated_warning, init
@@ -279,27 +279,31 @@ def _source_files(health: local_data.Health) -> None:
                if f.owner_supplied else f"網址：{f.url}\n取得時間（UTC）：{f.time}")
             + f"\nSHA-256：{f.sha256}" for kind, f in records),
             language=None, wrap_lines=True)
-    if health.manifest_skipped:
-        st.caption("manifest.jsonl 有內容無法讀取或格式不符，未列出。")
 
 
 def _attribution(health: local_data.Health) -> None:
-    st.markdown("**資料來源顯名**")
-    st.table([{"來源代號": _plain(name), "觀測列數": rows} for name, rows in health.sources],
-             hide_index=True)
-    if health.dataset_72921:
-        st.markdown("\n".join(f"- {line}" for line in attribution_lines(health)))
-        st.caption(f"資料集名稱與授權核實日 {VERIFIED_ON}。")
-        _source_files(health)
-    else:
-        st.caption("本檔沒有已登錄於資料集 72921 的來源，不套用該資料集的顯名與授權。")
+    """Attribution and the source files, folded in one box (T-123). Problems and the source
+    notes (SPEC 8.2) stay outside it."""
+    title = (attribution_title() + "；來源檔網址與 SHA-256" if health.dataset_72921
+             else "資料來源代號（不套用資料集 72921 的顯名）")
+    with st.expander(title, key="source_box"):
+        st.table([{"來源代號": _plain(name), "觀測列數": rows} for name, rows in health.sources],
+                 hide_index=True)
+        if health.dataset_72921:
+            st.markdown("\n".join(f"- {line}" for line in attribution_lines(health)))
+            st.caption(f"資料集名稱與授權核實日 {VERIFIED_ON}。")
+            _source_files(health)
+        else:
+            st.caption("本檔沒有已登錄於資料集 72921 的來源，不套用該資料集的顯名與授權。")
+    if health.manifest_skipped:
+        st.caption("manifest.jsonl 有內容無法讀取或格式不符，未列出。")
     for note in health.notes:
         st.caption(note)
 
 
 def render() -> None:
     """Call only when local_data.configured()."""
-    st.caption("資料由私人來源自動載入，伺服器驗證簽章與內容；APP 不持有資料包金鑰。" if deploy_data.configured()
+    st.caption("資料只取自部署設定的私人來源，讀到後由伺服器驗證簽章與內容；APP 不持有資料包金鑰。" if deploy_data.configured()
                else "瀏覽器讀取並解密資料包，伺服器驗證簽章與內容；解密內容只留在本次連線的記憶體，不落地。" if local_data.remote()
                else "只讀取本機私人資料檔並即時檢查，不寫入、不下載、不上傳。")
     if local_data.remote():

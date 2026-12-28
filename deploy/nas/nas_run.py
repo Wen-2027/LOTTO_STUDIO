@@ -240,8 +240,10 @@ def run_daily(env: Mapping[str, str], root: Path = ROOT, run: Callable = subproc
     """A later read of the daily page, if the last draw is still missing and one is left
     (data_cli.py counts them, so a restart adds none). The yearly files are not asked."""
     sha = check_code(env, root)
-    if run(_due(env, root), timeout=_run_timeout(env)).returncode != DAILY_USEFUL:
-        print("no read of the daily page is due", flush=True)
+    due = _due_code(env, root, run)  # a failed check is logged and asks for no read
+    if due != DAILY_USEFUL:
+        if due is not None:
+            print("no read of the daily page is due", flush=True)
         # a run may have stored a draw and then failed or been cut off before sending it
         return publish(env, root, run, sha)
     return run_once(env, root, run, again=True)

@@ -1,0 +1,177 @@
+"""擁有者電腦核對指令（T-135、T-137、T-140、T-144、T-145）的參數與沒有資料（含只有表頭）時的
+行為、純數學與結語判斷：不含任何開獎資料（D-089、D-090）。
+
+分批與單次的比較、評級耗時量測、有資料的頁面期望值，以及「只有一個彩種有資料」的實際
+執行，只能在擁有者電腦上以真實資料進行，這裡都沒有執行。
+"""
+from __future__ import annotations
+
+import ast
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from streamlit import config
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.append(str(ROOT / "scripts"))
+
+import all_checks  # noqa: E402
+import backtest_full  # noqa: E402
+import expectation_check  # noqa: E402
+import long_run_check  # noqa: E402
+import rating_timing  # noqa: E402
+import research_check  # noqa: E402
+
+from lotto_studio.backtest import features  # noqa: E402
+from lotto_studio.data import draws  # noqa: E402
+from lotto_studio.ui import local_data  # noqa: E402
+
+
+def call(tool, *argv: str) -> tuple[int, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = tool.main(list(argv))
+    return code, out.getvalue()
+
+
+def header_only(folder: Path) -> None:
+    """The empty state of both games: the header of the observation file and no row."""
+    (folder / "observations").mkdir()
+    for game in ("L", "P"):
+        (folder / "observations" / f"draws_{game}.csv").write_bytes(
+            (",".join(draws.CANONICAL) + "\n").encode())
+
+
+def page_sentence(periods: int, each: float, pooled: float) -> str:
+    """The sentence the statistics page writes, taken from its source; only figures go in."""
+    source = (ROOT / "src/lotto_studio/ui/indicator_view.py").read_text("utf-8")
+    node = next(n for n in ast.walk(ast.parse(source))
+                if isinstance(n, ast.JoinedStr) and "單號期望" in ast.unparse(n))
+    return eval(ast.unparse(node), {"draws": range(periods), "each": each, "pooled": pooled})
+
+
+class OwnerScriptTest(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def test_bad_arguments(self) -> None:
+        base = ["--data-dir", str(self.folder)]
+        for tool, argv in ((long_run_check, []), (rating_timing, []), (all_checks, []),
+                           (expectation_check, []), (expectation_check, [*base, "--x"]),
+                           (long_run_check, [*base, "--batch", "0"]),
+                           (long_run_check, [*base, "--periods", "7", "--batch", "7"]),
+                           (long_run_check, [*base, "--strategy", "x"]),
+                           (rating_timing, [*base, "--s13-periods", "-1"])):
+            with self.subTest(tool=tool.__name__, argv=argv), self.assertRaises(SystemExit):
+                call(tool, *argv)
+
+    def test_no_data_is_told_and_nothing_is_written(self) -> None:
+        for tool in (long_run_check, rating_timing):
+            with self.subTest(tool=tool.__name__):
+                code, said = call(tool, "--data-dir", str(self.folder))
+                self.assertEqual(code, 3, said)
+                self.assertEqual(said.count("沒有資料檔"), 2, said)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_all_checks_runs_every_tool_and_sums_up_no_data(self) -> None:
+        code, said = call(all_checks, "--data-dir", str(self.folder))
+        self.assertEqual(code, 3, said)
+        for name, _, _ in all_checks.TOOLS:
+            self.assertTrue((ROOT / "scripts" / f"{name}.py").is_file(), name)
+            self.assertRegex(said, rf"(?m)^{name}[^\n]*：沒有資料（結束碼 3")
+        self.assertIn(f"總結：{len(all_checks.TOOLS)} 項，通過 0 項；沒有資料", said)
+        self.assertIn("缺彩種處理：未核對", said)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_header_only_files_are_no_data_to_every_reader(self) -> None:
+        header_only(self.folder)
+        base = ["--data-dir", str(self.folder)]
+        for tool, extra in ((expectation_check, []), (research_check, []),
+                            (backtest_full, ["--self-check", "1"])):
+            with self.subTest(tool=tool.__name__):
+                code, said = call(tool, *base, *extra)
+                self.assertEqual(code, 3, said)
+                self.assertEqual(said.count("沒有已驗證的連續區段") + said.count("沒有資料檔"), 2,
+                                 said)
+
+    def test_a_game_without_data_is_never_a_full_pass(self) -> None:
+        for bad, stopped, finished, without, want in (
+                (0, False, 4, [], 0), (0, False, 4, ["P"], 3), (1, False, 4, ["P"], 1),
+                (0, True, 3, ["P"], 4), (0, False, 3, [], 4)):
+            with self.subTest(bad=bad, stopped=stopped, finished=finished, without=without):
+                line, code = research_check.verdict(finished, 4, bad, stopped, False, without)
+                self.assertEqual(code, want, line)
+                self.assertEqual("未全部核對（P 沒有資料）" in line, bool(without), line)
+        for worst in (0, 1, 4):
+            self.assertEqual(backtest_full.self_check_end(worst, []), ("", worst))
+            line, code = backtest_full.self_check_end(worst, ["L"])
+            self.assertEqual(code, worst or 3, line)
+            self.assertIn("未全部核對（L 沒有資料）", line)
+
+    def test_the_missing_game_check_reads_real_output(self) -> None:
+        """Both games header only: the copy of one is run, and the tools name the kept game
+        as missing too, which is not the handling asked for."""
+        header_only(self.folder)
+        work = self.folder / "work"
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(all_checks.missing_game(self.folder, work, {}), 1, out.getvalue())
+        said = out.getvalue()
+        for name, _ in all_checks.ONE_GAME:
+            self.assertRegex(said, rf"缺彩種 {name}: FAIL（結束碼 3")
+        self.assertEqual(len(list((work / "one" / "observations").iterdir())), 1)
+        self.assertEqual(all_checks.one_game("L", 0, []), 1)
+        self.assertEqual(all_checks.one_game("L", 2, []), 4)
+
+    def test_every_tool_is_also_run_with_one_game_only(self) -> None:
+        self.assertEqual([name for name, _ in all_checks.ONE_GAME],
+                         [name for name, _, _ in all_checks.TOOLS])
+
+    def test_a_file_error_in_the_missing_game_check_is_told_without_paths(self) -> None:
+        """No data file at all: looking at its size raises a real OSError (T-161)."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = all_checks.missing_game_or_unknown(self.folder, self.folder / "work", {})
+        said = out.getvalue()
+        self.assertEqual((code, said), (4, "缺彩種處理：無法判定（FileNotFoundError）\n"))
+
+    def test_the_direct_sums_are_the_two_figures_of_the_product(self) -> None:
+        for game in ("L", "P"):
+            for periods in (2, 3, 20, 500, 3000, 6000):
+                with self.subTest(game=game, periods=periods):
+                    each, pooled = expectation_check.direct(game, periods)
+                    self.assertAlmostEqual(each, features.number_mean_gap(game, periods), places=8)
+                    self.assertAlmostEqual(pooled, features.window_mean_gap(game, periods),
+                                           places=8)
+
+    def test_each_figure_is_read_under_its_own_name(self) -> None:
+        each, pooled = expectation_check.direct("L", 50)
+        said = [page_sentence(1500, each, pooled)]
+        self.assertTrue(expectation_check.agrees(said, 1500, each, pooled), said)
+        for periods, first, second in ((1499, each, pooled), (1500, pooled, each),
+                                       (1500, each + 0.02, pooled)):
+            self.assertFalse(expectation_check.agrees(said, periods, first, second))
+        self.assertFalse(expectation_check.agrees([], 1500, each, pooled))
+
+    def test_the_page_can_be_run_as_the_check_runs_it(self) -> None:
+        header_only(self.folder)
+        address = config.get_option("server.address")
+        self.addCleanup(config.set_option, "server.address", address)
+        config.set_option("server.address", "localhost")
+        with mock.patch.dict(os.environ, {local_data.ENV_VAR: str(self.folder)}):
+            shown = expectation_check.captions("P", 0)
+        self.assertTrue(shown)
+        self.assertFalse([c for c in shown if expectation_check.SHOWN.search(c)])
+
+
+if __name__ == "__main__":
+    unittest.main()

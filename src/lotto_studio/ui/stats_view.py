@@ -9,7 +9,7 @@ from ..domain.games import GAMES
 from ..domain.models import Draw
 from ..stats import DEFAULT_EXTRA_PARAMS, ExtraStats, extra_statistics
 from . import charts, local_data
-from .attribution import attribution_line
+from .main_stats_view import data_warnings
 from .messages import translate
 from .texts import NO_DATA, NOT_ENABLED
 from .widgets import capped_input, corroborated_warning, init, window_input
@@ -48,7 +48,8 @@ def _show(stats: ExtraStats) -> None:
         st.caption(translate(message))
 
 
-def _panel(game: str) -> None:
+def _panel(game: str) -> bool:
+    """True when figures of the data are shown."""
     default, pool = DEFAULT_EXTRA_PARAMS[game], GAMES[game].extra_n
     prefix = f"w_x_{game}_"
     draws = history(game)
@@ -67,22 +68,29 @@ def _panel(game: str) -> None:
         params = {name: capped_input(label, label, low, high, init(prefix + name, value), off)
                   for name, label, value, low, high in fields}
     if off:
-        return
+        return False
     stats = extra_statistics(draws, game, {"W": window, **params})
     if stats.error is None:
+        if data is not None:  # each game's own, whichever the main radio shows (T-177)
+            data_warnings(data, game, stats.last_date)
         _show(stats)
-        attribution_line(game)
+        return True
     elif stats.error.value == "DATA_UNAVAILABLE":
         reasons = "".join(translate(m) for m in stats.messages)
         st.info(f"{NO_DATA}。{reasons}")
     else:
         st.error("設定有誤：" + "；".join(translate(m) for m in stats.messages))
+    return False
 
 
-def render() -> None:
+def render() -> list[str]:
+    """The games whose figures are shown: the page attributes their data."""
     st.subheader("特別號／第二區獨立統計")
     st.caption("各自計算、參數獨立，不混入第一區號碼；只是歷史描述，不影響選號。")
+    shown = []
     for column, (game, title) in zip(st.columns(2, gap="medium"), PANELS.items()):
         with column, st.container(border=True):
             st.markdown(f"**{title}**")
-            _panel(game)
+            if _panel(game):
+                shown.append(game)
+    return shown

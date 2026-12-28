@@ -7,18 +7,23 @@ Run it with the .venv of deploy/acceptance.md. DIR is the --data-dir of scripts/
 rule is computed twice, by the vectorised module and by the plain reading below that sees
 only the draws before each period, and the two must agree in every period. The conditions
 are compared with the separate reading of scripts/real_data_checks.py; the closed forms of
-S06, S07 and S14 also with a full count at three periods. --slow adds S13, which counts
-every combination in every period.
+S06, S07 and S14 also with a full count at three periods. --slow adds S13, counted
+incrementally (backtest/cooccurrence.py), with a full count at the last period of each block.
+What is registered for re-verification (backtest/reverify.py) is rated over its later periods.
 
 The work is cut into items (per game: the rules, the conditions, the gap figures, and S13 in
 blocks of S13_BLOCK periods). With --state each finished item is written to FILE (the printed
 lines, and for S13 the running totals of its test; no draw) and not run again
 for the same code and data; --minutes starts no further item once N minutes have passed.
-Progress goes to stderr. An interrupted or unfinished run is not a PASS.
+FILE must lie outside DIR and the program folder, and be new or a state file of this tool;
+anything else is refused (exit 2) and left unchanged.
+Progress goes to stderr. An interrupted or unfinished run is not a PASS, nor is a run in
+which one game had no data (「未全部核對」).
 
 Printed: per rule PASS / FAIL, how often it triggered, its rating and the figures of
 ARCHITECTURE 6.7; then how often rules give way when all apply. No period, date or drawn number. Exit codes: 0 all agree, 1 a rule disagrees, 2 the check could not run,
-3 there is no data,
+3 there is no data for one game or both (what was compared is still printed, but it is not a
+full pass; as indicator_check.py),
 4 unfinished (time limit or Ctrl+C).
 """
 from __future__ import annotations
@@ -29,11 +34,11 @@ import hashlib
 import io
 import json
 import math
-import os
+import re
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from math import comb
 from pathlib import Path
 
@@ -45,8 +50,10 @@ import numpy as np  # noqa: E402
 
 from real_data_checks import Past, holds  # noqa: E402
 
-from lotto_studio.backtest import (condition_ratio, exclusion, exclusion_state,  # noqa: E402
-                                   features, incremental, metrics, research_state)
+from lotto_studio.backtest import (condition_ratio, cooccurrence, exclusion,  # noqa: E402
+                                   exclusion_state, features, incremental, metrics,
+                                   research_state, reverify)
+from lotto_studio.data.store import write_atomic  # noqa: E402
 from lotto_studio.domain.conditions import CONDITION_IDS  # noqa: E402
 from lotto_studio.domain.games import GAMES, PICK  # noqa: E402
 from lotto_studio.domain.models import Draw  # noqa: E402
@@ -421,7 +428,7 @@ def check_conditions(game: str, parts: list[list[Draw]]) -> bool:
     return check_condition_increment(game, parts, ids, series, fixed, full) and good
 
 
-S13_BLOCK = 100  # periods per item of S13: each period counts every combination
+S13_BLOCK = 100  # periods per item of S13
 
 
 def s13_blocks(parts: list[list[Draw]]) -> list[tuple[int, int, int]]:
@@ -438,10 +445,12 @@ def check_s13(game: str, parts: list[list[Draw]], number: int,
     part = parts[i]
     params = condition_ratio.request_for(game).conditions["S13"].params
     count = ticker(f"{game} S13 區塊 {number + 1}/{len(blocks)}", end - start)
-    got = condition_ratio.observe(game, part[:end], ("S13",),
-                                  lambda t: count(t - start), start)["S13"]
+    got = cooccurrence.observe(game, part[:end], lambda t: count(t - start), start)
     wrong = sum(disagrees("S13", params, part[t], Past(tuple(part[:t]), GAMES[game].n),
                           got.passed[t], got.share[t]) for t in range(start, end))
+    if end > start and not math.isnan(got.share[end - 1]):  # pi against a full plain count
+        past = Past(tuple(part[:end - 1]), GAMES[game].n)
+        wrong += abs(got.share[end - 1] - plain_share(game, "S13", params, past)) > 1e-12
     running = condition_ratio.Running("S13", carry and carry["running"])
     running.add(game, condition_ratio.Series(got.passed[start:], got.share[start:]))
     total = (carry["wrong"] if carry else 0) + int(wrong)
@@ -490,6 +499,19 @@ def check_features(game: str, parts: list[list[Draw]]) -> bool:
     return not wrong
 
 
+def check_reverify(game: str, parts: list[list[Draw]]) -> bool:
+    """A report, not a comparison: each registered re-verification over its later periods."""
+    reviews = reverify.review(game, parts)
+    for got in reviews:
+        item = got.entry.item if isinstance(got.entry.item, str) else label(got.entry.item)
+        print(f"{game} 重新驗證 j={got.j} {item}: 可判期數={got.finding.triggers}"
+              f"  評級={got.finding.rating}（門檻 {reverify.threshold(got.j):g}）"
+              + ("  已降級" if got.demoted else ""))
+    if not reviews:
+        print(f"{game} 重新驗證: 沒有登錄項目")
+    return True
+
+
 def code_digest() -> str:
     """Changes with any file the figures come from, so that old results are not reused."""
     files = sorted((ROOT / "src" / "lotto_studio").rglob("*.py"))
@@ -508,7 +530,8 @@ def items(game: str, parts: list[list[Draw]], slow: bool) -> list[tuple[str, Job
     out: list[tuple[str, Job, str | None]] = [
         ("規則", lambda _: (check(game, parts), None), None),
         ("條件", lambda _: (check_conditions(game, parts), None), None),
-        ("遺漏與尾數", lambda _: (check_features(game, parts), None), None)]
+        ("遺漏與尾數", lambda _: (check_features(game, parts), None), None),
+        ("重新驗證", lambda _: (check_reverify(game, parts), None), None)]
     if slow:
         total, before = len(s13_blocks(parts)), None
         for number in range(total):
@@ -532,12 +555,33 @@ def load_state(path: Path | None, code: str) -> dict:
         return {}
 
 
+def own_state(path: Path) -> bool:
+    """True if nothing is there yet, or it is a file save_state wrote (any code version)."""
+    try:
+        if not path.exists():
+            return True
+        if not path.is_file():
+            return False
+        stored = json.loads(path.read_bytes().decode("utf-8"))
+        return (set(stored) == {"code", "done"}
+                and re.fullmatch("[0-9a-f]{64}", stored["code"]) is not None
+                and all(set(v) == {"ok", "text", "carry"} for v in stored["done"].values()))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return False
+
+
+def refusal(state: Path, data_dir: Path) -> str:
+    """Why --state may not be written to; empty if it may."""
+    if any(state.is_relative_to(folder) for folder in (ROOT, data_dir.resolve())):
+        return "須放在資料目錄與程式資料夾之外"
+    return "" if own_state(state) else "指到的不是本工具的狀態檔"
+
+
 def save_state(path: Path | None, code: str, done: dict) -> None:
     if path is None:
         return
-    spare = path.with_name(path.name + ".new")
-    spare.write_text(json.dumps({"code": code, "done": done}, ensure_ascii=False), "utf-8")
-    os.replace(spare, path)  # a stop halfway leaves the earlier file whole
+    body = json.dumps({"code": code, "done": done}, ensure_ascii=False)
+    write_atomic(path, body.encode("utf-8"))  # a stop halfway leaves the earlier file whole
 
 
 class Tee(io.StringIO):
@@ -593,6 +637,18 @@ def run(work: list[tuple[str, str, Job, str | None]], state: Path | None,
     return finished, bad, stopped
 
 
+def verdict(finished: int, total: int, bad: int, stopped: bool, slow: bool,
+            without: Sequence[str]) -> tuple[str, int]:
+    """The closing line and exit code once something was to be compared; ``without`` names
+    the games that had no data, with which it is never a full pass (T-145)."""
+    left = total - finished
+    line = (f"總結：完成 {finished}/{total} 項，不符 {bad} 項"
+            + ("" if slow else "；S13 未核對，不是全量結果")
+            + (f"；尚有 {left} 項未完成，以同一指令再執行會續跑" if left else "")
+            + (f"；未全部核對（{'、'.join(without)} 沒有資料）" if without else ""))
+    return line, 1 if bad else 4 if left or stopped else 3 if without else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", type=Path, required=True)
@@ -600,17 +656,27 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--state", type=Path)
     parser.add_argument("--minutes", type=float)
     args = parser.parse_args(argv)
-    seen, work, game = 0, [], ""
+    seen, work, game, without = 0, [], "", []
     try:
+        if args.state is not None:
+            args.state = args.state.resolve()
+            why = refusal(args.state, args.data_dir)
+            if why:
+                print(f"拒絕執行：--state {why}；未改動任何檔案，請改用另一個檔名。")
+                return 2
         for game in GAMES:
             path = args.data_dir / "observations" / f"draws_{game}.csv"
             if not path.is_file():
                 print(f"{game}: 沒有資料檔", flush=True)
+                without.append(game)
                 continue
-            data = hashlib.sha256(path.read_bytes()).hexdigest()
-            parts = segments(path)
-            if not parts:
+            content = path.read_bytes()
+            data = hashlib.sha256(content).hexdigest()
+            # a header alone is no data, not a failure to run
+            parts = segments(path) if len(content.splitlines()) > 1 else []
+            if not any(parts):
                 print(f"{game}: 沒有已驗證的連續區段", flush=True)
+                without.append(game)
                 continue
             seen += sum(map(len, parts))
             work += [(f"{game}:{data}:{name}", f"{game} {name}", job,
@@ -626,13 +692,9 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(f"{game}: 無法核對（{type(exc).__name__}）", flush=True)
         return 2
-    left = len(work) - finished
-    print(f"總結：完成 {finished}/{len(work)} 項，不符 {bad} 項"
-          + ("" if args.slow else "；S13 未核對，不是全量結果")
-          + (f"；尚有 {left} 項未完成，以同一指令再執行會續跑" if left else ""), flush=True)
-    if bad:
-        return 1
-    return 4 if left or stopped else 0
+    line, code = verdict(finished, len(work), bad, stopped, args.slow, without)
+    print(line, flush=True)
+    return code
 
 
 if __name__ == "__main__":

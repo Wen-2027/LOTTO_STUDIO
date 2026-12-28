@@ -107,5 +107,55 @@ class ResumeTest(unittest.TestCase):
             self.assertNotIn("沿用", run(state)[2])
 
 
+class StateFileRefusalTest(unittest.TestCase):
+    """--state is never written over anything but this tool's own state file (T-147). The
+    foreign file is a copy of a real file of this repository; the data folder holds none."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.data = Path(folder.name) / "data"
+        self.data.mkdir()
+        self.outside = Path(folder.name) / "outside"
+        self.outside.mkdir()
+        self.foreign = (ROOT / "README.md").read_bytes()
+
+    def main(self, state: Path) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = research_check.main(["--data-dir", str(self.data), "--state", str(state)])
+        return code, out.getvalue()
+
+    def test_another_file_is_refused_and_keeps_its_bytes(self) -> None:
+        for target in (self.outside / "notes.md", self.data / "notes.md"):
+            with self.subTest(target=target.parent.name):
+                target.write_bytes(self.foreign)
+                code, said = self.main(target)
+                self.assertEqual((code, target.read_bytes()), (2, self.foreign), said)
+                self.assertIn("拒絕執行", said)
+
+    def test_the_data_and_program_folders_and_a_folder_are_refused(self) -> None:
+        new = self.data / "state.json"
+        for target in (new, ROOT / "README.md", self.outside):
+            with self.subTest(target=target.name):
+                code, said = self.main(target)
+                self.assertEqual(code, 2, said)
+        self.assertFalse(new.exists())
+        self.assertEqual((ROOT / "README.md").read_bytes(), self.foreign)
+
+    def test_a_new_name_and_an_own_state_file_go_on(self) -> None:
+        state = self.outside / "state.json"
+        self.assertEqual(self.main(state)[0], 3)  # no data: not refused
+        spare = self.outside / "state.json.new"
+        spare.write_bytes(self.foreign)
+        run(state)
+        written = state.read_bytes()
+        self.assertEqual(self.main(state)[0], 3)
+        self.assertEqual((state.read_bytes(), spare.read_bytes()), (written, self.foreign))
+        state.write_bytes(written[:-40])  # no longer a whole state file
+        self.assertEqual(self.main(state)[0], 2)
+        self.assertEqual(state.read_bytes(), written[:-40])
+
+
 if __name__ == "__main__":
     unittest.main()

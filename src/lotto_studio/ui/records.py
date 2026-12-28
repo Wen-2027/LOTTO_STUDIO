@@ -12,7 +12,7 @@ import re
 from typing import Any, Mapping, Sequence
 
 from ..domain.games import GAMES, PICK
-from ..domain.models import RequestError, parse_request
+from ..domain.models import RequestError, history_hash, parse_request
 from .messages import translate
 
 MAX_BYTES = 1_000_000  # 與瀏覽器端 1 MB 上限一致
@@ -20,6 +20,7 @@ MAX_ROWS = 1000
 FORMAT = "lotto_studio_records"
 CSV_COLUMNS = ("game", *(f"n{i}" for i in range(1, PICK + 1)), "second", "seed",
                "rng_version", "history_hash", "previous_draw", "previous_source")
+NOTE_MARK = "#來源顯名"  # first cell of a CSV row that carries attribution, not a record
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n", "＝", "＋", "－", "＠")
 _SETTING_KEYS = frozenset({"m", "mode", "h4_disjoint", "h6_second_disjoint", "conditions",
                            "relax_order", "include", "exclude", "include_second",
@@ -39,10 +40,20 @@ class RecordError(ValueError):
     """Message is shown to the user."""
 
 
+def _years(history: Sequence[Mapping[str, Any]]) -> list[int]:
+    """ROC years of the 9-digit periods of a request's history."""
+    return sorted({int(item["period"][:-6]) for item in history
+                   if _PERIOD.fullmatch(item["period"])})
+
+
 def from_result(request: Mapping[str, Any], response: Any) -> list[Record]:
+    """A record made with history also keeps that history's years (`data_years`), which an
+    export needs when no data is loaded any more (SPEC 8.4). No draw is kept with them."""
     settings = {k: v for k, v in request.items() if k in _SETTING_KEYS}
     previous = request.get("previous_draw")
-    return [{
+    years = _years(request.get("history", ()))
+    kept = {"data_years": years} if years else {}
+    return [{**kept,
         "game": request["game"], "main": list(t.main), "second": t.second,
         "seed": response.seed, "rng_version": response.rng_version,
         "history_hash": response.history_hash,
@@ -51,19 +62,41 @@ def from_result(request: Mapping[str, Any], response: Any) -> list[Record]:
     } for t in response.tickets]
 
 
-def to_json(records: Sequence[Record]) -> str:
-    """Identical settings are stored once and referenced, to stay within the import limit."""
+def from_history(record: Record) -> bool:
+    """Whether the record was made with loaded history."""
+    return (record.get("previous_source") == "history"
+            or record.get("history_hash") not in (None, history_hash(())))
+
+
+def official_use(records: Sequence[Record]) -> tuple[list[str], list[str]]:
+    """(games with records made with loaded history, games with records whose previous draw
+    came from the daily result page): what an exported file has to attribute (SPEC 8.4)."""
+    history = {r["game"] for r in records if from_history(r)}
+    daily = {r["game"] for r in records if r.get("previous_source") == "daily"}
+    return [g for g in GAMES if g in history], [g for g in GAMES if g in daily]
+
+
+def to_json(records: Sequence[Record], notes: Sequence[str] = ()) -> str:
+    """Identical settings are stored once and referenced, to stay within the import limit.
+    `notes` is the attribution of an exported file; importing passes over it.
+    `data_years` is a list beside the rows, not a field of them: an earlier version, which
+    refuses a row with an unknown field, still imports the file."""
     settings: list[str] = []
     rows = []
     for record in records:
         row = {k: v for k, v in record.items() if k != "settings"}
+        row.pop("data_years", None)  # beside the rows, see above
         if record.get("settings") is not None:
             text = json.dumps(record["settings"], sort_keys=True, separators=(",", ":"))
             if text not in settings:
                 settings.append(text)
             row["settings_ref"] = settings.index(text)
         rows.append(row)
-    return json.dumps({"format": FORMAT, "version": 1,
+    head: dict[str, Any] = {"attribution": list(notes)} if notes else {}
+    years = [record.get("data_years") for record in records]
+    if any(years):
+        head["data_years"] = years
+    return json.dumps({"format": FORMAT, "version": 1, **head,
                        "settings": [json.loads(s) for s in settings], "records": rows},
                       ensure_ascii=False, separators=(",", ":"))
 
@@ -74,7 +107,8 @@ def safe_cell(value: Any) -> str:
     return "'" + text if text.startswith(FORMULA_PREFIXES) else text
 
 
-def to_csv(records: Sequence[Record]) -> str:
+def to_csv(records: Sequence[Record], notes: Sequence[str] = ()) -> str:
+    """`notes` follow the records, one row each, so that the header stays the first line."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\r\n")
     writer.writerow(CSV_COLUMNS)
@@ -84,6 +118,7 @@ def to_csv(records: Sequence[Record]) -> str:
             r["game"], *r["main"], r.get("second"), r.get("seed"), r.get("rng_version"),
             r.get("history_hash"), " ".join(map(str, previous)) if previous else "",
             r.get("previous_source"))])
+    writer.writerows((NOTE_MARK, safe_cell(line)) for line in notes)
     return out.getvalue()
 
 
@@ -132,6 +167,13 @@ def _validate(raw: Mapping[str, Any]) -> Record:
         except (ValueError, TypeError, OverflowError, RecursionError) as exc:
             raise RecordError("settings 內容不符合引擎格式") from exc
     record["settings"] = settings
+    years = raw.get("data_years")
+    if years is not None:
+        if (not isinstance(years, list) or not 0 < len(years) <= 1000
+                or any(type(y) is not int or not 0 <= y <= 999 for y in years)
+                or years != sorted(set(years))):
+            raise RecordError("data_years 格式不符")
+        record["data_years"] = years
     # both or neither: a ticket is bought for one period, else it was only generated
     bought, period = raw.get("bought"), raw.get("draw_period")
     if bought is not None or period is not None:
@@ -157,6 +199,9 @@ def _from_json(text: str) -> tuple[list[Record], list[str]]:
         raise RecordError("不是本工具匯出的紀錄格式")
     rows, settings = data["records"], data.get("settings", [])
     _check_rows(len(rows))
+    years = data.get("data_years")
+    if not isinstance(years, list) or len(years) != len(rows):  # cannot be told apart
+        years = [None] * len(rows)
     records, errors = [], []
     for index, row in enumerate(rows, 1):
         try:
@@ -168,7 +213,7 @@ def _from_json(text: str) -> tuple[list[Record], list[str]]:
                 if type(ref) is not int or not 0 <= ref < len(settings):
                     raise RecordError("settings_ref 不存在")
                 raw["settings"] = settings[ref]
-            records.append(_validate(raw))
+            records.append(_validate({**raw, "data_years": years[index - 1]}))
         except RecordError as exc:
             errors.append(f"第 {index} 筆：{exc}")
     return records, errors
@@ -201,6 +246,11 @@ def _from_row(cells: list[str]) -> Record:
     })
 
 
+def _is_note(cells: list[str]) -> bool:
+    """A spreadsheet program pads a short row with empty cells when it saves."""
+    return cells[0] == NOTE_MARK and not any(cells[2:])
+
+
 def _from_csv(text: str) -> tuple[list[Record], list[str]]:
     try:
         reader = csv.reader(io.StringIO(text, newline=""), strict=True)
@@ -208,7 +258,7 @@ def _from_csv(text: str) -> tuple[list[Record], list[str]]:
             raise RecordError("標題列必須是：" + ",".join(CSV_COLUMNS))
         rows = []
         for cells in reader:
-            if cells:
+            if cells and not _is_note(cells):
                 rows.append((reader.line_num, cells))
                 _check_rows(len(rows))
     except csv.Error as exc:
@@ -220,6 +270,52 @@ def _from_csv(text: str) -> tuple[list[Record], list[str]]:
         except RecordError as exc:
             errors.append(f"第 {line} 列：{exc}")
     return records, errors
+
+
+def _identity(record: Record) -> tuple[str, str | None, str | None]:
+    """(ticket, settings, bought mark). A previous draw counts only when the user typed it:
+    the browser copy keeps no other (device_store.stored_record)."""
+    previous = record.get("previous_draw") if record.get("previous_source") == "user" else None
+    ticket = [record["game"], sorted(record["main"]), record.get("second"), record.get("seed"),
+              record.get("rng_version"), record.get("history_hash"),
+              previous and sorted(previous), record.get("previous_source")]
+    settings = record.get("settings")
+    mark = [record["draw_period"]] if record.get("bought") else None
+    return tuple(None if part is None else json.dumps(part, sort_keys=True)  # type: ignore[return-value]
+                 for part in (ticket, settings, mark))
+
+
+def not_held(held: Sequence[Record], incoming: Sequence[Record]) -> list[Record]:
+    """The incoming records an import still has to add, in file order (T-148).
+
+    A row is skipped when a held record already has everything in it: the same ticket, and
+    the same settings and bought mark where the row carries them (a CSV carries neither).
+    Each held record covers one row only, so rows that are equal within one file are all
+    kept, up to the number the file has.
+    """
+    free: dict[str, list[tuple[str | None, str | None]]] = {}
+    for record in held:
+        ticket, *rest = _identity(record)
+        free.setdefault(ticket, []).append(tuple(rest))  # type: ignore[arg-type]
+    keys = [_identity(record) for record in incoming]
+    covered: set[int] = set()
+
+    def cover(index: int, exact: bool) -> None:
+        ticket, settings, mark = keys[index]
+        spare = free.get(ticket, [])
+        for position, (has_settings, has_mark) in enumerate(spare):
+            if ((settings == has_settings or (not exact and settings is None))
+                    and (mark == has_mark or (not exact and mark is None))):
+                del spare[position]
+                covered.add(index)
+                return
+
+    for index in range(len(keys)):  # equal records first, so a poorer row takes no richer one
+        cover(index, exact=True)
+    for index in sorted(range(len(keys)), key=lambda i: keys[i][1:].count(None)):
+        if index not in covered:
+            cover(index, exact=False)
+    return [record for index, record in enumerate(incoming) if index not in covered]
 
 
 def parse_upload(filename: str, data: bytes) -> tuple[list[Record], list[str]]:

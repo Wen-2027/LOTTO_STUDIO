@@ -23,7 +23,7 @@ from ..domain.games import GAMES
 from ..domain.models import INCLUDE_SCOPES
 from . import device_store
 from .profile import VERSION as PROFILE_VERSION, ProfileError
-from .widgets import init
+from .widgets import init, session_begin
 
 PARAM, VERSION = "cfg", "1"
 MAX_VALUE = 4_000    # characters of the address value
@@ -118,6 +118,7 @@ def _open(value: str) -> None:
 
 def begin() -> None:
     """Top of every page, before any setting is drawn."""
+    session_begin()
     state = st.session_state
     if not state.get(_SEEN):
         state[_SEEN] = True

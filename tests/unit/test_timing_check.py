@@ -13,6 +13,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import timing_check  # noqa: E402
 
+from lotto_studio.data import draws  # noqa: E402
+
 TOOL = str(ROOT / "scripts" / "timing_check.py")
 
 
@@ -35,6 +37,19 @@ class TimingCheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             done = run_tool("--data-dir", folder, "--one-core")
         self.assertEqual(done.returncode, 3, done.stderr[-500:])
+
+    def test_header_only_files_are_no_data_and_one_game_is_never_a_full_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "observations").mkdir()
+            for game in ("L", "P"):
+                (Path(folder) / "observations" / f"draws_{game}.csv").write_bytes(
+                    (",".join(draws.CANONICAL) + "\n").encode())
+            done = run_tool("--data-dir", folder)
+        self.assertEqual(done.returncode, 3, done.stdout[-500:])
+        self.assertIn("未全部量測（L、P 沒有資料）", done.stdout.decode("utf-8"))
+        self.assertEqual(timing_check.ending([]), ("", 0))
+        for game in ("L", "P"):
+            self.assertEqual(timing_check.ending([game])[1], 3)
 
     def test_an_unreadable_file_names_only_the_kind_of_error(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

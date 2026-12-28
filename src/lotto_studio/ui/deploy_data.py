@@ -3,9 +3,10 @@
 The NAS writes one file, signed but not encrypted, into a private repository. Either
 that file is part of the deployment itself, or the app reads it with a token that may
 only read that repository, set in the platform's secrets. Either way a visitor types
-nothing, and who may see the data is decided by the platform's private viewer list
-alone, so the app must never be made public. The public repository never carries
-private_data/. The app never holds the bundle key: it cannot sign or decrypt anything.
+nothing. The platform's private viewer list is not enough of a door by itself, so nothing
+is read unless owner_gate also verifies the visitor as the Owner (T-132). That check is
+not enabled: this path currently reads and shows nothing. The public repository never
+carries private_data/. The app never holds the bundle key: it cannot sign or decrypt.
 
 The signature and every content check run here (bundle.open_deploy). The public key is
 in the same file, so they find damage; who may write the file decides where it is from.
@@ -19,6 +20,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import streamlit as st
+
+from . import owner_gate
 
 if TYPE_CHECKING:
     from ..data.bundle import Bundle
@@ -99,7 +102,13 @@ def _fetched() -> tuple[Bundle | None, str]:
 def current() -> tuple[Bundle | None, str]:
     """(bundle, "") or (None, reason to show). Never raises."""
     from ..data import bundle
+    from . import remote
 
+    why = owner_gate.refusal()  # before the file, the token and whatever was kept
+    if why:
+        st.session_state.pop(KEPT, None)
+        remote._drop()
+        return None, why
     try:
         if not FILE.is_file():
             return _fetched()

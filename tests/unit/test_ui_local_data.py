@@ -112,6 +112,44 @@ class LoaderTest(Base):
         self.assertIn("尚無", translate(f"S07: {found['S07']}"))
 
 
+class OneRunTest(Base):
+    """T-166, on a file without any period: its parse ends in the same answer every time."""
+
+    def test_one_parse_per_game_and_run(self) -> None:
+        set_server_address(self, "localhost")
+        with mock.patch.dict(os.environ, {local_data.ENV_VAR: str(self.root)}), \
+                mock.patch.object(draws, "load_canonical", wraps=draws.load_canonical) as parse:
+            def look(game: str = "L") -> set[str]:
+                return {local_data.current(game).problem,
+                        local_data.current_health(game).problem}
+
+            write(self.root, HEADER_ONLY)
+            self.assertEqual((look(), parse.call_count), ({EMPTY}, 2))  # outside a run
+            parse.reset_mock()
+            with local_data.one_run():
+                self.assertEqual((look(), look(), parse.call_count), ({EMPTY}, {EMPTY}, 1))
+                self.assertIn("缺少", look("P").pop())
+                write(self.root, HEADER_ONLY, "P")
+                look("P")  # the same content under the other game is its own parse
+                self.assertEqual(parse.call_count, 2)
+            with local_data.one_run():  # nothing outlives a run
+                look()
+                self.assertEqual(parse.call_count, 3)
+                (self.root / "observations" / "draws_L.csv").unlink()
+            with local_data.one_run():
+                self.assertIn("缺少", look().pop())  # an update between runs is seen
+
+    def test_the_app_parses_once_in_each_run(self) -> None:
+        set_server_address(self, "localhost")
+        write(self.root, HEADER_ONLY)
+        with mock.patch.dict(os.environ, {local_data.ENV_VAR: str(self.root)}), \
+                mock.patch.object(draws, "load_canonical", wraps=draws.load_canonical) as parse:
+            app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180).run()
+            self.assertEqual(([e.value for e in app.exception], parse.call_count), ([], 1))
+            app.run()
+            self.assertEqual(parse.call_count, 2)
+
+
 class AppTestWithLocalData(Base):
     def start(self, directory: Path, address: str | None = "localhost") -> AppTest:
         set_server_address(self, address)

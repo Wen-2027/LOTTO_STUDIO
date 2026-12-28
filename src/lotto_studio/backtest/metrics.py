@@ -16,6 +16,11 @@ approximation says it reaches the line with probability >= 80% when
     sum mean - 0.8416 * sqrt(sum variance) >= log(3c).
 It matches the exact table of ARCHITECTURE 6.3 within a few percent.
 
+The same for a filter condition (6.6). L = phi^y / (1 - pi + phi pi) with y = 1 when the draw
+passes, and if the odds really are phi then y is 1 with rho = phi pi / (1 - pi + phi pi). So
+per period  mean = rho log(phi) - log(1 - pi + phi pi),  variance = rho (1-rho) log(phi)^2,
+summed over the periods as above, with len(PHIS) * c as the line.
+
 Cost: O(n * 6 * 6) for a table, O(T) per rule; relaxation is O(T * R^2 * n).
 """
 from __future__ import annotations
@@ -30,6 +35,7 @@ import numpy as np
 
 from ..domain.games import GAMES, PICK
 from .combine import combine
+from .condition_ratio import PHIS
 from .exclusion import REGISTERED_AT, THETAS, Rule, log_ratios
 
 POWER_Z = 0.8416212335729143  # 80% of a standard normal lies above -z
@@ -107,6 +113,24 @@ def detectable(game: str, k: np.ndarray, threshold: float = REGISTERED_AT) -> fl
         spread = math.sqrt(max(float(variance[k].sum()), 0.0))
         if float(mean[k].sum()) - POWER_Z * spread >= math.log(len(THETAS) * threshold):
             return theta
+    return None
+
+
+def detectable_ratio(shares: np.ndarray, threshold: float = REGISTERED_AT) -> float | None:
+    """The smallest of PHIS that these periods would show with 80% probability, or None.
+    `shares` is pi of each period; a period with 0, 1 or nan says nothing."""
+    pi = np.asarray(shares, dtype=float)
+    if pi.ndim != 1 or ((pi < 0) | (pi > 1)).any():
+        raise ValueError("shares must be the pass probability of each period")
+    pi = pi[(pi > 0) & (pi < 1)]
+    for phi in sorted(PHIS):
+        scale = 1 + (phi - 1) * pi
+        rho = phi * pi / scale
+        mean = rho * math.log(phi) - np.log(scale)
+        variance = rho * (1 - rho) * math.log(phi) ** 2
+        spread = math.sqrt(float(variance.sum()))
+        if float(mean.sum()) - POWER_Z * spread >= math.log(len(PHIS) * threshold):
+            return phi
     return None
 
 

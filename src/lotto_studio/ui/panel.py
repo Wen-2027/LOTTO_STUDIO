@@ -7,12 +7,13 @@ in effect.
 from __future__ import annotations
 
 from dataclasses import replace
+from contextlib import nullcontext
 from typing import Any, Mapping, Sequence
 
 import streamlit as st
 
-from ..domain.conditions import (CONDITION_IDS, DEFAULT_RELAX_ORDER, Condition,
-                                 default_conditions, param_bounds)
+from ..domain.conditions import (CONDITION_IDS, DEFAULT_RELAX_ORDER, S06_MAX_W, S06_MIN_W,
+                                 Condition, default_conditions, param_bounds)
 from ..domain.games import GAMES, PICK, GameSpec
 from ..domain.models import parse_request
 from ..engine.context import data_gaps
@@ -23,7 +24,7 @@ from .profile import build_profile
 from .texts import (CONDITIONS, CUSTOM_WINDOW, GAME_NAMES, LAYER_NAMES, MANUAL_NAMES, MODE_NAMES,
                     NEEDS_HISTORY, NEEDS_PREVIOUS, NOT_ENABLED, PARAM_NAMES, PRESET_NAMES,
                     SCOPE_NAMES, USER_INPUT, condition_label, ratio_name, segment_name)
-from .widgets import corroborated_warning, init, window_input
+from .widgets import capped_input, corroborated_warning, init, window_input
 
 CARD_WIDTH, FIELD_WIDTH = 270, 120  # pixels below which the grids drop a column
 SHAPE_PRESET = ("S02", "S03", "S04", "S05")
@@ -48,7 +49,8 @@ def _param_widget(game: GameSpec, cid: str, name: str, default: Any, disabled: b
     low, high = param_bounds(game, cid)[name]
     if name.endswith("range"):
         return list(st.slider(label, low, high, key=key, disabled=disabled))
-    return int(st.number_input(label, low, high, step=1, key=key, disabled=disabled))
+    with st.container(gap="xsmall"):  # one grid cell, with or without the note above
+        return capped_input(label, label, low, high, key, disabled)
 
 
 def _status_line(latest: local_data.LocalData, health: local_data.Health | None,
@@ -257,27 +259,28 @@ def _tickets_input(game: GameSpec) -> None:
     h6 = st.session_state.get("w_h6", True)
     cap = ticket_cap(game, h4, h6)
     key = init("w_m", DEFAULT_TICKETS)
-    if st.session_state[key] > cap:
-        st.caption(f"注數已由 {st.session_state[key]} 調整為目前上限 {cap}。")
-        from . import device_store  # here: it imports this module
-        with device_store.app_change():
-            st.session_state[key] = cap
-    st.number_input(f"注數（目前上限 {cap}）", 1, cap, step=1, key=key)
+    from . import device_store  # here: it imports this module
+    with device_store.app_change() if st.session_state[key] > cap else nullcontext():
+        capped_input("注數", f"注數（目前上限 {cap}）", 1, cap, key)
 
 
 def _value(game: GameSpec, cid: str, name: str, default: Any) -> Any:
-    """One parameter as its widget would report it, drawn in this run or not."""
+    """One parameter as its widget would report it, drawn in this run or not. A number
+    typed outside the limits is held to them here too: the request is read before the widget."""
     prefix = f"w_{game.code}_{cid}_"
     if cid == "S06" and name == "W":
         choice = st.session_state.get(prefix + "Wsel", default)
-        return choice if choice != CUSTOM_WINDOW else int(
-            st.session_state.get(prefix + "Wcustom", default or 50))
+        return choice if choice != CUSTOM_WINDOW else min(max(int(
+            st.session_state.get(prefix + "Wcustom", default or 50)), S06_MIN_W), S06_MAX_W)
     value = st.session_state.get(prefix + name, default)
     if name in ("beta", "beta_prev"):
         return value
     if name == "big":
         return sorted(value)
-    return list(value) if name.endswith("range") else int(value)
+    if name.endswith("range"):
+        return list(value)
+    low, high = param_bounds(game, cid)[name]
+    return min(max(int(value), low), high)
 
 
 def all_cards(game: GameSpec) -> dict[str, dict[str, Any]]:
@@ -549,6 +552,6 @@ def render_settings() -> None:
               help="還原這個彩種的 14 項策略、注數、模式、零重疊開關、放寬順序與必選／排除號；"
                    "手動輸入的上期號碼與種子不變。")
     h4, h6 = st.session_state.get("w_h4", True), st.session_state.get("w_h6", True)
-    m = min(int(st.session_state.get("w_m", DEFAULT_TICKETS)), ticket_cap(game, h4, h6))
+    m = min(max(int(st.session_state.get("w_m", DEFAULT_TICKETS)), 1), ticket_cap(game, h4, h6))
     profile_view.render(build_profile(code, mode, m, h4, h6 if game.second_n else True,
                                       all_cards(game), order, manual_numbers(game)))

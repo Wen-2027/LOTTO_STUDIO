@@ -14,7 +14,6 @@ from ..domain.models import Draw
 from ..stats import MainStats, main_statistics
 from ..stats.main import ZONE_STARTS
 from . import charts, indicator_view, local_data
-from .attribution import attribution_line
 from .texts import (CUSTOM_WINDOW, GAME_NAMES, NO_DATA, NOT_ENABLED, WINDOW_CHOICES,
                     window_name)
 from .widgets import corroborated_warning, init, period_span
@@ -167,14 +166,26 @@ def _not_counted(data: local_data.LocalData, game: str, last_date: str) -> None:
                    f"未納入，其中應入庫而未入庫 {len(health.overdue):,} 期。")
 
 
-def _show(data: local_data.LocalData, game: str) -> None:
+def data_warnings(data: local_data.LocalData, game: str, last_date: str) -> None:
+    """What limits figures calculated up to last_date; the extra panels say the same."""
+    if data.newer_unverified:
+        st.warning("資料檔另有較新但未通過驗證的期別，未納入。")
+    if data.stale:
+        st.warning("資料最新一期距今超過 7 天。")
+    _not_counted(data, game, last_date)
+    for note in data.notes:
+        st.caption(note)
+
+
+def _show(data: local_data.LocalData, game: str) -> bool:
+    """True when figures of the data are shown."""
     draws = _window(data, game)
     if draws is None:
-        return
+        return False
     stats = main_statistics(draws, game)
     if stats.error is not None:  # not reachable with a parsed, non-empty segment
         st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
-        return
+        return False
     st.info(f"樣本 {stats.periods:,} 期（期別 {stats.first_period}～{stats.last_period}，"
             f"開獎日期 {stats.first_date}～{stats.last_date}）；資料截止 {stats.last_date}。")
     if data.corroborated_boundaries:
@@ -182,13 +193,7 @@ def _show(data: local_data.LocalData, game: str) -> None:
         corroborated_warning("本段歷史", data.corroborated_boundaries)
     else:
         st.caption("只計最新已驗證的連續區段，不跨缺期或未確認的邊界合併。")
-    if data.newer_unverified:
-        st.warning("資料檔另有較新但未通過驗證的期別，未納入。")
-    if data.stale:
-        st.warning("資料最新一期距今超過 7 天。")
-    _not_counted(data, game, stats.last_date)
-    for note in data.notes:
-        st.caption(note)
+    data_warnings(data, game, stats.last_date)
     n = GAMES[game].n
     _frequency(stats, n)
     _shape(stats, n)
@@ -198,19 +203,19 @@ def _show(data: local_data.LocalData, game: str) -> None:
     with right:
         _uniformity(stats)
     indicator_view.render(game, draws)
-    attribution_line(game)
+    return True
 
 
-def render() -> None:
-    """Call only when a data directory is configured."""
+def render() -> list[str]:
+    """Call only when a data directory is configured. The games whose figures are shown."""
     st.subheader("主號分布（第一區）")
     st.caption("歷史描述，不是預測，也不影響選號或中獎機率；不含特別號與第二區。")
     game = st.radio("彩種", list(GAMES), format_func=GAME_NAMES.__getitem__,
                     horizontal=True, key=init("w_stats_game", "L"))
     data = local_data.current(game)
     if data is None:
-        return
+        return []
     if data.problem:
         data_problem(data)
-        return
-    _show(data, game)
+        return []
+    return [game] if _show(data, game) else []
