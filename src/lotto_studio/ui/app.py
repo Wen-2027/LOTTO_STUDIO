@@ -4,21 +4,25 @@ from __future__ import annotations
 import streamlit as st
 
 from . import (bought_view, deploy_data, device_store, local_data, pages, panel, passkey_probe,
-               prize_view, remote, research_view, selection)
+               prize_view, records_view, remote, research_view, selection)
 from .texts import FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE
 from .widgets import init
 
-def _prize_page() -> None:
-    prize_view.render()
-    st.divider()
+def _bought_page() -> None:
     bought_view.render()
+    st.divider()
+    # the history prize check is not needed day to day (D-109): kept, off the navigation
+    if st.toggle("顯示歷史對獎（單期與批次）", key=init("w_show_prize", False)):
+        prize_view.render()  # draws its own import control
+    else:
+        records_view.render_import()
 
 
 PAGES = {
     "策略選號": selection.render,
     "歷史統計": pages.statistics,
     "策略回測": pages.backtest,
-    "歷史對獎": _prize_page,
+    "我的購號": _bought_page,
     "資料健康": pages.data_health,
     "設定": panel.render_settings,
 }

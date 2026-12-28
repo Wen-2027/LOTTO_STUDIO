@@ -522,7 +522,10 @@ class AppTestCase(unittest.TestCase):
 
     def test_prize_check_starts_empty(self) -> None:
         app = start()
-        app.segmented_control(key="w_page").set_value("歷史對獎").run()
+        app.segmented_control(key="w_page").set_value("我的購號").run()
+        self.assert_clean(app)
+        self.assertEqual(len(app.multiselect), 0)  # off until asked for
+        app.toggle(key="w_show_prize").set_value(True).run()
         self.assert_clean(app)
         self.assert_footer(app)
         self.assertEqual(app.multiselect(key="w_prize_L_main").value, [])
