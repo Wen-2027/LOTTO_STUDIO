@@ -11,7 +11,7 @@ import re
 import urllib.parse
 from pathlib import Path
 
-from .archive import read_members
+from .archive import ArchiveError, read_members
 from .fetch import (
     CDN_HOST, MAX_BYTES, AccessDenied, FetchError, Fetcher, check_url, user_agent)
 from .robots import Robots, RobotsError
@@ -98,10 +98,24 @@ def read_recorded(data_dir: Path, sha256: str) -> tuple[bytes, str]:
     return raw, SOURCE_ID if SOURCE_ID in found else OWNER_SOURCE_ID
 
 
+def _one_file_only(exc: Exception) -> bool:
+    """A file that is not there, or is no usable ZIP, says nothing about the other years.
+    Anything else (a refusal, a rate limit, a wait, a server or network error) ends the run."""
+    if isinstance(exc, FetchError):
+        return (not isinstance(exc, AccessDenied) and exc.status in (404, 410)
+                and exc.retry_after is None)
+    return isinstance(exc, ArchiveError)
+
+
 def download_years(
-    fetcher: Fetcher, links: dict[str, str], data_dir: Path, refresh: frozenset[str]
+    fetcher: Fetcher, links: dict[str, str], data_dir: Path, refresh: frozenset[str],
+    failed: list[dict[str, str]] | None = None,
 ) -> list[dict[str, str]]:
     """Fetch ``{year: url}`` in order. Stops at the first refusal or failure.
+
+    With ``failed``, a failure of one file alone (``_one_file_only``) is added there and
+    the other years go on; a copy of that year already stored is kept. It is still raised
+    if no year is left at all.
 
     Each ZIP is checked before it is saved, so a bad file never enters raw/. A year the
     Owner handed over counts as stored: it is not fetched again, and stays marked so.
@@ -117,6 +131,7 @@ def download_years(
     fetcher.min_interval = max(fetcher.min_interval, MIN_INTERVAL, delay)
     have = known_origins(data_dir)
     done: list[dict[str, str]] = []
+    first: Exception | None = None
     for year, url in links.items():
         stored = have.get(url) or have.get(f"owner_supplied:{url}")
         if stored and year not in refresh:
@@ -124,9 +139,20 @@ def download_years(
             continue
         if not rules[urllib.parse.urlsplit(url).netloc].can_fetch(url):
             raise AccessDenied(f"robots.txt disallows {url}")
-        raw = fetcher.get(url)
-        members = read_members(raw)
+        try:
+            raw = fetcher.get(url)
+            members = read_members(raw)
+        except (FetchError, ArchiveError) as exc:
+            if failed is None or not _one_file_only(exc):
+                raise
+            first = first or exc
+            failed.append({"year": year, "error": f"{type(exc).__name__}: {exc}"})
+            if stored:
+                done.append({"year": year, "sha256": stored, "state": "kept"})
+            continue
         path = save_raw(data_dir, raw, SOURCE_ID, url)
         done.append({"year": year, "sha256": path.stem, "state": "downloaded",
                      "members": ", ".join(sorted(members))})
+    if first and not done:
+        raise first
     return done

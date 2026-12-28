@@ -57,7 +57,7 @@ probe, index and years ask nothing while a source's refusal or wait is running
 (request_hold.json), and a refusal they get starts one, as in update.
 Commands that write data take an exclusive lock (--lock-timeout seconds).
 Exit codes: 0 ok, 1 failed, 2 refused or asked to wait (do not retry),
-4 updated, but some files could not be imported (the rest is stored).
+4 updated, but some files could not be fetched or imported (the rest is stored).
 """
 from __future__ import annotations
 
@@ -263,12 +263,18 @@ def _update_yearly(args: argparse.Namespace) -> int:
         raise
     result = summary["import"]
     failures = result["failures"] if isinstance(result, dict) else []
-    log_run(args.data_dir, "partial" if failures else "ok", summary)
+    missed = summary.get("download_failures", [])
+    if missed:  # not every file arrived; a text detail, as the NAS report reads it
+        log_run(args.data_dir, "failed", "; ".join(f"{m['year']} {m['error']}" for m in missed))
+    else:
+        log_run(args.data_dir, "partial" if failures else "ok", summary)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
+    for item in missed:
+        print(f"download failed: {item['year']} {item['error']}", file=sys.stderr)
     for item in failures:
         print("import failed: " + " ".join(filter(None, (
             item["year"], item["game"], item["error"], item["reason"]))), file=sys.stderr)
-    return 4 if failures else 0
+    return 4 if failures or missed else 0
 
 
 def due_cmd(args: argparse.Namespace) -> int:
