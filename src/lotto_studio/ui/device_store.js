@@ -9,9 +9,10 @@ export default function ({data, setTriggerValue}) {
   try {
     if (data.op === "read") {
       const value = localStorage.getItem(KEY);
+      const saving = last !== null;  // 本頁先前就在保存：伺服器換了工作階段（T-116）
       last = value;
       there = value !== null;
-      send(there && value.length > data.max ? {big: true} : {value});
+      send(there && value.length > data.max ? {big: true} : {value, saving});
     } else if (data.op === "write") {
       if (there && localStorage.getItem(KEY) === null) {
         last = null;
