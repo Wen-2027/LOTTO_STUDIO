@@ -55,7 +55,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from math import comb
-from typing import Any
+from typing import Any, Iterable, Mapping
 
 import numpy as np
 
@@ -204,20 +204,38 @@ class Baseline:
     tiers: dict[tuple[str, str], Distribution]      # keyed like Backtest.tier_counts
 
 
-def exact_baseline(result: Backtest, *, h4_disjoint: bool = True,
-                   h6_second_disjoint: bool = True) -> Baseline:
-    """Random legal tickets in the same numbers per period as the back-test's."""
+# (tickets in the period, its prize table, special / second number known) -> periods.
+# Periods are independent, so the law of a total depends on these counts alone; a walk
+# can be assessed from them and its observed totals, without keeping any period.
+Groups = Counter[tuple[int, "PrizeTable | None", bool]]
+
+
+def period_groups(result: Backtest, *, h4_disjoint: bool = True,
+                  h6_second_disjoint: bool = True) -> Groups:
+    """The counts of a walk; refuses tickets that the named switches do not allow."""
     game = result.game
-    groups: Counter[tuple[int, PrizeTable | None, bool]] = Counter()
+    groups: Groups = Counter()
     for p in result.periods:
         if h4_disjoint and len({x for t in p.tickets for x in t.main}) != PICK * len(p.tickets):
             raise ValueError("tickets overlap: compare with h4_disjoint=False")
         if (h6_second_disjoint and GAMES[game].second_n
                 and len({t.second for t in p.tickets}) != len(p.tickets)):
             raise ValueError("second numbers repeat: compare with h6_second_disjoint=False")
-        if p.tickets:
-            groups[len(p.tickets), p.table, p.extra_hits is not None] += 1
+        groups[len(p.tickets), p.table, p.extra_hits is not None] += 1
+    return groups
 
+
+def exact_baseline(result: Backtest, *, h4_disjoint: bool = True,
+                   h6_second_disjoint: bool = True) -> Baseline:
+    """Random legal tickets in the same numbers per period as the back-test's."""
+    switches = {"h4_disjoint": h4_disjoint, "h6_second_disjoint": h6_second_disjoint}
+    return grouped_baseline(result.game, period_groups(result, **switches),
+                            result.tier_counts(), **switches)
+
+
+def grouped_baseline(game: str, groups: Groups, tier_keys: Iterable[tuple[str, str]], *,
+                     h4_disjoint: bool = True, h6_second_disjoint: bool = True) -> Baseline:
+    """exact_baseline from the counts; `tier_keys` are those of Backtest.tier_counts."""
     cells = cell_pmf(game)
 
     def total(values: np.ndarray, chosen: list[tuple[int, int]]) -> Distribution:
@@ -232,17 +250,22 @@ def exact_baseline(result: Backtest, *, h4_disjoint: bool = True,
     hits = np.repeat(np.arange(PICK + 1)[:, None], 2, axis=1)
     extra = np.repeat(np.arange(2)[None, :], PICK + 1, axis=0)
     tiers = {}
-    for first_period, name in result.tier_counts():
-        chosen = [(m, count) for (m, table, has_extra), count in groups.items()
-                  if has_extra and table is not None and table.first_period == first_period]
-        table = next(p.table for p in result.periods
-                     if p.ranks is not None and p.table.first_period == first_period)
+    for first_period, name in tier_keys:
+        graded = _graded(groups, first_period)
+        chosen = [(m, count) for m, _, count in graded if m]
+        table = graded[0][1]
         rank = 1 + [t.name for t in table.tiers].index(name)
         tiers[first_period, name] = total((table.ranks() == rank).astype(int), chosen)
     return Baseline(
         h4_disjoint, h6_second_disjoint,
-        total(hits, [(m, count) for (m, _, _), count in groups.items()]),
-        total(extra, [(m, count) for (m, _, has), count in groups.items() if has]), tiers)
+        total(hits, [(m, count) for (m, _, _), count in groups.items() if m]),
+        total(extra, [(m, count) for (m, _, has), count in groups.items() if m and has]), tiers)
+
+
+def _graded(groups: Groups, first_period: str) -> list[tuple[int, PrizeTable, int]]:
+    """(tickets, table, periods) of the periods graded by the table from `first_period`."""
+    return [(m, table, count) for (m, table, has_extra), count in groups.items()
+            if has_extra and table is not None and table.first_period == first_period]
 
 
 @dataclass(frozen=True)
@@ -258,22 +281,31 @@ class Check:
 def compare(result: Backtest, baseline: Baseline, *, alpha: float = 0.05,
             configurations: int = 1) -> list[Check]:
     """Observed counts against chance; `configurations` = settings being compared."""
+    return grouped_checks(
+        result.game, result.total_hits, result.total_extra_hits, result.tier_counts(),
+        period_groups(result, h4_disjoint=False, h6_second_disjoint=False), baseline,
+        alpha=alpha, configurations=configurations)
+
+
+def grouped_checks(game: str, total_hits: int, total_extra_hits: int,
+                   tier_counts: Mapping[tuple[str, str], int], groups: Groups,
+                   baseline: Baseline, *, alpha: float = 0.05,
+                   configurations: int = 1) -> list[Check]:
+    """compare from the observed totals and the counts of a walk."""
     rows: list[tuple[str, int, float, float, str]] = []
 
     def exact(label: str, observed: int, law: Distribution) -> None:
         rows.append((label, observed, law.expected, law.p_value(observed), "exact"))
 
-    exact("first-zone hits", result.total_hits, baseline.total_hits)
-    if any(p.extra_hits is not None for p in result.periods):
-        exact("special or second hits", result.total_extra_hits, baseline.extra_hits)
-    observed = result.tier_counts()
-    for (first_period, name), count in observed.items():
-        graded = [p for p in result.periods
-                  if p.ranks is not None and p.table.first_period == first_period]
+    exact("first-zone hits", total_hits, baseline.total_hits)
+    if any(has_extra for _, _, has_extra in groups):
+        exact("special or second hits", total_extra_hits, baseline.extra_hits)
+    for (first_period, name), count in tier_counts.items():
+        graded = _graded(groups, first_period)
         label = f"{name} (table from {first_period})"
-        if all(len(p.tickets) <= 1 for p in graded):
-            trials = sum(len(p.tickets) for p in graded)
-            p_one = tier_probabilities(result.game, graded[0].table)[name]
+        if all(m <= 1 for m, _, _ in graded):
+            trials = sum(m * periods for m, _, periods in graded)
+            p_one = tier_probabilities(game, graded[0][1])[name]
             rows.append((label, count, trials * p_one,
                          binomial_two_sided(count, trials, p_one), "binomial"))
         else:
