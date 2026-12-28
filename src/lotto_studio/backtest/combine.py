@@ -31,7 +31,8 @@ import numpy as np
 from ..domain.games import GAMES, PICK
 from ..engine.combos import iter_blocks
 from ..engine.filters import mask_of
-from .exclusion import Rule, registered
+from ..domain.models import Draw
+from .exclusion import Rule, next_excluded, registered
 
 
 @dataclass(frozen=True)
@@ -90,6 +91,16 @@ def combine(game: str, m: int, automatic: Sequence[tuple[Rule, Collection[int]]]
     return Combined(union(kept), tuple(r for r in by_order if r in kept),
                     tuple(r for r in by_order if r not in kept), feasible,
                     wanted.intersection(frozenset().union(*(sets[r] for r in kept))))
+
+
+def next_draw(game: str, m: int, rules: Sequence[Rule], segment: Sequence[Draw],
+              hand: Collection[int] = (), disjoint: bool = True,
+              include: Collection[int] = ()) -> tuple[dict[Rule, frozenset[int]], Combined]:
+    """Each rule's set for the draw after the last one of `segment` (gap-free), and them
+    combined, none locked. Nothing but `segment` is read."""
+    sets = {rule: next_excluded(game, rule, segment) for rule in rules}
+    return sets, combine(game, m, list(sets.items()), hand=hand, disjoint=disjoint,
+                         include=include)
 
 
 def union_share(game: str, tickets: Sequence[Collection[int]], at_least: int) -> float:

@@ -34,7 +34,7 @@ from ..domain.models import INCLUDE_SCOPES, Request
 from . import order_view, panel, profile_view, records_view
 from .limits import DEFAULT_TICKETS, ticket_cap
 from .profile import ProfileError, build_profile, parse_profile
-from .records import MAX_BYTES, MAX_ROWS, Record, parse_upload, to_json
+from .records import MAX_BYTES, MAX_ROWS, Record, parse_upload, rules_only, to_json
 from .texts import GAME_NAMES
 from .widgets import ADOPTED, session_settled
 
@@ -351,7 +351,7 @@ def _restore(value: object, saving: bool) -> None:
     state[_SKIPPED] = skipped
     if stored.records:  # what this session already holds stays, and has the room first
         held = records_view.records()
-        kept = [stored_record(r) for r in held]
+        kept = rules_only([stored_record(r) for r in held])
         new = [r for r in stored.records if r not in kept]
         state["records"] = new[:MAX_ROWS - len(held)] + held
     state[_PROBLEMS] = stored.problems
@@ -383,7 +383,7 @@ def receive(message: object) -> None:
 
 def _records() -> str | None:
     """The records to store; None when they are more than an import takes."""
-    text = to_json([stored_record(r) for r in records_view.records()])
+    text = to_json(rules_only([stored_record(r) for r in records_view.records()]))
     return None if len(text.encode("utf-8")) > MAX_BYTES else text
 
 
