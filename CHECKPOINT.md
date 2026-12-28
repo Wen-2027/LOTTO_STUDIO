@@ -66,10 +66,12 @@
 由 [`tools/status.py`](tools/status.py) 依 GitHub 上的 `CLAIM`／`RELEASE`、鎖、開啟中 PR、CI 與稽核留言產生（[D-083](DECISION_LOG.md)）；未列者無有效租約。`WAIT`、`BLOCKED` 任務的租約只做不受阻的提前子工作，完成不等於父任務 `DONE`。`MERGE_READY`＝已可併入，不計待審。
 
 <!-- 以下由 tools/status.py 產生，不手改 -->
-產生時的 `next`：`67b412d94f2cd08dda944919c1aeda21cb921cb8`。
+產生時的 `next`：`ee0f05d0c1df2bb73f08125e4f0ea3e7441e580f`。
 
 | ID | 代次 | 租約到期（UTC） | 施工者 |
 |---|---|---|---|
+| T-31 | g36 | 2026-12-28T09:17Z | L-A04（代 L-A02） |
+| T-83 | g37 | 2026-12-28T09:17Z | L-A04（代 L-A03） |
 
 | 待審與待整合 | 任務 | 稽核分級 | 狀態 | 送審（UTC） | 退修 |
 |---|---|---|---|---|---|
