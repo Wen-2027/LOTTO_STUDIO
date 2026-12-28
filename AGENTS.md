@@ -3,7 +3,7 @@
 本檔只是啟動索引，不是另一份治理或授權。
 
 ## 開工必讀
-`main` 尚未發布治理文件前，一律先切到 `next`。CHECKPOINT 以 `next` 上的為準，租約與待審 PR 由 `python3 tools/status.py` 產生。
+一律以 `next` 為工作基準（`main` 是發布版）。CHECKPOINT 以 `next` 上的為準，租約與待審 PR 由 `python3 tools/status.py` 產生。
 
 1. [CONSTITUTION](CONSTITUTION.md)
 2. [CHECKPOINT](CHECKPOINT.md)（目前狀態與任務池）
@@ -20,5 +20,5 @@
 ## 檢查指令
 ```bash
 python3 tools/check_repo.py
-python3 -m unittest discover -s tests/unit
+python3 tools/run_tests.py
 ```
