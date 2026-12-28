@@ -38,11 +38,11 @@ def _param_widget(game: GameSpec, cid: str, name: str, default: Any, disabled: b
     if cid == "S06" and name == "W":
         return window_input(label, prefix, default, disabled)
     if name == "big":
-        key = init(prefix + name, list(default))
+        key = init(prefix + name, list(default), disabled)
         chosen = st.pills(label, list(range(PICK + 1)), selection_mode="multi",
                           format_func=ratio_name, key=key, disabled=disabled, wrap=True)
         return sorted(chosen)
-    key = init(prefix + name, default)
+    key = init(prefix + name, default, disabled)
     if name in ("beta", "beta_prev"):
         return st.slider(label, 0.0, 4.0, step=0.1, key=key, disabled=disabled)
     low, high = param_bounds(game, cid)[name]
@@ -500,6 +500,8 @@ def build_request() -> tuple[dict[str, Any], dict[str, str]]:
             pass_ratio.render(code, request["conditions"], previous, loaded,
                               {**manual_numbers(game),
                                **({"previous_from": came_from} if came_from else {})})
+        # again: in a reconnected session a card's value is known only once it is drawn
+        request = read_request(game, loaded, previous, came_from)
     return request, gaps
 
 

@@ -4,6 +4,10 @@ The component (device_store.js) moves one text in and out of localStorage. What 
 untrusted: it goes through the parsers of the two file imports. Nothing is written before the
 stored copy has been read, and a copy that cannot be read in full is left as it is.
 
+A page that reconnects to a new session brings the settings on its screen (widgets.py). If
+it was already saving here, they are its own and win over the stored ones; what the screen
+did not carry comes from the stored copy, and saving goes on (T-116).
+
 A rerun that starts before the browser has drawn the restored values sends the old ones back
 (a tap right after the page appears). So until the browser answers that it has drawn them,
 nothing is written and a value found back at its default is restored again.
@@ -32,6 +36,7 @@ from .limits import DEFAULT_TICKETS, ticket_cap
 from .profile import ProfileError, build_profile, parse_profile
 from .records import MAX_BYTES, MAX_ROWS, Record, parse_upload, to_json
 from .texts import GAME_NAMES
+from .widgets import ADOPTED, session_settled
 
 LABEL = "在這台裝置記住設定與紀錄"
 CLEAR_LABEL = "清除本機保存"
@@ -297,9 +302,10 @@ def _restore_numbers(stored: Stored) -> None:
         state[_PENDING] = (written, 0)
 
 
-def _apply(stored: Stored) -> None:
-    """Callback time only: writes widget state."""
+def _apply(stored: Stored, keep: set[str]) -> None:
+    """Callback time only: writes widget state. `keep`: keys whose value on screen stays."""
     state = st.session_state
+    mine = {key: state[key] for key in keep if key in state}
     chosen = state.get("w_game", "L")  # "L" is a new session's: anything else was tapped
     for code in ("P", "L"):  # every key at its default first: what a stale browser sends back
         profile_view.reset(code)
@@ -307,6 +313,8 @@ def _apply(stored: Stored) -> None:
     _write_settings(stored)
     if chosen != "L":
         state["w_game"] = chosen
+    for key, value in mine.items():
+        state[key] = value
     written = {key: (before.get(key), new) for key, new in _widgets().items()
                if not _same(before.get(key), new)}
     if written:
@@ -327,15 +335,17 @@ def _keep_stored(value: object, stored: Stored, numbers: bool) -> None:
         state[_BASE] = _screen()
 
 
-def _restore(value: object) -> None:
+def _restore(value: object, saving: bool) -> None:
+    """`saving`: this page had already read or written the copy (it has reconnected)."""
     state = st.session_state
     if value is None:
         return
     stored = unpack(value) if isinstance(value, str) else Stored(problems=[UNREADABLE])
     from_url = state.get(_FROM_URL)
-    skipped = not from_url and bool(stored.settings) and not _pristine()
+    own = state.get(ADOPTED, set()) if saving else set()  # empty unless reconnected
+    skipped = not from_url and bool(stored.settings) and not own and not _pristine()
     if stored.settings and not skipped and not from_url:
-        _apply(stored)
+        _apply(stored, own)
     elif from_url:
         _keep_stored(value, stored, from_url == "settings")
     state[_SKIPPED] = skipped
@@ -368,7 +378,7 @@ def receive(message: object) -> None:
         state[_ACK] = True
     elif not state.get(_LOADED) and ("value" in message or message.get("big")):
         state[_LOADED] = True
-        _restore("" if message.get("big") else message["value"])
+        _restore("" if message.get("big") else message["value"], bool(message.get("saving")))
 
 
 def _records() -> str | None:
@@ -408,6 +418,10 @@ def sync() -> None:
     """Mount the component once per run, after the page: what this run changed is included."""
     state = st.session_state
     if not state.get(_LOADED):
+        if state.get(ADOPTED) and state.get(_BASE) is not None:
+            # opened from the address, then reconnected: the numbers the browser brought
+            # are part of the screen as opened, not a change that gives up the stored copy
+            state[_BASE] = _screen()
         data = {"op": "read", "max": MAX_STORED}
     elif state.get(_NO_STORAGE):
         data = {"op": "idle"}
@@ -420,6 +434,7 @@ def sync() -> None:
         data = {"op": "clear" if state.get(_FORGET) else "idle"}
     st.components.v2.component("lotto_device_store", js=_JS)(
         key=_COMPONENT, data=data, on_message_change=_receive)
+    session_settled()
 
 
 def forget() -> None:
