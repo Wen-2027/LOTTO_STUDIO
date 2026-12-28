@@ -92,6 +92,15 @@ class Stop(Exception):
     """A step failed or was refused; the message is for the Owner."""
 
 
+def typed(ask, prompt: str) -> str:
+    """One answer of the Owner. An input that ends or is interrupted at a question is a stop."""
+    try:
+        return ask(prompt)
+    except (EOFError, KeyboardInterrupt):
+        print(flush=True)  # the question is still on its line
+        raise Stop("輸入中斷，沒有變更任何設定；可以重跑同一個指令。") from None
+
+
 def guard_time(lead: int = 0, now: datetime | None = None) -> None:
     local = (now or datetime.now(timezone.utc)).astimezone(timezone(timedelta(hours=8)))
     minute = local.hour * 60 + local.minute
@@ -754,7 +763,7 @@ class Nas:
         for name, (label, form) in names.items():
             ask = input if name.endswith("REPO") else getpass.getpass
             print(f"{label}：", end="", flush=True)  # sudo may leave no locale to the prompt
-            values[name] = ask("").strip()
+            values[name] = typed(ask, "").strip()
             if not re.fullmatch(form, values[name]):
                 raise Stop("格式不符，沒有變更任何設定：請重跑並重新貼上。")
             if name.endswith("REPO") and values[name].lower() in taken:

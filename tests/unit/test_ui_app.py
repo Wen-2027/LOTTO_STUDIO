@@ -270,6 +270,24 @@ class AppTestCase(unittest.TestCase):
             app.run()
             self.assertEqual(app.session_state["relax_order"], list(DEFAULT_RELAX_ORDER))
 
+    def test_a_result_of_the_other_game_is_folded_away(self) -> None:
+        """T-121: after a change of game the old result is not on the page; it comes back
+        with its game and the saved records stay."""
+        app = generate(start("P"))
+        shown = ticket_lines(app)
+        button(app, "存入我的紀錄").click()
+        app.run()
+        app.radio(key="w_game").set_value("L").run()
+        self.assert_clean(app)
+        self.assertEqual(ticket_lines(app), [])
+        self.assertEqual([*app.success, *app.error], [])
+        self.assertFalse(any("依先前設定" in w.value for w in app.warning))
+        self.assertTrue(any("威力彩的上一次結果已收起" in c.value for c in app.caption))
+        self.assertEqual(len(app.session_state["records"]), 5)
+        app.radio(key="w_game").set_value("P").run()
+        self.assertEqual(ticket_lines(app), shown)
+        self.assertFalse(any("結果已收起" in c.value for c in app.caption))
+
     def test_no_generation_or_counting_without_a_button(self) -> None:
         with mock.patch("lotto_studio.ui.selection.generate", wraps=engine_generate) as engine, \
                 mock.patch("lotto_studio.ui.pass_ratio.count_passes", wraps=count_passes) as count:
