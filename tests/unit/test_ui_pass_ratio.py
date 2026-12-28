@@ -83,7 +83,7 @@ class PassRatioAppTest(unittest.TestCase):
         app.checkbox(key="w_P_S14_locked").set_value(True).run()
         press(app)
         self.assertEqual(len(app.table), 0)
-        self.assertIn("DATA_UNAVAILABLE", app.error[0].value)
+        self.assertIn("通過比例｜資料不足", app.error[0].value)
         self.assertIn("需要上一期號碼", app.error[0].value)
 
 
