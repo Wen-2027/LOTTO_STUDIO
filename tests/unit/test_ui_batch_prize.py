@@ -27,6 +27,13 @@ class CompareTest(unittest.TestCase):
 
 
 class BatchPageTest(PageBase):
+    def prize(self, configured: bool = True, address: str = "localhost") -> AppTest:
+        """The history prize check, switched on inside the records page."""
+        app = self.open("我的購號", configured, address)
+        app.toggle(key="w_show_prize").set_value(True).run()
+        self.assert_clean(app)
+        return app
+
     def batch(self, app: AppTest, records: list[dict]) -> AppTest:
         app.session_state["records"] = records
         app.radio(key="w_prize_mode").set_value("batch").run()
@@ -35,7 +42,7 @@ class BatchPageTest(PageBase):
 
     def test_single_draw_entry_stays_the_default(self) -> None:
         fixtures.write(self.root, fixtures.HEADER_ONLY)
-        app = self.open("歷史對獎")
+        app = self.prize()
         self.assertEqual(app.radio(key="w_prize_mode").value, "single")
         self.assertEqual(app.radio(key="w_prize_game").value, "L")
 
@@ -44,7 +51,7 @@ class BatchPageTest(PageBase):
             fixtures.write(self.root, content)
             for configured, address in ((False, "localhost"), (True, "0.0.0.0"), (True, "localhost")):
                 with self.subTest(content=content[:8], configured=configured, address=address):
-                    app = self.batch(self.open("歷史對獎", configured, address), [ticket()])
+                    app = self.batch(self.prize(configured, address), [ticket()])
                     self.assertEqual(len(app.table), 0)
                     self.assertTrue(any(i.value.startswith(NOT_ENABLED) for i in app.info))
 

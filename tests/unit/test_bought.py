@@ -66,7 +66,7 @@ class PageTests(unittest.TestCase):
         next(b for b in app.button if b.label == "存入我的紀錄").click().run()
         warning = "請勿放入任何金額"  # told where the file is handed over, on both pages
         self.assertTrue(any(warning in c.value for c in app.caption))
-        app.segmented_control(key="w_page").set_value("歷史對獎").run()
+        app.segmented_control(key="w_page").set_value("我的購號").run()
         app.multiselect(key="w_bought_pick").set_value([0]).run()
 
         def press(label: str) -> None:

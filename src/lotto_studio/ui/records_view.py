@@ -52,7 +52,7 @@ def render() -> None:
     if rows:
         bought = sum(bool(r.get("bought")) for r in rows)
         if bought:
-            st.info(f"有 {bought} 筆已購紀錄，到「歷史對獎」頁的「我的購號」看核對結果。")
+            st.info(f"有 {bought} 筆已購紀錄，到「我的購號」頁看核對結果。")
         st.dataframe([{
             "彩種": GAME_NAMES[r["game"]],
             "第一區": " ".join(f"{x:02d}" for x in r["main"]),
