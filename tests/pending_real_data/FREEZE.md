@@ -62,6 +62,8 @@
 | src/lotto_studio/ui/backtest_view.py | 0b75415b350e427ad1362d56c6105ce6f53fe197793f8b381661ee87f5e20fbe | L-A07 PR 264 P3：上次選號設定每彩種各記一份（不含開獎資料），換彩種產生號碼不再丟掉長回測進度。原理由：T-83：加長回測（分批接續，固定期間、完成前只顯示進度），短回測的策略與結果組裝抽成共用函式，走步與檢定計算不變；有資料的分支未實測。原理由：L-A00 8147566445：超限期數不再紅字停留並與舊結果並列，改由既有邏輯收回上限。原理由：T-31（L-A00 8121516002）：回測設定排除 previous_from。原理由：T-83：比較組數的累計抽成 count_runs 供多策略比較共用，算法與鍵值不變。原理由：T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：T-59：頁首加「部分未核證」說明（D-093、L-A00 確認），不改計算。先前改精確基準（D-089）後 ui_backtest 檢查仍待驗，畫面結果表未核證 |
 | src/lotto_studio/ui/batch_prize.py | 6cc658e16d544e7691e7364148856905277f8087b98d2e9c07046e9603cbe57e | 凍結於 D-089：ui_batch_prize檢查待驗 |
 | src/lotto_studio/ui/batch_view.py | 4fd3c6260ed9c6080498c69b5e7c22bca8949df508aa10e3d8d8a6391c6f2b8b | T-59：頁首加「尚未完成核證」說明（D-093、L-A00 確認），不改比對。ui_batch_prize 檢查待驗 |
+| src/lotto_studio/ui/bought.py | 466b68bf7a978f6ec3ee0244223002e746b22dbd6c241e9f21190537dafe2add | T-91（D-089）：test_bought 原檢查停跑；購買標記往返、實際標記與改回、有期別的核對待驗 |
+| src/lotto_studio/ui/bought_view.py | ddfc4c9d610cb1d6a3060c4c6961dbcc57fe0d76a031911bee948b2ecff84051 | T-91（D-089）：test_bought 原檢查停跑；購買標記往返、實際標記與改回、有期別的核對待驗 |
 | src/lotto_studio/ui/charts.py | fd43dae4e950369a649ed3b80ceb1ba1cb5d0b790111ab0fb4b4d6cc6042bcab | 凍結於 D-089：ui_analysis檢查待驗 |
 | src/lotto_studio/ui/health_view.py | 82cc6a6d8d677fedb21b12306e8d197b86384d7881e1a08bb475197c08b26e33 | D-094：私人部署的說明文字。原理由：T-59：雲端模式加已知缺陷 F4 提示，不改判定。原理由：凍結於 D-089：data_daily 等 4 組檢查待驗；D-101：說明與讀取方式文字；T-31：年度檔失敗與每日來源分開顯示 |
 | src/lotto_studio/ui/limits.py | 09079db44f632f323039589be496cc0e9dd8fedf29f9b84a8c1c6359c6a75cc6 | 凍結於 D-089：ui_app檢查待驗 |
@@ -122,7 +124,7 @@
 | tests/pending_real_data/frozen_test_ui_stats.py | 23622efc9d284e1f13de03371f3e1783bbbbba4a846d5a11db86fa85f2832141 | 原檢查原文，不得改動或刪除 |
 | tests/pending_real_data/frozen_test_ui_stats_page.py | e503a81af18b294ce9e5213db3e4d1a5a18212c69e2347cc3126ad885abe80c7 | 原檢查原文，不得改動或刪除 |
 | tests/pending_real_data/frozen_test_ui_update_overview.py | 2db020d6f50b87b6aaff67491fb21629a235b9322ffa48ffd0dff0a56d492367 | 原檢查原文，不得改動或刪除 |
-| tools/check_repo.py | 4095aa6b1b01761bad8185ad9c40d2429667982a3396b55d54d0b0e05c7d65a2 | T-86：允許清單加入本機保存元件 `ui/device_store.js`（只讀寫一個 localStorage 鍵）；其他檢查邏輯不變。原理由：T-35：允許清單加入臨時探測頁的 `ui/passkey_probe.js`，可隨探測頁移除；其他檢查邏輯不變。原理由：凍結於 D-089 第二輪：閘門、任務紀錄與租約檢查大多停跑；本次同時修改：清冊支援第二份保存檔 frozen_g8_ |
+| tools/check_repo.py | 01d685b9c3decbbeb9abccb34249d881e039f0250395f8d83c88100a38669bd0 | CHECKPOINT 行數上限不計 status.py 產生區塊（其列數隨租約與 PR 增減）。原理由：D-107：移除固定 3 租約上限，只擋同一任務重複。原理由：T-86：允許清單加入本機保存元件 `ui/device_store.js`（只讀寫一個 localStorage 鍵）；其他檢查邏輯不變。原理由：T-35：允許清單加入臨時探測頁的 `ui/passkey_probe.js`，可隨探測頁移除；其他檢查邏輯不變。原理由：凍結於 D-089 第二輪：閘門、任務紀錄與租約檢查大多停跑；本次同時修改：清冊支援第二份保存檔 frozen_g8_ |
 | tools/status.py | f55031c9264976efd7c6cf85f4843e99c0acf55b6e6a075d689f3bebab839863 | 依 L-A00 8119969729（現行）：裁示讀取僅列出，狀態同步不停；--merge 僅在 Issue 讀不完整或未回覆裁示明示停併時拒絕。原理由：加 --rulings，完整分頁讀 Issue #1、只認 [L-A04][ACK 開頭的回覆（PR 234；其「任何未回覆即停」已被上句取代）。原理由：凍結於 D-089 第二輪：稽核結論與狀態推送檢查大多停跑 |
 | src/lotto_studio/__init__.py | 156f551ca72afc1902adc686ba021d5b5bfe193db19de594b3311e9f71e56fd1 | 凍結於 D-089 第二輪：配置器失敗分支檢查停跑 |
 | src/lotto_studio/ui/pass_ratio.py | 9124c9da617d2815d43a30ce7fc60b6f9f1b570bb0360fe74e82ff32a4ae6386 | T-84（D-102）第二段：三層介面、策略預設、必選／排除號輸入與顯示；單元與介面測試已跑，有資料的分支未實測。原理由：凍結於 D-089：撤權清除的快取鍵格式檢查待驗（L-A07 PR 146 P2）；第二輪失敗訊息檢查停跑 |
@@ -139,6 +141,7 @@
 | tests/pending_real_data/frozen_g8_test_ui_local_data.py | 681fb750f054ef1c90b5c9a4214cafa116b1599cb5631687674273fda7201be6 | 第二輪保存原檔（D-089）：停止執行前的版本 |
 | tests/pending_real_data/frozen_g8_test_ui_remote_data.py | 16935504547d187a2d02f768cc69be46e6b8822cd5fa07598e13812dd9daf28f | 第二輪保存原檔（D-089）：停止執行前的版本 |
 | tests/pending_real_data/frozen_g8_test_ui_update_overview.py | f8850313c79b1594834d589f566fe2f76d8ef34bd4f57a3cdb9d37a11fe36092 | 第二輪保存原檔（D-089）：停止執行前的版本 |
+| tests/pending_real_data/frozen_test_bought.py | 2455eb137a125717407d5899d4a513f0860b0689d1b7025df63cc3909d381c5e | 原檢查原文，不得改動或刪除（T-91） |
 | tests/pending_real_data/frozen_test_check_repo.py | 650b17833c350acb3b6a3c75c73c823917b064af62df5ff19f1c109c1a9c386c | 第二輪保存原檔（D-089）：停止執行前的版本 |
 | tests/pending_real_data/frozen_test_engine_memory.py | 37a824c52c30111b3325f60b2fa56c6e5bb88e905ef58ab6d316a8a70059daa8 | 第二輪保存原檔（D-089）：停止執行前的版本 |
 | tests/pending_real_data/frozen_test_nas_check_store.py | 799e70a08eadd4bc08a7e498e1b4b30647ef2c7d9b56cc807b6442fbac09a329 | 第二輪保存原檔（D-089）：停止執行前的版本 |
