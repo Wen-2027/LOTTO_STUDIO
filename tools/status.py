@@ -111,11 +111,14 @@ def verdicts(comments: Sequence[dict[str, Any]], head: str, owner: str) -> tuple
     return word, back
 
 
-def state(level: str, checks: Sequence[str | None], word: str) -> str:
-    """`checks`: the conclusions of repo-gate on the head; None while it runs."""
-    if word not in ("", "PASS") or any(c not in (None, "success") for c in checks):
+def state(level: str, checks: Sequence[str | None], word: str,
+          mergeable: bool | None = True) -> str:
+    """`checks`: the conclusions of repo-gate on the head; None while it runs.
+    `mergeable`: GitHub's answer for the head; a conflict sends it back, unknown waits.
+    A ruling still awaited cannot be read from here: L-A04 holds such a merge."""
+    if mergeable is False or word not in ("", "PASS") or any(c not in (None, "success") for c in checks):
         return "REWORK"
-    done = bool(checks) and all(c == "success" for c in checks)
+    done = mergeable is True and bool(checks) and all(c == "success" for c in checks)
     return "MERGE_READY" if done and (word == "PASS" or level == LOW) else "REVIEW"
 
 
@@ -313,7 +316,8 @@ def pull_row(repo: str, pull: dict[str, Any]) -> list[str]:
     missed = hint(number, pull["title"], pull["head"]["ref"])
     if missed:
         print(missed)
-    return [f"PR {number}", tasks, level, state(level, checks, word),
+    single = json.loads(run("gh", "api", f"{repo}/pulls/{number}"))  # the list omits it
+    return [f"PR {number}", tasks, level, state(level, checks, word, single["mergeable"]),
             max(pull["created_at"], commit), str(back)]
 
 
