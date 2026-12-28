@@ -54,6 +54,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 設計規則：
 - 依賴檔為根目錄 `requirements.txt` 並鎖版本；只放 `pyproject.toml` 會被當 Poetry 處理。
 - 相依稽核（T-98，2026-12-28）：鎖定檔的套件與雜湊和 `uv pip compile --universal` 重新解析相同、和 PyPI 各版本全部檔案相同，無撤回版；兩個 workflow 的 Actions 固定完整 SHA。`pip-audit`（PyPI 來源）一筆：pillow 13.0.0，CVE-2026-137940（GHSA-rr9w-vmjp-9cg9，當日無修正版），需對影像做 `ImageMath` 除法或取餘才觸發，本庫與所裝 Streamlit、Altair、pydeck 原始碼未見 `ImageMath`。未查：OSV API（`api.osv.dev` 被本次網路設定拒絕）、NAS 映像內的系統套件漏洞。
+- Pillow CVE-2026-137940 追查（T-108，2026-12-28）：建議維持 13.0.0，不升級、不降版、不移除。修正版：PyPI 的漏洞資料（GHSA-rr9w-vmjp-9cg9）`fixed_in` 為空，最新版仍是 13.0.0；抽查 9.2.0、10.4.0、11.3.0、12.2.0、12.3.0 都列同一漏洞。鎖定相容性：pillow 由 Streamlit 1.69.0（目前最新）帶入，限 `>=9.2.0,<14`；修正版若為 13.x，只需改鎖定的版本與雜湊，若為 14 以上須等 Streamlit 放寬。可達性：本庫未呼叫 `st.image`、`st.logo` 或設 `page_icon`，上傳只收 JSON、CSV；鎖定的 37 個套件中，除 `PIL/ImageMath.py` 本身外沒有任何 `.py` 提到 `ImageMath`（含 Pillow 其他模組；Streamlit 開圖片用的 `image_utils.py` 也沒有）；無資料下實跑預設頁沒有載入任何 PIL 模組。推論：現行程式走不到該漏洞。未驗：以字串組名的動態匯入、其他分頁的執行期、實際雲端環境（檢查在 Python 3.13，雲端與 CI 為 3.12）。安裝範圍：雲端、CI、驗收 `.venv` 裝整份鎖定檔（含 pillow）；NAS 容器與 Owner 的 `restore-venv` 只裝資料套件（不含 pillow）。看守：`tests/unit/test_check_repo.py` 在本庫或鎖定套件出現 `ImageMath` 時失敗；PyPI 列出修正版時重查。
 - Beta 為內部里程碑，不公開部署（D-041）；正式版通過發布 Gate 後才由 Owner 部署。
 - 本機私人資料：僅在設定 `LOTTO_STUDIO_DATA_DIR` 且伺服器位址為本機時讀取（D-042；擋不住反向代理或通訊埠轉發）。
 - 正式版為 Streamlit Community Cloud，不做 NAS 私人完整版分軌；NAS 作私人儲存、自動更新與內部驗收（D-051）。保留手機與外出使用（D-044）；第 4 節雲端條件（D-068）未達成前不傳輸任何歷史資料。
