@@ -50,8 +50,9 @@ UNTOUCHED = (f"保存的那一份原樣留在瀏覽器；開啟「{LABEL}」會�
 UNAVAILABLE = "這個瀏覽器不允許本機保存（可能是無痕模式或封鎖了網站資料）。"
 FAILED = "寫入本機保存失敗（空間不足或瀏覽器不允許），瀏覽器裡的內容可能是舊的。"
 REMOVED = "本機保存已在別處清除（例如另一個分頁），本分頁已停止保存。"
-TOO_BIG = "紀錄超過 1 MB，本機保存停在上一份紀錄；請下載紀錄檔，或清除部分紀錄。"
-KEPT_SETTINGS = "讀到本機保存前，設定已先改過，保存的設定沒有套用。"
+TOO_BIG = "紀錄超過 1 MB，本機保存停止更新（保留上一份）；請下載紀錄檔，或清除部分紀錄。"
+KEPT_SETTINGS = ("讀到本機保存前，設定已先改過，保存的設定沒有套用，那一份原樣留在瀏覽器："
+                 f"重新整理即可還原；開啟「{LABEL}」則改存目前畫面的內容。")
 
 
 @dataclass
@@ -147,9 +148,10 @@ def _profile(code: str) -> str:
 
 
 def _pristine() -> bool:
-    """No setting differs from a new session's: restoring then overwrites nothing."""
+    """No setting differs from a new session's (the game chosen on screen aside): restoring
+    then overwrites nothing."""
     state = st.session_state
-    if state.get("w_game", "L") != "L" or state.get("w_include_scope", "set") != "set":
+    if state.get("w_include_scope", "set") != "set":
         return False
     for code, game in GAMES.items():
         default = build_profile(
@@ -192,14 +194,15 @@ def _settle() -> None:
     if not pending:
         return
     written, retries = pending
-    now = {key: state.get(key) for key in written}
-    if any(not (_same(now[k], old) or _same(now[k], new)) for k, (old, new) in written.items()):
-        del state[_PENDING]  # the user has changed something since: it stays
-        return
-    reverted = [k for k, (_, new) in written.items() if not _same(now[k], new)]
+    # a third value is the user's own change since: it stays
+    written = {k: (old, new) for k, (old, new) in written.items()
+               if _same(state.get(k), old) or _same(state.get(k), new)}
+    reverted = [k for k, (_, new) in written.items() if not _same(state.get(k), new)]
     if not reverted:
         if acked:
             del state[_PENDING]
+        else:
+            state[_PENDING] = (written, retries)
     elif retries < MAX_RETRIES:
         for key in reverted:
             state[key] = written[key][1]
@@ -212,6 +215,7 @@ def _apply(stored: Stored) -> None:
     """Callback time only: writes widget state. The chosen game goes last, so the settings
     shared by both games are its own."""
     state = st.session_state
+    chosen = state.get("w_game", "L")  # "L" is a new session's: anything else was tapped
     for code in ("P", "L"):  # every key at its default first: what a stale browser sends back
         profile_view.reset(code)
     before = _widgets()
@@ -223,6 +227,8 @@ def _apply(stored: Stored) -> None:
         state["w_game"] = stored.game
     if stored.scope:
         state["w_include_scope"] = stored.scope
+    if chosen != "L":
+        state["w_game"] = chosen
     written = {key: (before.get(key), new) for key, new in _widgets().items()
                if not _same(before.get(key), new)}
     if written:
@@ -244,8 +250,8 @@ def _restore(value: object) -> None:
         new = [r for r in stored.records if r not in kept]
         state["records"] = new[:MAX_ROWS - len(held)] + held
     state[_PROBLEMS] = stored.problems
-    _set_on(not stored.problems)  # a partly read copy is not written over unasked
-    if not stored.problems:
+    _set_on(not stored.problems and not skipped)  # never written over unasked
+    if not stored.problems and not skipped:
         st.toast(f"已還原這台裝置保存的內容（紀錄 {len(stored.records)} 筆）。")
 
 
@@ -269,7 +275,13 @@ def receive(message: object) -> None:
         _restore("" if message.get("big") else message["value"])
 
 
-def _text() -> str:
+def _records() -> str | None:
+    """The records to store; None when they are more than an import takes."""
+    text = to_json([stored_record(r) for r in records_view.records()])
+    return None if len(text.encode("utf-8")) > MAX_BYTES else text
+
+
+def _text() -> str | None:
     state = st.session_state
     last: dict[str, str] = state.setdefault(_LAST, {})
     profiles, tails = {}, {}
@@ -284,11 +296,8 @@ def _text() -> str:
         if text:
             profiles[code] = text
             tails[code] = sorted(state.get(f"w_{code}_tails", []))
-    records = to_json([stored_record(r) for r in records_view.records()])
-    if len(records.encode("utf-8")) > MAX_BYTES:
-        records = last.get("records") or to_json([])
-    else:
-        last["records"] = records
+    if (records := _records()) is None:
+        return None
     return pack(state.get("w_game", "L"), profiles, tails,
                 state.get("w_include_scope", "set"), records)
 
@@ -307,8 +316,8 @@ def sync() -> None:
     elif state.get(_PENDING):
         state[_RUN] = state.get(_RUN, 0) + 1  # differs each run, so the browser answers again
         data = {"op": "confirm", "run": state[_RUN]}
-    elif state.get(_ON):
-        data = {"op": "write", "value": _text()}
+    elif state.get(_ON) and (text := _text()) is not None:
+        data = {"op": "write", "value": text}
     else:
         data = {"op": "clear" if state.get(_FORGET) else "idle"}
     st.components.v2.component("lotto_device_store", js=_JS)(
@@ -362,7 +371,6 @@ def controls() -> None:
         st.warning(UNAVAILABLE)
     elif not state.get(_LOADED):
         st.caption("正在讀取本機保存……")
-    elif state.get(_ON):
-        if len(to_json([stored_record(r) for r in records_view.records()]).encode("utf-8")) > MAX_BYTES:
-            st.warning(TOO_BIG)
+    elif state.get(_ON) and _records() is None:
+        st.warning(TOO_BIG)
     st.button(CLEAR_LABEL, on_click=_forget, disabled=unavailable)

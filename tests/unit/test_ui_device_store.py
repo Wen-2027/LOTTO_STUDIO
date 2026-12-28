@@ -103,19 +103,22 @@ class CopyTest(unittest.TestCase):
         self.assertEqual(app.session_state["w_m"], 7)
         self.assertNotIn("w_game", app.session_state)
         self.assertTrue(app.session_state["persist_skipped"])
+        self.assertFalse(app.session_state["persist_on"])  # the stored copy is left as it is
         self.assertEqual(len(app.session_state["records"]), 4)
         self.assertEqual(app.session_state["records"][-2:], mine)
 
     def test_old_values_of_the_browser_do_not_undo_a_restore(self) -> None:
         message = {"value": run(CHOSEN).session_state["out"]}
         for then, m, op in (({"w_m": 5, "w_mode": "auto_relax"}, 3, "confirm"),  # stale browser
-                            ({"w_m": 2}, 2, "write")):  # the user's own change stays
+                            ({"w_m": 2, "w_mode": "auto_relax"}, 2, "confirm"),  # and a tap
+                            ({"w_m": 2}, 2, "confirm")):  # the user's own change stays
             with self.subTest(then=then):
                 app = AppTest.from_function(settling, args=({}, message, then),
                                             default_timeout=180).run()
                 self.assertEqual(sent(app)["op"], "confirm")  # nothing written yet
                 app.run()
-                self.assertEqual((app.session_state["w_m"], sent(app)["op"]), (m, op))
+                self.assertEqual((app.session_state["w_m"], app.session_state["w_mode"],
+                                  sent(app)["op"]), (m, "strict", op))
 
     def test_writing_starts_once_the_browser_has_drawn_the_values(self) -> None:
         message = {"value": run(CHOSEN).session_state["out"]}
@@ -126,10 +129,17 @@ class CopyTest(unittest.TestCase):
         app.run()
         self.assertEqual(sent(app)["op"], "write")
 
+    def test_a_game_tapped_before_the_answer_stays_and_the_rest_is_restored(self) -> None:
+        stored = run({"w_m": 3}).session_state["out"]
+        app = run({"w_game": "P"}, {"value": stored})
+        self.assertEqual((app.session_state["w_game"], app.session_state["w_m"],
+                          app.session_state["persist_on"]), ("P", 3, True))
+
     def test_only_a_typed_previous_draw_is_stored(self) -> None:
         typed = list(made()[0]["main"])
         row = made(previous_draw={"main": typed})[0]
         self.assertEqual(device_store.stored_record(row)["previous_draw"], sorted(typed))
+        # abstract input for this rule only: the same engine ticket relabelled, no draw
         labelled = {**row, "previous_source": "daily"}
         kept = device_store.stored_record(labelled)
         self.assertIsNone(kept["previous_draw"])

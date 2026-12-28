@@ -439,6 +439,11 @@ class AccessEndsTest(unittest.TestCase):
         reset = {remote._SEEN, remote._GONE, remote._WHY}  # a signature, a code, a message
         kept = {"records", "import_report", "saved_result", "relax_order", "profile_report",
                 "backtest_runs"}  # settings and period ids stay, with no drawn number
+        # T-86 device_store: switches and counters, plus the opt-in copy of what the user chose
+        # and saved (its records keep no previous draw unless the user typed it)
+        kept |= {"persist_on", "persist_gen", "persist_loaded", "persist_forget",
+                 "persist_unavailable", "persist_problems", "persist_skipped", "persist_last",
+                 "persist_pending", "persist_ack", "persist_run"}
         self.assertEqual({k for k in written if not k.startswith("w_")},
                          dropped | reset | kept)
         # keys made at run time, one line per write: widgets' own "w_" keys, read in the source
@@ -451,7 +456,10 @@ class AccessEndsTest(unittest.TestCase):
             "profile_view.py: prefix + name",
             "profile_view.py: f'w_{code}_include'", "profile_view.py: f'w_{code}_exclude'",
             "profile_view.py: f'w_{code}_include2'", "profile_view.py: f'w_{code}_exclude2'",
-            "profile_view.py: f'w_{code}_tails'"]))  # digits 0-9, no drawn number
+            "profile_view.py: f'w_{code}_tails'",  # digits 0-9, no drawn number
+            # T-86: restored widget keys ("w_", relax_order) and the toggle's own key
+            "device_store.py: key", "device_store.py: key",
+            "device_store.py: f'w_{code}_tails'"]))
 
     def test_the_write_collector_sees_every_way_of_writing(self) -> None:
         """On small source texts, so that the check above cannot go blind unnoticed."""
