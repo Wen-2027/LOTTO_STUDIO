@@ -257,6 +257,8 @@ def render(request: Mapping[str, Any], response: Response, seconds: float | None
                    + (f"　上期號碼來源：{source}" if source else "")
                    + f"　版本：{response.rng_version}")
         _coverage(request, response, found)
+        from . import union_view  # on first use: not paid for at cold start (T-96)
+        union_view.render(request["game"], response.tickets)
         _applied(request, response, found)
         _explain(request, response, found)
     else:
