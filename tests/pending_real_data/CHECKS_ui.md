@@ -2,6 +2,17 @@
 
 說明與規則見 [README](README.md)，分組與所需真實資料見 [GROUPS](GROUPS.md)。本檔列出的「未驗」全部未通過，不得寫成已驗證。
 
+## frozen_test_bought.py
+防護：購號紀錄：購買標記的往返、半套標記與金額欄拒絕、該期未載入不判定、標記與改回
+產品檔：src/lotto_studio/ui/bought.py, src/lotto_studio/ui/bought_view.py, src/lotto_studio/ui/records.py
+替代方式（擬，未執行）：擁有者以真實期別與實際購買紀錄在正式部署人工核對標記、匯出再匯入、改回與核對表；tests/unit/test_bought.py 的靜態檢查只讀原始碼，不主張等效
+### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- RecordTests.test_no_amount_or_half_a_mark_is_accepted
+- PageTests.test_marking_needs_a_period_and_can_be_undone
+### 未驗：未執行；發布阻擋
+- RecordTests.test_the_mark_survives_export_and_import
+- RecordTests.test_without_that_period_nothing_is_judged
+
 ## frozen_test_ui_analysis.py
 防護：畫面顯示的實測值與引擎判定一致（含歷史條件）
 產品檔：src/lotto_studio/ui/analysis.py, src/lotto_studio/ui/charts.py, src/lotto_studio/engine/filters.py, src/lotto_studio/engine/context.py
