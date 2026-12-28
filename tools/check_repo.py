@@ -35,6 +35,8 @@ LINE_LIMITS: dict[str, int] = {
     "CHECKPOINT.md": 120,  # D-040: the full task pool lives here
     "DECISION_LOG.md": 300,
 }
+# tools/status.py rewrites this block and it grows with open leases and PRs, so it is not counted.
+GENERATED = re.compile(r"(?ms)^<!-- 以下由 tools/status\.py 產生，不手改 -->$.*?^<!-- 產生結束 -->$")
 REQUIRED: tuple[str, ...] = (
     *LINE_LIMITS,
     ".gitignore",
@@ -191,7 +193,7 @@ def check_file(root: Path, path: Path) -> list[str]:
     if has_session_reference(text):
         errors.append(f"{rel}: session link or ID")
     limit = LINE_LIMITS.get(rel)
-    lines = len(text.splitlines())
+    lines = len((GENERATED.sub("", text) if rel == "CHECKPOINT.md" else text).splitlines())
     if limit is not None and lines > limit:
         errors.append(f"{rel}: {lines} lines exceeds limit {limit}")
     if path.suffix.lower() == ".md":
