@@ -43,6 +43,7 @@ RATED = tuple(cid for cid in CONDITION_IDS if cid != "S13")
 Kept = condition_ratio.Kept
 Parts = Sequence[Sequence[Draw]]  # verified segments, oldest first
 Later = Mapping[Any, Sequence[str]]  # rule or condition -> ratings of its re-verifications
+Rated = tuple[str, int]  # rating, triggered periods it rests on
 
 
 def describe(rule: exclusion.Rule) -> str:
@@ -146,6 +147,39 @@ def rows(game: str, draws: Sequence[Draw], m: int = 1,
             f"容得下{m}注": _percent(figures.room), "併用放寬": _percent(relaxed[rule]),
         })
     return out, state
+
+
+def rule_ratings(game: str, parts: Parts, state: incremental.State | None = None
+                 ) -> tuple[dict[exclusion.Rule, Rated], incremental.State]:
+    """The rating `rows` shows for each registered rule and the triggered periods behind it,
+    without its other figures: over the latest segment parts[-1], demoted by re-verification
+    over all of `parts`. State as `rows`."""
+    state = incremental.update(state, game, parts[-1])
+    seen = exclusion.appearances(game, parts[-1])
+    rules = exclusion.registered(game)
+    later = later_ratings(game, parts, rules)
+    out = {}
+    for rule, mask in zip(rules, state.masks):
+        found = exclusion.assess(game, *exclusion.outcome(mask, seen))
+        out[rule] = (reverify.standing(found.rating, later.get(rule, ())), found.triggers)
+    return out, state
+
+
+def held_ratings(game: str, parts: Parts) -> dict[exclusion.Rule, Rated] | None:
+    """The ratings this session has worked out for exactly this history, else None."""
+    got = st.session_state.get(STATE, {}).get(f"{game} 評級")
+    return got[1] if got and got[0] == parts else None
+
+
+def ratings_of(game: str, parts: Parts) -> dict[exclusion.Rule, Rated]:
+    """held_ratings, else worked out now and kept with the page's other state (it holds
+    draws, so it is dropped with it). The masks are the ones `rows` keeps, so a new period
+    costs only that period's rows."""
+    if (ratings := held_ratings(game, parts)) is None:
+        held = st.session_state.setdefault(STATE, {})
+        ratings, held[game] = rule_ratings(game, parts, held.get(game))
+        held[f"{game} 評級"] = (parts, ratings)
+    return ratings
 
 
 def condition_rows(game: str, draws: Sequence[Draw], kept: Kept | None = None,
