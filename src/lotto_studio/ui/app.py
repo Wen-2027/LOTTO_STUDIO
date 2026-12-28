@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import streamlit as st
 
-from . import (bought_view, deploy_data, local_data, pages, panel, prize_view, remote,
-               research_view, selection)
+from . import (bought_view, deploy_data, local_data, pages, panel, passkey_probe, prize_view,
+               remote, research_view, selection)
 from .texts import FOOTER, LOCAL_DATA_NOTICE, NO_DATA_NOTICE
 from .widgets import init
 
@@ -41,6 +41,12 @@ TOUCH_STYLE = """<style>
   [data-testid="stTextInputRootElement"] { min-height: 46px; }
   [data-testid="stTextInputRootElement"] input { align-self: stretch; }
   [data-testid="stSlider"] [role="group"] > div:first-child { min-height: 44px; }
+  [data-testid="stMultiSelect"] button[aria-label="Clear all"] {
+    min-width: 44px; min-height: 44px; }
+  /* the 15px "?" only: 44px of hit area, mostly upward, clear of the field below */
+  [data-testid="stTooltipIcon"] button[aria-label^="Help for"] {
+    box-sizing: content-box; width: 15px; height: 15px;
+    padding: 21.5px 14.5px 7.5px; margin: -21.5px -14.5px -7.5px; }
 }
 @media (max-width: 640px) {
   [data-testid="stBottomBlockContainer"] { padding-top: 8px; padding-bottom: 40px; }
@@ -65,6 +71,9 @@ def keep_widget_values() -> None:
 
 def main() -> None:
     st.set_page_config(page_title="LOTTO STUDIO", layout="wide")
+    if passkey_probe.requested():  # temporary probe: nothing else of the app runs
+        passkey_probe.render()
+        return
     st.html(TOUCH_STYLE)
     keep_widget_values()
     st.title("LOTTO STUDIO")
