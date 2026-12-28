@@ -264,7 +264,7 @@ echo '{"L": {"added": ["2027-02-05"], "cancelled": []}, "P": {"added": [], "canc
 - 某個年度檔匯不進來時，其他年度照常匯入並建立快照；`update` 回結束碼 4，失敗的年度、彩種與原因寫在輸出與 `update_log.jsonl`（狀態 `partial`）。這些年度不會只因缺資料而每天重抓；修正後可用 `years --years <年> --refresh <年>` 手動重抓。
 - 若實測發現來源是月更，可把 `LOTTO_RETRY_MAX` 設為 0（執行含每日來源的版本時，年度檔已不每小時重試，此值沒有作用）。
 
-### 每日來源（發行機構結果頁；已啟用程式，**NAS 尚未升級到此版**）
+### 每日來源（發行機構結果頁；NAS `19951fd` 已含，**定時自動取得與入庫尚未驗收**）
 `update` 每次先讀每日結果頁、再處理年度檔，任一失敗不擋另一個；只有一方成功時結束碼 4，仍建立快照。
 - 期別到期後讀一次；頁面尚未更新視同失敗，兩者合計至多再試 3 次（每期觸發至多 4 次讀取，兩彩種各自計次；窗口重疊時，同一頁仍可能因另一彩種再被讀）、間隔至少 60 分鐘，不受 `LOTTO_RETRY_*` 影響。漏讀的期別在該彩種下一期開獎前仍會於之後的時點補讀。手動讀一次：`nas_run.py --daily`（同樣的限制與停止規則）。每次請求前先記一筆 `started`，寫不進紀錄就不讀；來源以 `Retry-After` 要求的等待跨期別仍有效；不跟隨任何轉址。
 - 讀取時點為 00:30、01:45、07:30、13:00（到期後 0、1.25、7、12.5 小時），後三次只讀每日頁，不請求年度檔。頁面何時更新未核實，**最新期可能到隔日 13:00 才入庫**；在那之前 `status` 不把「尚未更新」列為問題，四次用完才列。容器重啟後依 `daily_log.jsonl` 接續，不多讀。
@@ -287,7 +287,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 | 目的 | 指令 |
 |---|---|
 | 立即更新並快照（不重試；會連官方來源） | `sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/deploy/nas/nas_run.py --once` |
-| 只讀每日頁並發布（有應讀期別才讀；`a2e71a7` 尚無此參數） | `sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/deploy/nas/nas_run.py --daily` |
+| 只讀每日頁並發布（有應讀期別才讀） | `sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/deploy/nas/nas_run.py --daily` |
 | 查逾期開獎日 | `cli due` |
 | 來源連線測試（不下載號碼、不存檔；國庫署先讀 robots） | `cli probe` |
 | 監看（有問題時結束碼 1） | `cli status` |
