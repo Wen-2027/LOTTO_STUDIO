@@ -6,7 +6,6 @@ It reads the latest verified segment, the same history the back-test uses.
 """
 from __future__ import annotations
 
-import os
 import time
 from typing import Any, Sequence
 
@@ -20,21 +19,16 @@ from ..domain.models import Draw
 from . import compare_view, local_data
 from .attribution import attribution_line
 from .main_stats_view import data_problem
+from .pages import RESEARCH_FLAG as FLAG, RESEARCH_PAGE as PAGE, research_enabled as enabled  # noqa: F401
 from .texts import CONDITIONS, GAME_NAMES, NO_DATA, NOT_ENABLED, segment_name
 from .widgets import corroborated_warning, init
 
-PAGE = "策略研究"
-FLAG = "LOTTO_RESEARCH"
 HALF = (("X04", (3,)), ("X07", (5,)))  # ARCHITECTURE 6.2: must say so
 DEFAULT_TICKETS = 5
 STATE = "research_state"  # holds draws: remote._drop() removes it
 # S13 counts every combination in every period: minutes of work, left to research_check
 RATED = tuple(cid for cid in CONDITION_IDS if cid != "S13")
 Kept = condition_ratio.Kept
-
-
-def enabled() -> bool:
-    return os.environ.get(FLAG, "").strip() == "1"
 
 
 def describe(rule: exclusion.Rule) -> str:
