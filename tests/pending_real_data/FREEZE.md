@@ -20,7 +20,7 @@
 | src/lotto_studio/data/blobstore.py | 26d330c84fc0b19d5b5ba1d504559abbc17d5d4b2a5287e5f6b489e5b0617558 | 凍結於 D-089：data_bundle 等 2 組檢查待驗 |
 | src/lotto_studio/data/bundle.py | 49a66db155fdabc14c0e30902b17de3aff2b601a2a7e1c7cb250e8525671cb45 | 凍結於 D-089：data_bundle 等 5 組檢查待驗；D-097：部署資料檔（公鑰＋簽章明文）的產生與開啟 |
 | src/lotto_studio/data/daily.py | 907f343a4286c0b4578cf98865973a7985cd7752f136aeb6a4d2f55c3a9dd375 | T-31：漏讀期別在下一期前補讀、分期計次；`--daily` 手動入口。原理由：凍結於 D-089：data_bundle 等 4 組檢查待驗 |
-| src/lotto_studio/data/download.py | a6f7805180f06f18c82ed84da77598d11f7e7b721de84eab3ee845428be97e17 | T-151：讀 manifest.jsonl 改用 store.read_manifest，讀不了的行回報行號後略過，不再使下載與匯入一直失敗。以產品 save_raw 對只有表頭的空表實寫、截斷後驗讀取與 known_origins；下載迴圈與有效下載紀錄的 read_recorded 未以真實回應實跑。原理由：T-31：單一年度檔不存在（404／410）或非可用 ZIP 時不擋其他年度；拒絕、限流、伺服器與連線錯誤仍整輪停止。只驗分類判定，下載迴圈未以失敗檔實跑。原理由：凍結於 D-089：data_pipeline檢查待驗 |
+| src/lotto_studio/data/download.py | 18245b8bec5e71cd2ed5457ecc19e9e2487203720487f150913ca21dcbe54d60 | T-163：known_origins 排除損壞的副本，下次照常重抓。只以空表副本實跑 known_origins；下載迴圈重抓與修復後的 read_recorded 未以真實回應或年度檔實跑。原理由：T-151：讀 manifest.jsonl 改用 store.read_manifest，讀不了的行回報行號後略過，不再使下載與匯入一直失敗。以產品 save_raw 對只有表頭的空表實寫、截斷後驗讀取與 known_origins；下載迴圈與有效下載紀錄的 read_recorded 未以真實回應實跑。原理由：T-31：單一年度檔不存在（404／410）或非可用 ZIP 時不擋其他年度；拒絕、限流、伺服器與連線錯誤仍整輪停止。只驗分類判定，下載迴圈未以失敗檔實跑。原理由：凍結於 D-089：data_pipeline檢查待驗 |
 | src/lotto_studio/data/draws.py | fe034a13fb9ffa0340c24b9ac91b38900658fa355a9c44ae0d33cd453de24be6 | 凍結於 D-089：data_corroboration 等 4 組檢查待驗 |
 | src/lotto_studio/data/due.py | a6ffa8fcd82233e600c68380a6be46ac35ae6e8e5a88ea0ef18ba5f82911d3f3 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
 | src/lotto_studio/data/fetch.py | 632af09fe8daff71f4562ef1093452a31d8a55981fbabcd9930e65040fd390d2 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
@@ -37,8 +37,8 @@
 | src/lotto_studio/data/runs.py | c4ea6180a26b9fc6ff5e3a40b2c9bd6abd8bebe7df93163eec0b3a948361a303 | T-31：每日來源停止狀態隨資料包帶到健康頁（只在停止時寫入）。原理由：凍結於 D-089：data_due 等 2 組檢查待驗 |
 | src/lotto_studio/data/schedule.py | 55a0c768de298fc70e56dce008dabf08e45ad133b86751c9099441709490fd31 | 凍結於 D-089：data_corroboration 等 3 組檢查待驗 |
 | src/lotto_studio/data/snapshot.py | 151d04cdd34f1314a23e5622fc9c1d172a69f876e6ea32a06111e854baec4cd7 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
-| src/lotto_studio/data/store.py | 6473033e31a41e8e331413ac83dc77d2a49f7eaa43dad7a5b2f37672a8804f9e | T-151：新增 read_manifest（壞行回報行號後略過）；前一筆沒寫到行尾時，save_raw 從新行寫起。以產品 save_raw 對只有表頭的空表實寫、截斷後實跑；有開獎資料的匯入未驗。原理由：凍結於 D-089：data_nas 等 3 組檢查待驗 |
-| src/lotto_studio/data/update.py | d3fc4b996ba5ea980596b06abf19bb9f063507223d42c31efecc6ce2188ecdff | T-31：抓不到的年度檔列入 download_failures，其餘照常匯入。僅靜態核證。原理由：T-59 C2 F1：主管機關拒絕後，其後任一步失敗仍寫停讀紀錄；request_hold 改為公開名稱。僅靜態核證；data_due 等 2 組檢查仍待驗 |
+| src/lotto_studio/data/store.py | dc73d11e8b20d313517c8c1859786190680186187e93caf4250fdfa2fe98f346 | T-163：內容與檔名雜湊不符或讀不到的原始檔副本，save_raw 以相同位元組重寫，recorded 不再當成已存；write_atomic 改名前先 fsync 檔案（不 fsync 目錄）。以產品 save_raw 寫出的空表副本截短後實跑修復；斷電行為、NAS 與 Windows 未驗。T-167：_unfinished_line 改名 unfinished_line 供 update.py 使用。原理由：T-151：新增 read_manifest（壞行回報行號後略過）；前一筆沒寫到行尾時，save_raw 從新行寫起。以產品 save_raw 對只有表頭的空表實寫、截斷後實跑；有開獎資料的匯入未驗。原理由：凍結於 D-089：data_nas 等 3 組檢查待驗 |
+| src/lotto_studio/data/update.py | 4fa7e847405324e8e5281622d587bb505e2ace87cb4946eaef7e84c9bc71b990 | T-167：log_run 遇前一筆沒寫到行尾時從新行寫起。以鎖定拒絕產生的真實紀錄截短後實跑；NAS 實機未驗。原理由：T-31：抓不到的年度檔列入 download_failures，其餘照常匯入。僅靜態核證。原理由：T-59 C2 F1：主管機關拒絕後，其後任一步失敗仍寫停讀紀錄；request_hold 改為公開名稱。僅靜態核證；data_due 等 2 組檢查仍待驗 |
 | src/lotto_studio/domain/__init__.py | 0b3912fa125d442df6b3b5cba9b95f4a6abdf947ca59f7f5f23a44c949929718 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
 | src/lotto_studio/domain/conditions.py | 95eb66e66c8c4ae9f37e9a5b88ce63a3925dce549c4b490d89cc8a27c0440dab | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
 | src/lotto_studio/domain/games.py | e8454157f208e7ff7969cdb75378fe27a215ce85d332362f3b0a76afcea8ccba | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |

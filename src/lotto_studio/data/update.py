@@ -47,7 +47,7 @@ from .fetch import (
 from .index import parse_index, parse_year_link
 from .layout import DATE_FORMAT, LAYOUT
 from .schedule import CALENDARS
-from .store import now_utc, recorded, save_raw, write_atomic
+from .store import now_utc, recorded, save_raw, unfinished_line, write_atomic
 
 # The agency answers slowly: its reply was not finished in 30 s from the NAS (2026-12-25).
 AGENCY_TIMEOUT = 90.0
@@ -398,5 +398,7 @@ def last_run(data_dir: Path) -> dict[str, str] | None:
 def log_run(data_dir: Path, status: str, detail: object) -> None:
     data_dir.mkdir(parents=True, exist_ok=True)
     line = json.dumps({"at": now_utc(), "status": status, "detail": detail}, ensure_ascii=False)
-    with (data_dir / "update_log.jsonl").open("a", encoding="utf-8") as out:
-        out.write(line + "\n")
+    path = data_dir / "update_log.jsonl"
+    start = "\n" if unfinished_line(path) else ""  # a cut-off line must not swallow this one
+    with path.open("a", encoding="utf-8") as out:
+        out.write(start + line + "\n")
