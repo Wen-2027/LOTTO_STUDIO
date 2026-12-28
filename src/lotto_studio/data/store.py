@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 MAX_DAILY = 512 * 1024  # bytes of a daily/ file (daily.py) that are read or sent
+# Sources whose one address shows another draw each day: a later page replaces no earlier one.
+PER_DATE_SOURCES = frozenset({"ctbc:result-page"})  # daily.SOURCE_ID
 
 
 def now_utc() -> str:
@@ -71,6 +73,35 @@ def intact(path: Path, digest: str) -> bool:
         return hashlib.sha256(path.read_bytes()).hexdigest() == digest
     except OSError:
         return False
+
+
+def superseded(root: Path) -> set[str]:
+    """Hashes whose every recorded origin was stored again later, with other bytes, and that
+    later copy is intact. Such a copy, if damaged, no fetch of its origin would repair.
+
+    A page of ``PER_DATE_SOURCES`` is never replaced: it alone shows that day's draw.
+    An origin counts as the same whether downloaded or handed over by the Owner; a member of
+    an archive (``<sha256>!<name>``) is the same member of a later archive of the same origin.
+    """
+    entries = [(str(e["source_id"]).removesuffix(":owner_supplied"),
+                str(e["origin"]).removeprefix("owner_supplied:"), e["sha256"])
+               for e in read_manifest(root)]
+    fetched: dict[str, set[str]] = {}
+    for _, origin, digest in entries:
+        if "!" not in origin:
+            fetched.setdefault(digest, set()).add(origin)
+    latest: dict[tuple[str, str], str] = {}
+    held: dict[str, set[tuple[str, str]]] = {}
+    for source, origin, digest in entries:
+        archive, gap, name = origin.partition("!")
+        names = ([f"{url}!{name}" for url in fetched[archive]]
+                 if gap and archive in fetched else [origin])
+        for key in ((source, n) for n in names):
+            latest[key] = digest
+            held.setdefault(digest, set()).add(key)
+    return {digest for digest, keys in held.items()
+            if all(k[0] not in PER_DATE_SOURCES and latest[k] != digest
+                   and intact(root / "raw" / f"{latest[k]}.bin", latest[k]) for k in keys)}
 
 
 def recorded(root: Path, content: bytes, source_id: str, origin: str) -> bool:

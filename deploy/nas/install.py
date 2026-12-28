@@ -136,6 +136,21 @@ def outcome(entry: dict) -> list:
             int(code[1]) if code else None]
 
 
+def recent_runs(log: Path) -> list:
+    """``outcome`` of the last 4 lines of update_log.jsonl; a line that cannot be read (a
+    write cut off) is told as "unreadable", with no time."""
+    lines = log.read_text("utf-8", "replace").splitlines()[-4:] if log.exists() else []
+    runs = []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            runs.append(["", "unreadable", None, None])
+        else:
+            runs.append(outcome(entry))
+    return runs
+
+
 def not_code(folder: str, names: list[str]) -> list[str]:
     """For copytree: only what code_digest covers is deployed, so .py files; no links."""
     paths = [Path(folder, name) for name in names]
@@ -665,10 +680,7 @@ class Nas:
             games[game] = {"rows": len(rows) - 1, "date": max(row[day] for row in rows[1:]),
                            "sha256": digest}
         self.facts.update(games=games, problems=status["problems"])
-        log = self.root / "data" / "update_log.jsonl"
-        lines = log.read_text("utf-8", "replace").splitlines()[-4:] if log.exists() else []
-        runs = [json.loads(line) for line in lines]
-        self.facts["updates"] = [outcome(run) for run in runs]
+        self.facts["updates"] = recent_runs(self.root / "data" / "update_log.jsonl")
         last = outcome(status["daily"]) if status.get("daily") else None
         self.facts["daily"] = last and [*last[:2], last[3]]  # it is always the same site
         self.facts["held"] = {game: self.held(game) for game in ("L", "P")}

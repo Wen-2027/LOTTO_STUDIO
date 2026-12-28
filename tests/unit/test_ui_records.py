@@ -4,12 +4,17 @@ T-148 import de-duplication, T-149 clear confirmation and T-165 export attributi
 No record or file is written by hand; the checks that needed them are preserved, not run,
 under the pending register. Unverified at run time (T-165): the attribution of records made
 with draw history or with a previous draw of the daily page, since both need real draw data.
+T-175 (the years a record made with history keeps, and an export with no data loaded that names
+them) needs real draws too: its wiring is read statically, not run with such a record.
 """
 from __future__ import annotations
 
+import ast
+import inspect
 import json
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -20,7 +25,7 @@ from streamlit.testing.v1 import AppTest  # noqa: E402
 
 from lotto_studio.domain import DEFAULT_RELAX_ORDER  # noqa: E402
 from lotto_studio.engine import generate  # noqa: E402
-from lotto_studio.ui import local_data, records_view  # noqa: E402
+from lotto_studio.ui import local_data, records, records_view  # noqa: E402
 from lotto_studio.ui.attribution import STATEMENT, attribution_lines, export_notes  # noqa: E402
 from lotto_studio.ui.records import (MAX_BYTES, NOTE_MARK, from_result,  # noqa: E402
                                      not_held, official_use, parse_upload, to_csv, to_json)
@@ -185,6 +190,39 @@ class AttributionTest(unittest.TestCase):
                          else line + "\r\n" for line in text.splitlines())
         for saved in (text, padded):
             self.assertEqual(parse_upload("a.csv", saved.encode("utf-8-sig")), (plain, []))
+
+    def test_records_made_without_history_keep_no_years(self) -> None:
+        rows = made()
+        self.assertFalse(any("data_years" in row for row in rows))
+        self.assertNotIn("data_years", to_json(rows))
+
+    def test_kept_years_are_named_when_no_data_is_loaded(self) -> None:
+        """A year as an argument (this one, of the clock): no record and no data."""
+        year = date.today().year - 1911
+        empty = local_data.Health()
+        self.assertIn(f"資料年份（民國）：{year}", attribution_lines(empty, [year])[0])
+        self.assertIn("未載入資料，無法列出", attribution_lines(empty)[0])
+
+    def test_the_years_go_from_the_history_to_the_file_and_the_export(self) -> None:
+        """Static only: from_result, the two directions of the JSON file, export_notes."""
+        def source(function: object) -> str:
+            return ast.unparse(ast.parse(inspect.getsource(function)))  # type: ignore[arg-type]
+
+        self.assertIn("_years(request.get('history', ()))", source(records.from_result))
+        self.assertIn("{'data_years': years}", source(records.from_result))
+        self.assertIn("head['data_years'] = years", source(records.to_json))
+        self.assertIn("'data_years': years[index - 1]", source(records._from_json))
+        self.assertIn("record['data_years'] = years", source(records._validate))
+        self.assertIn("attribution_lines(health if loaded else local_data.Health(), kept)",
+                      source(export_notes))
+
+    def test_records_without_years_beside_ones_with_them_are_told(self) -> None:
+        """Static only: both kinds of record need real draws."""
+        tree = ast.parse(inspect.getsource(export_notes))
+        told, = (n for n in ast.walk(tree) if isinstance(n, ast.If)
+                 and "另有紀錄沒有記下產生時的資料年份" in ast.unparse(n.body[0]))
+        self.assertEqual(ast.unparse(told.test), "kept and (not loaded) and (not all(held))")
+        self.assertTrue(ast.unparse(told.body[0]).startswith("out.append("))
 
     def test_both_pages_hand_the_attribution_to_the_downloads(self) -> None:
         said = attribution_lines(local_data.Health())

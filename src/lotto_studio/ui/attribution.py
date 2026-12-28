@@ -8,7 +8,7 @@ from typing import Sequence
 import streamlit as st
 
 from . import local_data
-from .records import Record, official_use
+from .records import Record, from_history, official_use
 from .texts import GAME_NAMES
 
 # SPEC 8.4 attribution; title and licence read from the data.gov.tw metadata of dataset 72921
@@ -41,10 +41,10 @@ def _span(times: Sequence[str]) -> str:
     return "未記錄" if not times else "～".join(dict.fromkeys((min(times), max(times))))
 
 
-def attribution_lines(health: local_data.Health) -> list[str]:
+def attribution_lines(health: local_data.Health, kept: Sequence[int] = ()) -> list[str]:
     """Markdown lines; call only when health.dataset_72921, or with an empty Health() when
-    nothing is loaded. File values are pre-validated."""
-    years = "、".join(str(y) for y in health.years) or (
+    nothing is loaded. `kept`: years that records hold. File values are pre-validated."""
+    years = "、".join(str(y) for y in sorted({*health.years, *kept})) or (
         "期別格式不符，無法判定" if health.rows else "未載入資料，無法列出")
     version = f"資料集版本號：平臺未提供；詮釋資料上架 {PUBLISHED}、更新 {MODIFIED}（{LISTING_CHECKED} 查核）"
     if health.index_file is not None:
@@ -79,10 +79,19 @@ def export_notes(records: Sequence[Record]) -> list[str]:
     for game in history:
         health = local_data.current_health(game)
         loaded = health is not None and not health.problem and health.dataset_72921
-        out.append(f"【{GAME_NAMES[game]}：年度開獎檔】部分紀錄產生時載入了開獎歷史資料。" + (
-            "以下年份與時間依匯出當下載入的資料。" if loaded
-            else "匯出當下沒有可列出年份與取得時間的資料。"))
-        out += attribution_lines(health if loaded else local_data.Health())
+        held = [r.get("data_years", ()) for r in records
+                if r["game"] == game and from_history(r)]
+        kept = sorted({year for years in held for year in years})
+        if loaded:
+            said = ("以下時間依匯出當下載入的資料；年份併列該資料與紀錄產生時記下的年份。" if kept
+                    else "以下年份與時間依匯出當下載入的資料。")
+        else:
+            said = ("匯出當下沒有可列出年份與取得時間的資料；以下年份是紀錄產生時記下的資料年份。"
+                    if kept else "匯出當下沒有可列出年份與取得時間的資料。")
+        out.append(f"【{GAME_NAMES[game]}：年度開獎檔】部分紀錄產生時載入了開獎歷史資料。" + said)
+        out += attribution_lines(health if loaded else local_data.Health(), kept)
+        if kept and not loaded and not all(held):
+            out.append("另有紀錄沒有記下產生時的資料年份（舊版紀錄或 CSV 匯入），其資料年份無法列出。")
         if loaded and health.daily_used:
             out.append("匯出當下載入的歷史另含取自發行機構每日開獎結果頁、待年度檔核對的期別；"
                        "該部分不適用上述授權。")
