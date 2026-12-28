@@ -115,7 +115,8 @@ T-59（回測基準改精確計算）後：原檔使用的 `decidable`、`simula
 產品檔：src/lotto_studio/ui/messages.py, src/lotto_studio/ui/app.py
 替代方式（擬，未執行）：以實際引擎取得各狀態的回應（忙碌用真實鎖、節點上限用合法參數）後核對提示
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
-- StatusNoticeTest.test_notice_and_statement_come_before_the_controls
+（D-109：下列第一項只把分頁名稱「歷史對獎」改為「我的購號」，斷言不變；待 L-A07 核。）
+- StatusNoticeTest.test_notice_and_statement_come_before_the_controls → `test_ui_beta.py::StatusNoticeTest.test_notice_and_statement_come_before_the_controls`
 - StatusNoticeTest.test_each_notice_states_its_setting_and_claims_no_release
 - StatusNoticeTest.test_statistics_inputs_are_disabled_without_data
 - BusyNoticeTest.test_busy_engine_shows_the_notice

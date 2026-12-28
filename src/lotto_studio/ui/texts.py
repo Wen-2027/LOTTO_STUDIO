@@ -6,7 +6,7 @@ from typing import Any, Mapping, Sequence
 FOOTER = "本工具供統計與娛樂，不保證中獎、不提高單注中獎率，請理性投注。"
 NO_DATA = "尚無通過品質檢查的資料"
 NOT_ENABLED = "尚未啟用：缺開獎資料"
-NO_DATA_NOTICE = ("**未設定開獎資料來源**　可用：策略選號、手動輸入上期號碼、通過比例、對獎（自行輸入號碼）。"
+NO_DATA_NOTICE = ("**未設定開獎資料來源**　可用：策略選號、手動輸入上期號碼、通過比例、對獎（「我的購號」頁開啟，自行輸入號碼）。"
                   "尚未啟用（缺開獎資料）：歷史統計、策略回測、批次對獎、資料健康，以及 S06、S07、S13。")
 # shown instead when the user has named a private data directory
 LOCAL_DATA_NOTICE = ("**已指定本機資料目錄**　S06、S07、S13、歷史統計、策略回測、批次對獎、資料健康"

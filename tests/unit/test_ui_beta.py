@@ -31,7 +31,7 @@ app.segmented_control(key="w_layer").set_value("advanced").run()
 for label in ("產生號碼", "計算通過比例"):
     next(b for b in app.button if b.label == label).click()
     app.run()
-for page in ("歷史統計", "策略回測", "歷史對獎", "資料健康", "設定"):
+for page in ("歷史統計", "策略回測", "我的購號", "資料健康", "設定"):
     app.segmented_control(key="w_page").set_value(page).run()
     assert not app.exception, page
 assert not attempts, attempts
@@ -64,7 +64,7 @@ class StatusNoticeTest(unittest.TestCase):
         app = start()
         self.assertEqual([c.value for c in app.caption][0], FOOTER)
         self.assertEqual(shown(app)[0], NO_DATA_NOTICE)
-        for page in ("歷史統計", "策略回測", "歷史對獎", "資料健康"):
+        for page in ("歷史統計", "策略回測", "我的購號", "資料健康"):
             app.segmented_control(key="w_page").set_value(page).run()
             self.assertEqual(shown(app)[0], NO_DATA_NOTICE, page)
 
