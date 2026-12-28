@@ -68,7 +68,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 |---|---|---|---|---|
 | [data.gov.tw 72921](https://data.gov.tw/dataset/72921) 資料集（財政部國庫署） | 可 | 可 | 可 | 可，須顯名（[政府資料開放授權條款第1版](https://data.gov.tw/license)） |
 | 資料集連結的年度開獎檔（`cdn.taiwanlottery.com.tw`） | 私人下載：D-031 有條件接受（須遵守 `robots.txt`，讀不到即停止） | 僅私人（D-031） | 僅私人（D-031） | 禁止（無法確認） |
-| 發行機構每日結果頁（`lotto.ctbcbank.com/result_all.htm`；已啟用程式，NAS 尚未升級到此版） | 附條件可（[L-A07 核證](https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8084552090)；先讀 `robots.txt`） | 僅私人；只取期別、日期、號碼 | 僅私人 | 禁止；開獎事實可加密傳至私人庫，核證前不使用 |
+| 發行機構每日結果頁（`lotto.ctbcbank.com/result_all.htm`；已啟用程式，NAS 現行版本已含；定時自動取得未驗） | 附條件可（[L-A07 核證](https://github.com/Wen-2027/LOTTO_STUDIO/issues/96#issuecomment-8084552090)；先讀 `robots.txt`） | 僅私人；只取期別、日期、號碼 | 僅私人 | 禁止；開獎事實可加密傳至私人庫，核證前不使用 |
 | [台彩官網](https://www.taiwanlottery.com)網頁、素材與標誌 | 人工瀏覽 | 不取用 | 不取用 | 禁止 |
 
 依據：資料集頁、授權頁、台彩隱私權政策頁已實讀（2026-12-23）；72921 標示政府資料開放授權條款第1版、免費（[D-027](DECISION_LOG.md)）。[D-058](DECISION_LOG.md) 查證（2026-12-25，整體評等「部分」，[L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8055839858)，非法律意見）：
@@ -86,7 +86,7 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 匯入流程：索引解析與主機分類（平台索引是快照；新年度尚未列入時，先讀 robots 再向國庫署 API `restful/D423F` 查該年度連結，查不到不影響既有年度）→ 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑、`lotto.ctbcbank.com` 的 robots.txt 與結果頁；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
 
-每日來源（T-31，`data/daily.py`，開關為 `quality.SOURCES` 的 `download_confirmed`；已啟用程式，NAS 尚未升級到此版）：讀結果頁 → 字樣檢查 → 嚴格解析（整頁通過或整頁不採用）→ 依開獎日程與已存資料核對 → 存於 `daily/draws_*.csv`，不寫入 `observations/`；每次讀取資料時與年度檔逐期核對，不符者只標記每日來源那一列、不採用，年度檔與發布不受影響。執行紀錄在 `daily_log.jsonl`（含主機與頁面 `Last-Modified` 時間；讀取次數以此為準，容器重啟不重算），停止標記在 `daily_stop.json`，紀錄的 `stopped` 同樣有效；快照包含資料與紀錄。原始頁只存 NAS 的 `raw/`。加密資料包可另含 `daily/draws_L.csv`、`daily/draws_P.csv`（`data/publish.py`）：來源、格式或大小不符時只略過該檔，並以固定代碼把原因寫入已簽章的清單；原始頁及其來源紀錄、執行紀錄與停止原因不傳。APP 以同一程式核對與顯示。
+每日來源（T-31，`data/daily.py`，開關為 `quality.SOURCES` 的 `download_confirmed`；已啟用程式，NAS 現行版本已含；定時自動取得未驗）：讀結果頁 → 字樣檢查 → 嚴格解析（整頁通過或整頁不採用）→ 依開獎日程與已存資料核對 → 存於 `daily/draws_*.csv`，不寫入 `observations/`；每次讀取資料時與年度檔逐期核對，不符者只標記每日來源那一列、不採用，年度檔與發布不受影響。執行紀錄在 `daily_log.jsonl`（含主機與頁面 `Last-Modified` 時間；讀取次數以此為準，容器重啟不重算），停止標記在 `daily_stop.json`，紀錄的 `stopped` 同樣有效；快照包含資料與紀錄。原始頁只存 NAS 的 `raw/`。加密資料包可另含 `daily/draws_L.csv`、`daily/draws_P.csv`（`data/publish.py`）：來源、格式或大小不符時只略過該檔，並以固定代碼把原因寫入已簽章的清單；原始頁及其來源紀錄、執行紀錄與停止原因不傳。APP 以同一程式核對與顯示。
 
 更新排程（D-035、D-049，SPEC 8.5；NAS 版已實機安裝，定時取得新期別未驗，T-31）：資料取得、加密與發布由 NAS 負責（D-063）。下列 GitHub Actions 事實保留備查：`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/4810584f/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-25 重讀）。
 - 雲端啟用前置：①私人資料庫、權杖、金鑰，以及 L-A07 對權限、資料範圍、來源使用條件與安全的核證（Owner 授權見 D-068） ②來源自動存取依據與更新及時性實測。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
