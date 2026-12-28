@@ -30,6 +30,8 @@
 - CommandTest.test_compose_finds_docker_whatever_path_sudo_gives → `test_nas_install.py::CommandTest.test_compose_finds_docker_whatever_path_sudo_gives`
 - LinkTest.test_a_dangling_link_is_no_obstacle → `test_nas_install.py::LinkTest.test_a_dangling_link_is_no_obstacle`
 - LinkTest.test_nothing_outside_the_folder_is_changed → `test_nas_install.py::LinkTest.test_nothing_outside_the_folder_is_changed`
+
+註：LinkTest 兩項只在以 root 執行，或帳號的群組編號等於使用者編號時執行；其他帳號會略過，略過時不算已驗。
 ### 未驗（部分）：tests/unit 同名檢查只涵蓋一部分；箭頭後是涵蓋範圍，沒寫到的都未驗；發布阻擋
 - GuardTest.test_window_in_taipei_time → 當日 1440 分鐘全列舉（時刻建構方式待 L-A07，見 README「拿不準、保留執行」）
 - GuardTest.test_hours_the_one_key_run_keeps_off → 同上

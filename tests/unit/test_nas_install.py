@@ -15,6 +15,7 @@ import hashlib
 import io
 import json
 import os
+import py_compile
 import re
 import shutil
 import subprocess
@@ -24,6 +25,8 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
+
+import numpy
 
 ROOT = Path(__file__).resolve().parents[2]
 NAS_DIR = ROOT / "deploy" / "nas"
@@ -348,6 +351,8 @@ class LinkTest(unittest.TestCase):
     def own(self) -> list:
         """As root to another number (a real change), else to our own."""
         user = install.ID if install.os.geteuid() == 0 else install.os.geteuid()
+        if user != install.ID and os.getegid() != user:  # own() gives group = user number
+            self.skipTest("needs root, or an account whose group number is its user number")
 
         def give_back() -> None:  # a root without CAP_DAC_OVERRIDE could not delete them
             for item in [self.folder, *self.folder.rglob("*")]:
@@ -389,14 +394,25 @@ class LinkTest(unittest.TestCase):
 class CommandTest(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "a link")
     def test_only_files_the_digest_covers_are_deployed(self) -> None:
+        """A really compiled module of this machine, its own .sh script and a real .pyc:
+        nothing that could be run in place of a .py file is taken along."""
+        compiled = next(Path(numpy.__file__).parent.rglob("*.so"))
+        script = next(p for folder in ("/usr/bin", "/etc/profile.d", "/usr/share")
+                      for p in sorted(Path(folder).rglob("*.sh"))
+                      if p.is_file() and not p.is_symlink())
         with tempfile.TemporaryDirectory() as tmp:
-            for name in ("install.py", "compose.yml", "backup_task.ps1", "README.md"):
+            others = ["compose.yml", "backup_task.ps1", "README.md"]
+            for name in ("install.py", *others):
                 shutil.copyfile(str(NAS_DIR / name), str(Path(tmp, name)))
+            for real in (compiled, script):
+                shutil.copyfile(str(real), str(Path(tmp, real.name)))
+                others.append(real.name)
+            py_compile.compile(str(NAS_DIR / "install.py"), str(Path(tmp, "install.pyc")),
+                               doraise=True)
             Path(tmp, "sub").mkdir()
             Path(tmp, "link.py").symlink_to("install.py")
-            names = ["install.py", "compose.yml", "backup_task.ps1", "README.md", "sub", "link.py"]
-            self.assertEqual(install.not_code(tmp, names),
-                             ["compose.yml", "backup_task.ps1", "README.md", "link.py"])
+            others += ["install.pyc", "link.py"]
+            self.assertEqual(install.not_code(tmp, ["install.py", "sub", *others]), others)
 
     def test_files_in_the_folder_do_not_stand_in_for_modules(self) -> None:
         """Real: the two files load each other in a folder of their own. Static: by path only,
