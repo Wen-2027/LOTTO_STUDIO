@@ -32,6 +32,24 @@ def _press() -> None:
     st.button("執行", key=st.session_state["name"])
 
 
+def _capped() -> None:
+    from lotto_studio.ui.widgets import capped_input, init
+    capped_input("注數", "注數（上限 8）", 1, 8, init("w_capped", 5))
+
+
+class CappedInputTest(unittest.TestCase):
+    """T-122: a number above the limit is brought back and said, not left red on screen."""
+
+    def test_a_larger_number_is_brought_back_to_the_limit(self):
+        app = AppTest.from_function(_capped).run()
+        self.assertEqual((app.number_input[0].value, len(app.caption)), (5, 0))
+        app.number_input[0].set_value(9).run()
+        self.assertEqual(app.number_input[0].value, 8)
+        self.assertEqual([c.value for c in app.caption], ["注數已調整為目前上限 8。"])
+        app.run()
+        self.assertEqual((app.number_input[0].value, len(app.caption)), (8, 0))
+
+
 class WidgetKeyTest(unittest.TestCase):
     def test_no_unsettable_widget_is_kept_across_runs(self):
         found = keys()

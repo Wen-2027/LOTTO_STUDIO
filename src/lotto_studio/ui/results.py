@@ -235,7 +235,7 @@ def render(request: Mapping[str, Any], response: Response, seconds: float | None
            found: analysis.Analysis | None = None, *, outdated: bool = False) -> None:
     status = response.status.value
     title = (f"{'依先前設定｜' if outdated else ''}{GAME_NAMES[request['game']]}｜"
-             f"{MODE_NAMES[request['mode']]}模式｜{STATUS_NAMES[status]}（{status}）")
+             f"{MODE_NAMES[request['mode']]}模式｜{STATUS_NAMES[status]}")
     # shortfall, suspensions and the relaxation log always precede the numbers, never collapsed
     produced = status in ("FEASIBLE", "PARTIAL")
     (st.success if status == "FEASIBLE" else st.warning if produced else st.error)(title)
