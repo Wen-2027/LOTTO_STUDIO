@@ -104,7 +104,7 @@ class BusyNoticeTest(unittest.TestCase):
         with mock.patch("lotto_studio.ui.selection.generate", short_wait), api._MEMORY_LOCK:
             app = start()
             press(app, "產生號碼")
-        self.assertIn("UNKNOWN", app.error[0].value)
+        self.assertIn("未能判定", app.error[0].value)
         self.assertIn(BUSY_NOTE, shown(app))
 
     def test_count_busy_shows_the_notice(self) -> None:

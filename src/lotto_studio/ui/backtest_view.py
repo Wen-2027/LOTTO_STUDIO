@@ -29,10 +29,11 @@ from . import charts, local_data
 from .limits import DEFAULT_TICKETS, ticket_cap
 from .attribution import attribution_line
 from .main_stats_view import data_problem
+from .messages import STATUS_NAMES
 from .prize import rule_notes
 from .texts import (GAME_NAMES, MODE_NAMES, NO_DATA, NOT_ENABLED, condition_label,
                     format_condition, segment_name)
-from .widgets import corroborated_warning, init, period_span
+from .widgets import capped_input, corroborated_warning, init, period_span
 
 STRATEGY_NAMES = {"engine": "本工具引擎", "random": "隨機選號（對照）"}
 SOURCE_NAMES = {"default": "預設條件", "selection": "策略選號頁上次產生號碼時的設定"}
@@ -76,8 +77,8 @@ def _settings(game: str, strategy: str) -> dict[str, Any]:
         st.caption("這個彩種在本次工作階段還沒有在策略選號頁產生過號碼，改用預設條件。")
     if saved is None:
         cap = ticket_cap(GAMES[game], True, True)
-        m = int(st.number_input(f"每期注數（上限 {cap}）", 1, cap, step=1,
-                                key=init(f"w_bt_{game}_m", DEFAULT_TICKETS)))
+        m = capped_input("每期注數", f"每期注數（上限 {cap}）", 1, cap,
+                         init(f"w_bt_{game}_m", DEFAULT_TICKETS))
         settings: dict[str, Any] = {"game": game, "m": m, "mode": "auto_relax",
                                     "h4_disjoint": True}
         if GAMES[game].second_n:
@@ -86,8 +87,8 @@ def _settings(game: str, strategy: str) -> dict[str, Any]:
         settings = saved
         st.caption(f"注數 {settings['m']}、模式 {MODE_NAMES.get(settings['mode'], settings['mode'])}，"
                    "沿用策略選號頁；手動輸入的上期號碼不使用。")
-    seed = st.number_input("亂數種子", 0, 2**32 - 1, step=1, key=init("w_bt_seed", 1))
-    return {**settings, "seed": int(seed)}
+    seed = capped_input("亂數種子", "亂數種子", 0, 2**32 - 1, init("w_bt_seed", 1))
+    return {**settings, "seed": seed}
 
 
 def _window(game: str, strategy: str, draws: Sequence[Draw]) -> tuple[int, int]:
@@ -99,14 +100,8 @@ def _window(game: str, strategy: str, draws: Sequence[Draw]) -> tuple[int, int]:
     end = st.selectbox("判定期間的最後一期", periods[::-1], key=init(end_key, periods[-1]))
     stop = periods.index(end) + 1
     most, preset = PERIOD_LIMITS[strategy]
-    cap = min(most, stop)
-    key = init(f"w_bt_periods_{strategy}", preset)
-    if st.session_state[key] > cap:
-        st.caption(f"判定期數已調整為目前上限 {cap}。")
-        st.session_state[key] = cap
-    # no max_value: a larger number typed in would stay on screen in red while the old result
-    # stands; without it the line above brings it back to the limit on the next run
-    count = int(st.number_input(f"判定期數（上限 {most}）", 1, step=1, key=key))
+    count = capped_input("判定期數", f"判定期數（上限 {most}）", 1, min(most, stop),
+                         init(f"w_bt_periods_{strategy}", preset))
     return stop - count, stop
 
 
@@ -228,7 +223,8 @@ def _caveats(name: str, outcome: dict[str, Any]) -> None:
                    f"較早的 {outcome['judged']} 期；完成期數依執行速度而定。")
     if name != "engine":
         return
-    st.caption("引擎各期狀態：" + "、".join(f"{k} {v} 期" for k, v in outcome["statuses"].items()))
+    st.caption("引擎各期狀態：" + "、".join(
+        f"{STATUS_NAMES.get(k, k)} {v} 期" for k, v in outcome["statuses"].items()))
     st.caption("某期之前的歷史不足時，引擎會暫停對應的未鎖定條件（鎖定時該期沒有號碼）；"
                "本頁不逐期列出暫停情形。")
 

@@ -9,7 +9,7 @@ from unittest import mock
 
 import test_ui_local_data as fixtures
 from test_ui_stats_page import PageBase
-from lotto_studio.ui import local_data
+from lotto_studio.ui import health_view, local_data
 from lotto_studio.ui.texts import NOT_ENABLED
 
 
@@ -22,6 +22,16 @@ class HealthLoaderTest(fixtures.Base):
                 self.assertIn(reason, health.problem)
                 self.assertEqual(health, local_data.Health(problem=health.problem))
                 self.assertNotIn(str(self.root), health.problem)
+
+
+class StatusWordTest(unittest.TestCase):
+    """T-124: every status is shown in Chinese; only the SPEC 8.2 mark keeps its code."""
+
+    def test_every_status_has_a_chinese_label(self) -> None:
+        labels = health_view.STATUS_LABEL
+        self.assertEqual(set(labels), set(health_view.STATUS_TEXT))
+        for code, label in labels.items():
+            self.assertEqual(code in label, code == "GAP_UNVERIFIED", label)
 
 
 class HealthPageTest(PageBase):
