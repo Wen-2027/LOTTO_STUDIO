@@ -54,17 +54,18 @@ def walk_together(game: str, draws: Sequence[Draw], strategies: Mapping[str, Str
     return results
 
 
-def rows(results: Mapping[str, Backtest],
-         settings: Mapping[str, dict[str, Any]]) -> list[dict[str, Any]]:
+def rows(results: Mapping[str, Backtest], settings: Mapping[str, dict[str, Any]],
+         requested: int) -> list[dict[str, Any]]:
     """One row per preset: its first-zone hits against its exact random baseline. A preset
-    that made no ticket keeps its row, with nothing to compare."""
+    that made no ticket keeps its row, with nothing to compare. Every row says how many
+    periods were asked for and judged, so the table's download does too."""
     judged = [(name, result) for name, result in results.items()
               if any(p.tickets for p in result.periods)]
     configurations = backtest_view.count_runs(
         [("engine", settings[name], result) for name, result in judged])
     out = []
     for name, result in results.items():
-        row = {"策略": PRESET_NAMES[name], "判定期數": len(result.periods),
+        row = {"策略": PRESET_NAMES[name], "要求期數": requested, "判定期數": len(result.periods),
                "沒有號碼": len(result.periods), "注期數": 0, "第一區命中總數": "—",
                "隨機期望": "—", "p 值": "—", "超出隨機範圍": "—",
                # from the walk itself: a preset may have no ticket because of the limit
@@ -116,7 +117,7 @@ def render(game: str, draws: Sequence[Draw]) -> None:
             game, draws, {name: EngineStrategy(settings[name]) for name in PRESETS},
             len(draws) - count, len(draws), TIME_BUDGET_S,
             lambda done: bar.progress(done / count, text=f"回測中……已完成 {done}／{count} 期"))
-        table = rows(results, settings)
+        table = rows(results, settings, count)
     except ValueError as exc:
         st.error("比較無法執行。")
         st.caption(str(exc))

@@ -4,6 +4,7 @@ Files exist only in temporary directories.
 """
 from __future__ import annotations
 
+import inspect
 import unittest
 from collections import Counter
 
@@ -26,6 +27,16 @@ class BacktestPageTest(PageBase):
         hits = np.repeat(np.arange(7)[:, None], 2, axis=1)
         law = Distribution.of(Counter({tuple(period_pmf("L", 5, hits).tolist()): 500}), 0.0)
         self.assertTrue(0 < law.p_value(law.offset) < backtest_view.ALPHA / 10**9)
+
+    def test_chart_downloads_say_requested_and_judged_periods(self) -> None:
+        """Static (T-136): a run stopped for time judges fewer periods than asked; the
+        chart's picture and data downloads must say both. No run without draws."""
+        source = inspect.getsource(backtest_view._show)
+        self.assertIn('counts={"要求期數": outcome["requested"], "判定期數": outcome["judged"]}',
+                      source)
+        chart = inspect.getsource(backtest_view.charts.paired_bars)
+        self.assertIn("y: value, **counts}", chart)
+        self.assertIn('"title": {"text":', chart)
 
     def test_nothing_without_usable_data(self) -> None:
         fixtures.write(self.root, fixtures.HEADER_ONLY)

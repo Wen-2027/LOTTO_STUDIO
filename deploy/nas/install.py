@@ -6,8 +6,7 @@
   install.py rollback        back to the previous version; without one, stop the updater.
                              After an unfinished installation: keep the version in use
   install.py publish-on      ask for repository, write token and key; restart the updater.
-  install.py deploy-on       ask for the app's deployment repository and its write token.
-                             Refused if any account but root could read them
+  install.py deploy-on       refused (T-146): it would send the data unencrypted
   install.py publish-off     forget them; nothing is sent from then on
   install.py auto DIGEST [drill]
                              for owner_pc.py run: upgrade if needed (drill: also back and
@@ -73,7 +72,6 @@ DEPLOYING = {  # the app's private deployment repository (D-097); optional, on t
     "LOTTO_STUDIO_DEPLOY_REPO": ("部署庫（帳號/庫名）", r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}"),
     "LOTTO_STUDIO_DEPLOY_TOKEN": ("部署庫寫入權杖（不顯示）", r"[A-Za-z0-9_]{20,255}"),
 }
-CODE_REPO = "wen-2027/lotto_studio"  # public: never a data destination
 # Old seccomp profiles break threads in newer images: start one before anything else.
 PROBE = """
 import threading
@@ -749,12 +747,12 @@ class Nas:
         self.ask_and_keep(PUBLISHING)
 
     def deploy_on(self) -> None:
-        used = self.settings(self.active())
-        if not all(used.get(name) for name in PUBLISHING):
-            raise Stop("請先啟用發布（publish-on）。")
-        self.ask_and_keep(DEPLOYING, {used["LOTTO_STUDIO_BUNDLE_REPO"].lower(), CODE_REPO})
+        """Closed until the signing key is separated (T-146, L-A00 8151967620)."""
+        raise Stop("deploy-on 已停用：它會讓 NAS 把未加密的整理資料寫到第二個私人庫，"
+                   "簽章分離啟用前不得啟用（T-146）。沒有變更任何設定。"
+                   "曾經設定過部署庫的，請執行 publish-off 清除（發布設定會一併清除，之後重新 publish-on）。")
 
-    def ask_and_keep(self, names: dict, taken: set = frozenset()) -> None:
+    def ask_and_keep(self, names: dict) -> None:
         self.active()
         if not sys.stdin.isatty():
             raise Stop("需要可輸入的連線：請用 ssh -t。")
@@ -766,8 +764,6 @@ class Nas:
             values[name] = typed(ask, "").strip()
             if not re.fullmatch(form, values[name]):
                 raise Stop("格式不符，沒有變更任何設定：請重跑並重新貼上。")
-            if name.endswith("REPO") and values[name].lower() in taken:
-                raise Stop("部署庫不可等於資料庫或公開程式庫，沒有變更任何設定。")
         self.publish_with(values, names)
         try:
             self.root_only()

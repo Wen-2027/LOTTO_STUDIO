@@ -580,6 +580,29 @@ class PublishingTest(Folder):
         self.assertEqual((os.getresuid(), os.getresgid(), os.getgroups()), before)
 
 
+class DeployClosedTest(Folder):
+    """deploy-on is closed until the signing key is separated (T-146)."""
+
+    def test_deploy_on_is_refused_and_changes_nothing(self) -> None:
+        """Real: before and after the product's own settings are written."""
+        self.stops("deploy-on 已停用", self.nas.deploy_on)
+        self.assertEqual(self.files(), {})
+        self.configure()
+        before = self.files()
+        self.stops("publish-off", self.nas.deploy_on)
+        self.assertEqual(self.files(), before)
+
+    def test_publish_off_still_forgets_a_deployment_repository(self) -> None:
+        """Real up to Compose, which is absent; the value is the real public repository."""
+        plain = self.configure()
+        self.nas.save(self.nas.config,
+                      {**plain, "LOTTO_STUDIO_DEPLOY_REPO": "Wen-2027/LOTTO_STUDIO"})
+        self.nas.compose_bin = ""
+        text = self.stops("刪除寫入權杖", self.nas.publish_off)
+        if "時段" not in text:  # in the reserved half hour nothing at all is changed
+            self.assertEqual(self.nas.settings(self.nas.config), plain)
+
+
 class InterruptedQuestionTest(Folder):
     """An input that ends or is interrupted at a question of publish-on (T-125)."""
 

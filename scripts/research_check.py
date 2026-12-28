@@ -14,11 +14,13 @@ The work is cut into items (per game: the rules, the conditions, the gap figures
 blocks of S13_BLOCK periods). With --state each finished item is written to FILE (the printed
 lines, and for S13 the running totals of its test; no draw) and not run again
 for the same code and data; --minutes starts no further item once N minutes have passed.
-Progress goes to stderr. An interrupted or unfinished run is not a PASS.
+Progress goes to stderr. An interrupted or unfinished run is not a PASS, nor is a run in
+which one game had no data (「未全部核對」).
 
 Printed: per rule PASS / FAIL, how often it triggered, its rating and the figures of
 ARCHITECTURE 6.7; then how often rules give way when all apply. No period, date or drawn number. Exit codes: 0 all agree, 1 a rule disagrees, 2 the check could not run,
-3 there is no data,
+3 there is no data for one game or both (what was compared is still printed, but it is not a
+full pass; as indicator_check.py),
 4 unfinished (time limit or Ctrl+C).
 """
 from __future__ import annotations
@@ -33,7 +35,7 @@ import os
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from math import comb
 from pathlib import Path
 
@@ -593,6 +595,18 @@ def run(work: list[tuple[str, str, Job, str | None]], state: Path | None,
     return finished, bad, stopped
 
 
+def verdict(finished: int, total: int, bad: int, stopped: bool, slow: bool,
+            without: Sequence[str]) -> tuple[str, int]:
+    """The closing line and exit code once something was to be compared; ``without`` names
+    the games that had no data, with which it is never a full pass (T-145)."""
+    left = total - finished
+    line = (f"總結：完成 {finished}/{total} 項，不符 {bad} 項"
+            + ("" if slow else "；S13 未核對，不是全量結果")
+            + (f"；尚有 {left} 項未完成，以同一指令再執行會續跑" if left else "")
+            + (f"；未全部核對（{'、'.join(without)} 沒有資料）" if without else ""))
+    return line, 1 if bad else 4 if left or stopped else 3 if without else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", type=Path, required=True)
@@ -600,17 +614,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--state", type=Path)
     parser.add_argument("--minutes", type=float)
     args = parser.parse_args(argv)
-    seen, work, game = 0, [], ""
+    seen, work, game, without = 0, [], "", []
     try:
         for game in GAMES:
             path = args.data_dir / "observations" / f"draws_{game}.csv"
             if not path.is_file():
                 print(f"{game}: 沒有資料檔", flush=True)
+                without.append(game)
                 continue
-            data = hashlib.sha256(path.read_bytes()).hexdigest()
-            parts = segments(path)
-            if not parts:
+            content = path.read_bytes()
+            data = hashlib.sha256(content).hexdigest()
+            # a header alone is no data, not a failure to run
+            parts = segments(path) if len(content.splitlines()) > 1 else []
+            if not any(parts):
                 print(f"{game}: 沒有已驗證的連續區段", flush=True)
+                without.append(game)
                 continue
             seen += sum(map(len, parts))
             work += [(f"{game}:{data}:{name}", f"{game} {name}", job,
@@ -626,13 +644,9 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(f"{game}: 無法核對（{type(exc).__name__}）", flush=True)
         return 2
-    left = len(work) - finished
-    print(f"總結：完成 {finished}/{len(work)} 項，不符 {bad} 項"
-          + ("" if args.slow else "；S13 未核對，不是全量結果")
-          + (f"；尚有 {left} 項未完成，以同一指令再執行會續跑" if left else ""), flush=True)
-    if bad:
-        return 1
-    return 4 if left or stopped else 0
+    line, code = verdict(finished, len(work), bad, stopped, args.slow, without)
+    print(line, flush=True)
+    return code
 
 
 if __name__ == "__main__":

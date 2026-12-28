@@ -97,12 +97,18 @@ def bars(names: Sequence[str], values: Sequence[float], x: str, y: str, alt: str
 
 
 def paired_bars(names: Sequence[str], groups: Mapping[str, Sequence[float]], x: str, y: str,
-                alt: str) -> None:
-    """Two or three series side by side, in the fixed colour order, with a legend."""
-    rows = [{x: name, "系列": group, y: value} for group, values in groups.items()
+                alt: str, *, counts: Mapping[str, int]) -> None:
+    """Two or three series side by side, in the fixed colour order, with a legend.
+
+    `counts` (what the chart covers) is written as its title and into every data row, so
+    the downloads Streamlit offers for a chart (picture, data table) carry it too.
+    """
+    rows = [{x: name, "系列": group, y: value, **counts} for group, values in groups.items()
             for name, value in zip(names, values)]
     st.vega_lite_chart({
-        "description": alt, "height": 220, "data": {"values": rows}, "config": _CONFIG,
+        "description": alt, "height": 240, "data": {"values": rows}, "config": _CONFIG,
+        "title": {"text": "、".join(f"{k} {v:,}" for k, v in counts.items()),
+                  "color": INK, "fontSize": 12, "anchor": "start"},
         "mark": {"type": "bar", "cornerRadiusEnd": 3},
         "encoding": {
             "x": {"field": x, "type": "ordinal", "sort": None, "axis": {"labelAngle": 0},
