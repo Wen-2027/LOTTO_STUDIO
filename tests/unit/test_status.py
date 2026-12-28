@@ -1,10 +1,12 @@
-"""tools/status.py on the real record, the real paths and this checkout's head (D-089).
+"""tools/status.py on the real record, paths, commits and audit comments (D-089).
 
-No comment, pull request, repository or record is made up; the checks that needed them are
-preserved, not run, under the pending register.
+No comment, pull request, repository or record is made up: AUDITS is what GitHub returned for
+pull request 281 (first lines only), and the other cases alter one field of it or of a copy of
+the real record. Checks that needed more are preserved, not run, under the pending register.
 """
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import unittest
@@ -13,7 +15,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
+import check_repo  # noqa: E402
 import status  # noqa: E402
+
+# repos/Wen-2027/LOTTO_STUDIO/issues/comments/<id>: all OWNER, through the app "claude".
+AUDITS = tuple(
+    {"id": number, "created_at": made, "author_association": "OWNER", "body": line,
+     "user": {"login": "Wen-2027"}, "performed_via_github_app": {"slug": "claude"}}
+    for number, made, line in (
+        (8149139415, "2026-12-28T11:44:48Z",
+         "[L-A07][稽核] PR 281｜"
+         "head a95c23dcaa74aa533ece6949f38fb83e7acdd575｜**FAIL**（P1 1、P2 1、P3 1）"),
+        (8149323361, "2026-12-28T11:52:25Z",
+         "[L-A07][稽核] PR 281｜"
+         "head 080bb3c974b9ecb2357fa85349ea41ec566baded｜**PASS**（P1 0、P2 0、P3 1）"),
+        (8149462525, "2026-12-28T11:58:09Z",
+         "[L-A07][稽核] PR 281｜"
+         "head 58bae51d83d53152efe401dcf3a49b73ef9cd87d｜**FAIL**（P1 1、P2 0、P3 1）"),
+        (8149604361, "2026-12-28T12:03:54Z",
+         "[L-A07][稽核] PR 281｜"
+         "head 7d3c80b03160903c88fab6cf5fbb35c8fbe52711｜**PASS**（P1 0、P2 0、P3 1）"),
+    ))
+FAILED, PASSED = "a95c23dcaa74aa533ece6949f38fb83e7acdd575", "7d3c80b03160903c88fab6cf5fbb35c8fbe52711"
 
 
 class RulingsTest(unittest.TestCase):
@@ -62,6 +85,115 @@ class RiskTest(unittest.TestCase):
         for folder in ("engine", "domain", "stats", "backtest", "data"):
             for path in (ROOT / "src/lotto_studio" / folder).rglob("*.py"):
                 self.assertEqual(status.risk([path.relative_to(ROOT).as_posix()]), status.CORE)
+
+
+class VerdictTest(unittest.TestCase):
+    def said(self, head: str = PASSED, **changed: object) -> tuple[str, int]:
+        """The real comments, with the same field of every one of them altered."""
+        return status.verdicts([audit | changed for audit in AUDITS], head, "Wen-2027")
+
+    def test_the_real_comments_say_what_happened(self) -> None:
+        self.assertEqual(self.said(), ("PASS", 2))
+        self.assertEqual(self.said(FAILED), ("FAIL", 2))
+
+    def test_a_pass_needs_the_account_the_app_and_the_head(self) -> None:
+        for changed in ({"performed_via_github_app": None},
+                        {"performed_via_github_app": {"slug": "chatgpt-codex-connector"}},
+                        {"user": {"login": ""}}, {"author_association": "NONE"}):
+            with self.subTest(changed=changed):
+                self.assertEqual(self.said(**changed)[0], "")
+        passed = AUDITS[-1]
+        unnamed = passed | {"body": passed["body"].replace("head ", "")}
+        self.assertEqual(status.verdicts([unnamed], PASSED, "Wen-2027"), ("", 0))
+
+    def test_a_fail_counts_from_wherever_the_owner_posted_it(self) -> None:
+        self.assertEqual(self.said(FAILED, performed_via_github_app=None), ("FAIL", 2))
+
+
+class EvidenceTest(unittest.TestCase):
+    """One open row of a copy of the real record, set to READY, and what evidence does."""
+
+    def setUp(self) -> None:
+        text = (ROOT / status.NAME).read_text(encoding="utf-8")
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True,
+                              capture_output=True, text=True).stdout.strip()
+        self.head = head
+        row = next(line for line in text.splitlines()
+                   if re.match(r"\| T-\d+ \|", line) and "| 依賴：無。" in line
+                   and len(check_repo.cells(line)) == 11)
+        self.task = check_repo.cells(row)[0]
+        altered = status.replaced(text.replace(row, self.with_state(row, "READY"), 1),
+                                  status.table([], [], head))
+        self.text = status.replaced(status.shown(altered, set(), {})[0],  # no lease: no LEASED
+                                    status.table([], [], head))
+
+    @staticmethod
+    def with_state(row: str, state: str) -> str:
+        parts = row.split("|")
+        parts[7] = f" {state} "
+        return "|".join(parts)
+
+    def row(self, text: str) -> str:
+        return re.search(rf"(?m)^\| {self.task} \|.*$", text)[0]
+
+    def run_on(self, text: str, leased: bool = False, pull: str = "") -> str:
+        """One run of the tool: the rows, then the generated part that remembers them."""
+        new, changes, landed = status.shown(text, {self.task} if leased else set(),
+                                            {self.task: pull} if pull else {})
+        return status.replaced(new, status.table([], [], self.head, changes, landed))
+
+    def cell(self, text: str) -> str:
+        return check_repo.cells(self.row(text))[6]
+
+    def test_evidence_is_shown_repeatably_and_undone_without_it(self) -> None:
+        for leased, pull, shown in ((True, "", "LEASED"), (False, "REVIEW", "REVIEW"),
+                                    (False, "REWORK", "REWORK"), (True, "REWORK", "LEASED")):
+            with self.subTest(leased=leased, pull=pull):
+                once = self.run_on(self.text, leased, pull)
+                self.assertEqual(self.cell(once), shown)
+                self.assertEqual(self.run_on(once, leased, pull), once)
+                self.assertEqual(self.run_on(once), self.run_on(self.text))
+        self.assertEqual(self.cell(self.run_on(self.text)), "READY")
+
+    def test_what_a_person_writes_is_kept(self) -> None:
+        for state in ("BLOCKED", "WAIT"):
+            with self.subTest(state=state):
+                text = self.text.replace(self.row(self.text),
+                                         self.with_state(self.row(self.text), state))
+                self.assertEqual(self.cell(self.run_on(text, True, "REVIEW")), state)
+        once = self.run_on(self.text, True)
+        by_hand = once.replace(self.row(once), self.with_state(self.row(once), "REWORK"))
+        self.assertEqual(self.cell(self.run_on(by_hand)), "REWORK")
+        self.assertEqual(self.cell(self.run_on(self.run_on(by_hand, True))), "REWORK")
+        stale = self.text.replace(self.row(self.text),
+                                  self.with_state(self.row(self.text), "LEASED"))
+        self.assertEqual(self.cell(self.run_on(stale)), "READY")  # no lease, no LEASED
+
+    def test_only_what_can_be_taken_is_counted(self) -> None:
+        def count(text: str, name: str) -> int:
+            return int(re.search(rf"{name} (\d+)", check_repo.check_tasks(text)[1])[1])
+
+        free, waiting = count(self.text, "可領 READY"), count(self.text, "待審")
+        self.assertEqual(count(self.run_on(self.text, leased=True), "可領 READY"), free - 1)
+        submitted = self.run_on(self.text, pull="REVIEW")
+        self.assertEqual((count(submitted, "可領 READY"), count(submitted, "待審")),
+                         (free - 1, waiting + 1))
+        landed = status.replaced(self.text, status.table([], [], self.head, (), [self.task]))
+        self.assertEqual(count(landed, "可領 READY"), free - 1)
+        self.assertEqual(count(landed, "併入紀錄待核對"), 1)
+
+
+class NamedTest(unittest.TestCase):
+    def test_titles_branches_and_commits_as_they_really_were(self) -> None:
+        self.assertEqual(status.named("引擎限制的可執行檢查（T-92）", "claude/t92-engine"), ["T-92"])
+        self.assertEqual(status.named("佇列補深 T-99～T-104（D-111）", "claude/t08-queue2"), [])
+        self.assertEqual(status.named("Temporary passkey PRF feasibility probe (off by default)",
+                                      "claude/t35-probe"), ["T-35"])
+        subjects = subprocess.run(["git", "log", "--format=%s", "HEAD"], cwd=ROOT, check=True,
+                                  capture_output=True, encoding="utf-8").stdout.splitlines()
+        for number, tasks in (("280", {"T-91"}), ("281", set())):
+            found = [line for line in subjects if line.endswith(f"(#{number})")]
+            self.assertEqual((len(found), status.merged_tasks(found)), (1, tasks))
 
 
 class TextTest(unittest.TestCase):
