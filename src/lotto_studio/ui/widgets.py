@@ -21,15 +21,17 @@ def init(key: str, value: Any) -> str:
 
 def capped_input(name: str, label: str, low: int, high: int, key: str,
                  disabled: bool = False) -> int:
-    """A whole number held to ``high``; ``key`` must already have a value (see init).
+    """A whole number held to ``low``..``high``; ``key`` must already have a value (see init).
 
-    No max_value on the widget: a larger number typed in would stay on screen in red while the
-    old result stands. It is brought back to the limit on the next run, and the page says so.
+    No min_value or max_value on the widget: a number typed outside them would stay on screen
+    in red while the old result stands. It is brought back to the limit on the next run, and
+    the page says so.
     """
-    if st.session_state[key] > high:
-        st.caption(f"{name}已調整為目前上限 {high}。")
-        st.session_state[key] = high
-    return int(st.number_input(label, low, step=1, key=key, disabled=disabled))
+    value = st.session_state[key]
+    if (held := min(max(value, low), high)) != value:
+        st.caption(f"{name}已調整為{'目前上限' if value > high else '下限'} {held}。")
+        st.session_state[key] = held
+    return int(st.number_input(label, step=1, key=key, disabled=disabled))
 
 
 def corroborated_warning(subject: str, years: Sequence[int]) -> None:

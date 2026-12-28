@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from lotto_studio.domain import CONDITION_IDS, DEFAULT_RELAX_ORDER  # noqa: E402
-from lotto_studio.domain.conditions import S06_MAX_W, default_conditions, param_bounds  # noqa: E402
+from lotto_studio.domain.conditions import S06_MAX_W, S06_MIN_W, default_conditions, param_bounds  # noqa: E402
 from lotto_studio.domain.games import GAMES  # noqa: E402
 from lotto_studio.engine import count_passes, generate as engine_generate  # noqa: E402
 from lotto_studio.ui import analysis, app as app_module, panel, results  # noqa: E402
@@ -204,6 +204,32 @@ class AppTestCase(unittest.TestCase):
         app.selectbox(key="w_L_S06_Wsel").set_value(CUSTOM_WINDOW).run()
         typed("w_L_S06_Wcustom", S06_MAX_W + 1, S06_MAX_W, "自訂期數")
 
+    def test_a_typed_number_below_the_limit_is_raised_and_said(self) -> None:
+        """T-142: as above, for the lower limit; other pages read the raised value too."""
+        app = start()
+
+        def typed(key: str, limit: int, name: str) -> None:
+            app.number_input(key=key).set_value(limit - 1).run()
+            self.assert_clean(app)
+            self.assertEqual(app.number_input(key=key).value, limit, key)
+            self.assertIn(f"{name}已調整為下限 {limit}。", [c.value for c in app.caption])
+            # range against hot_n + cold_n and cmax <= W are rules of their own
+            self.assertFalse([w.value for w in app.warning if "設定不合法" in w.value
+                              and not any(rule in w.value for rule in ("合計", "統計期數"))], key)
+
+        typed("w_m", 1, "注數")
+        game = GAMES["L"]
+        for cid, condition in default_conditions(game).items():
+            for name in condition.params:
+                key = f"w_L_{cid}_{name}"
+                if key not in [box.key for box in app.number_input]:
+                    continue
+                low = param_bounds(game, cid)[name][0]
+                typed(key, low, app.number_input(key=key).label)
+                app.number_input(key=key).set_value(condition.params[name]).run()
+        app.selectbox(key="w_L_S06_Wsel").set_value(CUSTOM_WINDOW).run()
+        typed("w_L_S06_Wcustom", S06_MIN_W, "自訂期數")
+
     def test_partial_result_shows_numbers_count_and_reason(self) -> None:
         app = start("P")
         app.number_input(key="w_m").set_value(3).run()
@@ -346,9 +372,11 @@ class AppTestCase(unittest.TestCase):
                 for name, (low, high) in param_bounds(game, cid).items():
                     for box in [b for b in app.slider if b.key == prefix + name]:
                         self.assertEqual((box.min, box.max), (low, high), prefix + name)
-                    # a number box has no upper bound of its own: capped_input holds it (T-109)
-                    for box in [b for b in app.number_input if b.key == prefix + name]:
-                        self.assertEqual(box.min, low, prefix + name)
+                    # a number box has no bound of its own: capped_input holds it (T-109, T-142)
+                    if any(b.key == prefix + name for b in app.number_input):
+                        app.number_input(key=prefix + name).set_value(low - 1).run()
+                        self.assertEqual(app.number_input(key=prefix + name).value, low,
+                                         prefix + name)
 
     def test_the_simple_layer_has_at_most_eight_main_controls(self) -> None:
         """Page navigation is not counted; the second zone is one folded control."""

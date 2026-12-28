@@ -152,7 +152,7 @@ def profile_of(code: str) -> str:
     if exclude := sorted(state.get(f"w_{code}_exclude", [])):
         manual["exclude"] = exclude
     h4, h6 = state.get("w_h4", True), state.get("w_h6", True)
-    m = min(int(state.get("w_m", DEFAULT_TICKETS)), ticket_cap(game, h4, h6))
+    m = min(max(int(state.get("w_m", DEFAULT_TICKETS)), 1), ticket_cap(game, h4, h6))
     return build_profile(code, state.get("w_mode", "auto_relax"), m, h4,
                          h6 if game.second_n else True, panel.all_cards(game),
                          order_view.current_order(), manual)
