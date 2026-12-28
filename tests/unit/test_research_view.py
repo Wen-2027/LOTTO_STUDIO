@@ -74,7 +74,8 @@ class ResearchPageTests(unittest.TestCase):
         app.button(key="w_research_conditions").click().run()
         self.assertFalse(app.exception)
         self.assertEqual(len(app.dataframe[0].value), 13)
-        self.assertIn("本次計算 0 期", app.caption[-1].value)
+        self.assertIn("本次計算 0 期", app.caption[-2].value)
+        self.assertEqual(len(app.get("download_button")), 1)
 
     def test_only_a_rule_with_evidence_is_recommended(self) -> None:
         """The function reads ratings only: the four rating constants as arguments."""

@@ -13,7 +13,7 @@ from typing import Any, Sequence
 import numpy as np
 import streamlit as st
 
-from ..backtest import condition_ratio, exclusion, incremental, metrics
+from ..backtest import condition_ratio, exclusion, incremental, metrics, research_state
 from ..domain.conditions import CONDITION_IDS
 from ..domain.games import GAMES, PICK
 from ..domain.models import Draw
@@ -30,7 +30,7 @@ DEFAULT_TICKETS = 5
 STATE = "research_state"  # holds draws: remote._drop() removes it
 # S13 counts every combination in every period: minutes of work, left to research_check
 RATED = tuple(cid for cid in CONDITION_IDS if cid != "S13")
-Kept = tuple[tuple[Draw, ...], dict[str, dict]]  # periods counted, totals of each condition
+Kept = condition_ratio.Kept
 
 
 def enabled() -> bool:
@@ -92,22 +92,14 @@ def condition_rows(game: str, draws: Sequence[Draw],
                    kept: Kept | None = None) -> tuple[list[dict[str, Any]], Kept]:
     """One row per condition (registered parameters) over a gap-free history. Pass back the
     returned totals: only the periods after the ones they cover are computed."""
-    draws = tuple(draws)
-    seen, totals = kept or ((), {})
-    if draws[:len(seen)] != seen:  # a gap filled or a row corrected: count again
-        seen, totals = (), {}
-    start = len(seen)
-    series = condition_ratio.observe(game, draws, RATED, start=start)
-    out, held = [], {}
+    running, held = condition_ratio.go_on(game, draws, RATED, kept)
+    out = []
     for cid in RATED:
-        running = condition_ratio.Running(cid, totals.get(cid)).add(game, condition_ratio.Series(
-            series[cid].passed[start:], series[cid].share[start:]))
-        held[cid] = running.kept()
-        found = running.finding()
+        found = running[cid].finding()
         out.append({"條件": f"{cid}　{CONDITIONS[cid][0]}", "可判期數": found.triggers,
                     "評級": found.rating, "通過率": _percent(found.success),
                     "保留基準": _percent(found.retention_base)})
-    return out, (draws, held)
+    return out, held
 
 
 def recommendation(rated: Sequence[tuple[str, str]]) -> str:
@@ -121,23 +113,38 @@ def _conditions(game: str, draws: Sequence[Draw]) -> None:
     st.subheader("條件歷史評級")
     st.caption("各條件用預設參數；S13 逐期要列舉全部組合，這裡不計算。通過率是實際開獎符合條件的"
                "期數比例，保留基準是公平開獎下應有的比例；S01 是加權，不列比例。評級只描述歷史。")
+    upload = st.file_uploader("研究進度檔（選用：上次下載的檔案，只含累計值、不含開獎號碼）",
+                              type=["json"], max_upload_size=1, key=f"w_research_file_{game}")
     if not st.button("計算條件評級", width="stretch", key="w_research_conditions"):
         return
     with st.spinner("計算中（第一次較久）"):
         held = st.session_state.get(STATE, {})
         name = f"{game} 條件"
         before, started = held.get(name), time.monotonic()
+        if before is not None and tuple(draws)[:len(before[0])] != before[0]:
+            before = None
+        if upload is not None:
+            try:
+                loaded = research_state.load(upload.getvalue(), game, RATED, draws)
+            except research_state.Rejected as exc:
+                st.warning(f"進度檔未採用：{exc}。")
+            else:  # this session's own totals win unless the file covers more periods
+                if before is None or len(loaded[0]) > len(before[0]):
+                    before = loaded
         table, held[name] = condition_rows(game, draws, before)
         seconds = time.monotonic() - started
         st.session_state[STATE] = held
-    reused = before is not None and tuple(draws)[:len(before[0])] == before[0]
     st.dataframe(table, hide_index=True)
-    st.caption(f"本次計算 {len(draws) - (len(before[0]) if reused else 0):,} 期，"
+    st.caption(f"本次計算 {len(draws) - (len(before[0]) if before else 0):,} 期，"
                f"耗時 {seconds:.1f} 秒。「證據成立」門檻已扣除同時檢定多組；評級不保證未來。")
     st.markdown(
         "- **未見超出隨機**不等於已證明條件無效。\n"
         "- **已淘汰**表示實際開獎符合該條件的勝算放大達不到 1.25 倍，會蓋過「證據成立」；"
         "S01 是加權，淘汰只否定登錄的這一組權重。")
+    st.download_button("下載研究進度", research_state.dump(game, held[name]),
+                       f"lotto_research_{game}.json", "application/json", on_click="ignore")
+    st.caption("伺服器不保存進度。下次上傳此檔，只計算新增期別；既有期別有任何更正或程式更新，"
+               "檔案即不採用、整段重算。排除規則不存檔，每次重新計算。")
 
 
 def render() -> None:
