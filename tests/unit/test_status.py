@@ -6,6 +6,7 @@ subject or of a copy of the real record. Checks that needed more are preserved, 
 """
 from __future__ import annotations
 
+import inspect
 import re
 import subprocess
 import sys
@@ -261,6 +262,15 @@ class TextTest(unittest.TestCase):
         new = status.replaced(text, status.table([], [], head))
         self.assertEqual(status.replaced(new, ""), status.replaced(text, ""))
         self.assertEqual(status.replaced(new, status.table([], [], head)), new)
+
+
+class ReleasePullTest(unittest.TestCase):
+    """Static: a release into main is listed, but `--merge` still takes next only."""
+
+    def test_the_listing_takes_both_bases_and_merging_only_next(self) -> None:
+        self.assertIn('ours(pull, ("next", "main"))', inspect.getsource(status.pulls))
+        self.assertIn("if not ours(pull):", inspect.getsource(status.merge))
+        self.assertEqual(inspect.signature(status.ours).parameters["bases"].default, ("next",))
 
 
 if __name__ == "__main__":

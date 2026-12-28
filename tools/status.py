@@ -317,15 +317,16 @@ def pull_row(repo: str, pull: dict[str, Any]) -> list[str]:
             max(pull["created_at"], commit), str(back)]
 
 
-def ours(pull: dict[str, Any]) -> bool:
-    """Anyone can open a pull request: only a finished one from this repository counts."""
-    return (pull["state"] == "open" and pull["base"]["ref"] == "next" and not pull["draft"]
+def ours(pull: dict[str, Any], bases: Sequence[str] = ("next",)) -> bool:
+    """Anyone can open a pull request: only a finished one from this repository counts.
+    Merging takes only the default base; the listing also shows a release into main."""
+    return (pull["state"] == "open" and pull["base"]["ref"] in bases and not pull["draft"]
             and (pull["head"]["repo"] or {}).get("id") == pull["base"]["repo"]["id"])
 
 
 def pulls(repo: str) -> list[list[str]]:
-    return [pull_row(repo, pull) for pull in pages(f"{repo}/pulls?state=open&base=next")
-            if ours(pull)]
+    return [pull_row(repo, pull) for pull in pages(f"{repo}/pulls?state=open")
+            if ours(pull, ("next", "main"))]
 
 
 def second_auditor(rows: Sequence[Sequence[str]], now: datetime) -> str:
