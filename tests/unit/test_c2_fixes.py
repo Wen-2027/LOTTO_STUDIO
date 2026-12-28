@@ -1,7 +1,7 @@
 """C2 defects F1, F2, F3 and F5 (T-59, D-089). No draw, response or log record is made up.
 
-Only F2 runs: a real due check ended by a real timeout on an empty directory. The rest are
-STATIC checks of code structure; they do not show how a refusal, a manual command or a cut
+Only F2 runs (and T-154, the same for the daily wake): a real due check ended by a real
+timeout on an empty directory. The rest are STATIC checks of code structure; they do not show how a refusal, a manual command or a cut
 off update behaves at run time, which stays unverified.
 """
 from __future__ import annotations
@@ -9,17 +9,21 @@ from __future__ import annotations
 import ast
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 for extra in ("src", "scripts", "deploy/nas"):
     sys.path.insert(0, str(ROOT / extra))
 
 import nas_run  # noqa: E402
+
+from lotto_studio.data import githubstore  # noqa: E402
 
 
 def function(path: str, name: str) -> ast.FunctionDef:
@@ -41,7 +45,28 @@ class DueTimeoutTest(unittest.TestCase):
             self.assertIn("due check failed", said.getvalue())
 
     def test_the_schedule_asks_only_through_the_guarded_check(self) -> None:
-        self.assertNotIn("run", calls(function("deploy/nas/nas_run.py", "run_scheduled")))
+        for name in ("run_scheduled", "run_daily"):
+            self.assertNotIn("run", calls(function("deploy/nas/nas_run.py", name)))
+
+    def test_a_daily_wake_still_publishes_after_a_due_check_that_does_not_end(self) -> None:
+        # Real commands on an empty directory; only the due check gets a time it cannot
+        # keep. Without a token publishing fails before any request and records that try.
+        def run(command: list[str], timeout: float) -> subprocess.CompletedProcess:
+            return subprocess.run(command, capture_output=True,
+                                  timeout=0.001 if "due" in command else timeout)
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {
+                "LOTTO_DATA_DIR": tmp, "LOTTO_CODE_SHA": "0" * 40,
+                "LOTTO_CODE_DIGEST": nas_run.code_digest(ROOT),
+                "LOTTO_STUDIO_BUNDLE_REPO": githubstore.CODE_REPO,
+                "LOTTO_STUDIO_BUNDLE_WRITE_TOKEN": "", "LOTTO_STUDIO_DEPLOY_REPO": ""}):
+            said, out = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stderr(said), contextlib.redirect_stdout(out):
+                self.assertEqual(nas_run.run_daily(os.environ, ROOT, run), 1)
+            self.assertIn("due check failed", said.getvalue())
+            self.assertNotIn("no read of the daily page is due", out.getvalue())
+            self.assertEqual((Path(tmp) / "publish_state.json").read_text("utf-8"),
+                             '{"ok": false}')
 
 
 class StaticTest(unittest.TestCase):
