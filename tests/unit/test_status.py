@@ -236,6 +236,17 @@ class NamedTest(unittest.TestCase):
         altered = self.subject(293).replace("（T-92）", "（T-92 實測）")
         self.assertNotEqual(altered, self.subject(293))
         self.assertEqual(status.named(altered), [])
+        self.assertIn("T-92", status.hint(293, altered))
+
+    def test_a_mention_that_does_not_count_gets_a_hint(self) -> None:
+        for number in (297, 304):  # every task the title names is counted: nothing to say
+            self.assertEqual(status.hint(number, self.subject(number)), "")
+        said = status.hint(186, self.subject(186))
+        self.assertIn("PR 186 標題提到但不計：T-84、T-85", said)
+        # its branch says T-86, so only the other mention is left
+        said = status.hint(205, self.subject(205), "claude/t86-d104-g4")
+        self.assertIn("T-02", said)
+        self.assertNotIn("T-86", said)
 
 
 class TextTest(unittest.TestCase):
