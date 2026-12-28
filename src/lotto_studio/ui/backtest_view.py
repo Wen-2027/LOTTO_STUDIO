@@ -366,7 +366,7 @@ def _long(game: str, data: local_data.LocalData, name: str, settings: dict[str, 
                    "種子或期間，或資料更新，進度即捨棄。進度只存在本次工作階段：重新整理、斷線或"
                    "伺服器重啟後須從頭計算；逐期結果會透露開獎號碼，不提供下載。")
         clicked = st.button("執行一批", type="primary", size="large", width="stretch",
-                            key="w_bt_batch", disabled=span is None or (same and current.complete))
+                            key="bt_batch_run", disabled=span is None or (same and current.complete))
     with right:
         try:
             if clicked:
