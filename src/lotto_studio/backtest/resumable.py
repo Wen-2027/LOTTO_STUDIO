@@ -52,6 +52,10 @@ class LongRun:
     periods: list[PeriodResult] = field(default_factory=list)  # judged so far, in order
     statuses: Counter[str] = field(default_factory=Counter)    # of the engine
     outcome: dict[str, Any] | None = None  # the page's assessment, made once when complete
+    # the page's own, kept here so that they go whenever the run goes (D-081)
+    start: bool = False       # just started: the next script batches it
+    asking: bool = False      # a discard waits to be confirmed
+    refused: str = ""         # why the walk refused it: to be told, then dropped
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def __post_init__(self) -> None:
