@@ -32,9 +32,7 @@ def _save(rows: list) -> None:
 
 
 def changed_settings(used: Mapping[str, Any], now: Mapping[str, Any]) -> list[str]:
-    """Names of what differs between two requests."""
-    if used["game"] != now["game"]:
-        return ["彩種"]
+    """Names of what differs between two requests of one game."""
     names = [name for key, name in _SETTING_NAMES.items() if used.get(key) != now.get(key)]
     before, after = used.get("conditions", {}), now["conditions"]
     return names + [condition_label(c) for c in after if before.get(c) != after[c]]
@@ -71,20 +69,18 @@ def render() -> None:
         if clicked:
             with st.spinner("計算中……"):
                 _run(request)
-        shown = _result(request, status)
+        _result(request, status)
         st.divider()
         records_view.render()
-    for game in shown:
-        attribution_line(game)
+    attribution_line(request["game"])
 
 
-def _result(request: dict[str, Any], status: Any) -> list[str]:
-    """Draws the kept result; returns the games whose data the page shows."""
-    drawn_from = [request["game"]]
-    if last := st.session_state.get("last_result"):
+def _result(request: dict[str, Any], status: Any) -> None:
+    """Draws the kept result. One of the other game is not drawn (T-121: it reads as this
+    game's) but stays in the session, so switching back shows it again."""
+    last = st.session_state.get("last_result")
+    if last and last[0]["game"] == request["game"]:
         used, response, *extra = last
-        if "history" in used and used["game"] not in drawn_from:
-            drawn_from.append(used["game"])
         changes = changed_settings(used, request)
         if used != request:
             st.warning("**依先前設定**　設定已變更；下面是上一次產生的結果，不是目前設定的結果。"
@@ -99,5 +95,8 @@ def _result(request: dict[str, Any], status: Any) -> list[str]:
                       disabled=st.session_state.get("saved_result", False))
     else:
         st.write("尚未產生。調整設定不會自動計算，按「產生號碼」才會計算。")
+        if last:
+            other = GAME_NAMES[last[0]["game"]]
+            st.caption(f"{other}的上一次結果已收起，切回{other}即可再看；"
+                       "在這裡按「產生號碼」會取代它。「我的紀錄」不受影響。")
         status.markdown(f"[尚未產生結果](#{RESULT})　[回設定](#{SETTINGS})")
-    return drawn_from
