@@ -6,7 +6,8 @@ It reads the latest verified segment, the same history the back-test uses. A res
 on the page over reruns, in this session only; one made with other settings says so.
 
 Ratings are shown after re-verification (ARCHITECTURE 6.5, backtest.reverify): an item that
-fell into 6.4 over the periods after its registration reads 已淘汰 and is not recommended.
+reached the line of 6.4 over the periods after its registration, however few (T-171), reads
+已淘汰 and is not recommended.
 Those periods may lie in any verified segment, so all are read once something is registered.
 The other figures of a row stay those of the latest segment, and no progress file holds any
 of this.
@@ -109,8 +110,10 @@ def demoted_note(names: Sequence[str]) -> str:
     """Why these rows read 已淘汰 whatever their other figures; "" if there is none."""
     if not names:
         return ""
-    return ("重新驗證（只看登錄日之後的期別）落入淘汰、改列「已淘汰」：" + "；".join(names)
-            + "。該列其他數字仍是最新一段歷史的累積。")
+    return ("重新驗證（只看登錄日之後的期別）達淘汰線，撤回推薦、改列「已淘汰」："
+            + "；".join(names)
+            + f"。達線即撤回，不必滿 {exclusion.MIN_TRIGGERS} 觸發期（此下限仍適用於「證據成立」）。"
+            "該列其他數字仍是最新一段歷史的累積。")
 
 
 def _fallen(later: Later) -> list[Any]:
@@ -192,7 +195,7 @@ def count_conditions(game: str, draws: Sequence[Draw], kept: Kept | None,
 def recommendation(rated: Sequence[tuple[str, str]]) -> str:
     """ARCHITECTURE 6.5: only (name, rating) pairs rated 證據成立 are recommended."""
     named = [name for name, rating in rated if rating == exclusion.SUPPORTED]
-    chosen = "；".join(named) if named else "不啟用（沒有排除規則達到「證據成立」）"
+    chosen = "；".join(named) if named else "不啟用（沒有排除規則目前列為「證據成立」）"
     return f"**參數推薦**：{chosen}。只供參考，不會自動啟用。"
 
 
