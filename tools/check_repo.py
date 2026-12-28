@@ -620,14 +620,15 @@ def check_pending(root: Path) -> list[str]:
         if sorted(entry[1] for entry in listed) != sorted(kept):
             errors.append(f"register: {name}: each preserved check must be listed exactly once")
         unit = checks_of(root / "tests" / "unit" / base)
-        for _, check, replaced, target, _ in listed:
+        for _, check, replaced, target, heading in listed:
             if not replaced:
                 continue
             file, _, other = target.partition("::")
-            if (other not in checks_of(root / "tests" / "unit" / file) if target
-                    else unit.get(check) != kept.get(check)):
-                errors.append(f"register: {name}: {check} is called replaced, "
-                              "but the replacement is not in tests/unit")
+            now = checks_of(root / "tests" / "unit" / file).get(other) if target else unit.get(check)
+            same = not target or AS_ORIGINAL[0] in heading  # said to be the very same check
+            if now is None or same and now != kept.get(check):
+                errors.append(f"register: {name}: {check} is called replaced, but the "
+                              "replacement is not in tests/unit or is not the same check")
     banned = re.compile(rf"{PENDING.rpartition('/')[2]}|{ORIGINAL}test_|{SECOND}test_|"
                         rf"(?m:^\s*(?:from|import)\s+{ORIGINAL})")
     for path in sorted((root / "tests" / "unit").rglob("*.py")):
