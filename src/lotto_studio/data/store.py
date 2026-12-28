@@ -18,12 +18,18 @@ def now_utc() -> str:
 
 
 def write_atomic(path: Path, content: bytes) -> None:
-    """Write through a temporary file so a crash never leaves a partial file."""
+    """Write through a temporary file so a crash never leaves a partial file.
+
+    The bytes reach the disk before the rename, so a power cut cannot leave the new name
+    over an empty or short file. The directory is not synced: a lost rename keeps the old state.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
     try:
         with os.fdopen(handle, "wb") as out:
             out.write(content)
+            out.flush()
+            os.fsync(out.fileno())
         os.replace(temp, path)
     finally:
         if os.path.exists(temp):
@@ -50,7 +56,7 @@ def read_manifest(root: Path) -> list[dict[str, Any]]:
     return entries
 
 
-def _unfinished_line(path: Path) -> bool:
+def unfinished_line(path: Path) -> bool:
     """True if the last write to this file stopped before its end of line."""
     if not path.exists() or not path.stat().st_size:
         return False
@@ -59,10 +65,18 @@ def _unfinished_line(path: Path) -> bool:
         return stored.read(1) != b"\n"
 
 
+def intact(path: Path, digest: str) -> bool:
+    """True if the copy at ``path`` can be read and holds the bytes it is named after."""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest() == digest
+    except OSError:
+        return False
+
+
 def recorded(root: Path, content: bytes, source_id: str, origin: str) -> bool:
-    """True if these bytes are stored and the manifest already has this origin."""
+    """True if these bytes are stored undamaged and the manifest already has this origin."""
     digest = hashlib.sha256(content).hexdigest()
-    if not (root / "raw" / f"{digest}.bin").exists():
+    if not intact(root / "raw" / f"{digest}.bin", digest):
         return False
     return any((e["sha256"], e["source_id"], e["origin"]) == (digest, source_id, origin)
                for e in read_manifest(root))
@@ -70,12 +84,14 @@ def recorded(root: Path, content: bytes, source_id: str, origin: str) -> bool:
 
 def save_raw(root: Path, content: bytes, source_id: str, origin: str,
              **details: object) -> Path:
-    """Keep the untouched source bytes, named by hash, and append to the manifest."""
+    """Keep the untouched source bytes, named by hash, and append to the manifest.
+
+    A stored copy that no longer matches its name is written again from these bytes."""
     from .quality import RIGHTS_NOTE, SOURCES  # needs pandas; the lock and snapshots do not
 
     digest = hashlib.sha256(content).hexdigest()
     path = root / "raw" / f"{digest}.bin"
-    if not path.exists():
+    if not intact(path, digest):
         write_atomic(path, content)
     entry = {"sha256": digest, "bytes": len(content), "source_id": source_id,
              "origin": origin, "retrieved_at": now_utc(), **details}
@@ -83,7 +99,7 @@ def save_raw(root: Path, content: bytes, source_id: str, origin: str,
     if source is not None and not source.rights_fully_verified:
         entry.update(rights_fully_verified=False, rights_note=RIGHTS_NOTE)
     log = root / "manifest.jsonl"
-    start = "\n" if _unfinished_line(log) else ""
+    start = "\n" if unfinished_line(log) else ""
     with log.open("a", encoding="utf-8") as manifest:
         manifest.write(start + json.dumps(entry, ensure_ascii=False) + "\n")
     return path

@@ -14,7 +14,7 @@ from .archive import ArchiveError, read_members
 from .fetch import (
     CDN_HOST, MAX_BYTES, AccessDenied, FetchError, Fetcher, check_url, user_agent)
 from .robots import Robots, RobotsError
-from .store import read_manifest, save_raw
+from .store import intact, read_manifest, save_raw
 
 SOURCE_ID = "tlc:72921-linked-zip"
 # The same files handed over by the Owner: origin is claimed, not observed.
@@ -43,9 +43,13 @@ def robots_rules(fetcher: Fetcher, url: str) -> Robots:
 
 
 def known_origins(data_dir: Path) -> dict[str, str]:
-    """``origin URL -> sha256`` of the latest snapshot that is still on disk."""
-    return {e["origin"]: e["sha256"] for e in read_manifest(data_dir)
-            if (data_dir / "raw" / f"{e['sha256']}.bin").exists()}
+    """``origin URL -> sha256`` of the latest snapshot that is still on disk.
+
+    An origin whose copy is damaged is left out, so that it is fetched again."""
+    latest = {e["origin"]: e["sha256"] for e in read_manifest(data_dir)
+              if (data_dir / "raw" / f"{e['sha256']}.bin").exists()}
+    return {origin: digest for origin, digest in latest.items()
+            if intact(data_dir / "raw" / f"{digest}.bin", digest)}
 
 
 def is_decision_url(text: str) -> bool:
