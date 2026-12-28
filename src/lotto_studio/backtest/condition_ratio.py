@@ -144,12 +144,6 @@ def log_ratios(passed: np.ndarray, share: np.ndarray, phi: float) -> np.ndarray:
     return np.where(used, out, 0.0)
 
 
-def _onward(total: float, steps: np.ndarray) -> np.ndarray:
-    """Running sums that go on from `total`. cumsum adds strictly left to right, so a run
-    split at any period gives bit for bit the sums of one pass."""
-    return np.cumsum(np.concatenate(([total], steps)))[1:]
-
-
 class Running:
     """The sequential test of one condition, fed block after block in period order. What it
     keeps is totals only, so a long run can be stopped between blocks and go on later.
@@ -174,11 +168,11 @@ class Running:
         if self.cid == "S01":
             K = share.astype(int)
             log_l = exclusion.log_ratios(game, 1 + S01_BETA)[K, passed]
-            paths = _onward(self.totals[0], log_l)[None]
+            paths = exclusion.onward(self.totals[0], log_l)[None]
             mean = retire = paths[0]
             used = K > 0
         else:
-            paths = np.stack([_onward(total, log_ratios(passed, share, phi))
+            paths = np.stack([exclusion.onward(total, log_ratios(passed, share, phi))
                               for total, phi in zip(self.totals, PHIS)])
             mean = np.logaddexp.reduce(paths, axis=0) - math.log(len(PHIS))
             retire = paths[PHIS.index(RETIRE_PHI)]
