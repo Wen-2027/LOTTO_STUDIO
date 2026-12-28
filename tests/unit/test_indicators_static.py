@@ -153,8 +153,13 @@ class MissingTests(unittest.TestCase):
                             total += w * (at[-1] - at[0] - len(at) + 1) / (len(at) - 1)
                             weight += w
                     self.assertAlmostEqual(each, total / weight, places=9)
+                self.assertAlmostEqual(features.number_mean_gap(game, periods), each, places=9)
                 if periods >= 6:  # recorded difference, not a rounding one
                     self.assertGreater(each - pooled, 0.05)
+            self.assertIsNone(features.number_mean_gap(game, 1))
+            self.assertEqual(f"{features.number_mean_gap(game, 2):.2f}", "0.00")
+            self.assertAlmostEqual(features.number_mean_gap(game, 200_000),
+                                   features.mean_gap(game), places=2)
 
 
 def written(path: str, function: str, code: str) -> bool:
@@ -215,6 +220,16 @@ class ToolTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertFalse(indicator_check.report("L", tally))
         self.assertEqual(out.getvalue(), "L 項目: FAIL  比對=1  不符=1\n")
+
+    def test_all_agree_is_said_only_when_both_games_were_compared(self) -> None:
+        self.assertEqual(indicator_check.verdict(True, []), ("總結：全部相符", 0))
+        self.assertEqual(indicator_check.verdict(False, []), ("總結：有不符", 1))
+        for game in POOL:
+            for good, code in ((True, 3), (False, 1)):
+                line, got = indicator_check.verdict(good, [game])
+                self.assertEqual(got, code)
+                self.assertNotIn("全部相符", line)
+                self.assertIn(f"（{game} 沒有資料，未核對）", line)
 
     def test_no_data_is_not_a_pass(self) -> None:
         with tempfile.TemporaryDirectory() as folder, \

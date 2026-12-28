@@ -14,7 +14,8 @@ so this tool says nothing about the loader.
 
 Printed: per item PASS / FAIL with the number of comparisons and of disagreements. No period,
 date or drawn number, and of an exception only its class name. Exit codes: 0 all agree,
-1 something disagrees, 2 the check could not run, 3 there is no data, 4 stopped by Ctrl+C.
+1 something disagrees, 2 the check could not run, 3 there is no data for one game or both
+(what was compared is still printed, but it is not a full pass), 4 stopped by Ctrl+C.
 """
 from __future__ import annotations
 
@@ -245,21 +246,34 @@ def report(game: str, tally: Tally) -> bool:
     return not +tally.failed
 
 
+def verdict(good: bool, without: Sequence[str]) -> tuple[str, int]:
+    """The closing line and exit code once something was compared; ``without`` names the games
+    that had no data. All agree is said only when every game was compared."""
+    missing = f"（{'、'.join(without)} 沒有資料，未核對）" if without else ""
+    if not good:
+        return f"總結：有不符{missing}", 1
+    if without:
+        return f"總結：已核對的部分相符，但未全部核對{missing}", 3
+    return "總結：全部相符", 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", type=Path, required=True)
     args = parser.parse_args(argv)
-    seen, good, game = 0, True, ""
+    seen, good, game, without = 0, True, "", []
     try:
         for game in GAMES:
             path = args.data_dir / "observations" / f"draws_{game}.csv"
             if not path.is_file():
                 print(f"{game}: 沒有資料檔", flush=True)
+                without.append(game)
                 continue
             # a header alone is no data, not a failure to run
             parts = segments(path) if len(path.read_bytes().splitlines()) > 1 else []
             if not any(parts):
                 print(f"{game}: 沒有已驗證的連續區段", flush=True)
+                without.append(game)
                 continue
             tally = Tally()
             for part in parts:
@@ -274,8 +288,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if not seen:
         return 3
-    print(f"總結：{'全部相符' if good else '有不符'}", flush=True)
-    return 0 if good else 1
+    line, code = verdict(good, without)
+    print(line, flush=True)
+    return code
 
 
 if __name__ == "__main__":
