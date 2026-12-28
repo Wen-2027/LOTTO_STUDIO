@@ -105,7 +105,7 @@ class RunTest(unittest.TestCase):
         """What the tool itself would send: start() stops at the first question."""
         it = owner_pc.Run(head_commit(), self.digest, self.work, str(self.top / "share"), False)
         with open(os.devnull, encoding="utf-8") as closed, mock.patch.object(sys, "stdin", closed), \
-                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(EOFError):
+                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(owner_pc.Stop):
             it.start()
         return it
 
