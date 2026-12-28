@@ -30,6 +30,7 @@ from .limits import DEFAULT_TICKETS, ticket_cap
 from .attribution import attribution_line
 from .main_stats_view import data_problem
 from .messages import STATUS_NAMES
+from .pages import research_enabled
 from .prize import rule_notes
 from .texts import (GAME_NAMES, MODE_NAMES, NO_DATA, NOT_ENABLED, condition_label,
                     format_condition, segment_name)
@@ -297,6 +298,8 @@ def render() -> None:
     st.caption("走步法：逐期只用該期之前的資料產生號碼，再與該期開獎比對。"
                "回測用來檢查實作，不是預測能力的證明；開獎與過去無關，任何只看過去資料的"
                "策略，單注中獎機率都與隨機選號相同。不計獎金與報酬。")
+    if research_enabled():
+        st.caption("本頁回測**不含研究排除**：下一期的研究排除不回填歷史。")
     game = st.radio("彩種", list(GAMES), format_func=GAME_NAMES.__getitem__,
                     horizontal=True, key=init("w_bt_game", "L"))
     data = local_data.current(game)

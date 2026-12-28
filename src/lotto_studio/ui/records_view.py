@@ -5,7 +5,8 @@ from __future__ import annotations
 import streamlit as st
 
 from .attribution import export_notes
-from .records import MAX_ROWS, Record, not_held, parse_upload, to_csv, to_json
+from .records import (MAX_ROWS, Record, not_held, parse_upload, research_text, to_csv,
+                      to_json)
 from .texts import DOWNLOAD_HINT, GAME_NAMES, USER_INPUT
 
 SHOWN_ERRORS = 100
@@ -35,7 +36,8 @@ def render_import() -> None:
     upload = st.file_uploader("匯入紀錄檔（JSON 或 CSV，上限 1 MB、1,000 列）",
                               type=["json", "csv"], max_upload_size=1, key="import_file")
     st.caption("「我的紀錄」已有的相同紀錄會略過；同一個檔案裡本來就相同的幾列，照檔案裡的筆數保留。"
-               "CSV 不含產生設定與購買標記，只比對其餘欄位。")
+               "CSV 不含產生設定、購買標記與研究排除（研究排除只附在紀錄之後的說明列，"
+               "匯入時不讀回），只比對其餘欄位。")
     if upload is not None and st.button("匯入這個檔案"):
         import_file(upload.name, upload.getvalue())
         st.rerun()
@@ -90,7 +92,9 @@ def render() -> None:
         bought = sum(bool(r.get("bought")) for r in rows)
         if bought:
             st.info(f"有 {bought} 筆已購紀錄，到「我的購號」頁看核對結果。")
+        researched = any(r.get("research") for r in rows)  # the column only when needed
         st.dataframe([{
+            **({"排除來源": research_text(r) or "手動或無"} if researched else {}),
             "彩種": GAME_NAMES[r["game"]],
             "第一區": " ".join(f"{x:02d}" for x in r["main"]),
             "第二區": "" if r["second"] is None else f"{r['second']:02d}",
