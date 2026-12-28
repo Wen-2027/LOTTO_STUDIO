@@ -451,12 +451,18 @@ class AccessEndsTest(unittest.TestCase):
         # T-89 url_settings: a flag, the settings-only address value and its refusal message
         kept |= {"persist_from_url", "url_seen", "url_link", "url_problem"}
         kept |= {"persist_held", "persist_base"}  # the stored settings, held as they were
+        # T-114 widgets: a flag, the keys a reconnecting browser sent until the first run ends,
+        # and the names of the settings taken from it
+        kept |= {"session_begun", "session_brought", "session_adopted"}
         self.assertEqual({k for k in written if not k.startswith("w_")},
                          dropped | reset | kept)
         # keys made at run time, one line per write: widgets' own "w_" keys, read in the source
         self.assertEqual(sorted(unnamed), sorted([
             "app.py: key", "backtest_view.py: end_key",
             "widgets.py: key", "widgets.py: key", "widgets.py: key",
+            # T-114: "w_" values a reconnecting browser brought
+            "widgets.py: get_script_run_ctx().session_state.get_widget_states()",
+            "widgets.py: key",
             "profile_view.py: prefix + 'enabled'", "profile_view.py: prefix + 'locked'",
             "profile_view.py: prefix + 'Wsel'", "profile_view.py: prefix + 'Wcustom'",
             "profile_view.py: prefix + name", "profile_view.py: prefix + name",
@@ -468,6 +474,7 @@ class AccessEndsTest(unittest.TestCase):
             "device_store.py: key", "device_store.py: key",
             # T-89: the user's own number lists ("w_") kept, or restored from the stored copy
             "device_store.py: key", "device_store.py: key", "device_store.py: key",
+            "device_store.py: key",  # T-116: what was on screen, put back over the copy
             "device_store.py: f'w_{code}_tails'"]))
 
     def test_the_write_collector_sees_every_way_of_writing(self) -> None:

@@ -7,8 +7,9 @@ Run it with the .venv of deploy/acceptance.md. DIR is the --data-dir of scripts/
 rule is computed twice, by the vectorised module and by the plain reading below that sees
 only the draws before each period, and the two must agree in every period. The conditions
 are compared with the separate reading of scripts/real_data_checks.py; the closed forms of
-S06, S07 and S14 also with a full count at three periods. --slow adds S13, which counts
-every combination in every period.
+S06, S07 and S14 also with a full count at three periods. --slow adds S13, counted
+incrementally (backtest/cooccurrence.py), with a full count at the last period of each block.
+What is registered for re-verification (backtest/reverify.py) is rated over its later periods.
 
 The work is cut into items (per game: the rules, the conditions, the gap figures, and S13 in
 blocks of S13_BLOCK periods). With --state each finished item is written to FILE (the printed
@@ -49,8 +50,9 @@ import numpy as np  # noqa: E402
 
 from real_data_checks import Past, holds  # noqa: E402
 
-from lotto_studio.backtest import (condition_ratio, exclusion, exclusion_state,  # noqa: E402
-                                   features, incremental, metrics, research_state)
+from lotto_studio.backtest import (condition_ratio, cooccurrence, exclusion,  # noqa: E402
+                                   exclusion_state, features, incremental, metrics,
+                                   research_state, reverify)
 from lotto_studio.data.store import write_atomic  # noqa: E402
 from lotto_studio.domain.conditions import CONDITION_IDS  # noqa: E402
 from lotto_studio.domain.games import GAMES, PICK  # noqa: E402
@@ -426,7 +428,7 @@ def check_conditions(game: str, parts: list[list[Draw]]) -> bool:
     return check_condition_increment(game, parts, ids, series, fixed, full) and good
 
 
-S13_BLOCK = 100  # periods per item of S13: each period counts every combination
+S13_BLOCK = 100  # periods per item of S13
 
 
 def s13_blocks(parts: list[list[Draw]]) -> list[tuple[int, int, int]]:
@@ -443,10 +445,12 @@ def check_s13(game: str, parts: list[list[Draw]], number: int,
     part = parts[i]
     params = condition_ratio.request_for(game).conditions["S13"].params
     count = ticker(f"{game} S13 區塊 {number + 1}/{len(blocks)}", end - start)
-    got = condition_ratio.observe(game, part[:end], ("S13",),
-                                  lambda t: count(t - start), start)["S13"]
+    got = cooccurrence.observe(game, part[:end], lambda t: count(t - start), start)
     wrong = sum(disagrees("S13", params, part[t], Past(tuple(part[:t]), GAMES[game].n),
                           got.passed[t], got.share[t]) for t in range(start, end))
+    if end > start and not math.isnan(got.share[end - 1]):  # pi against a full plain count
+        past = Past(tuple(part[:end - 1]), GAMES[game].n)
+        wrong += abs(got.share[end - 1] - plain_share(game, "S13", params, past)) > 1e-12
     running = condition_ratio.Running("S13", carry and carry["running"])
     running.add(game, condition_ratio.Series(got.passed[start:], got.share[start:]))
     total = (carry["wrong"] if carry else 0) + int(wrong)
@@ -495,6 +499,19 @@ def check_features(game: str, parts: list[list[Draw]]) -> bool:
     return not wrong
 
 
+def check_reverify(game: str, parts: list[list[Draw]]) -> bool:
+    """A report, not a comparison: each registered re-verification over its later periods."""
+    reviews = reverify.review(game, parts)
+    for got in reviews:
+        item = got.entry.item if isinstance(got.entry.item, str) else label(got.entry.item)
+        print(f"{game} 重新驗證 j={got.j} {item}: 可判期數={got.finding.triggers}"
+              f"  評級={got.finding.rating}（門檻 {reverify.threshold(got.j):g}）"
+              + ("  已降級" if got.demoted else ""))
+    if not reviews:
+        print(f"{game} 重新驗證: 沒有登錄項目")
+    return True
+
+
 def code_digest() -> str:
     """Changes with any file the figures come from, so that old results are not reused."""
     files = sorted((ROOT / "src" / "lotto_studio").rglob("*.py"))
@@ -513,7 +530,8 @@ def items(game: str, parts: list[list[Draw]], slow: bool) -> list[tuple[str, Job
     out: list[tuple[str, Job, str | None]] = [
         ("規則", lambda _: (check(game, parts), None), None),
         ("條件", lambda _: (check_conditions(game, parts), None), None),
-        ("遺漏與尾數", lambda _: (check_features(game, parts), None), None)]
+        ("遺漏與尾數", lambda _: (check_features(game, parts), None), None),
+        ("重新驗證", lambda _: (check_reverify(game, parts), None), None)]
     if slow:
         total, before = len(s13_blocks(parts)), None
         for number in range(total):

@@ -90,8 +90,8 @@ RETRIES: Rules = {
         ">= deadline:\n    break", "sleep(minutes * 60)"]),
     "run_daily": (2, [
         "sha = check_code(env, root)",
-        "if run(_due(env, root), timeout=_run_timeout(env)).returncode != DAILY_USEFUL:\n"
-        "    ...\n    return publish(env, root, run, sha)",
+        "due = _due_code(env, root, run)",
+        "if due != DAILY_USEFUL:\n    ...\n    return publish(env, root, run, sha)",
         "return run_once(env, root, run, again=True)"]),
 }
 

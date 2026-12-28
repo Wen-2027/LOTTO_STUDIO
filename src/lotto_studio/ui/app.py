@@ -105,6 +105,8 @@ def main() -> None:
         offered[pages.RESEARCH_PAGE] = pages.research
     page = st.segmented_control("頁面", list(offered), required=True, wrap=True, size="large",
                                 key=init("w_page", next(iter(offered))), label_visibility="collapsed")
+    # a reconnecting browser may bring a page that is no longer offered: the control gives None
+    page = page or next(iter(offered))
     offered[page]()
     if page == "設定":
         url_settings.controls()
