@@ -1,10 +1,12 @@
 """Bought tickets: mark them and see how they did. Kept in this session only (T-86)."""
 from __future__ import annotations
 
+from itertools import chain
+
 import streamlit as st
 
 from . import local_data, records_view
-from .attribution import export_notes
+from .attribution import attribution_line, export_notes
 from .bought import Checked, check, known_draws
 from .prize import EXTRA_NAMES, PERIOD_FORMAT, read_period
 from .records import Record, to_json
@@ -69,18 +71,22 @@ def _row(item: Checked, game: str) -> dict[str, object]:
             "獎級": item.tier, "註記": note}
 
 
-def _game(game: str, rows: list[Record]) -> None:
+def _game(game: str, rows: list[Record], shown: list[str]) -> None:
+    """Adds the game to `shown` when draws of the data are on the page."""
     st.markdown(f"**{GAME_NAMES[game]}**")
-    data, health = local_data.current(game), local_data.current_health(game)
+    # a bought period may lie in an earlier verified segment (T-179)
+    data = local_data.current(game, every_segment=True)
+    health = local_data.current_health(game)
     if data is None or health is None:
         st.info(f"{NOT_ENABLED}（{NO_DATA}）。無法核對。")
         return
     for problem in dict.fromkeys(p for p in (data.problem, health.problem) if p):
         st.warning(problem)
-    known = known_draws(data.draws, health.latest_draw, health.daily_draws,
-                        health.daily_mismatch)
+    known = known_draws(chain(*data.earlier, data.draws), health.latest_draw,
+                        health.daily_draws, health.daily_mismatch)
     if not known:
         return
+    shown.append(game)
     newest = known[max(known)].draw
     state = f"資料最新期別 {newest.period}（{newest.date}）"
     if data.stale:
@@ -90,6 +96,8 @@ def _game(game: str, rows: list[Record]) -> None:
     if health.daily_halted:
         state += "；每日來源已停止"
     st.caption(state + "。更新狀態詳見「資料健康」頁。")
+    for note in data.notes:
+        st.caption(note)
     checked = check(game, rows, known)
     waiting = sum(item.known is None for item in checked)
     st.info(f"已購 {len(checked)} 注：可核對 {len(checked) - waiting} 注，"
@@ -109,8 +117,10 @@ def render() -> None:
     _marking(rows)
     bought = [game for game in GAME_NAMES if any(
         r.get("bought") and r["game"] == game for r in rows)]
+    shown: list[str] = []
     for game in bought:
-        _game(game, rows)
+        _game(game, rows, shown)
+    attribution_line(*shown)  # one folded box for the page (SPEC 8.4, T-178)
     st.download_button("下載 JSON（含購買標記）", to_json(rows, export_notes(rows)),
                        "lotto_records.json",
                        "application/json", on_click="ignore")

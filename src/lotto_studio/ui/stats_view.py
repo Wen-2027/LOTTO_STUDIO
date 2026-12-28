@@ -9,6 +9,7 @@ from ..domain.games import GAMES
 from ..domain.models import Draw
 from ..stats import DEFAULT_EXTRA_PARAMS, ExtraStats, extra_statistics
 from . import charts, local_data
+from .main_stats_view import data_warnings
 from .messages import translate
 from .texts import NO_DATA, NOT_ENABLED
 from .widgets import capped_input, corroborated_warning, init, window_input
@@ -70,6 +71,8 @@ def _panel(game: str) -> bool:
         return False
     stats = extra_statistics(draws, game, {"W": window, **params})
     if stats.error is None:
+        if data is not None:  # each game's own, whichever the main radio shows (T-177)
+            data_warnings(data, game, stats.last_date)
         _show(stats)
         return True
     elif stats.error.value == "DATA_UNAVAILABLE":
