@@ -26,28 +26,31 @@ def _tails(size: int) -> tuple[np.ndarray, np.ndarray]:
     return table, masks
 
 
-def iter_blocks(n: int, chunk_rows: int = CHUNK_ROWS) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+def iter_blocks(n: int, chunk_rows: int = CHUNK_ROWS, numbers: bool = True
+                ) -> Iterator[tuple[np.ndarray | None, np.ndarray]]:
     """Yield (numbers int16 (rows, 6) ascending, uint64 masks) covering C(n, 6) once.
 
     For a prefix (a1, a2) the remaining four numbers come from a2+1..n, which is
     exactly a suffix of the lexicographic 4-subset table. Block boundaries depend
     only on (n, chunk_rows), so per-block bitmaps can be cached. The numbers are in
     column-major order: the filters work column by column, and only contiguous
-    columns are vectorised.
+    columns are vectorised. numbers=False yields None in place of the numbers, for a
+    caller that only reads the masks.
     """
     size = n - 2
     tails, tail_masks = _tails(size)
-    numbers = np.asfortranarray(tails, dtype=np.int16) + (n - size + 1)
+    columns = np.asfortranarray(tails, dtype=np.int16) + (n - size + 1) if numbers else None
     shifted = np.left_shift(tail_masks, np.uint64(n - size))
     for prefixes, rows in _block_prefixes(n, chunk_rows):
-        chunk = np.empty((rows, 6), dtype=np.int16, order="F")
+        chunk = np.empty((rows, 6), dtype=np.int16, order="F") if numbers else None
         masks = np.empty(rows, dtype=np.uint64)
         start = 0
         for a1, a2, count in prefixes:
             stop = start + count
-            chunk[start:stop, 0] = a1
-            chunk[start:stop, 1] = a2
-            chunk[start:stop, 2:] = numbers[-count:]
+            if chunk is not None:
+                chunk[start:stop, 0] = a1
+                chunk[start:stop, 1] = a2
+                chunk[start:stop, 2:] = columns[-count:]
             np.bitwise_or(shifted[-count:], np.uint64(1 << (a1 - 1) | 1 << (a2 - 1)),
                           out=masks[start:stop])
             start = stop
