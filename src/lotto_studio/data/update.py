@@ -321,7 +321,8 @@ def run_update(
     fetcher: Fetcher, data_dir: Path, wanted: list[int] | None,
     plan: dict[str, GamePlan] | None,
 ) -> dict[str, object]:
-    """Raises on the first refusal or failure; what was already stored is kept."""
+    """Raises on the first refusal or failure; what was already stored is kept. A yearly
+    file that alone cannot be had is listed in ``download_failures`` instead."""
     if not quality.SOURCES[SOURCE_ID].download_confirmed:
         raise AccessDenied("yearly files: download not confirmed in quality.SOURCES")
     with request_hold(data_dir):
@@ -352,9 +353,10 @@ def run_update(
         failed = _failed_years(failed_file)
         behind = years_with_gaps(data_dir, latest) | _unfinished_year(data_dir, latest)
         refresh = {latest} | (behind - {int(y) for y in failed})
+        missed: list[dict[str, str]] = []
         with request_hold(data_dir):
             items = download_years(fetcher, {str(y): available[y] for y in wanted}, data_dir,
-                                   frozenset(str(y) for y in refresh))
+                                   frozenset(str(y) for y in refresh), missed)
     finally:
         if refusal:  # the other site was asked, with or without success: now wait
             _record_hold(data_dir, refusal)
@@ -363,6 +365,8 @@ def run_update(
         "years": {i["year"]: i["state"] for i in items},
         "sha256": {i["year"]: i["sha256"] for i in items},
     }
+    if missed:
+        summary["download_failures"] = missed
     if plan is None:
         summary["import"] = "pending: no import plan given"
         return summary

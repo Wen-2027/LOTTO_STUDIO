@@ -16,7 +16,8 @@ read again at READ_HOURS while the last draw is missing. A snapshot is
 taken even if some files failed to import; the exit code then stays non-zero. A
 publish refused because cloud transfer is not authorised is reported and does not fail the run; any other publish
 failure does. Publishing also runs after a failed update, to report that failure with
-the last good data, and on a day with nothing due, to repeat a transfer that failed.
+the last good data, and on a day with nothing due or a later wake with nothing to read,
+to send what a failed or cut off run left unsent (unchanged data are not sent again).
 
   nas_run.py                 wait for each scheduled time (container default)
   nas_run.py --once          run now and exit, without retries
@@ -238,10 +239,11 @@ def run_scheduled(
 def run_daily(env: Mapping[str, str], root: Path = ROOT, run: Callable = subprocess.run) -> int:
     """A later read of the daily page, if the last draw is still missing and one is left
     (data_cli.py counts them, so a restart adds none). The yearly files are not asked."""
-    check_code(env, root)
+    sha = check_code(env, root)
     if run(_due(env, root), timeout=_run_timeout(env)).returncode != DAILY_USEFUL:
         print("no read of the daily page is due", flush=True)
-        return 0
+        # a run may have stored a draw and then failed or been cut off before sending it
+        return publish(env, root, run, sha)
     return run_once(env, root, run, again=True)
 
 
