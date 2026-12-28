@@ -273,5 +273,17 @@ class ReleasePullTest(unittest.TestCase):
         self.assertEqual(inspect.signature(status.ours).parameters["bases"].default, ("next",))
 
 
+class MergeReadyTest(unittest.TestCase):
+    """A passed audit is not enough: the head also needs a green check and no conflict."""
+
+    def test_a_conflict_or_an_unknown_answer_is_never_ready(self) -> None:
+        passed = (["success"], "PASS")
+        self.assertEqual(status.state(status.CORE, *passed, True), "MERGE_READY")
+        self.assertEqual(status.state(status.CORE, *passed, False), "REWORK")
+        self.assertEqual(status.state(status.CORE, *passed, None), "REVIEW")
+        self.assertEqual(status.state(status.CORE, [], "PASS", True), "REVIEW")
+        self.assertIn('single["mergeable"]', inspect.getsource(status.pull_row))
+
+
 if __name__ == "__main__":
     unittest.main()
