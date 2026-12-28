@@ -30,6 +30,9 @@ CHOSEN = {"w_game": "P", "w_m": 3, "w_mode": "strict", "w_h4": False, "w_h6": Fa
           "w_P_tails": [7], "w_P_S03_enabled": False,
           "w_L_exclude": [11, 12], "w_L_tails": [0, 9], "w_L_S02_locked": True,
           "w_L_S02_range": (1, 3), "w_L_S06_Wsel": CUSTOM_WINDOW, "w_L_S06_Wcustom": 77}
+NUMBER_KEYS = ("w_P_include", "w_P_exclude", "w_P_include2", "w_P_exclude2", "w_P_tails",
+               "w_L_exclude", "w_L_tails")
+SETTINGS = {key: value for key, value in CHOSEN.items() if key not in NUMBER_KEYS}
 
 
 def app_with(query: dict[str, str] | None = None, **state: object) -> AppTest:
@@ -55,12 +58,22 @@ def param(app: AppTest, name: str = url_settings.PARAM) -> str | None:
     return value[0] if isinstance(value, list) else value
 
 
-def made_link(**state: object) -> str:
+def tick(app: AppTest):
+    return next(c for c in app.checkbox if c.label == url_settings.NUMBERS_LABEL)
+
+
+def made_link(numbers: bool = False, /, **state: object) -> str:
     """The address value the button makes, for settings already in the session."""
     app = settings_page(app_with(**state))
+    if numbers:
+        tick(app).check().run()
     button(app, url_settings.MAKE_LABEL).click().run()
     assert not app.exception, [e.value for e in app.exception]
     return param(app)
+
+
+def opened_info(app: AppTest) -> list[str]:
+    return [i.value for i in app.info if i.value.startswith(url_settings.OPENED)]
 
 
 def payload(value: str) -> dict:
@@ -73,7 +86,7 @@ class RoundTripTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.value = made_link(**CHOSEN)
+        cls.value = made_link(True, **CHOSEN)
 
     def test_both_games_come_back_and_the_address_stays_until_a_change(self) -> None:
         app = app_with({"cfg": self.value, "probe": "other"})
@@ -82,8 +95,7 @@ class RoundTripTest(unittest.TestCase):
             if not key.startswith("w_L_S06"):  # a window of 77 is checked below
                 self.assertEqual(state[key], want, key)
         self.assertEqual((state["w_L_S06_Wsel"], state["w_L_S06_Wcustom"]), (CUSTOM_WINDOW, 77))
-        self.assertEqual([i.value for i in app.info if i.value == url_settings.OPENED],
-                         [url_settings.OPENED])
+        self.assertEqual(opened_info(app), [url_settings.OPENED + url_settings.DROPPED])
         settings_page(app)
         self.assertEqual(param(app), self.value)  # nothing changed: a reload gives the same
         self.assertEqual(state["w_m"], 3)
@@ -93,12 +105,12 @@ class RoundTripTest(unittest.TestCase):
         self.assertEqual(param(app, "probe"), "other")
         app.run()
         self.assertEqual(app.session_state["w_m"], 2)
-        self.assertNotIn(url_settings.OPENED, [i.value for i in app.info])
+        self.assertEqual(opened_info(app), [])
 
     def test_only_settings_are_in_it(self) -> None:
         rows = records.from_result({"game": "L", "m": 2, "seed": 4},
                                    generate({"game": "L", "m": 2, "seed": 4}))
-        value = made_link(**CHOSEN, w_seed="3141592653", records=rows)
+        value = made_link(True, **CHOSEN, w_seed="3141592653", records=rows)
         data = payload(value)
         self.assertEqual(set(data), {"g", "p", "t", "s"})
         for code, profile in data["p"].items():
@@ -111,6 +123,41 @@ class RoundTripTest(unittest.TestCase):
         self.assertNotIn("3141592653", json.dumps(data))
         self.assertEqual(value, self.value)  # neither the seed nor the records changed a thing
         self.assertLess(len(value), url_settings.MAX_VALUE // 2)
+
+    def test_no_chosen_or_excluded_number_goes_in_unless_ticked(self) -> None:
+        app = settings_page(app_with(**CHOSEN))
+        self.assertFalse(tick(app).value)
+        self.assertEqual([w.value for w in app.warning if w.value == url_settings.EXPOSED],
+                         [url_settings.EXPOSED])
+        button(app, url_settings.MAKE_LABEL).click().run()
+        value = param(app)
+        data = payload(value)
+        self.assertEqual(set(data), {"g", "p", "s"})
+        for profile in data["p"].values():
+            self.assertEqual(profile["version"], 1)
+            self.assertFalse(set(profile) & {"include", "exclude", "include_second",
+                                             "exclude_second", "include_scope"})
+        # the same address with and without numbers: it does not even tell that there are any
+        self.assertEqual(value, made_link(**SETTINGS))
+        tick(app).check().run()
+        self.assertIsNone(param(app))  # a changed choice takes the old address away
+        button(app, url_settings.MAKE_LABEL).click().run()
+        self.assertIn("t", payload(param(app)))
+        tick(app).uncheck().run()
+        self.assertIsNone(param(app))
+
+    def test_without_numbers_the_users_own_stay(self) -> None:
+        mine = {"w_L_include": [7], "w_L_tails": [4], "w_P_exclude2": [8]}
+        app = app_with({"cfg": made_link(**CHOSEN)}, **mine)
+        state = app.session_state
+        for key, want in (SETTINGS | mine).items():
+            if not key.startswith("w_L_S06"):
+                self.assertEqual(state[key], want, key)
+        for key in ("w_P_include", "w_P_exclude", "w_P_tails", "w_L_exclude"):
+            self.assertEqual(state[key] if key in state else [], [], key)
+        self.assertEqual(opened_info(app), [
+            url_settings.OPENED + url_settings.KEPT_NUMBERS + url_settings.DROPPED])
+        self.assertIsNotNone(param(app))
 
     def test_remove_takes_only_this_parameter(self) -> None:
         app = app_with({"probe": "other"})
@@ -132,7 +179,7 @@ class RefusalTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.value = made_link(**CHOSEN)
+        cls.value = made_link(True, **CHOSEN)
 
     def bad(self) -> list[str]:
         good = payload(self.value)
@@ -150,6 +197,7 @@ class RefusalTest(unittest.TestCase):
             _pack({**good, "p": {**good["p"], "L": {**profile, "seed": 1}}}),
             _pack({**good, "p": {**good["p"], "L": {**profile, "m": 9999}}}),
             _pack({**good, "t": {"L": [10], "P": []}}), _pack({**good, "t": ["L", "P"]}),
+            _pack({key: good[key] for key in ("g", "p", "s")}),  # numbers without the mark
         ]
 
     def test_every_broken_value_is_refused(self) -> None:
@@ -170,7 +218,7 @@ class RefusalTest(unittest.TestCase):
                 self.assertEqual((app.session_state["w_game"], app.session_state["w_m"]), ("L", 5))
 
 
-def opened(message: object) -> None:
+def opened(message: object, early: dict) -> None:
     """A page run that opens the address, then what the browser had stored."""
     import streamlit as st
 
@@ -179,27 +227,116 @@ def opened(message: object) -> None:
     url_settings.begin()
     if "done" not in st.session_state:
         st.session_state["done"] = True
+        for key, value in early.items():  # changed before the browser answered
+            st.session_state[key] = value
         device_store.receive(message)
+    device_store.begin()
+    device_store.sync()
+
+
+def sent(app: AppTest) -> dict:
+    element, = app.get("bidi_component")
+    return json.loads(element.proto.json)
+
+
+def written(app: AppTest) -> dict:
+    """What this run hands to the browser to store (after it confirmed a restore, if any)."""
+    if sent(app)["op"] == "confirm":
+        app.session_state["persist_ack"] = True
+        app.run()
+    data = sent(app)
+    assert data["op"] == "write", data["op"]
+    return json.loads(data["value"])
+
+
+def settings_of(copy: dict) -> dict:
+    return {"game": copy["game"], "tails": copy["tails"], "scope": copy["scope"],
+            "profiles": {code: json.loads(text) for code, text in copy["profiles"].items()}}
 
 
 class StoredCopyTest(unittest.TestCase):
-    def test_the_address_wins_for_settings_and_the_records_come_back(self) -> None:
-        rows = records.from_result({"game": "L", "m": 2, "seed": 4},
-                                   generate({"game": "L", "m": 2, "seed": 4}))
-        link = made_link(**CHOSEN)
+    rows: list
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.rows = records.from_result({"game": "L", "m": 2, "seed": 4},
+                                       generate({"game": "L", "m": 2, "seed": 4}))
+
+    def open_both(self, link: str, early: dict | None = None,
+                  **stored_state: object) -> tuple[AppTest, dict]:
+        """The address, then this device's copy of the given settings and the records."""
+        data = payload(made_link(True, **stored_state))
         stored = device_store.pack(
-            "L", {code: json.dumps(p) for code, p in payload(made_link(w_m=7))["p"].items()},
-            {}, "set", records.to_json(rows))
-        app = AppTest.from_function(opened, args=({"value": stored},), default_timeout=180)
+            data["g"], {code: json.dumps(p) for code, p in data["p"].items()}, data["t"],
+            data["s"], records.to_json(self.rows))
+        app = AppTest.from_function(opened, args=({"value": stored}, early or {}),
+                                    default_timeout=180)
         app.query_params["cfg"] = link
         app.run()
         self.assertFalse(app.exception)
         state = app.session_state
-        self.assertEqual((state["w_game"], state["w_m"], state["w_mode"]), ("P", 3, "strict"))
-        self.assertEqual(state["records"], rows)
+        self.assertEqual(state["records"], self.rows)
         self.assertTrue(state["persist_on"])
         self.assertFalse(state["persist_skipped"])
         self.assertEqual(state["persist_problems"], [])
+        return app, json.loads(stored)
+
+    def assert_held(self, app: AppTest, stored: dict) -> None:
+        copy = written(app)
+        self.assertEqual(settings_of(copy), settings_of(stored))
+        self.assertEqual(copy["records"], stored["records"])  # records are saved as ever
+        self.assertIn(device_store.ADDRESS_NOT_SAVED, [i.value for i in app.info])
+
+    def assert_saved(self, app: AppTest, m: int) -> None:
+        copy = written(app)
+        self.assertEqual(json.loads(copy["profiles"]["P"])["m"], m)
+        self.assertEqual(copy["records"], records.to_json(self.rows))
+        self.assertNotIn(device_store.ADDRESS_NOT_SAVED, [i.value for i in app.info])
+
+    def test_the_address_wins_on_screen_for_what_it_carries(self) -> None:
+        app, _ = self.open_both(made_link(True, **CHOSEN), w_m=7, w_L_include=[5])
+        state = app.session_state
+        self.assertEqual((state["w_game"], state["w_m"], state["w_mode"]), ("P", 3, "strict"))
+        self.assertEqual((state["w_L_include"], state["w_P_include"]), ([], [3]))
+
+    def test_opening_an_address_does_not_replace_the_stored_settings(self) -> None:
+        for numbers in (True, False):
+            with self.subTest(numbers=numbers):
+                app, stored = self.open_both(made_link(numbers, **CHOSEN), w_m=7,
+                                             w_L_include=[5])
+                self.assert_held(app, stored)
+                app.run()
+                app.session_state["w_game"] = "L"  # looking at the other game changes nothing
+                app.run()
+                self.assert_held(app, stored)
+
+    def test_a_changed_setting_or_the_button_saves_what_is_on_screen(self) -> None:
+        link = made_link(True, **CHOSEN)
+        app, stored = self.open_both(link, w_m=7)
+        self.assert_held(app, stored)
+        app.session_state["w_m"] = 2
+        app.run()
+        self.assert_saved(app, 2)
+        app, stored = self.open_both(link, w_m=7)
+        self.assert_held(app, stored)
+        button(app, device_store.ADOPT_LABEL).click().run()
+        self.assert_saved(app, 3)
+
+    def test_a_change_made_before_the_copy_was_read_is_saved(self) -> None:
+        app, _ = self.open_both(made_link(True, **CHOSEN), {"w_m": 2}, w_m=7)
+        self.assert_saved(app, 2)
+
+    def test_without_numbers_the_stored_ones_come_back(self) -> None:
+        app, stored = self.open_both(made_link(**CHOSEN), w_m=7, w_L_include=[5],
+                                     w_L_tails=[2], w_P_include2=[6])
+        state = app.session_state
+        self.assertEqual((state["w_game"], state["w_m"]), ("P", 3))
+        self.assertEqual((state["w_L_include"], state["w_L_tails"], state["w_P_include2"]),
+                         ([5], [2], [6]))
+        self.assert_held(app, stored)
+        app.run()
+        self.assertIsNotNone(param(app))  # the address holds no numbers: it stays
+        self.assertEqual(state["w_L_include"], [5])
 
 
 if __name__ == "__main__":
