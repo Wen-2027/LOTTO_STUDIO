@@ -55,15 +55,13 @@ def _status_line(latest: local_data.LocalData, health: local_data.Health | None,
                  overdue: Sequence[str], drawn: Sequence[str] | None) -> tuple[str, bool]:
     """(the one line of the data box, whether it reports trouble). What must not be folded
     away (SPEC 8.2, 8.5) is here: data date, STALE, missing periods, the D-052 mark."""
+    gaps = health is not None and bool(health.missing)  # in the period numbers: health page
     trouble = []
     if drawn is None:
-        missing = "缺期無法確認"
-        trouble.append(missing)
-    else:
-        missing = f"缺 {len(overdue):,} 期"
-        if overdue:
-            trouble.append(missing)
-    if health is not None and health.missing:  # gaps in the period numbers: health page
+        trouble.append("缺期無法確認")
+    elif overdue:
+        trouble.append(f"缺 {len(overdue):,} 期")
+    if gaps:
         trouble.append("期別序號有缺")
     if latest.stale or overdue:
         trouble.append("資料過期（STALE）")
@@ -72,8 +70,8 @@ def _status_line(latest: local_data.LocalData, health: local_data.Health | None,
     if health is not None and health.unconfirmed:
         trouble.append("同步失敗")
     parts = [f"資料截止 {latest.last_date}（期別 {latest.last_period}）"]
-    if missing not in trouble:
-        parts.append(missing)
+    if drawn is not None and not overdue and not gaps:  # no "0 missing" beside a gap
+        parts.append("缺 0 期")
     parts += [f":orange[{text}]" for text in trouble]
     if latest.corroborated_boundaries:
         parts.append("GAP_UNVERIFIED：含非官方核實接合")
@@ -82,8 +80,8 @@ def _status_line(latest: local_data.LocalData, health: local_data.Health | None,
 
 def _data_status(data: local_data.LocalData | None, health: local_data.Health | None,
                  overdue: Sequence[str], drawn: Sequence[str] | None) -> None:
-    """One line, the details inside. Nothing at all when no private data is configured;
-    data that cannot be loaded is never folded."""
+    """One line with the details inside, then the source notes. Nothing at all when no
+    private data is configured; data that cannot be loaded is never folded."""
     if data is None:
         return
     if data.problem:
@@ -100,8 +98,8 @@ def _data_status(data: local_data.LocalData | None, health: local_data.Health | 
             st.warning("資料檔另有較新但未通過驗證的期別，未納入。")
         if data.stale:
             st.warning("資料最新一期距今超過 7 天。")
-        for note in data.notes:
-            st.caption(note)
+    if data.notes:  # SPEC 8.2: the joined boundaries and source notes are never folded
+        st.caption("｜".join(data.notes))
 
 
 def _freshness(latest: local_data.LocalData | None, health: local_data.Health | None
