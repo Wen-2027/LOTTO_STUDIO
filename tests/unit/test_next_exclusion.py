@@ -1,5 +1,6 @@
-"""T-187: research exclusions for the next draw. No draw is made up: the number sets patched in
-below are parameters chosen here (what a rule would leave out), as in test_combine."""
+"""T-187: research exclusions for the next draw. No draw is made up: the number sets and the
+ratings patched in below are parameters chosen here (what a rule would leave out, how it is
+rated), as in test_combine; the page tests with ratings hold no draw at all."""
 from __future__ import annotations
 
 import contextlib
@@ -20,7 +21,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import research_check  # noqa: E402
 
 from lotto_studio.backtest import combine, exclusion  # noqa: E402
-from lotto_studio.ui import local_data, next_exclusion, pages  # noqa: E402
+from lotto_studio.ui import (backtest_view, local_data, next_exclusion, pages,  # noqa: E402
+                             research_view)
 
 FIRST, LAST = exclusion.registered("L")[0], exclusion.registered("L")[-1]
 
@@ -29,10 +31,11 @@ def request(**more) -> dict:
     return {"game": "L", "m": 5, "h4_disjoint": True, "conditions": {}, **more}
 
 
-def merge(asked: dict, sets: dict):
+def merge(asked: dict, sets: dict, ratings: dict | None = None):
     with mock.patch.object(combine, "next_excluded",
                            lambda game, rule, segment: frozenset(sets[rule])):
-        return next_exclusion.merge(asked, list(sets), ())
+        return next_exclusion.merge(asked, list(sets), (),
+                                    ratings or dict.fromkeys(sets, exclusion.TOO_FEW))
 
 
 class NextSetTests(unittest.TestCase):
@@ -86,6 +89,89 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(merge(asked, {FIRST: (2,)}), (asked, None))
 
 
+class RatingTests(unittest.TestCase):
+    def test_every_rule_is_rated_and_re_verification_demotes(self) -> None:
+        for game in ("L", "P"):
+            rated, _ = research_view.rule_ratings(game, ((),))
+            self.assertEqual(rated, dict.fromkeys(exclusion.registered(game), exclusion.TOO_FEW))
+        with mock.patch.object(research_view, "later_ratings",
+                               lambda *_: {FIRST: [exclusion.RETIRED]}):
+            rated, _ = research_view.rule_ratings("L", ((),))
+        self.assertEqual((rated[FIRST], rated[LAST]), (exclusion.RETIRED, exclusion.TOO_FEW))
+
+    def test_a_retired_rule_is_not_applied(self) -> None:
+        asked = request()
+        ratings = {FIRST: exclusion.RETIRED, LAST: exclusion.NOT_BEYOND_CHANCE}
+        got, record = merge(asked, {FIRST: (3,), LAST: (5,)}, ratings)
+        self.assertEqual((got["exclude"], [rule for rule, _ in record.sets]), ([5], [LAST]))
+        self.assertEqual(merge(asked, {FIRST: (3,)}, ratings), (asked, None))
+
+    def test_what_is_said_follows_the_ratings(self) -> None:
+        said = next_exclusion.statement
+        self.assertEqual(said(None), next_exclusion.NOT_RATED)
+        unproven = {FIRST: exclusion.NOT_BEYOND_CHANCE, LAST: exclusion.RETIRED}
+        self.assertEqual(said(unproven), next_exclusion.NONE_SUPPORTED)
+        proven = {**unproven, LAST: exclusion.SUPPORTED}
+        self.assertNotIn("沒有任何排除規則", said(proven))
+        self.assertIn(research_view.describe(LAST), said(proven))
+        self.assertNotIn(research_view.describe(FIRST), said(proven))
+        for rating, word in ((exclusion.SUPPORTED, "證據成立"),
+                             (exclusion.NOT_BEYOND_CHANCE, "未證實有效")):
+            record = merge(request(), {LAST: (5,)}, {LAST: rating})[1]
+            self.assertIn(word, record.note)
+
+
+def menu_page() -> None:
+    import streamlit as st
+
+    from lotto_studio.ui import next_exclusion
+    st.session_state["out"] = next_exclusion.section(
+        {"game": "L", "m": 5, "h4_disjoint": True, "conditions": {}})
+
+
+class MenuTests(unittest.TestCase):
+    """The section as it is with usable data, which is not there: availability and ratings are
+    patched in and the history stays empty."""
+
+    def test_ratings_in_the_menu_and_no_retired_rule_to_pick(self) -> None:
+        rules = exclusion.registered("L")
+        ratings = {**dict.fromkeys(rules, exclusion.RETIRED), LAST: exclusion.SUPPORTED}
+        worked = mock.Mock(return_value=(ratings, None))
+        first, last = map(research_view.describe, (FIRST, LAST))
+        with mock.patch.object(local_data, "current", lambda *_, **__: local_data.LocalData()), \
+                mock.patch.object(next_exclusion, "unavailable", lambda *_: ""), \
+                mock.patch.object(research_view, "rule_ratings", worked), \
+                mock.patch.object(combine, "next_excluded", lambda *_: frozenset({7})):
+            app = AppTest.from_function(menu_page, default_timeout=180)
+            app.session_state["w_research_rules_L"] = [first]  # retired since it was chosen
+            app.run()
+            self.assertEqual((app.toggle[0].value, worked.call_count), (False, 0))
+            self.assertEqual(app.caption[0].value, next_exclusion.NOT_RATED)
+            app.toggle[0].set_value(True).run()
+            self.assertEqual(app.multiselect[0].options, [f"{last}｜{exclusion.SUPPORTED}"])
+            self.assertEqual(app.multiselect[0].value, [])
+            self.assertIsNone(app.session_state["out"][1])
+            self.assertTrue(any(c.value.startswith(f"「{exclusion.RETIRED}」不可套用") and
+                                first in c.value for c in app.caption))
+            app.multiselect[0].select(last).run()
+            self.assertEqual(app.session_state["out"][0]["exclude"], [7])
+            self.assertIn(last, app.caption[0].value)
+            app.toggle[0].set_value(False).run()
+            self.assertNotIn("exclude", app.session_state["out"][0])
+            self.assertEqual(app.multiselect[0].value, [last])
+        self.assertEqual(([e.value for e in app.exception], worked.call_count), ([], 1))
+
+
+class BacktestSettingsTests(unittest.TestCase):
+    def test_the_back_test_is_not_given_the_excluded_numbers(self) -> None:
+        merged, _ = merge(request(), {FIRST: (3, 4)})
+        with mock.patch.object(backtest_view.st, "session_state", {}):
+            backtest_view.remember_settings(merged)
+            kept = backtest_view._saved_settings("L")
+        self.assertEqual((merged["exclude"], kept.get("m")), ([3, 4], 5))
+        self.assertNotIn("exclude", kept)
+
+
 class UnavailableTests(unittest.TestCase):
     def test_disabled_without_data_or_when_the_history_is_not_up_to_date(self) -> None:
         here = local_data.LocalData()
@@ -111,6 +197,8 @@ class SelectionPageTests(unittest.TestCase):
             app.run()
             toggles = [t for t in app.toggle if t.key == "w_research_next_L"]
             self.assertEqual([t.disabled for t in toggles], [True] if flag else [])
+            # off unless the session holds it on: the default is off
+            self.assertEqual([t.value for t in toggles], [switched_on] if flag else [])
             next(b for b in app.button if b.label == "產生號碼").click().run()
             self.assertEqual([e.value for e in app.exception], [])
             asked, *_, record = app.session_state["last_result"]

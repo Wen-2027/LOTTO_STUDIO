@@ -6,7 +6,8 @@ It reads the latest verified segment, the same history the back-test uses. A res
 on the page over reruns, in this session only; one made with other settings says so.
 
 Ratings are shown after re-verification (ARCHITECTURE 6.5, backtest.reverify): an item that
-fell into 6.4 over the periods after its registration reads 已淘汰 and is not recommended.
+reached the line of 6.4 over the periods after its registration, however few (T-171), reads
+已淘汰 and is not recommended.
 Those periods may lie in any verified segment, so all are read once something is registered.
 The other figures of a row stay those of the latest segment, and no progress file holds any
 of this.
@@ -109,8 +110,10 @@ def demoted_note(names: Sequence[str]) -> str:
     """Why these rows read 已淘汰 whatever their other figures; "" if there is none."""
     if not names:
         return ""
-    return ("重新驗證（只看登錄日之後的期別）落入淘汰、改列「已淘汰」：" + "；".join(names)
-            + "。該列其他數字仍是最新一段歷史的累積。")
+    return ("重新驗證（只看登錄日之後的期別）達淘汰線，撤回推薦、改列「已淘汰」："
+            + "；".join(names)
+            + f"。達線即撤回，不必滿 {exclusion.MIN_TRIGGERS} 觸發期（此下限仍適用於「證據成立」）。"
+            "該列其他數字仍是最新一段歷史的累積。")
 
 
 def _fallen(later: Later) -> list[Any]:
@@ -143,6 +146,36 @@ def rows(game: str, draws: Sequence[Draw], m: int = 1,
             f"容得下{m}注": _percent(figures.room), "併用放寬": _percent(relaxed[rule]),
         })
     return out, state
+
+
+def rule_ratings(game: str, parts: Parts, state: incremental.State | None = None
+                 ) -> tuple[dict[exclusion.Rule, str], incremental.State]:
+    """The rating `rows` shows for each registered rule, without its other figures: over the
+    latest segment parts[-1], demoted by re-verification over all of `parts`. State as `rows`."""
+    state = incremental.update(state, game, parts[-1])
+    seen = exclusion.appearances(game, parts[-1])
+    rules = exclusion.registered(game)
+    later = later_ratings(game, parts, rules)
+    return {rule: reverify.standing(
+        exclusion.assess(game, *exclusion.outcome(mask, seen)).rating, later.get(rule, ()))
+        for rule, mask in zip(rules, state.masks)}, state
+
+
+def held_ratings(game: str, parts: Parts) -> dict[exclusion.Rule, str] | None:
+    """The ratings this session has worked out for exactly this history, else None."""
+    got = st.session_state.get(STATE, {}).get(f"{game} 評級")
+    return got[1] if got and got[0] == parts else None
+
+
+def ratings_of(game: str, parts: Parts) -> dict[exclusion.Rule, str]:
+    """held_ratings, else worked out now and kept with the page's other state (it holds
+    draws, so it is dropped with it). The masks are the ones `rows` keeps, so a new period
+    costs only that period's rows."""
+    if (ratings := held_ratings(game, parts)) is None:
+        held = st.session_state.setdefault(STATE, {})
+        ratings, held[game] = rule_ratings(game, parts, held.get(game))
+        held[f"{game} 評級"] = (parts, ratings)
+    return ratings
 
 
 def condition_rows(game: str, draws: Sequence[Draw], kept: Kept | None = None,
@@ -192,7 +225,7 @@ def count_conditions(game: str, draws: Sequence[Draw], kept: Kept | None,
 def recommendation(rated: Sequence[tuple[str, str]]) -> str:
     """ARCHITECTURE 6.5: only (name, rating) pairs rated 證據成立 are recommended."""
     named = [name for name, rating in rated if rating == exclusion.SUPPORTED]
-    chosen = "；".join(named) if named else "不啟用（沒有排除規則達到「證據成立」）"
+    chosen = "；".join(named) if named else "不啟用（沒有排除規則目前列為「證據成立」）"
     return f"**參數推薦**：{chosen}。只供參考，不會自動啟用。"
 
 
