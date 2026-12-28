@@ -32,7 +32,7 @@
 | APP 顯示 | 12-27 21:45 資料健康頁（[L-A00 核閱](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8121845597)） | 兩款每日期別可讀；資料包 13:26 由手動發布 |
 | 定時自動更新 | 無 | 未驗（12-29） |
 ## 任務池（唯一）
-統計（自動產生）：DONE 94、LEASED 6、REWORK 0、REVIEW 6、READY 17、WAIT 9、BLOCKED 5；有效 137（另併入或取消 3）；完成率 68.6%，不代表產品可用程度。可領 READY 15（甲 5、乙 5、丙 5），另已有併入紀錄待核對 2；待審 3、已過閘未併（MERGE_READY）3、退修 0。
+統計（自動產生）：DONE 94、LEASED 13、REWORK 0、REVIEW 10、READY 6、WAIT 9、BLOCKED 5；有效 137（另併入或取消 3）；完成率 68.6%，不代表產品可用程度。可領 READY 4（甲 3、乙 0、丙 1），另已有併入紀錄待核對 2；待審 3、已過閘未併（MERGE_READY）5、退修 0。
 施工線（[D-111](DECISION_LOG.md)；優先序：新期正確、缺期、手機、全歷史回測先於研究擴充）：甲 資料／安全／工具 T-87、T-88、T-98、T-99、T-101、T-103、T-105、T-107、T-108、T-110、T-113、T-117、T-118、T-125、T-128、T-130、T-131、T-132、T-133、T-139；乙 介面／裝置／文件 T-89、T-90、T-91、T-94、T-97、T-100、T-104、T-109、T-114、T-115、T-116、T-120、T-121、T-122、T-123、T-124、T-126、T-127、T-138；丙 引擎／回測／研究 T-92、T-102、T-106、T-96、T-95、T-93、T-111、T-112、T-119、T-129、T-134、T-135、T-136、T-137、T-140。
 任務編號：T-01～T-140（只增不減，任務不得刪列；新增任務時一併更新）。任務狀態、依賴、負責人、租約、阻塞只以本檔為準（[D-078](DECISION_LOG.md)）；改任務後執行 `python3 tools/status.py --push`，統計不得手填。T-05、T-68 併入，T-49 依 D-043 取消；T-73、T-74 為 D-048 新增，T-75 依 D-051，T-76 依 D-052，T-77 依 D-055 拆出，T-78～T-82 依 D-057 准入條件新增，T-87～T-129 依 Owner 2026-12-28 深佇列裁示新增（D-111）。管理欄位定義見 [GOVERNANCE](GOVERNANCE.md) 6.1。問題與決策登錄：[#77](https://github.com/Wen-2027/LOTTO_STUDIO/issues/77)。
 
@@ -49,36 +49,36 @@
 | T-58 | M7 | P1 | D0 | 雲端部署回滾、回復與休眠喚醒驗證（正式發布驗收） | L-A08 | WAIT | 依賴：T-35。（需新部署上線與 Owner 裝置）D-093：上線後補驗；回復方式：停用 APP；現行方式另刪讀取權杖，D-097 啟用後為 `publish-off` 並刪部署庫。 | Issue | APP 端回滾（`main` 回復後重新部署）與休眠喚醒實測紀錄；NAS 端回復演練已實機通過，不重做（部署回滾依 [裁示](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8087183790) 納入） | 否 |
 | T-79 | M7 | P1 | D0 | 正式版操作文件（D-057 第九節結案條件） | L-A01 | WAIT | 依賴：T-35。（畫面定稿）可先做（[L-A00 12-27](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8108358898)）：已定案功能的操作文件，最終畫面後補。使用說明已補「我的購號」與資料健康（[#201](https://github.com/Wen-2027/LOTTO_STUDIO/pull/201)）。畫面現況版已發布（[#255](https://github.com/Wen-2027/LOTTO_STUDIO/pull/255)、[#259](https://github.com/Wen-2027/LOTTO_STUDIO/pull/259)）。 | `deploy/`、根目錄文件 | L-A07 | 否 |
 | T-80 | M7 | P1 | D2 | 部署後 L-A00 最終驗收與結案、凍結任務池（D-057 第九節） | L-A00、L-A04 | WAIT | 依賴：T-31、T-35、T-50、T-58、T-79。 | Issue、CHECKPOINT | L-A00 驗收紀錄 | 否 |
-| T-90 | M7 | P1 | D0 | 360px 模擬量測並修正：我的購號、長回測、這台裝置（不算實機） | L-A06 | READY | 依賴：無。拆自 T-35。 | `ui/` | 瀏覽器量測；PR、L-A07 核證 | 否 |
+| T-90 | M7 | P1 | D0 | 360px 模擬量測並修正：我的購號、長回測、這台裝置（不算實機） | L-A06 | LEASED | 依賴：無。拆自 T-35。 | `ui/` | 瀏覽器量測；PR、L-A07 核證 | 否 |
 | T-93 | M7 | P2 | D1 | 排除規則序貫檢定的可接續加總（跨工作階段增量） | L-A03 | READY | 依賴：無。 | `backtest/`、`tests/` | PR、L-A07 核證 | 否 |
 | T-95 | M7 | P2 | D1 | S07／S09 指標對 SPEC 公式核對：推導、靜態檢查、Owner 端獨立重算腳本 | L-A03 | READY | 依賴：無。 | `stats/`、`scripts/`、`tests/` | PR、L-A07 核證 | 否 |
 | T-102 | M7 | P2 | D1 | 擁有者電腦全歷史回測命令列工具備包（分批、可接續、只輸出彙總） | L-A03 | WAIT | 依賴：無。拆自 T-83。條件：工具併入後，在本機真實資料跑 `--self-check` 與全歷史回測 | `scripts/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-106 | M7 | P2 | D0 | 長回測分批與單次走同一走步路徑的可重跑靜態檢查（L-A07 PR 264 未核項） | L-A03 | LEASED | 依賴：無。拆自 T-83。 | `tests/` | PR、L-A07 核證 | 否 |
-| T-109 | M7 | P2 | D0 | 選號頁注數輸入超過上限時靜默沿用舊值，改為調整並說明（同 PR 263 回測頁作法；`ui/panel.py`） | L-A06 | READY | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-111 | M7 | P2 | D0 | 歷史依賴策略（S01／S06／S07／S13／S14）不需開獎資料部分的靜態檢查 | L-A05 | LEASED | 依賴：無。 | `tests/` | PR、L-A07 核證 | 否 |
+| T-106 | M7 | P2 | D0 | 長回測分批與單次走同一走步路徑的可重跑靜態檢查（L-A07 PR 264 未核項） | L-A03 | REVIEW | 依賴：無。拆自 T-83。 | `tests/` | PR、L-A07 核證 | 否 |
+| T-109 | M7 | P2 | D0 | 選號頁注數輸入超過上限時靜默沿用舊值，改為調整並說明（同 PR 263 回測頁作法；`ui/panel.py`） | L-A06 | LEASED | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-111 | M7 | P2 | D0 | 歷史依賴策略（S01／S06／S07／S13／S14）不需開獎資料部分的靜態檢查 | L-A05 | REVIEW | 依賴：無。 | `tests/` | PR、L-A07 核證 | 否 |
 | T-114 | M7 | P1 | D0 | 不重新整理接上新工作階段時，首次切頁常無反應、設定偶回預設（T-97 實測；先重現再修） | L-A06 | LEASED | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-115 | M7 | P2 | D0 | 伺服器重啟後舊畫面的 JSON／CSV 下載失敗：改為可辨識提示或說明（T-97 實測） | L-A06 | READY | 依賴：無。 | `ui/`、`README.md`、`tests/` | PR、L-A07 核證 | 否 |
+| T-115 | M7 | P2 | D0 | 伺服器重啟後舊畫面的 JSON／CSV 下載失敗：改為可辨識提示或說明（T-97 實測） | L-A06 | LEASED | 依賴：無。 | `ui/`、`README.md`、`tests/` | PR、L-A07 核證 | 否 |
 | T-116 | M7 | P1 | D0 | 長斷線後偶發誤判「設定已先改過」而停止本機自動保存（T-97 實測 19 次 1 次） | L-A06 | LEASED | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
 | T-119 | M7 | P3 | D0 | 未驗清冊分檔表與 `CHECKS` 清冊兩列不一致，修正並讓檢查核對（PR 293／294 回報） | L-A05 | REVIEW | 依賴：無。 | `tools/`、`tests/` | PR、L-A07 核證 | 否 |
 | T-120 | M7 | P1 | D0 | 選號頁資料提示合成一行（資料截止日、缺幾期，數值取自實際資料），細節點開才看，過期／缺期標示不得收合（SPEC 8.2）（Owner 12-28 畫面回饋 1） | L-A06 | REVIEW | 依賴：無。 | `ui/`、`UI_UX.md`、`tests/` | PR、L-A07 核證 | 否 |
 | T-121 | M7 | P1 | D0 | 換彩種時收起另一彩種的舊結果（進階模式切大樂透仍顯示威力彩；Owner 回饋 2） | L-A06 | REVIEW | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-122 | M7 | P2 | D0 | 判定期數超限自動收回並說明：回測頁已由 PR 263 處理、尚未發布 `main`；跨策略比較等同類輸入比照（Owner 回饋 3） | L-A06 | LEASED | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-123 | M7 | P2 | D1 | 資料來源顯名與年度檔網址／SHA-256 收合並集中一處；先核對授權條款容許的收合方式（Owner 回饋 4） | L-A06 | READY | 依賴：無。 | `ui/`、`UI_UX.md`、`tests/` | PR、L-A07 核證 | 否 |
-| T-124 | M7 | P2 | D0 | 畫面狀態代碼改中文（FEASIBLE→已產生、STALE→資料過期、GAP_UNVERIFIED→期間未確認）；先核對 SPEC 第 8 節（Owner 回饋 5） | L-A06 | LEASED | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-122 | M7 | P2 | D0 | 判定期數超限自動收回並說明：回測頁已由 PR 263 處理、尚未發布 `main`；跨策略比較等同類輸入比照（Owner 回饋 3） | L-A06 | REVIEW | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-123 | M7 | P2 | D1 | 資料來源顯名與年度檔網址／SHA-256 收合並集中一處；先核對授權條款容許的收合方式（Owner 回饋 4） | L-A06 | LEASED | 依賴：無。 | `ui/`、`UI_UX.md`、`tests/` | PR、L-A07 核證 | 否 |
+| T-124 | M7 | P2 | D0 | 畫面狀態代碼改中文（FEASIBLE→已產生、STALE→資料過期、GAP_UNVERIFIED→期間未確認）；先核對 SPEC 第 8 節（Owner 回饋 5） | L-A06 | REVIEW | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
 | T-125 | M7 | P3 | D0 | `deploy/nas/install.py` 提問時輸入中斷仍顯示追蹤訊息（T-107 讀碼推論） | L-A08 | REVIEW | 依賴：無。 | `deploy/nas/`、`tests/` | PR、L-A07 核證 | 否 |
 | T-126 | M7 | P3 | D0 | 統計頁「平均的理論期望」為合併值、與表格逐號期望不同，改措辭（T-95、PR 305 稽核） | L-A06 | REVIEW | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
 | T-129 | M7 | P3 | D0 | `indicator_check.py` 僅一彩種有資料時不得印「全部相符」（L-A00 8151967620） | L-A03 | REVIEW | 依賴：無。 | `scripts/`、`tests/` | PR、L-A07 核證 | 否 |
 | T-130 | M7 | P1 | D1 | 不啟用的安全開發備包：簽章私鑰分離、公鑰固定、防回退、Owner 明確驗證（錯設或未授權即不取、不顯資料）（T-128 方案；L-A00 8151967620） | L-A08 | READY | 依賴：無。信任邊界變更與外部秘密設定前須 D2。 | `src/`、`deploy/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-131 | M7 | P3 | D0 | 任務號的 PR 標題寫法寫進治理文件，`status.py` 認不到時印提示（PR 309 稽核 P2） | L-A01 | READY | 依賴：無。 | `GOVERNANCE.md`、`tools/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-131 | M7 | P3 | D0 | 任務號的 PR 標題寫法寫進治理文件，`status.py` 認不到時印提示（PR 309 稽核 P2） | L-A01 | LEASED | 依賴：無。 | `GOVERNANCE.md`、`tools/`、`tests/` | PR、L-A07 核證 | 否 |
 | T-132 | M7 | P2 | D1 | `ui/deploy_data.py` 休眠路徑沒有訪客身分檢查：移除或無 Owner 驗證即不讀（T-128 盤點） | L-A08 | READY | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-133 | M7 | P3 | D0 | `check_repo.py` 對清冊帶 `→` 的「原樣」項目也比對函式本體（T-125 發現 `test_ui_beta` 一項不同） | L-A05 | READY | 依賴：無。 | `tools/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-134 | M7 | P2 | D0 | 核對 `real_data_check.py --expect-digest` 涵蓋範圍，`src/` 變更後的重算指令併入說明（T-126 未驗） | L-A05 | READY | 依賴：無。 | `scripts/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-135 | M7 | P2 | D0 | 分批回測與單次回測結果等價的本機核對指令（只印是否相符；T-106 未驗） | L-A03 | READY | 依賴：無。 | `scripts/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-133 | M7 | P3 | D0 | `check_repo.py` 對清冊帶 `→` 的「原樣」項目也比對函式本體（T-125 發現 `test_ui_beta` 一項不同） | L-A05 | LEASED | 依賴：無。 | `tools/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-134 | M7 | P2 | D0 | 核對 `real_data_check.py --expect-digest` 涵蓋範圍，`src/` 變更後的重算指令併入說明（T-126 未驗） | L-A05 | LEASED | 依賴：無。 | `scripts/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-135 | M7 | P2 | D0 | 分批回測與單次回測結果等價的本機核對指令（只印是否相符；T-106 未驗） | L-A03 | LEASED | 依賴：無。 | `scripts/`、`tests/` | PR、L-A07 核證 | 否 |
 | T-136 | M7 | P2 | D1 | 單次回測達總時限只判定部分期數時，頁面與匯出明示已判定期數：核對並補缺 | L-A06 | READY | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-137 | M7 | P3 | D0 | 14 項條件評級耗時量測腳本（本機執行，只印耗時與期數） | L-A03 | READY | 依賴：無。 | `scripts/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-138 | M7 | P1 | D0 | 360px 模擬量測選號頁收合列與常顯註記（不算實機；T-120 未驗） | L-A06 | READY | 依賴：無。 | `ui/` | PR、L-A07 核證 | 否 |
+| T-137 | M7 | P3 | D0 | 14 項條件評級耗時量測腳本（本機執行，只印耗時與期數） | L-A03 | LEASED | 依賴：無。 | `scripts/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-138 | M7 | P1 | D0 | 360px 模擬量測選號頁收合列與常顯註記（不算實機；T-120 未驗） | L-A06 | LEASED | 依賴：無。 | `ui/` | PR、L-A07 核證 | 否 |
 | T-139 | M7 | P1 | D1 | `next`→`main` 發布候選：G-REL 清單、差額盤點、發布 PR（D-103） | L-A04 | READY | 依賴：無。 | 發布 | PR、L-A07 核證 | 否 |
-| T-140 | M7 | P2 | D0 | 擁有者電腦一次跑完各核對工具的集中指令與彙總回報格式（含 T-102 `--self-check`） | L-A05 | READY | 依賴：無。 | `scripts/`、`README.md` | PR、L-A07 核證 | 否 |
+| T-140 | M7 | P2 | D0 | 擁有者電腦一次跑完各核對工具的集中指令與彙總回報格式（含 T-102 `--self-check`） | L-A05 | LEASED | 依賴：無。 | `scripts/`、`README.md` | PR、L-A07 核證 | 否 |
 | T-37 | M2 | P4 | D0 | 威力彩 113～116 年歷史日程官方核實（不擋例行排程，D-049）（非阻塞發布，D-062） | L-A02 | BLOCKED | 依賴：無。期限：2027-01-31 複查。原因：缺歷年加開、停開、延期的官方公告。解除：取得並核對官方公告。方案：維持 `GAP_UNVERIFIED` 與佐證接合標示，不阻塞發布（D-062）。下一步：無主動工作；出現官方來源時由 L-A02 核對。背景：T-52 的規則說明載明 113/1/1 起威力彩週一、四開獎（例行星期的官方書面規則）；D-052 佐證接合不登錄為已核實（T-76）；首期 `GAP_UNVERIFIED` 依 D-055 維持、不傳 `first_period` | `data/`、`scripts/`、`ui/` | 出處與測試；固定設定不得登錄為已核實 | 否 |
 | T-56 | M6 | P4 | D0 | 開獎時間官方出處核實（不擋例行排程，D-049）（非阻塞發布，D-062） | L-A08 | BLOCKED | 依賴：無。期限：2027-01-31 複查。原因：沒有載明開獎時刻的官方原文。解除：讀到官方原文。方案：排程採 Owner 固定設定（D-049），不再詢問 Owner。下一步：無主動工作，不阻塞發布（D-062）。背景：T-52 的規則說明第 1～8 頁只載 20:00 截止銷售，沒有開獎時刻 | Issue | 出處與核實日 | 否 |
 | T-44 | M2 | P4 | D0 | 第二合法來源交叉核對（Q11） | L-A02 | WAIT | 依賴：無。條件：出現第二個已確認權利的來源 | `data/` | 衝突隔離測試 | 否 |
@@ -90,28 +90,37 @@
 由 [`tools/status.py`](tools/status.py) 依 GitHub 上的 `CLAIM`／`RELEASE`、鎖、開啟中 PR、CI 與稽核留言產生（[D-083](DECISION_LOG.md)）；未列者無有效租約。`WAIT`、`BLOCKED` 任務的租約只做不受阻的提前子工作，完成不等於父任務 `DONE`。`MERGE_READY`＝已可併入，不計待審。
 
 <!-- 以下由 tools/status.py 產生，不手改 -->
-產生時的 `next`：`8606e5cd5f97a9b6fc59c1dabe2506c59f7fc1f4`。
+產生時的 `next`：`51f34e7702cdd33304888cc45c65a6ce0520fd27`。
 
 | ID | 代次 | 租約到期（UTC） | 施工者 |
 |---|---|---|---|
 | T-08 | g50 | 2026-12-28T14:38Z | L-A04 |
-| T-106 | g1 | 2026-12-28T15:46Z | L-A04（代 L-A05） |
-| T-111 | g1 | 2026-12-28T15:46Z | L-A04（代 L-A05） |
+| T-109 | g1 | 2026-12-28T15:57Z | L-A04（代 L-A06） |
 | T-114 | g1 | 2026-12-28T15:35Z | L-A04（代 L-A06） |
+| T-115 | g1 | 2026-12-28T15:58Z | L-A04（代 L-A06） |
 | T-116 | g1 | 2026-12-28T15:35Z | L-A04（代 L-A06） |
-| T-122 | g1 | 2026-12-28T15:45Z | L-A04（代 L-A06） |
-| T-124 | g1 | 2026-12-28T15:45Z | L-A04（代 L-A06） |
+| T-123 | g1 | 2026-12-28T15:57Z | L-A04（代 L-A06） |
+| T-131 | g1 | 2026-12-28T15:57Z | L-A04（代 L-A01） |
+| T-133 | g1 | 2026-12-28T15:57Z | L-A04（代 L-A05） |
+| T-134 | g1 | 2026-12-28T15:57Z | L-A04（代 L-A05） |
+| T-135 | g1 | 2026-12-28T15:57Z | L-A04（代 L-A03） |
+| T-137 | g1 | 2026-12-28T15:57Z | L-A04（代 L-A03） |
+| T-138 | g1 | 2026-12-28T15:58Z | L-A04（代 L-A06） |
+| T-140 | g1 | 2026-12-28T15:58Z | L-A04（代 L-A05） |
+| T-90 | g1 | 2026-12-28T15:58Z | L-A04（代 L-A06） |
 
 | 待審與待整合 | 任務 | 稽核分級 | 狀態 | 送審（UTC） | 退修 |
 |---|---|---|---|---|---|
+| PR 320 | T-122、T-124 | 核心 | REVIEW | 2026-12-28T14:02:12Z | 0 |
+| PR 319 | T-106、T-111 | 一般 | REVIEW | 2026-12-28T14:02:11Z | 0 |
 | PR 317 | T-125、T-119 | 核心 | REVIEW | 2026-12-28T13:58:40Z | 0 |
-| PR 316 | T-126、T-129 | 核心 | REVIEW | 2026-12-28T13:54:00Z | 0 |
+| PR 316 | T-126、T-129 | 核心 | MERGE_READY | 2026-12-28T13:54:00Z | 0 |
 | PR 315 | T-128 | 核心 | MERGE_READY | 2026-12-28T13:56:41Z | 1 |
-| PR 314 | T-120、T-121 | 核心 | REVIEW | 2026-12-28T13:58:12Z | 1 |
+| PR 314 | T-120、T-121 | 核心 | MERGE_READY | 2026-12-28T13:58:12Z | 1 |
 | PR 311 | T-102 | 核心 | MERGE_READY | 2026-12-28T13:35:48Z | 0 |
 | PR 309 | T-117、T-118 | 核心 | MERGE_READY | 2026-12-28T13:24:23Z | 0 |
 
-狀態欄由本工具改寫（原值→現值）：T-106 READY→LEASED、T-111 READY→LEASED、T-114 READY→LEASED、T-116 READY→LEASED、T-119 READY→REVIEW、T-120 READY→REVIEW、T-121 READY→REVIEW、T-122 READY→LEASED、T-124 READY→LEASED、T-125 READY→REVIEW、T-126 READY→REVIEW、T-129 READY→REVIEW。
+狀態欄由本工具改寫（原值→現值）：T-90 READY→LEASED、T-106 READY→REVIEW、T-109 READY→LEASED、T-111 READY→REVIEW、T-114 READY→LEASED、T-115 READY→LEASED、T-116 READY→LEASED、T-119 READY→REVIEW、T-120 READY→REVIEW、T-121 READY→REVIEW、T-122 READY→REVIEW、T-123 READY→LEASED、T-124 READY→REVIEW、T-125 READY→REVIEW、T-126 READY→REVIEW、T-129 READY→REVIEW、T-131 READY→LEASED、T-133 READY→LEASED、T-134 READY→LEASED、T-135 READY→LEASED、T-137 READY→LEASED、T-138 READY→LEASED、T-140 READY→LEASED。
 READY 但 `next` 已有併入紀錄（待核對 DONE 或剩餘工作，不計可領）：T-93、T-95。
 <!-- 產生結束 -->
 ## 已完成（保留證據，不重做）
