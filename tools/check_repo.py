@@ -103,7 +103,6 @@ TYPED_COUNT = re.compile(
     rf"(?:{'|'.join(STATES)})`?\s*[:：]?\s*\d+|(?<![\w-])\d+\s*[項個件]?\s*`?(?:{'|'.join(STATES)})"
     r"|完成率\D{0,6}\d|(?:已完成|待審|待辦|阻塞|有效|任務)\s*[:：]?\s*(?:共\s*)?\d+\s*[項個件號]|共\s*\d+\s*號")
 NOTHING: frozenset[str] = frozenset({"", "—", "-", "－", "無", "待定", "未定", "暫無", "TBD", "N/A"})
-MAX_LEASES = 3
 MAX_LEASE = timedelta(hours=2)
 LEASE_CLAIM = re.compile(r"\[L-A[0-9]{2}\]\[CLAIM\] [^\n]*?(?<![0-9A-Za-z])(T-[0-9]{2,}) gen=([0-9]+)\b")
 LEASE_UNTIL = re.compile(r"until=(\d{4}-\d\d-\d\dT\d\d:\d\dZ)")
@@ -295,8 +294,8 @@ def check_tasks(text: str) -> tuple[list[str], str]:
         if task in reached:
             errors.append(f"{task}: depends on itself")
 
-    if len(leases) > MAX_LEASES or len(set(leases)) != len(leases):
-        errors.append(f"leases: more than {MAX_LEASES}, or one task twice")
+    if len(set(leases)) != len(leases):  # no fixed number of lines since D-107
+        errors.append("leases: one task twice")
     errors += [f"{task}: leased but not open" for task in leases if task not in depends]
     errors += [f"{task}: LEASED without a lease" for task, value in state.items()
                if value == "LEASED" and task not in leases]
