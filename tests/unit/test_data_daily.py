@@ -4,10 +4,17 @@ Product constants and the NAS scheduler's own next run from the real clock.
 """
 from __future__ import annotations
 
+import contextlib
+import io
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 for extra in ("src", "deploy/nas"):
@@ -46,6 +53,20 @@ class CommandTest(unittest.TestCase):
     def test_a_read_by_hand_still_needs_the_audited_code(self) -> None:
         with self.assertRaisesRegex(ValueError, "LOTTO_CODE_SHA"):
             nas_run.main(["--daily"])
+
+    def test_a_wake_with_nothing_to_read_still_sends_what_is_unsent(self) -> None:
+        # Real commands on an empty directory. Without a token publishing fails before any
+        # request, and the state it leaves shows that it was tried.
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {
+                "LOTTO_DATA_DIR": tmp, "LOTTO_CODE_SHA": "0" * 40,
+                "LOTTO_CODE_DIGEST": nas_run.code_digest(ROOT),
+                "LOTTO_STUDIO_BUNDLE_REPO": "owner/name",
+                "LOTTO_STUDIO_BUNDLE_WRITE_TOKEN": "", "LOTTO_STUDIO_DEPLOY_REPO": ""}):
+            run = partial(subprocess.run, capture_output=True)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(nas_run.run_daily(os.environ, ROOT, run), 1)
+            self.assertEqual((Path(tmp) / "publish_state.json").read_text("utf-8"),
+                             '{"ok": false}')
 
     def test_the_times_are_shared_and_avoid_the_reserved_hour(self) -> None:
         self.assertEqual(nas_run.READ_HOURS, daily.READ_HOURS)
