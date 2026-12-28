@@ -84,6 +84,44 @@ class PendingChecksTest(unittest.TestCase):
             text = register.read_text("utf-8")
             line = re.search(r"(?m)^- .*\n", text)[0]
             refused(register, text.replace(line, "", 1).encode(), "listed exactly once")
+            readme = root / check_repo.PENDING / "README.md"
+            text = readme.read_text("utf-8")
+            row = next(line for line in text.splitlines(True)
+                       if check_repo.FILE_ROW.fullmatch(line.rstrip("\n")))
+            found = check_repo.FILE_ROW.fullmatch(row.rstrip("\n"))
+            name, as_is, part = found[1], found[3], found[4]
+            moved = row.replace(f"| {as_is} | {part} |", f"| {int(as_is) + 1} | {int(part) - 1} |")
+            self.assertNotEqual(moved, row)
+            for altered in (moved, "", row + row):  # other numbers, no row, the row twice
+                words = "two rows" if altered == row + row else f"per-file row of {name}"
+                refused(readme, text.replace(row, altered, 1).encode(), words)
+            total = next(line for line in text.splitlines()
+                         if line.startswith(f"| {check_repo.TOTAL} |"))
+            refused(readme, text.replace(total, total.replace("|", "| 1", 2), 1).encode(),
+                    "totals by scope")
+            unrun = check_repo.UNRUN.search(text)[0]
+            refused(readme, text.replace(unrun, unrun.replace("合計 ", "合計 1"), 1).encode(),
+                    "differs from the register")
+            register = root / check_repo.PENDING / "CHECKS_engine.md"
+            text = register.read_text("utf-8")
+            heading = re.search(r"(?m)^### 未驗：.*$", text)[0]
+            refused(register, text.replace(heading, "### " + heading[7:], 1).encode(),
+                    "no known heading")
+            # T-133: 「同一檢查原樣」 with a → is compared too, body by body
+            unit = root / "tests" / "unit" / "test_ui_beta.py"
+            text = unit.read_text("utf-8")
+            line = re.search(r"(?m)^    def test_app_never_connects.*\n", text)[0]
+            refused(unit, text.replace(line, line + "        pass\n", 1).encode(),
+                    "not the same check")
+            register = root / check_repo.PENDING / "CHECKS_ui.md"
+            text = register.read_text("utf-8")
+            name = "StatusNoticeTest.test_notice_and_statement_come_before_the_controls"
+            first = "- OfflineTest.test_app_never_connects"
+            # its page was renamed (D-109): calling it the same check again is refused
+            back = text.replace(f"- {name}\n", "", 1).replace(
+                first, f"- {name} → `test_ui_beta.py::{name}`\n{first}", 1)
+            self.assertEqual(back.count(name), 2)
+            refused(register, back.encode(), f"{name} is called replaced")
             self.assertEqual(check_repo.check_pending(root), [])
 
 

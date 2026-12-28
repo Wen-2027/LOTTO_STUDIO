@@ -41,7 +41,6 @@
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
 - AppTestCase.test_phone_buttons_are_tall_enough
 - AppTestCase.test_defaults_without_data_suspend_and_say_so
-- AppTestCase.test_ticket_cap_follows_the_switches → `test_ui_app.py::AppTestCase.test_ticket_cap_follows_the_switches`
 - AppTestCase.test_partial_result_shows_numbers_count_and_reason
 - AppTestCase.test_relaxation_log_is_above_numbers_and_apart_from_suspensions
 - AppTestCase.test_no_generation_or_counting_without_a_button
@@ -49,6 +48,9 @@
 - AppTestCase.test_values_carry_the_ticket_number
 - AppTestCase.test_disabled_condition_shows_locked_out_controls
 - AppTestCase.test_other_pages_have_no_figures
+### 已有替代（可執行）：由指名的 tests/unit 檢查取代（T-109，待 L-A07 核證）
+（原檢查讀數字欄的 `max` 屬性；該欄改用 `capped_input` 後不設 `max`。指名的檢查由標籤讀上限，並在每次切換出的上限打超限值，確認收回到該上限。）
+- AppTestCase.test_ticket_cap_follows_the_switches → `test_ui_app.py::AppTestCase.test_ticket_cap_follows_the_switches`
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
 - AppTestCase.test_loads_with_defaults
 - AppTestCase.test_saved_records_and_settings_survive_page_switches
@@ -127,13 +129,13 @@ T-59（回測基準改精確計算）後：原檔使用的 `decidable`、`simula
 產品檔：src/lotto_studio/ui/messages.py, src/lotto_studio/ui/app.py
 替代方式（擬，未執行）：以實際引擎取得各狀態的回應（忙碌用真實鎖、節點上限用合法參數）後核對提示
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
-（D-109：下列前兩項改走「我的購號」；第一項只改分頁名稱、斷言不變，第二項的離線腳本另開啟歷史對獎開關以維持涵蓋。）
-- StatusNoticeTest.test_notice_and_statement_come_before_the_controls → `test_ui_beta.py::StatusNoticeTest.test_notice_and_statement_come_before_the_controls`
+（D-109：下列第一項的離線腳本改走「我的購號」並另開啟歷史對獎開關以維持涵蓋；本體未改。原列本處的提示順序檢查因分頁名稱改變、本體不同，改列未驗（T-133）。）
 - OfflineTest.test_app_never_connects_or_loads_the_data_layer → `test_ui_beta.py::OfflineTest.test_app_never_connects_or_loads_the_data_layer`
 - StatusNoticeTest.test_each_notice_states_its_setting_and_claims_no_release
 - StatusNoticeTest.test_statistics_inputs_are_disabled_without_data
 - BusyNoticeTest.test_normal_result_has_no_notice
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
+- StatusNoticeTest.test_notice_and_statement_come_before_the_controls
 - StatusNoticeTest.test_history_conditions_are_marked_even_when_disabled
 - BusyNoticeTest.test_count_busy_shows_the_notice
 （T-124：下列 1 項只把 error 標題的狀態代碼斷言改為中文名稱，輸入與其餘斷言未改；是否等效待 L-A07 核證。）

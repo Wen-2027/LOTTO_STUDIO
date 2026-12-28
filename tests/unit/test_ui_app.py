@@ -155,18 +155,26 @@ class AppTestCase(unittest.TestCase):
             box = app.number_input(key="w_m")
             return box.value, int(box.label.split("上限 ")[1].rstrip("）"))
 
+        def over(limit: int) -> None:  # the box has no max: a larger number is brought back
+            app.number_input(key="w_m").set_value(limit + 1).run()
+            self.assertEqual(state(), (limit, limit))
+
         app.toggle(key="w_h4").set_value(False).run()
         self.assertEqual(state(), (5, 50))
         app.number_input(key="w_m").set_value(50).run()
         app.toggle(key="w_h4").set_value(True).run()
         self.assertEqual(state(), (8, 8))
         self.assertTrue(any("調整為目前上限 8" in c.value for c in app.caption))
+        over(8)
         app.radio(key="w_game").set_value("P").run()
         self.assertEqual(state(), (6, 6))
+        over(6)
         app.toggle(key="w_h4").set_value(False).run()
         self.assertEqual(state(), (6, 8))  # second zone without repeats
+        over(8)
         app.toggle(key="w_h6").set_value(False).run()
-        self.assertEqual(state(), (6, 50))
+        self.assertEqual(state(), (8, 50))
+        over(50)
 
     def test_a_typed_number_above_the_limit_is_capped_and_said(self) -> None:
         """T-109: the old value must not stay silently; the request of the same run is held

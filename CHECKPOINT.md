@@ -32,9 +32,9 @@
 | APP 顯示 | 12-27 21:45 資料健康頁（[L-A00 核閱](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8121845597)） | 兩款每日期別可讀；資料包 13:26 由手動發布 |
 | 定時自動更新 | 無 | 未驗（12-29） |
 ## 任務池（唯一）
-統計（自動產生）：DONE 91、LEASED 3、REWORK 0、REVIEW 6、READY 13、WAIT 8、BLOCKED 5；有效 126（另併入或取消 3）；完成率 72.2%，不代表產品可用程度。可領 READY 12（甲 1、乙 7、丙 4），另已有併入紀錄待核對 1；待審 1、已過閘未併（MERGE_READY）9、退修 0。
-施工線（[D-111](DECISION_LOG.md)；優先序：新期正確、缺期、手機、全歷史回測先於研究擴充）：甲 資料／安全／工具 T-87、T-88、T-98、T-99、T-101、T-103、T-105、T-107、T-108、T-110、T-113、T-117、T-118、T-125、T-128；乙 介面／裝置／文件 T-89、T-90、T-91、T-94、T-97、T-100、T-104、T-109、T-114、T-115、T-116、T-120、T-121、T-122、T-123、T-124、T-126、T-127；丙 引擎／回測／研究 T-92、T-102、T-106、T-96、T-95、T-93、T-111、T-112、T-119、T-129。
-任務編號：T-01～T-129（只增不減，任務不得刪列；新增任務時一併更新）。任務狀態、依賴、負責人、租約、阻塞只以本檔為準（[D-078](DECISION_LOG.md)）；改任務後執行 `python3 tools/status.py --push`，統計不得手填。T-05、T-68 併入，T-49 依 D-043 取消；T-73、T-74 為 D-048 新增，T-75 依 D-051，T-76 依 D-052，T-77 依 D-055 拆出，T-78～T-82 依 D-057 准入條件新增，T-87～T-129 依 Owner 2026-12-28 深佇列裁示新增（D-111）。管理欄位定義見 [GOVERNANCE](GOVERNANCE.md) 6.1。問題與決策登錄：[#77](https://github.com/Wen-2027/LOTTO_STUDIO/issues/77)。
+統計（自動產生）：DONE 110、LEASED 3、REWORK 0、REVIEW 6、READY 9、WAIT 9、BLOCKED 5；有效 142（另併入或取消 3）；完成率 77.5%，不代表產品可用程度。可領 READY 7（甲 0、乙 4、丙 3），另已有併入紀錄待核對 2；待審 4、已過閘未併（MERGE_READY）2、退修 0。
+施工線（[D-111](DECISION_LOG.md)；優先序：新期正確、缺期、手機、全歷史回測先於研究擴充）：甲 資料／安全／工具 T-87、T-88、T-98、T-99、T-101、T-103、T-105、T-107、T-108、T-110、T-113、T-117、T-118、T-125、T-128、T-130、T-131、T-132、T-133、T-139；乙 介面／裝置／文件 T-89、T-90、T-91、T-94、T-97、T-100、T-104、T-109、T-114、T-115、T-116、T-120、T-121、T-122、T-123、T-124、T-126、T-127、T-138、T-142、T-143；丙 引擎／回測／研究 T-92、T-102、T-106、T-96、T-95、T-93、T-111、T-112、T-119、T-129、T-134、T-135、T-136、T-137、T-140、T-141、T-144、T-145。
+任務編號：T-01～T-145（只增不減，任務不得刪列；新增任務時一併更新）。任務狀態、依賴、負責人、租約、阻塞只以本檔為準（[D-078](DECISION_LOG.md)）；改任務後執行 `python3 tools/status.py --push`，統計不得手填。T-05、T-68 併入，T-49 依 D-043 取消；T-73、T-74 為 D-048 新增，T-75 依 D-051，T-76 依 D-052，T-77 依 D-055 拆出，T-78～T-82 依 D-057 准入條件新增，T-87～T-129 依 Owner 2026-12-28 深佇列裁示新增（D-111）。管理欄位定義見 [GOVERNANCE](GOVERNANCE.md) 6.1。問題與決策登錄：[#77](https://github.com/Wen-2027/LOTTO_STUDIO/issues/77)。
 
 發布順序（D-093）：資料接線 → 上線（T-29、T-59、T-60 已完成）；T-08、T-31、T-35、T-50、T-58、T-79、T-80 上線後補，不擋發布。下表依原列序；末段五項不擋發布。「程式完成」不等於「實機驗收」，兩者分開寫。
 
@@ -51,26 +51,23 @@
 | T-80 | M7 | P1 | D2 | 部署後 L-A00 最終驗收與結案、凍結任務池（D-057 第九節） | L-A00、L-A04 | WAIT | 依賴：T-31、T-35、T-50、T-58、T-79。 | Issue、CHECKPOINT | L-A00 驗收紀錄 | 否 |
 | T-90 | M7 | P1 | D0 | 360px 模擬量測並修正：我的購號、長回測、這台裝置（不算實機） | L-A06 | READY | 依賴：無。拆自 T-35。 | `ui/` | 瀏覽器量測；PR、L-A07 核證 | 否 |
 | T-93 | M7 | P2 | D1 | 排除規則序貫檢定的可接續加總（跨工作階段增量） | L-A03 | READY | 依賴：無。 | `backtest/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-95 | M7 | P2 | D1 | S07／S09 指標對 SPEC 公式核對：推導、靜態檢查、Owner 端獨立重算腳本 | L-A03 | REVIEW | 依賴：無。 | `stats/`、`scripts/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-102 | M7 | P2 | D1 | 擁有者電腦全歷史回測命令列工具備包（分批、可接續、只輸出彙總） | L-A03 | REVIEW | 依賴：無。拆自 T-83。 | `scripts/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-106 | M7 | P2 | D0 | 長回測分批與單次走同一走步路徑的可重跑靜態檢查（L-A07 PR 264 未核項） | L-A03 | READY | 依賴：無。拆自 T-83。 | `tests/` | PR、L-A07 核證 | 否 |
-| T-109 | M7 | P2 | D0 | 選號頁注數輸入超過上限時靜默沿用舊值，改為調整並說明（同 PR 263 回測頁作法；`ui/panel.py`） | L-A06 | READY | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-111 | M7 | P2 | D0 | 歷史依賴策略（S01／S06／S07／S13／S14）不需開獎資料部分的靜態檢查 | L-A05 | READY | 依賴：無。 | `tests/` | PR、L-A07 核證 | 否 |
+| T-95 | M7 | P2 | D1 | S07／S09 指標對 SPEC 公式核對：推導、靜態檢查、Owner 端獨立重算腳本 | L-A03 | READY | 依賴：無。 | `stats/`、`scripts/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-102 | M7 | P2 | D1 | 擁有者電腦全歷史回測命令列工具備包（分批、可接續、只輸出彙總） | L-A03 | WAIT | 依賴：無。拆自 T-83。條件：工具併入後，在本機真實資料跑 `--self-check` 與全歷史回測 | `scripts/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-109 | M7 | P2 | D0 | 選號頁注數輸入超過上限時靜默沿用舊值，改為調整並說明（同 PR 263 回測頁作法；`ui/panel.py`） | L-A06 | REVIEW | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
 | T-114 | M7 | P1 | D0 | 不重新整理接上新工作階段時，首次切頁常無反應、設定偶回預設（T-97 實測；先重現再修） | L-A06 | LEASED | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-115 | M7 | P2 | D0 | 伺服器重啟後舊畫面的 JSON／CSV 下載失敗：改為可辨識提示或說明（T-97 實測） | L-A06 | READY | 依賴：無。 | `ui/`、`README.md`、`tests/` | PR、L-A07 核證 | 否 |
+| T-115 | M7 | P2 | D0 | 伺服器重啟後舊畫面的 JSON／CSV 下載失敗：改為可辨識提示或說明（T-97 實測） | L-A06 | REVIEW | 依賴：無。 | `ui/`、`README.md`、`tests/` | PR、L-A07 核證 | 否 |
 | T-116 | M7 | P1 | D0 | 長斷線後偶發誤判「設定已先改過」而停止本機自動保存（T-97 實測 19 次 1 次） | L-A06 | LEASED | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-117 | M7 | P2 | D0 | `status.py` 只把施工對象算進任務號，標題「提到」者不算（PR 297 稽核 P3-2） | L-A08 | REVIEW | 依賴：無。 | `tools/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-118 | M7 | P3 | D0 | `status.py` 併入紀錄行補測試；證據測試不得依賴佇列非空（PR 297 稽核 P3-1、P3-3） | L-A08 | REVIEW | 依賴：無。 | `tools/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-119 | M7 | P3 | D0 | 未驗清冊分檔表與 `CHECKS` 清冊兩列不一致，修正並讓檢查核對（PR 293／294 回報） | L-A05 | READY | 依賴：無。 | `tools/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-120 | M7 | P1 | D0 | 選號頁資料提示合成一行（資料截止日、缺幾期，數值取自實際資料），細節點開才看，過期／缺期標示不得收合（SPEC 8.2）（Owner 12-28 畫面回饋 1） | L-A06 | REVIEW | 依賴：無。 | `ui/`、`UI_UX.md`、`tests/` | PR、L-A07 核證 | 否 |
-| T-121 | M7 | P1 | D0 | 換彩種時收起另一彩種的舊結果（進階模式切大樂透仍顯示威力彩；Owner 回饋 2） | L-A06 | REVIEW | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-122 | M7 | P2 | D0 | 判定期數超限自動收回並說明：回測頁已由 PR 263 處理、尚未發布 `main`；跨策略比較等同類輸入比照（Owner 回饋 3） | L-A06 | READY | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-123 | M7 | P2 | D1 | 資料來源顯名與年度檔網址／SHA-256 收合並集中一處；先核對授權條款容許的收合方式（Owner 回饋 4） | L-A06 | READY | 依賴：無。 | `ui/`、`UI_UX.md`、`tests/` | PR、L-A07 核證 | 否 |
-| T-124 | M7 | P2 | D0 | 畫面狀態代碼改中文（FEASIBLE→已產生、STALE→資料過期、GAP_UNVERIFIED→期間未確認）；先核對 SPEC 第 8 節（Owner 回饋 5） | L-A06 | READY | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-125 | M7 | P3 | D0 | `deploy/nas/install.py` 提問時輸入中斷仍顯示追蹤訊息（T-107 讀碼推論） | L-A08 | READY | 依賴：無。 | `deploy/nas/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-126 | M7 | P3 | D0 | 統計頁「平均的理論期望」為合併值、與表格逐號期望不同，改措辭（T-95、PR 305 稽核） | L-A06 | READY | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-128 | M7 | P1 | D2 | 免逐裝置輸入前置方案：簽章私鑰分離只留 NAS、公鑰固定、防回退、單庫最小唯讀憑證；僅方案與不啟用備包（L-A00 8151967620） | L-A08 | LEASED | 依賴：無。 | `deploy/`、`ARCHITECTURE.md` | PR、L-A07 核證 | 否 |
-| T-129 | M7 | P3 | D0 | `indicator_check.py` 僅一彩種有資料時不得印「全部相符」（L-A00 8151967620） | L-A03 | READY | 依賴：無。 | `scripts/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-123 | M7 | P2 | D1 | 資料來源顯名與年度檔網址／SHA-256 收合並集中一處；先核對授權條款容許的收合方式（Owner 回饋 4） | L-A06 | REVIEW | 依賴：無。 | `ui/`、`UI_UX.md`、`tests/` | PR、L-A07 核證 | 否 |
+| T-130 | M7 | P1 | D1 | 不啟用的安全開發備包：簽章私鑰分離、公鑰固定、防回退、Owner 明確驗證（錯設或未授權即不取、不顯資料）（T-128 方案；L-A00 8151967620） | L-A08 | REVIEW | 依賴：無。信任邊界變更與外部秘密設定前須 D2。 | `src/`、`deploy/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-132 | M7 | P2 | D1 | `ui/deploy_data.py` 休眠路徑沒有訪客身分檢查：移除或無 Owner 驗證即不讀（T-128 盤點） | L-A08 | REVIEW | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-136 | M7 | P2 | D1 | 單次回測達總時限只判定部分期數時，頁面與匯出明示已判定期數：核對並補缺 | L-A06 | REVIEW | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-138 | M7 | P1 | D0 | 360px 模擬量測選號頁收合列與常顯註記（不算實機；T-120 未驗） | L-A06 | READY | 依賴：無。 | `ui/` | PR、L-A07 核證 | 否 |
+| T-139 | M7 | P1 | D1 | `next`→`main` 發布候選：G-REL 清單、差額盤點、發布 PR（D-103） | L-A04 | LEASED | 依賴：無。 | 發布 | PR、L-A07 核證 | 否 |
+| T-141 | M7 | P3 | D0 | PR 320 稽核裁定：5 項改讀中文的原檢查改列等效（清冊原樣 120→125 一類的合計與 README 同步） | L-A05 | READY | 依賴：無。 | `tests/pending_real_data/` | PR、L-A07 核證 | 否 |
+| T-142 | M7 | P3 | D0 | 數字欄低於下限時雖有紅字，結果仍沿用舊值，改為調整並說明（T-109 盤點） | L-A06 | READY | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-143 | M7 | P3 | D1 | 部署讀取路徑被閘擋下時首頁仍寫「自動載入」的措辭（T-132 盤點；`app.py` 凍結需更新清冊） | L-A06 | READY | 依賴：無。 | `ui/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-144 | M7 | P2 | D0 | PR 316 的期望值分別標示與缺彩種處理以真實資料補驗，併 T-135／T-140 擁有者集中實跑（L-A00 8153253314） | L-A03 | READY | 依賴：無。 | `scripts/` | PR、L-A07 核證 | 否 |
+| T-145 | M7 | P3 | D0 | `research_check`、`backtest_full --self-check` 單獨執行時，僅一彩種有資料不得回 0（PR 321 退修盤點） | L-A05 | READY | 依賴：無。 | `scripts/`、`tests/` | PR、L-A07 核證 | 否 |
 | T-37 | M2 | P4 | D0 | 威力彩 113～116 年歷史日程官方核實（不擋例行排程，D-049）（非阻塞發布，D-062） | L-A02 | BLOCKED | 依賴：無。期限：2027-01-31 複查。原因：缺歷年加開、停開、延期的官方公告。解除：取得並核對官方公告。方案：維持 `GAP_UNVERIFIED` 與佐證接合標示，不阻塞發布（D-062）。下一步：無主動工作；出現官方來源時由 L-A02 核對。背景：T-52 的規則說明載明 113/1/1 起威力彩週一、四開獎（例行星期的官方書面規則）；D-052 佐證接合不登錄為已核實（T-76）；首期 `GAP_UNVERIFIED` 依 D-055 維持、不傳 `first_period` | `data/`、`scripts/`、`ui/` | 出處與測試；固定設定不得登錄為已核實 | 否 |
 | T-56 | M6 | P4 | D0 | 開獎時間官方出處核實（不擋例行排程，D-049）（非阻塞發布，D-062） | L-A08 | BLOCKED | 依賴：無。期限：2027-01-31 複查。原因：沒有載明開獎時刻的官方原文。解除：讀到官方原文。方案：排程採 Owner 固定設定（D-049），不再詢問 Owner。下一步：無主動工作，不阻塞發布（D-062）。背景：T-52 的規則說明第 1～8 頁只載 20:00 截止銷售，沒有開獎時刻 | Issue | 出處與核實日 | 否 |
 | T-44 | M2 | P4 | D0 | 第二合法來源交叉核對（Q11） | L-A02 | WAIT | 依賴：無。條件：出現第二個已確認權利的來源 | `data/` | 衝突隔離測試 | 否 |
@@ -82,29 +79,26 @@
 由 [`tools/status.py`](tools/status.py) 依 GitHub 上的 `CLAIM`／`RELEASE`、鎖、開啟中 PR、CI 與稽核留言產生（[D-083](DECISION_LOG.md)）；未列者無有效租約。`WAIT`、`BLOCKED` 任務的租約只做不受阻的提前子工作，完成不等於父任務 `DONE`。`MERGE_READY`＝已可併入，不計待審。
 
 <!-- 以下由 tools/status.py 產生，不手改 -->
-產生時的 `next`：`3a1270c56c0b511a3c781772ba69bfb3790d2b3c`。
+產生時的 `next`：`620a5f3cf880e2608c7b3052dddcd1be57850502`。
 
 | ID | 代次 | 租約到期（UTC） | 施工者 |
 |---|---|---|---|
+| T-08 | g53 | 2026-12-28T15:20Z | L-A04 |
 | T-114 | g1 | 2026-12-28T15:35Z | L-A04（代 L-A06） |
 | T-116 | g1 | 2026-12-28T15:35Z | L-A04（代 L-A06） |
-| T-128 | g1 | 2026-12-28T15:35Z | L-A04（代 L-A08） |
+| T-139 | g1 | 2026-12-28T16:03Z | L-A04 |
 
 | 待審與待整合 | 任務 | 稽核分級 | 狀態 | 送審（UTC） | 退修 |
 |---|---|---|---|---|---|
-| PR 314 | T-120、T-121 | 核心 | REVIEW | 2026-12-28T13:45:16Z | 0 |
-| PR 312 | T-08 | 核心 | MERGE_READY | 2026-12-28T13:35:50Z | 0 |
-| PR 311 | T-102 | 核心 | MERGE_READY | 2026-12-28T13:35:48Z | 0 |
-| PR 310 | T-94、T-100、T-127 | 核心 | MERGE_READY | 2026-12-28T13:35:44Z | 0 |
-| PR 309 | T-117、T-118 | 核心 | MERGE_READY | 2026-12-28T13:24:23Z | 0 |
-| PR 308 | T-107、T-108 | 核心 | MERGE_READY | 2026-12-28T13:15:52Z | 0 |
-| PR 307 | T-112 | 一般 | MERGE_READY | 2026-12-28T13:14:30Z | 0 |
-| PR 306 | T-101 | 一般 | MERGE_READY | 2026-12-28T13:12:38Z | 0 |
-| PR 305 | T-95 | 核心 | MERGE_READY | 2026-12-28T13:11:52Z | 0 |
-| PR 294 | T-88 | 一般 | MERGE_READY | 2026-12-28T12:26:22Z | 1 |
+| PR 329 | T-115 | 核心 | REVIEW | 2026-12-28T14:34:47Z | 0 |
+| PR 326 | T-130、T-132 | 核心 | REVIEW | 2026-12-28T14:22:30Z | 0 |
+| PR 325 | T-136 | 核心 | REVIEW | 2026-12-28T14:18:52Z | 0 |
+| PR 324 | T-109、T-123 | 核心 | REVIEW | 2026-12-28T14:15:09Z | 0 |
+| PR 322 | T-131、T-133、T-134 | 核心 | MERGE_READY | 2026-12-28T14:28:34Z | 0 |
+| PR 321 | T-135、T-137、T-140 | 核心 | MERGE_READY | 2026-12-28T14:27:24Z | 0 |
 
-狀態欄由本工具改寫（原值→現值）：T-95 READY→REVIEW、T-102 READY→REVIEW、T-114 READY→LEASED、T-116 READY→LEASED、T-117 READY→REVIEW、T-118 READY→REVIEW、T-120 READY→REVIEW、T-121 READY→REVIEW、T-128 READY→LEASED。
-READY 但 `next` 已有併入紀錄（待核對 DONE 或剩餘工作，不計可領）：T-93。
+狀態欄由本工具改寫（原值→現值）：T-109 READY→REVIEW、T-114 READY→LEASED、T-115 READY→REVIEW、T-116 READY→LEASED、T-123 READY→REVIEW、T-130 READY→REVIEW、T-132 READY→REVIEW、T-136 READY→REVIEW、T-139 READY→LEASED。
+READY 但 `next` 已有併入紀錄（待核對 DONE 或剩餘工作，不計可領）：T-93、T-95。
 <!-- 產生結束 -->
 ## 已完成（保留證據，不重做）
 逐項驗收連結見[前版本表](https://github.com/Wen-2027/LOTTO_STUDIO/blob/4719b6ae78ca0b4448ef1d0bf3c240b132a9a0bc/CHECKPOINT.md)；T-27 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/35#issuecomment-8028226254)；T-26、T-28 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/38#issuecomment-8032461852)；T-23、T-30、T-34、T-36 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/48#issuecomment-8032795988)；T-39 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/51#issuecomment-8033145895)；T-33、T-61、T-65 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/52#issuecomment-8033379785)；T-18 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/55#issuecomment-8033636685)；T-45、T-62 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/57#issuecomment-8034119262)；T-32、T-66 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/58#issuecomment-8034536948)；T-40、T-67、T-69 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/61#issuecomment-8035097962)（NAS 未上機）；T-46、T-51、T-55、T-64 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/62#issuecomment-8035862810)（真實資料未驗）；T-54、T-70 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/64#issuecomment-8036128743)（Windows 已由 Owner 實跑；NAS 實機未驗）；T-71 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/66#issuecomment-8038196524)（低速僅模擬，D-046）。T-05 併入 T-10。T-72 [稽核](https://github.com/Wen-2027/LOTTO_STUDIO/pull/98#issuecomment-8060242565)（限制：NAS 連線與更新頻率未驗，併入 T-31；[結論](https://github.com/Wen-2027/LOTTO_STUDIO/issues/63#issuecomment-8059630504)）。T-10、T-38、T-47、T-48、T-53 [真實資料稽核](https://github.com/Wen-2027/LOTTO_STUDIO/issues/9#issuecomment-8058060501)（L 115 年、P 114～115 年獎級檢定待 T-52）；T-43 [授權](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8055839858)、[E-4](https://github.com/Wen-2027/LOTTO_STUDIO/issues/3#issuecomment-8056530499)（評等「部分」，不授權傳輸）；T-76 [PR #81](https://github.com/Wen-2027/LOTTO_STUDIO/pull/81)；T-77、T-82 [PR #87](https://github.com/Wen-2027/LOTTO_STUDIO/pull/87)；T-78 [PR #84](https://github.com/Wen-2027/LOTTO_STUDIO/pull/84)。
@@ -113,7 +107,7 @@ READY 但 `next` 已有併入紀錄（待核對 DONE 或剩餘工作，不計可
 |---|---|
 | M0 | T-01、T-02、T-04、T-09、T-14、T-15、T-19、T-33、T-34 |
 | M7（提前完成） | T-03、T-78、T-82、T-62、T-75 |
-| M7 | T-29、T-59、T-60、T-84、T-85、T-87、T-91、T-92、T-96、T-98、T-99、T-103、T-105、T-97、T-104、T-110、T-113、T-88、T-89、T-94、T-100、T-101、T-107、T-108、T-112、T-127 |
+| M7 | T-29、T-59、T-60、T-84、T-85、T-87、T-91、T-92、T-96、T-98、T-99、T-103、T-105、T-97、T-104、T-110、T-113、T-88、T-89、T-94、T-100、T-101、T-107、T-108、T-112、T-127、T-117、T-118、T-128、T-106、T-111、T-119、T-120、T-121、T-125、T-126、T-129、T-122、T-124、T-131、T-133、T-134、T-135、T-137、T-140 |
 | M1 | T-71、T-66、T-07、T-11、T-12、T-13、T-16、T-17、T-20、T-21、T-24、T-25、T-26、T-27、T-28、T-61 |
 | M3、M5 | T-52、T-47、T-53、T-54、T-46、T-51、T-55、T-45、T-23、T-30、T-65 |
 | M4 | T-48 |

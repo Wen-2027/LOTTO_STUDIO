@@ -129,6 +129,16 @@ ORIGINAL = "frozen_"
 SECOND = ORIGINAL + "g8_"  # a second copy of one file: lists only what the first lacks
 FREEZE_ROW = re.compile(r"\| (\S+) \| ([0-9a-f]{64}) \|([^|]*)\|")
 REPLACED = "已有替代"
+# The README repeats the register in numbers. A replacement counts in 「原樣執行」 if it names no
+# other check or its heading says one of these (T-92: L-A07, PR 293); else it is 「另寫替代」.
+AS_ORIGINAL = ("同一檢查原樣", "T-92")
+PARTIAL, NOT_RUN = ("未驗（部分）",), ("未驗（部分替代", "未驗：未執行")
+KINDS = ("原樣執行", "另寫替代", "縮減版", "未執行")  # the order of the columns of the total
+FILE_ROW = re.compile(
+    rf"\| ({ORIGINAL}\S+?\.py)(?:（另有 (\d+) 項另寫替代）)? \| (\d+) \| (\d+) \| (\d+) \|")
+SCOPE_ROW = re.compile(r"\| ([^|]+?) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \|")
+TOTAL = "清冊合計"
+UNRUN = re.compile(r"未驗（縮減版加未執行）合計 (\d+) 項")
 UNVERIFIED = ("protection is unverified (D-089); change the hash only with a stated reason "
               "and an independent audit")
 
@@ -483,22 +493,24 @@ def checks_of(path: Path) -> dict[str, str]:
     return found
 
 
-def register(root: Path) -> tuple[list[tuple[str, str, bool, str]], set[str]]:
-    """(entries (original file, check, replaced, replacement), product files) of CHECKS*.md."""
-    entries: list[tuple[str, str, bool, str]] = []
+def register(root: Path) -> tuple[list[tuple[str, str, bool, str, str]], set[str]]:
+    """(entries (original file, check, replaced, replacement, heading), product files) of
+    CHECKS*.md."""
+    entries: list[tuple[str, str, bool, str, str]] = []
     products: set[str] = set()
     for doc in sorted((root / PENDING).glob("CHECKS*.md")):
-        section, replaced = "", False
+        section, replaced, heading = "", False, ""
         for line in doc.read_text("utf-8").splitlines():
             if line.startswith("## "):
-                section, replaced = line[3:], False
+                section, replaced, heading = line[3:], False, ""
             elif line.startswith("### "):
-                replaced = line[4:].startswith(REPLACED)
+                heading = line[4:]
+                replaced = heading.startswith(REPLACED)
             elif line.startswith("產品檔："):
                 products |= set(line[4:].split(", ")) - {"無"}
             elif section and line.startswith("- "):
                 check, _, target = line[2:].partition(" → ")
-                entries.append((section, check, replaced, target.strip("`")))
+                entries.append((section, check, replaced, target.strip("`"), heading))
     return entries, products
 
 
@@ -525,6 +537,57 @@ def check_frozen(root: Path) -> tuple[list[str], set[str]]:
         elif hashlib.sha256(path.read_bytes()).hexdigest() != row[2]:
             errors.append(f"{name}: frozen file changed; its {UNVERIFIED}")
     return errors, named
+
+
+def kind(replaced: bool, target: str, heading: str) -> str:
+    """The column of the README a register entry counts in; "" if its heading says none."""
+    if replaced:
+        same = not target or any(word in heading for word in AS_ORIGINAL)
+        return KINDS[0] if same else KINDS[1]
+    return KINDS[2] if heading.startswith(PARTIAL) else KINDS[3] if heading.startswith(NOT_RUN) else ""
+
+
+def check_counts(root: Path, entries: list[tuple[str, str, bool, str, str]]) -> list[str]:
+    """The numbers in the README of the register are those of its entries, file by file."""
+    path = root / PENDING / "README.md"
+    if not path.is_file():
+        return [f"{PENDING}/README.md: missing"]
+    text = path.read_text("utf-8")
+    errors = [f"register: {name}: {check} stands under no known heading"
+              for name, check, *rest in entries if not kind(*rest)]
+    found: dict[str, dict[str, int]] = {}
+    total = dict.fromkeys(KINDS, 0)
+    for name, _, *rest in entries:
+        column = kind(*rest)
+        if column:
+            found.setdefault(name, dict.fromkeys(KINDS, 0))[column] += 1
+            total[column] += 1
+    rows: dict[str, dict[str, int]] = {}
+    for line in text.splitlines():
+        row = FILE_ROW.fullmatch(line)
+        if not row:
+            continue
+        if row[1] in rows:
+            errors.append(f"{PENDING}/README.md: {row[1]} has two rows")
+        rows[row[1]] = dict(zip(KINDS, map(int, (row[3], row[2] or 0, row[4], row[5]))))
+
+    def shown(counts: dict[str, int] | None) -> str:
+        return "、".join(f"{k} {n}" for k, n in counts.items()) if counts else "無此列"
+
+    errors += [f"{PENDING}/README.md: per-file row of {name}: {shown(rows.get(name))}；"
+               f"register: {shown(found.get(name))}"
+               for name in sorted(set(rows) | set(found)) if rows.get(name) != found.get(name)]
+    scopes = {row[1]: [int(n) for n in row.groups()[1:]]
+              for row in map(SCOPE_ROW.fullmatch, text.splitlines()) if row}
+    wanted = [sum(total.values()), *total.values()]
+    parts = [numbers for name, numbers in scopes.items() if name != TOTAL]
+    if (scopes.get(TOTAL) != wanted or [sum(column) for column in zip(*parts)] != wanted
+            or any(numbers[0] != sum(numbers[1:]) for numbers in scopes.values())):
+        errors.append(f"{PENDING}/README.md: the totals by scope do not add up to the register "
+                      f"({shown(total)})")
+    if UNRUN.findall(text) != [str(total[KINDS[2]] + total[KINDS[3]])]:
+        errors.append(f"{PENDING}/README.md: 未驗（縮減版加未執行）合計 differs from the register")
+    return errors
 
 
 def check_pending(root: Path) -> list[str]:
@@ -557,20 +620,21 @@ def check_pending(root: Path) -> list[str]:
         if sorted(entry[1] for entry in listed) != sorted(kept):
             errors.append(f"register: {name}: each preserved check must be listed exactly once")
         unit = checks_of(root / "tests" / "unit" / base)
-        for _, check, replaced, target in listed:
+        for _, check, replaced, target, heading in listed:
             if not replaced:
                 continue
             file, _, other = target.partition("::")
-            if (other not in checks_of(root / "tests" / "unit" / file) if target
-                    else unit.get(check) != kept.get(check)):
-                errors.append(f"register: {name}: {check} is called replaced, "
-                              "but the replacement is not in tests/unit")
+            now = checks_of(root / "tests" / "unit" / file).get(other) if target else unit.get(check)
+            same = not target or AS_ORIGINAL[0] in heading  # said to be the very same check
+            if now is None or same and now != kept.get(check):
+                errors.append(f"register: {name}: {check} is called replaced, but the "
+                              "replacement is not in tests/unit or is not the same check")
     banned = re.compile(rf"{PENDING.rpartition('/')[2]}|{ORIGINAL}test_|{SECOND}test_|"
                         rf"(?m:^\s*(?:from|import)\s+{ORIGINAL})")
     for path in sorted((root / "tests" / "unit").rglob("*.py")):
         if banned.search(path.read_text("utf-8", "replace")):
             errors.append(f"tests/unit/{path.name}: refers to the pending originals (D-089)")
-    return errors
+    return errors + check_counts(root, entries)
 
 
 def pending_summary(root: Path) -> str:
