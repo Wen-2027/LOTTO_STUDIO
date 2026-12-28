@@ -134,6 +134,15 @@ class SourceTest(unittest.TestCase):
         self.assertIn("known = known_draws(chain(*data.earlier, data.draws), health.latest_draw, "
                       "health.daily_draws, health.daily_mismatch)", code)
 
+    def test_the_rule_dates_of_the_judged_periods_are_shown(self) -> None:
+        """T-183 (SPEC 4.2). The caption itself needs real draws: unverified at run time."""
+        code = statements(bought_view, "_game")
+        self.assertIn("used = (prize_table(game, item.known.draw.period) for item in checked "
+                      "if item.bonus is not None)", code)
+        self.assertIn("if (notes := rule_notes(game, (table.first_period for table in used "
+                      "if table is not None))):\n    st.caption(f'獎級規則表：{notes}。')", code)
+        self.assertEqual(prize.rule_notes("L", ()), "")
+
     def test_shown_draws_are_attributed_once_with_their_notes(self) -> None:
         """T-178: a page that shows draws needs real ones."""
         code = statements(bought_view, "_game")
