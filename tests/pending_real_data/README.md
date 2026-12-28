@@ -19,13 +19,13 @@
 ## 數量（第二輪重算）
 | 範圍 | 合計 | 原樣執行 | 另寫替代 | 縮減版 | 未執行 |
 |---|---|---|---|---|---|
-| 第一輪原檔的原檢查 | 654 | 92 | 14 | 147 | 401 |
+| 第一輪原檔的原檢查 | 654 | 97 | 14 | 142 | 401 |
 | 第一輪新增、本輪受影響的檢查 | 28 | 3 | 0 | 9 | 16 |
 | 本輪新保存原檔的檢查 | 83 | 24 | 0 | 3 | 56 |
 | T-91 補登的原檢查（frozen_test_bought.py） | 4 | 0 | 0 | 2 | 2 |
-| 清冊合計 | 769 | 119 | 14 | 161 | 475 |
+| 清冊合計 | 769 | 124 | 14 | 156 | 475 |
 
-未驗（縮減版加未執行）合計 636 項。T-92 起，engine_properties、engine_solving 兩列的「原樣執行」欄含指名替代（清冊以 `→` 標示，L-A07 於 PR 293 判定可接受）。「另寫替代」為 T-87 以新檢查取代的 6 項（PR 292）與 T-88 的 8 項（PR 294 第二稽核接受），清冊列「已有替代」。第一輪的「235 項原樣執行」作廢，改為 86 項（D-094 守門清單與 T-83 後的任務紀錄測試調整後為 84 項；D-102 三層介面改版後為 78 項：6 項介面檢查因控制項搬層改了路徑，改列未驗；同檔其餘檢查經共用的 `start()` 改在進階層執行，斷言未改，L-A07 於 PR 181 判定等效，含 `test_ui_pass_ratio.start()` 2 項與 `test_ui_beta.OFFLINE_SCRIPT` 1 項；這些檢查不再涵蓋預設的簡單層）。T-124 畫面狀態代碼改中文：另有 5 項介面檢查只改代碼斷言文字，改列未驗（部分），是否等效待 L-A07 核證。內容沒有改動、也沒有受影響的測試檔不列入上表。
+未驗（縮減版加未執行）合計 631 項。T-92 起，engine_properties、engine_solving 兩列的「原樣執行」欄含指名替代（清冊以 `→` 標示，L-A07 於 PR 293 判定可接受）。「另寫替代」為 T-87 以新檢查取代的 6 項（PR 292）與 T-88 的 8 項（PR 294 第二稽核接受），清冊列「已有替代」。第一輪的「235 項原樣執行」作廢，改為 86 項（D-094 守門清單與 T-83 後的任務紀錄測試調整後為 84 項；D-102 三層介面改版後為 78 項：6 項介面檢查因控制項搬層改了路徑，改列未驗；同檔其餘檢查經共用的 `start()` 改在進階層執行，斷言未改，L-A07 於 PR 181 判定等效，含 `test_ui_pass_ratio.start()` 2 項與 `test_ui_beta.OFFLINE_SCRIPT` 1 項；這些檢查不再涵蓋預設的簡單層）。T-124 畫面狀態代碼改中文時有 5 項介面檢查只改代碼斷言文字，曾改列未驗（部分）；L-A07 於 PR 320 判定等效，T-141 改列已有替代並以 `→` 指名（`test_ui_app.py` 3 項、`test_ui_beta.py` 1 項、`test_ui_pass_ratio.py` 1 項），依 PR 293 慣例計入「原樣執行」欄。內容沒有改動、也沒有受影響的測試檔不列入上表。
 
 下表各列、上表合計與「未驗」合計由 `tools/check_repo.py` 逐檔與 `CHECKS_*.md` 核對（T-119）：「原樣執行」欄含同一檢查原樣仍在者及 T-92 的指名替代；T-87、T-88 的指名替代記在檔名後的「另寫替代」；「部分替代」計入「未執行」。「同一檢查原樣」的項目，不論有無 `→`，工具都比對函式本體（T-133；docstring 不算，檔內共用函式與常數不比）。
 
@@ -72,15 +72,15 @@
 | frozen_test_stats_main.py | 1 | 1 | 4 |
 | frozen_test_status.py | 2 | 1 | 13 |
 | frozen_test_ui_analysis.py | 2 | 1 | 3 |
-| frozen_test_ui_app.py | 10 | 8 | 8 |
+| frozen_test_ui_app.py | 13 | 5 | 8 |
 | frozen_test_ui_attribution.py | 0 | 1 | 7 |
 | frozen_test_ui_backtest.py | 0 | 2 | 5 |
 | frozen_test_ui_batch_prize.py | 0 | 2 | 7 |
-| frozen_test_ui_beta.py | 4 | 4 | 1 |
+| frozen_test_ui_beta.py | 5 | 3 | 1 |
 | frozen_test_ui_corroborated.py | 0 | 0 | 3 |
 | frozen_test_ui_health.py | 0 | 2 | 5 |
 | frozen_test_ui_local_data.py | 0 | 6 | 9 |
-| frozen_test_ui_pass_ratio.py | 2 | 1 | 1 |
+| frozen_test_ui_pass_ratio.py | 3 | 0 | 1 |
 | frozen_test_ui_prize.py | 0 | 1 | 9 |
 | frozen_test_ui_profile.py | 0 | 1 | 2 |
 | frozen_test_ui_records.py | 0 | 3 | 5 |

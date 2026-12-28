@@ -49,16 +49,17 @@
 - AppTestCase.test_values_carry_the_ticket_number
 - AppTestCase.test_disabled_condition_shows_locked_out_controls
 - AppTestCase.test_other_pages_have_no_figures
+### 已有替代（可執行）：由指名的替代檢查涵蓋（依 T-92／PR 293 慣例；T-124 只改斷言字串，L-A07 於 PR 320 判定等效，T-141）
+（斷言字串改名：`DATA_UNAVAILABLE` → 資料不足、`INFEASIBLE` → 無解、`INVALID_REQUEST` → 設定有誤；輸入與其餘斷言未改。）
+- AppTestCase.test_locked_condition_without_data_stops_the_request → `test_ui_app.py::AppTestCase.test_locked_condition_without_data_stops_the_request`
+- AppTestCase.test_strict_mode_without_solution_shows_no_numbers → `test_ui_app.py::AppTestCase.test_strict_mode_without_solution_shows_no_numbers`
+- AppTestCase.test_size_ratio_choices → `test_ui_app.py::AppTestCase.test_size_ratio_choices`
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
 - AppTestCase.test_loads_with_defaults
 - AppTestCase.test_saved_records_and_settings_survive_page_switches
 - AppTestCase.test_custom_window_and_order_reach_the_request
 - AppTestCase.test_untouched_settings_are_the_engine_defaults
 - AppTestCase.test_result_reports_time_nodes_and_coverage
-（T-124：下列 3 項只把 error 標題的狀態代碼斷言改為中文名稱，輸入與其餘斷言未改；是否等效待 L-A07 核證。）
-- AppTestCase.test_locked_condition_without_data_stops_the_request
-- AppTestCase.test_strict_mode_without_solution_shows_no_numbers
-- AppTestCase.test_size_ratio_choices
 ### 未驗：未執行；發布阻擋
 - AppTestCase.test_every_parameter_is_on_the_page_and_none_is_collapsed
 - AppTestCase.test_manual_previous_draw_is_used_and_labelled
@@ -132,12 +133,13 @@ T-59（回測基準改精確計算）後：原檔使用的 `decidable`、`simula
 - StatusNoticeTest.test_each_notice_states_its_setting_and_claims_no_release
 - StatusNoticeTest.test_statistics_inputs_are_disabled_without_data
 - BusyNoticeTest.test_normal_result_has_no_notice
+### 已有替代（可執行）：由指名的替代檢查涵蓋（依 T-92／PR 293 慣例；T-124 只改斷言字串，L-A07 於 PR 320 判定等效，T-141）
+（斷言字串改名：`UNKNOWN` → 未能判定；輸入與其餘斷言未改。）
+- BusyNoticeTest.test_busy_engine_shows_the_notice → `test_ui_beta.py::BusyNoticeTest.test_busy_engine_shows_the_notice`
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
 - StatusNoticeTest.test_notice_and_statement_come_before_the_controls
 - StatusNoticeTest.test_history_conditions_are_marked_even_when_disabled
 - BusyNoticeTest.test_count_busy_shows_the_notice
-（T-124：下列 1 項只把 error 標題的狀態代碼斷言改為中文名稱，輸入與其餘斷言未改；是否等效待 L-A07 核證。）
-- BusyNoticeTest.test_busy_engine_shows_the_notice
 ### 未驗：未執行；發布阻擋
 - BusyNoticeTest.test_only_time_causes_count
 
@@ -200,9 +202,10 @@ T-59（回測基準改精確計算）後：原檔使用的 `decidable`、`simula
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
 - FormatTest.test_partial_shares_never_read_as_all_or_nothing
 - PassRatioAppTest.test_computed_only_on_request_and_dropped_when_settings_change
+### 已有替代（可執行）：由指名的替代檢查涵蓋（依 T-92／PR 293 慣例；T-124 只改斷言字串，L-A07 於 PR 320 判定等效，T-141）
+（斷言字串改名：`DATA_UNAVAILABLE` → 通過比例｜資料不足（另加標題前綴）；輸入與其餘斷言未改。）
+- PassRatioAppTest.test_locked_condition_without_data_gives_no_numbers → `test_ui_pass_ratio.py::PassRatioAppTest.test_locked_condition_without_data_gives_no_numbers`
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
-（T-124：下列 1 項只把 error 標題的狀態代碼斷言改為中文名稱，輸入與其餘斷言未改；是否等效待 L-A07 核證。）
-- PassRatioAppTest.test_locked_condition_without_data_gives_no_numbers
 ### 未驗：未執行；發布阻擋
 - PassRatioAppTest.test_failures_are_explained_without_numbers_and_can_be_retried
 
