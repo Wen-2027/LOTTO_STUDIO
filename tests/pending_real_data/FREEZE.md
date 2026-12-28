@@ -20,7 +20,7 @@
 | src/lotto_studio/data/blobstore.py | 26d330c84fc0b19d5b5ba1d504559abbc17d5d4b2a5287e5f6b489e5b0617558 | 凍結於 D-089：data_bundle 等 2 組檢查待驗 |
 | src/lotto_studio/data/bundle.py | 49a66db155fdabc14c0e30902b17de3aff2b601a2a7e1c7cb250e8525671cb45 | 凍結於 D-089：data_bundle 等 5 組檢查待驗；D-097：部署資料檔（公鑰＋簽章明文）的產生與開啟 |
 | src/lotto_studio/data/daily.py | 907f343a4286c0b4578cf98865973a7985cd7752f136aeb6a4d2f55c3a9dd375 | T-31：漏讀期別在下一期前補讀、分期計次；`--daily` 手動入口。原理由：凍結於 D-089：data_bundle 等 4 組檢查待驗 |
-| src/lotto_studio/data/download.py | 4272255631eeac4eeafc6849f83d45581038e40c76c536e96d84c738c518ef4c | T-31：單一年度檔不存在（404／410）或非可用 ZIP 時不擋其他年度；拒絕、限流、伺服器與連線錯誤仍整輪停止。只驗分類判定，下載迴圈未以失敗檔實跑。原理由：凍結於 D-089：data_pipeline檢查待驗 |
+| src/lotto_studio/data/download.py | a6f7805180f06f18c82ed84da77598d11f7e7b721de84eab3ee845428be97e17 | T-151：讀 manifest.jsonl 改用 store.read_manifest，讀不了的行回報行號後略過，不再使下載與匯入一直失敗。以產品 save_raw 對只有表頭的空表實寫、截斷後驗讀取與 known_origins；下載迴圈與有效下載紀錄的 read_recorded 未以真實回應實跑。原理由：T-31：單一年度檔不存在（404／410）或非可用 ZIP 時不擋其他年度；拒絕、限流、伺服器與連線錯誤仍整輪停止。只驗分類判定，下載迴圈未以失敗檔實跑。原理由：凍結於 D-089：data_pipeline檢查待驗 |
 | src/lotto_studio/data/draws.py | fe034a13fb9ffa0340c24b9ac91b38900658fa355a9c44ae0d33cd453de24be6 | 凍結於 D-089：data_corroboration 等 4 組檢查待驗 |
 | src/lotto_studio/data/due.py | a6ffa8fcd82233e600c68380a6be46ac35ae6e8e5a88ea0ef18ba5f82911d3f3 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
 | src/lotto_studio/data/fetch.py | 632af09fe8daff71f4562ef1093452a31d8a55981fbabcd9930e65040fd390d2 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
@@ -28,7 +28,7 @@
 | src/lotto_studio/data/index.py | 03eb95b26cf53cfa10dbe573f03cc3433c046308e231b252f62f590cb0e2cfa6 | 凍結於 D-089：data_pipeline檢查待驗 |
 | src/lotto_studio/data/layout.py | 4b9b6efd6af7fe3a2de9510004e120ee7c954f01701b6bfee5bf692a7cbb6236 | 凍結於 D-089：data_pipeline檢查待驗 |
 | src/lotto_studio/data/lock.py | 466a0340e17e8002c83ee745273eb037ec74c82feb781c5e230c895f6be606d3 | 凍結於 D-089：data_nas檢查待驗 |
-| src/lotto_studio/data/provenance.py | 90b64e6256707570635967ba18986c11894f379460b7c55e932a2763f80a7fd4 | 凍結於 D-089：data_bundle 等 2 組檢查待驗 |
+| src/lotto_studio/data/provenance.py | e952994968760e208418419e3559c9496feb84400bfde0d2f85154c7ca370bfc | T-151：manifest.jsonl 逐行解碼，截在多位元組字中間只略過該行，不再丟掉全部來源紀錄。只以空表紀錄截斷實跑到略過旗標，有效來源紀錄並存時未以真實紀錄實跑。原理由：凍結於 D-089：data_bundle 等 2 組檢查待驗 |
 | src/lotto_studio/data/publish.py | 904f38a2430d072b12ceba739be04d3e815b39bbf0a79f41866b9f67f0468da7 | 凍結於 D-089：data_bundle 等 3 組檢查待驗；D-097：同一批已檢查資料另以簽章明文寫部署庫 |
 | src/lotto_studio/data/quality.py | a9c33370e427d0baba18dc7a33cca5616403f32682528011d26348704297035c | 凍結於 D-089：data_bundle 等 7 組檢查待驗 |
 | src/lotto_studio/data/reader.py | d1ad9a61da8f88e15a33db0f5c734d5fd18853894fa07c636ce376fa66c0fb28 | 凍結於 D-089：data_github_store 等 2 組檢查待驗 |
@@ -37,7 +37,7 @@
 | src/lotto_studio/data/runs.py | c4ea6180a26b9fc6ff5e3a40b2c9bd6abd8bebe7df93163eec0b3a948361a303 | T-31：每日來源停止狀態隨資料包帶到健康頁（只在停止時寫入）。原理由：凍結於 D-089：data_due 等 2 組檢查待驗 |
 | src/lotto_studio/data/schedule.py | 55a0c768de298fc70e56dce008dabf08e45ad133b86751c9099441709490fd31 | 凍結於 D-089：data_corroboration 等 3 組檢查待驗 |
 | src/lotto_studio/data/snapshot.py | 151d04cdd34f1314a23e5622fc9c1d172a69f876e6ea32a06111e854baec4cd7 | 凍結於 D-089：data_daily 等 3 組檢查待驗 |
-| src/lotto_studio/data/store.py | 2f46574ac564380724516061238b568d660ae347572ae8d37052310d254c6ce0 | 凍結於 D-089：data_nas 等 3 組檢查待驗 |
+| src/lotto_studio/data/store.py | 6473033e31a41e8e331413ac83dc77d2a49f7eaa43dad7a5b2f37672a8804f9e | T-151：新增 read_manifest（壞行回報行號後略過）；前一筆沒寫到行尾時，save_raw 從新行寫起。以產品 save_raw 對只有表頭的空表實寫、截斷後實跑；有開獎資料的匯入未驗。原理由：凍結於 D-089：data_nas 等 3 組檢查待驗 |
 | src/lotto_studio/data/update.py | d3fc4b996ba5ea980596b06abf19bb9f063507223d42c31efecc6ce2188ecdff | T-31：抓不到的年度檔列入 download_failures，其餘照常匯入。僅靜態核證。原理由：T-59 C2 F1：主管機關拒絕後，其後任一步失敗仍寫停讀紀錄；request_hold 改為公開名稱。僅靜態核證；data_due 等 2 組檢查仍待驗 |
 | src/lotto_studio/domain/__init__.py | 0b3912fa125d442df6b3b5cba9b95f4a6abdf947ca59f7f5f23a44c949929718 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
 | src/lotto_studio/domain/conditions.py | 95eb66e66c8c4ae9f37e9a5b88ce63a3925dce549c4b490d89cc8a27c0440dab | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
