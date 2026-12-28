@@ -16,6 +16,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
+from lotto_studio.ui.texts import CUSTOM_WINDOW  # noqa: E402
+
 APP = str(ROOT / "streamlit_app.py")
 # set by the user or computed in a session, and absent from the copy in the browser
 NOT_KEPT = {"w_page": "設定", "w_layer": "advanced", "w_seed": "7", "w_show_prize": True,
@@ -127,7 +129,8 @@ class ReconnectTest(unittest.TestCase):
         # advanced layer: range and single sliders, pills, two switched-off cards
         shown = {"w_layer": "advanced", "w_game": "P", "w_h4": False, "w_m": 8,
                  "w_mode": "strict", "w_P_include": [7], "w_P_S03_range": (90, 140),
-                 "w_P_S01_beta": 1.5, "w_P_S02_enabled": False, "w_P_S05_enabled": False}
+                 "w_P_S01_beta": 1.5, "w_P_S02_enabled": False, "w_P_S05_enabled": False,
+                 "w_P_S06_Wsel": CUSTOM_WINDOW, "w_P_S06_Wcustom": 70}
         old = old_page(**shown)
         app = reconnect(old, fresh())
         for key, value in shown.items():

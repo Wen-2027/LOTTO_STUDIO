@@ -43,7 +43,7 @@ def _show(game: str, result: PassCounts, s01_enabled: bool) -> None:
     if result.error is not None:
         status = result.error.value
         reasons = [translate(m) for m in result.messages] or ["引擎未提供原因。"]
-        st.error(f"通過比例｜{STATUS_NAMES[status]}（{status}）\n"
+        st.error(f"通過比例｜{STATUS_NAMES[status]}\n"
                  + "\n".join(f"- {r}" for r in reasons))
         if counting_time_limited(result.messages):
             st.info(BUSY_NOTE)

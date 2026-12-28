@@ -16,10 +16,16 @@ auditor's comments and the subjects of the commits in next. Only the owner's acc
 (the repository is public). Needs git and gh.
 
 The state cell of an open task follows that evidence: a live lease is LEASED, an open pull
-request that names the task is REVIEW or REWORK. The generated part records what a person
+request that builds the task is REVIEW or REWORK. The generated part records what a person
 had written there and puts it back when the evidence is gone; WAIT and BLOCKED are never
 touched. A READY task that a commit in next already names is listed and not counted as
 claimable; a title can name a task whose work is only partly in.
+
+A title says what it builds in two places only: a list before a colon (「T-31 P0：」) or after
+「整合併入」 at its start, and whole items of the parentheses that end it (「（T-105，只評估不啟用）」).
+A number anywhere else is a mention; the branch then says the task, unless the title adds a range.
+An open pull request whose title mentions a task that is not counted gets a printed hint (T-131);
+the way to write a title is in GOVERNANCE section 3.
 
 Verdicts: a PASS counts only from the owner's account, posted through the Claude app, with
 "head <SHA>" on its first line. THIS DOES NOT TELL THE AUDITOR FROM THE BUILDER: every
@@ -63,6 +69,9 @@ VERDICT = re.compile(r"\*\*(PASS|FAIL|BLOCKED|NOT VERIFIED)")
 SHA = re.compile(r"(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])")
 NAMED_HEAD = re.compile(r"(?<![A-Za-z])head[\s:：=＝]*`?([0-9a-f]{7,40})(?![0-9a-f])")
 RANGE = re.compile(r"T-\d{2,}\s*[～~–-]\s*T-\d{2,}")  # tasks being added, not worked on
+LIST = r"T-\d{2,}(?:\s*[、／/]\s*T-\d{2,})*"  # where a title builds tasks: see above
+LEADING = re.compile(rf"整合併入 ({LIST})|({LIST})(?: [^\s：:，,、]{{1,6}})?\s*[：:]")
+CLOSING = re.compile(r"[（(]([^（）()]*)[）)]$")
 EVIDENT = ("READY", "LEASED", "REVIEW", "REWORK")  # the states that follow the evidence
 CHANGE = re.compile(rf"(T-\d{{2,}}) ({'|'.join(EVIDENT)})→({'|'.join(EVIDENT)})")
 MADE_ON = re.compile(r"(?m)^產生時的 `next`：`([0-9a-f]{40})`。$")
@@ -111,11 +120,25 @@ def state(level: str, checks: Sequence[str | None], word: str) -> str:
 
 
 def named(title: str, branch: str = "") -> list[str]:
-    """The tasks a pull request works on: those of its title, or else of its branch."""
-    if check_repo.TASK.search(title):
-        return list(dict.fromkeys(check_repo.TASK.findall(RANGE.sub("", title))))
+    """The tasks a pull request works on: those its title builds, or else that of its branch."""
+    title = re.sub(r"\s*\(#\d+\)$", "", title)
+    lead, last = LEADING.match(title), CLOSING.search(title)
+    built = check_repo.TASK.findall(lead[1] or lead[2]) if lead else []
+    built += [item for item in re.split(r"\s*[、，,；／/]\s*", last[1] if last else "")
+              if check_repo.TASK.fullmatch(item)]
+    if built or RANGE.search(title):
+        return list(dict.fromkeys(built))
     found = check_repo.TASK_BRANCH.match(branch)
     return [f"T-{found[1]}"] if found else []
+
+
+def hint(number: int, title: str, branch: str = "") -> str:
+    """What to say when a title mentions a task that does not count; empty if none does."""
+    counted = named(title, branch)
+    missed = [task for task in dict.fromkeys(check_repo.TASK.findall(title))
+              if task not in counted]
+    return (f"PR {number} 標題提到但不計：{'、'.join(missed)}（寫法見 GOVERNANCE 第 3 節）。"
+            if missed else "")
 
 
 def merged_tasks(subjects: Iterable[str]) -> set[str]:
@@ -287,6 +310,9 @@ def pull_row(repo: str, pull: dict[str, Any]) -> list[str]:
     checks = [c["conclusion"] for c in runs["check_runs"] if c["name"] == "repo-gate"]
     commit = json.loads(run("gh", "api", f"{repo}/git/commits/{head}"))["committer"]["date"]
     tasks = "、".join(named(pull["title"], pull["head"]["ref"])) or "—"
+    missed = hint(number, pull["title"], pull["head"]["ref"])
+    if missed:
+        print(missed)
     return [f"PR {number}", tasks, level, state(level, checks, word),
             max(pull["created_at"], commit), str(back)]
 

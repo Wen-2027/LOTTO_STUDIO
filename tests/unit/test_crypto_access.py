@@ -457,8 +457,8 @@ class AccessEndsTest(unittest.TestCase):
                          dropped | reset | kept)
         # keys made at run time, one line per write: widgets' own "w_" keys, read in the source
         self.assertEqual(sorted(unnamed), sorted([
-            "app.py: key", "backtest_view.py: end_key", "backtest_view.py: key",
-            "panel.py: key", "widgets.py: key", "widgets.py: key",
+            "app.py: key", "backtest_view.py: end_key",
+            "panel.py: key", "widgets.py: key", "widgets.py: key", "widgets.py: key",
             # T-114: "w_" values a reconnecting browser brought, read before they are written
             "widgets.py: get_script_run_ctx().session_state.get_widget_states()",
             "widgets.py: key", "widgets.py: key",

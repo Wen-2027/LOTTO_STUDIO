@@ -21,7 +21,7 @@ from .attribution import attribution_line
 from .main_stats_view import data_problem
 from .pages import RESEARCH_FLAG as FLAG, RESEARCH_PAGE as PAGE, research_enabled as enabled  # noqa: F401
 from .texts import CONDITIONS, GAME_NAMES, NO_DATA, NOT_ENABLED, segment_name
-from .widgets import corroborated_warning, init
+from .widgets import capped_input, corroborated_warning, init
 
 HALF = (("X04", (3,)), ("X07", (5,)))  # ARCHITECTURE 6.2: must say so
 DEFAULT_TICKETS = 5
@@ -108,8 +108,8 @@ def _conditions(game: str, draws: Sequence[Draw]) -> None:
     st.caption("各條件用預設參數；S13 逐期要列舉全部組合，這裡不計算。通過率是實際開獎符合條件的"
                "期數比例，保留基準是公平開獎下應有的比例；S01 是加權，不列比例。評級只描述歷史。")
     upload = st.file_uploader("研究進度檔（選用：上次下載的檔案，只含累計值、不含開獎號碼）",
-                              type=["json"], max_upload_size=1, key=f"w_research_file_{game}")
-    if not st.button("計算條件評級", width="stretch", key="w_research_conditions"):
+                              type=["json"], max_upload_size=1, key=f"research_file_{game}")
+    if not st.button("計算條件評級", width="stretch", key="research_conditions_run"):
         return
     with st.spinner("計算中（第一次較久）"):
         held = st.session_state.get(STATE, {})
@@ -169,8 +169,8 @@ def render() -> None:
 
 
 def _rules(game: str, draws: Sequence[Draw]) -> None:
-    m = int(st.number_input("注數（看容不容得下、要不要放寬）", 1, GAMES[game].n // PICK, step=1,
-                            key=init(f"w_research_m_{game}", DEFAULT_TICKETS)))
+    m = capped_input("注數", "注數（看容不容得下、要不要放寬）", 1, GAMES[game].n // PICK,
+                     init(f"w_research_m_{game}", DEFAULT_TICKETS))
     if not st.button("計算排除規則研究", type="primary", size="large", width="stretch"):
         return
     with st.spinner("計算中"):  # kept in this session only; new periods are added to it

@@ -16,7 +16,7 @@ from .main_stats_view import data_problem
 from .prize import BONUS_NOTE, EXTRA_NAMES, TIER_UNVERIFIED, rule_notes
 from .records import Record
 from .texts import GAME_NAMES, NO_DATA, NOT_ENABLED, segment_name
-from .widgets import corroborated_warning, init, period_span
+from .widgets import capped_input, corroborated_warning, init, period_span
 
 DEFAULT_SPAN = 100  # periods preselected, newest
 DEFAULT_MINIMUM = 3
@@ -62,10 +62,8 @@ def _page_slice(total: int) -> slice:
     pages = max(1, -(-total // PAGE_SIZE))
     if pages == 1:
         return slice(0, total)
-    if st.session_state.get("w_batch_page", 1) > pages:  # fewer rows than before
-        st.session_state["w_batch_page"] = pages
-    page = int(st.number_input(f"明細頁次（共 {pages:,} 頁，每頁 {PAGE_SIZE} 列）", 1, pages,
-                               step=1, key="w_batch_page"))
+    page = capped_input("明細頁次", f"明細頁次（共 {pages:,} 頁，每頁 {PAGE_SIZE} 列）", 1, pages,
+                        init("w_batch_page", 1))
     return slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
 

@@ -1,13 +1,15 @@
 # 未驗檢查分組（D-089）
 
-T-92（待 L-A07 核證）：E1、E2 的引擎檢查合計原樣或替代加 18、縮減減 8、未執行減 10；下表兩列件數未拆分重算，以清冊為準。
+T-112 重算（待 L-A07 核證）：E1、E2 兩列依 [CHECKS_engine](CHECKS_engine.md) 逐類別重計。第一欄含指名替代（清冊以 `→` 標示；T-92，L-A07 於 PR 293 判定可接受），括號內為其中的指名替代件數，其餘為原樣執行。相對 T-92 前（E1 37／16／14、E2 5／13／20）：指名替代加 16（E1 3、E2 13），另 E2 有 2 項 LimitTest 由縮減改列原樣。
+
+engine_shared_bitmaps、engine_solving 按測試類別分屬兩組：E1 為 SameResponseTest、ProofTest、RelaxTest、LeastRelaxedStageTest、VerifierTest；E2 為 SharedCacheTest、ProcessCacheTest、LimitTest、StepAsideTest、LockWaitTest、MemoryTest、RefineCapTest、RefineSpeedTest。這是按整個類別劃分時，唯一能重現 T-92 前兩列件數的分法。
 
 每組一列，按「檢查目的＋共用依賴」。不逐項開任務。件數含第一輪原檔、第一輪新增檢查與第二輪新保存的原檔；逐項清單見 CHECKS_*.md。「能否無資料完成」指不取得任何開獎資料時能做到的程度；完成仍須 A07 核證。
 
 | 組 | 檢查目的 | 共用依賴 | 原樣執行／縮減／未執行 | 需要的真實資料或物件 | 核證方式 | 負責 | 能否無資料完成 | 原檔 |
 |---|---|---|---|---|---|---|---|---|
-| E1 | 選號硬性條件、跨組零重疊、放寬與鎖定、證明與獨立覆核 | engine、domain、verify | 37／16／14 | 真實歷史區段與上一期號碼（S01、S06、S07、S13、S14 必需） | 擁有者私人電腦或 NAS 以真實資料跑同一性質並用 verify_tickets 覆核；不需歷史的部分用整個組合空間的精確比對與靜態核證 | A05（資料 A02） | 部分：不需歷史的條件可以；歷史條件不可 | engine_contract、engine_counts、engine_golden、engine_properties、engine_shared_bitmaps、engine_solving |
-| E2 | 時間／節點上限、鎖讓渡、快取上限、併發與記憶體分支 | engine.api、sampler 的常數與鎖 | 5／13／20 | 正式常數下實際觸發的案例；歷史條件另需真實資料 | 以合法參數與真實鎖、真實時鐘實際執行；需改常數或注入例外才到得了的分支做靜態核證，否則維持未驗 | A05 | 部分 | engine_concurrency、engine_memory、engine_shared_bitmaps、engine_solving |
+| E1 | 選號硬性條件、跨組零重疊、放寬與鎖定、證明與獨立覆核 | engine、domain、verify | 40（指名替代 3）／15／12 | 真實歷史區段與上一期號碼（S01、S06、S07、S13、S14 必需） | 擁有者私人電腦或 NAS 以真實資料跑同一性質並用 verify_tickets 覆核；不需歷史的部分用整個組合空間的精確比對與靜態核證 | A05（資料 A02） | 部分：不需歷史的條件可以；歷史條件不可 | engine_contract、engine_counts、engine_golden、engine_properties、engine_shared_bitmaps、engine_solving |
+| E2 | 時間／節點上限、鎖讓渡、快取上限、併發與記憶體分支 | engine.api、sampler 的常數與鎖 | 20（指名替代 13）／6／12 | 正式常數下實際觸發的案例；歷史條件另需真實資料 | 以合法參數與真實鎖、真實時鐘實際執行；需改常數或注入例外才到得了的分支做靜態核證，否則維持未驗 | A05 | 部分 | engine_concurrency、engine_memory、engine_shared_bitmaps、engine_solving |
 | G | 級距表分期、逐期與批次對獎、未核實期別、缺號不猜 | domain.prizes、ui.prize、ui.batch_prize | 1／10／21 | 真實開獎號碼與期別（合法取得、可追溯）；官方獎級文件 | 級距與組合數用精確數學；對獎以真實期別在擁有者私人電腦逐注人工或另一程式重算 | A03、A06 | 部分：級距表可以；對獎結果不可 | engine_prizes、g8_ui_batch_prize、ui_batch_prize、ui_corroborated、ui_prize |
 | B | 回測不偷看未來、分期評分、隨機對照與檢定 | backtest.walk、baseline、engine | 3／6／22 | 足夠期數的真實歷史區段 | walk.py 結構靜態核證（已有，非執行期證明）；擁有者端以真實資料跑 recheck 與重複比對；機率用精確組合 | A03 | 部分：僅結構與機率 | backwalk、g8_backwalk、ui_backtest |
 | S | 第一區與特別號／第二區統計、顯示與拒絕 | stats、ui.stats_view | 3／3／13 | 真實歷史區段 | 另一支獨立程式重算後逐值比對；檢定尾機率用公開數學常數 | A03（顯示 A06） | 部分：僅空資料與數學 | stats_extra、stats_main、ui_stats、ui_stats_page |

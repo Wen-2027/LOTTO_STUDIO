@@ -44,6 +44,7 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
+from collections.abc import Callable
 from datetime import datetime, timezone
 from email.message import Message
 from pathlib import Path
@@ -81,6 +82,15 @@ PASS, FAIL, LOOK = "通過", "未通過", "需人工確認"
 
 class Stop(Exception):
     """Message for the Owner."""
+
+
+def typed(ask: Callable[[str], str], prompt: str) -> str:
+    """One answer of the Owner. An input that ends or is interrupted at a question is a stop."""
+    try:
+        return ask(prompt)
+    except (EOFError, KeyboardInterrupt):
+        print(flush=True)  # the question is still on its line
+        raise Stop("輸入中斷，沒有完成；可以重貼指令重跑。") from None
 
 
 def share(path: Path) -> Path:
@@ -344,7 +354,7 @@ def check_store(repo: str, save: Path | None) -> int:
     if not REPO.fullmatch(repo):
         raise Stop("--repo 的格式是 擁有者/庫名。")
     print("以下三項貼上時不會顯示（用滑鼠右鍵貼上，再按 Enter）。", flush=True)
-    write, read, key = (getpass.getpass(f"{name}：").strip()
+    write, read, key = (typed(getpass.getpass, f"{name}：").strip()
                         for name in ("寫入權杖", "讀取權杖", "金鑰"))
     if not all(re.fullmatch(r"[A-Za-z0-9_]{20,255}", token) for token in (write, read)):
         raise Stop("權杖格式不符：請重跑並重新貼上。")
@@ -483,7 +493,7 @@ class Run:
         self.listed = LISTED.format(sums=sums)
         known = self.known()
         self.login, self.port, self.repo = known["ssh"], int(known["port"]), known["repo"]
-        self.password = getpass.getpass("NAS 密碼（sudo 用，不顯示、不儲存）：")
+        self.password = typed(getpass.getpass, "NAS 密碼（sudo 用，不顯示、不儲存）：")
         if not self.password:
             raise Stop("沒有輸入 NAS 密碼。")
         if self.compared().get("sha") != self.sha:
@@ -498,7 +508,7 @@ class Run:
             found = json.loads((self.base / "owner.json").read_text("utf-8"))
         except (OSError, ValueError):
             print("第一次使用，請輸入三項連線資料；成功連線後只存在這台電腦，下次不再詢問。")
-            found = {name: input(f"{label}：").strip() for name, (label, _) in forms.items()}
+            found = {name: typed(input, f"{label}：").strip() for name, (label, _) in forms.items()}
         for name, (label, form) in forms.items():
             if not isinstance(found, dict) or not form.fullmatch(str(found.get(name))):
                 raise Stop(f"「{label}」格式不符（曾儲存時請刪除 {self.base / 'owner.json'}），請重貼。")
@@ -509,10 +519,10 @@ class Run:
 
     def ask(self, note: str = "") -> None:
         """Read token and key, tried at once so that a wrong one stops before the NAS."""
-        self.read = getpass.getpass(f"讀取權杖{note}：").strip()
+        self.read = typed(getpass.getpass, f"讀取權杖{note}：").strip()
         if not self.read:
             return
-        self.key = getpass.getpass("金鑰：").strip()
+        self.key = typed(getpass.getpass, "金鑰：").strip()
         try:
             good = len(base64.b64decode(self.key, validate=True)) == 32
         except ValueError:
