@@ -33,8 +33,9 @@ class CompareViewTests(unittest.TestCase):
     def test_a_preset_without_tickets_keeps_its_row(self) -> None:
         """A walk that has judged no period: nothing to compare, nothing made up."""
         walk = Backtest("L", history_hash(()), ("", ""), 0)
-        [row] = compare_view.rows({"shape": walk}, {"shape": {}})
+        [row] = compare_view.rows({"shape": walk}, {"shape": {}}, compare_view.PERIODS)
         self.assertEqual((row["判定期數"], row["注期數"], row["p 值"]), (0, 0, "—"))
+        self.assertEqual(row["要求期數"], compare_view.PERIODS)  # in the downloaded table
         self.assertIsNone(compare_view.span({"shape": walk}))
 
     def test_without_history_nothing_can_be_run(self) -> None:

@@ -275,7 +275,8 @@ def _show(name: str, outcome: dict[str, Any]) -> None:
     charts.paired_bars([str(x) for x in range(PICK + 1)],
                        {"實際": data["hit_counts"],
                         "隨機期望": [float(data["tickets"] * p) for p in pmf]},
-                       "命中數", "注期數", "第一區命中數：實際與隨機期望")
+                       "命中數", "注期數", "第一區命中數：實際與隨機期望",
+                       counts={"要求期數": outcome["requested"], "判定期數": outcome["judged"]})
     st.table([{"命中數": str(x), "實際": f"{data['hit_counts'][x]:,}",
                "隨機期望": f"{data['tickets'] * pmf[x]:.2f}"} for x in range(PICK + 1)],
              hide_index=True)
