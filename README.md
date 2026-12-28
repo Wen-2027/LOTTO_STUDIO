@@ -95,6 +95,6 @@ pip install --require-hashes -r requirements.txt
 streamlit run streamlit_app.py --server.address localhost
 ```
 
-要使用本機私人開獎資料，啟動前將環境變數 `LOTTO_STUDIO_DATA_DIR` 設為 `scripts/data_cli.py` 的資料目錄；伺服器位址不是 `localhost`、`127.0.0.1` 或 `::1` 時不會載入。
+要使用本機私人開獎資料，啟動前將環境變數 `LOTTO_STUDIO_DATA_DIR` 設為 `scripts/data_cli.py` 的資料目錄；伺服器位址不是 `localhost`、`127.0.0.1` 或 `::1` 時不會載入。用這些資料一次跑完核對工具：`.venv\Scripts\python -I -B scripts\all_checks.py --data-dir DIR`（`.venv` 見 [驗收步驟](deploy/acceptance.md)；可能數小時），再把「核對彙總」起的文字整段貼回；只含彙總。
 
 AI 由 [AGENTS](AGENTS.md) 進入；目前進度見 [CHECKPOINT](CHECKPOINT.md)。本庫暫未授權（無 License）。

@@ -107,6 +107,21 @@ class PendingChecksTest(unittest.TestCase):
             heading = re.search(r"(?m)^### 未驗：.*$", text)[0]
             refused(register, text.replace(heading, "### " + heading[7:], 1).encode(),
                     "no known heading")
+            # T-133: 「同一檢查原樣」 with a → is compared too, body by body
+            unit = root / "tests" / "unit" / "test_ui_beta.py"
+            text = unit.read_text("utf-8")
+            line = re.search(r"(?m)^    def test_app_never_connects.*\n", text)[0]
+            refused(unit, text.replace(line, line + "        pass\n", 1).encode(),
+                    "not the same check")
+            register = root / check_repo.PENDING / "CHECKS_ui.md"
+            text = register.read_text("utf-8")
+            name = "StatusNoticeTest.test_notice_and_statement_come_before_the_controls"
+            first = "- OfflineTest.test_app_never_connects"
+            # its page was renamed (D-109): calling it the same check again is refused
+            back = text.replace(f"- {name}\n", "", 1).replace(
+                first, f"- {name} → `test_ui_beta.py::{name}`\n{first}", 1)
+            self.assertEqual(back.count(name), 2)
+            refused(register, back.encode(), f"{name} is called replaced")
             self.assertEqual(check_repo.check_pending(root), [])
 
 

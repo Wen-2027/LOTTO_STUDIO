@@ -18,6 +18,19 @@ exception only its class name. It is rewritten after every check, so an interrup
 can be continued with --resume: checks that passed are kept only if the code digest and
 the data hash are unchanged, everything else runs again.
 
+--expect-digest refuses to run unless DIGEST is the code digest of this tree (code_digest in
+deploy/nas/nas_run.py, also printed as "code ..." by a run and kept in the report). It covers
+the path and bytes of every .py file under src, scripts and deploy, tracked by git or not,
+plus requirements.txt and deploy/nas/compose.yml. It does NOT cover streamlit_app.py, tools,
+tests, files of other types under those folders (such as src .js), documents, the data, or
+the Python and packages actually installed. Any change to a covered file, one in src too,
+gives a new value: recompute it on a clean checkout of the commit to be audited (elsewhere
+than Windows: python3), have that value audited, then pass it here:
+
+    py -3.12 -I -B deploy\\nas\\nas_run.py --print-digest
+
+Bytes are hashed as they are, so a checkout that converts line endings gives another value.
+
 Needs numpy and pandas (the .venv of deploy/acceptance.md). Exit codes: 0 no FAIL or
 ERROR, 1 otherwise, 2 could not start, 3 nothing was checked (no data).
 Coverage of the pending register is partial: tests/pending_real_data/REAL_DATA_CHECK.md.
@@ -344,7 +357,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--report", type=Path)
     parser.add_argument("--resume", type=Path, help="earlier report: keep what still passes")
-    parser.add_argument("--expect-digest", help="refuse to run any other code version")
+    parser.add_argument("--expect-digest", help="run only if this is the code digest of this tree (see above)")
     parser.add_argument("--python", help="a Python with numpy and pandas, if this one has none")
     parser.add_argument("--worker", help=argparse.SUPPRESS)
     parser.add_argument("--game", default="", help=argparse.SUPPRESS)

@@ -24,6 +24,8 @@ claimable; a title can name a task whose work is only partly in.
 A title says what it builds in two places only: a list before a colon (「T-31 P0：」) or after
 「整合併入」 at its start, and whole items of the parentheses that end it (「（T-105，只評估不啟用）」).
 A number anywhere else is a mention; the branch then says the task, unless the title adds a range.
+An open pull request whose title mentions a task that is not counted gets a printed hint (T-131);
+the way to write a title is in GOVERNANCE section 3.
 
 Verdicts: a PASS counts only from the owner's account, posted through the Claude app, with
 "head <SHA>" on its first line. THIS DOES NOT TELL THE AUDITOR FROM THE BUILDER: every
@@ -128,6 +130,15 @@ def named(title: str, branch: str = "") -> list[str]:
         return list(dict.fromkeys(built))
     found = check_repo.TASK_BRANCH.match(branch)
     return [f"T-{found[1]}"] if found else []
+
+
+def hint(number: int, title: str, branch: str = "") -> str:
+    """What to say when a title mentions a task that does not count; empty if none does."""
+    counted = named(title, branch)
+    missed = [task for task in dict.fromkeys(check_repo.TASK.findall(title))
+              if task not in counted]
+    return (f"PR {number} 標題提到但不計：{'、'.join(missed)}（寫法見 GOVERNANCE 第 3 節）。"
+            if missed else "")
 
 
 def merged_tasks(subjects: Iterable[str]) -> set[str]:
@@ -299,6 +310,9 @@ def pull_row(repo: str, pull: dict[str, Any]) -> list[str]:
     checks = [c["conclusion"] for c in runs["check_runs"] if c["name"] == "repo-gate"]
     commit = json.loads(run("gh", "api", f"{repo}/git/commits/{head}"))["committer"]["date"]
     tasks = "、".join(named(pull["title"], pull["head"]["ref"])) or "—"
+    missed = hint(number, pull["title"], pull["head"]["ref"])
+    if missed:
+        print(missed)
     return [f"PR {number}", tasks, level, state(level, checks, word),
             max(pull["created_at"], commit), str(back)]
 
