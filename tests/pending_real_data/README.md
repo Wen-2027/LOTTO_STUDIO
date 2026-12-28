@@ -27,6 +27,8 @@
 
 未驗（縮減版加未執行）合計 630 項。T-92 起，engine_properties、engine_solving 兩列的「原樣執行」欄含指名替代（清冊以 `→` 標示，L-A07 於 PR 293 判定可接受）。「另寫替代」為 T-87 以新檢查取代的 6 項（PR 292）與 T-88 的 8 項（PR 294 第二稽核接受），清冊列「已有替代」。第一輪的「235 項原樣執行」作廢，改為 86 項（D-094 守門清單與 T-83 後的任務紀錄測試調整後為 84 項；D-102 三層介面改版後為 78 項：6 項介面檢查因控制項搬層改了路徑，改列未驗；同檔其餘檢查經共用的 `start()` 改在進階層執行，斷言未改，L-A07 於 PR 181 判定等效，含 `test_ui_pass_ratio.start()` 2 項與 `test_ui_beta.OFFLINE_SCRIPT` 1 項；這些檢查不再涵蓋預設的簡單層）。內容沒有改動、也沒有受影響的測試檔不列入上表。
 
+下表各列、上表合計與「未驗」合計由 `tools/check_repo.py` 逐檔與 `CHECKS_*.md` 核對（T-119）：「原樣執行」欄含同一檢查原樣仍在者及 T-92 的指名替代；T-87、T-88 的指名替代記在檔名後的「另寫替代」；「部分替代」計入「未執行」。
+
 | 原檔 | 原樣執行 | 縮減版 | 未執行 |
 |---|---|---|---|
 | frozen_g8_test_backtest_walk.py | 1 | 4 | 0 |
@@ -43,7 +45,7 @@
 | frozen_g8_test_ui_update_overview.py | 0 | 0 | 1 |
 | frozen_test_backtest_walk.py | 2 | 0 | 17 |
 | frozen_test_bought.py | 0 | 2 | 2 |
-| frozen_test_check_repo.py | 8 | 0 | 27 |
+| frozen_test_check_repo.py | 7 | 1 | 27 |
 | frozen_test_data_acceptance.py | 2 | 1 | 16 |
 | frozen_test_data_bundle.py | 0 | 15 | 27 |
 | frozen_test_data_corroboration.py | 0 | 0 | 9 |
@@ -52,7 +54,7 @@
 | frozen_test_data_github_store.py | 0 | 3 | 21 |
 | frozen_test_data_nas.py | 5 | 2 | 10 |
 | frozen_test_data_official_format.py | 0 | 0 | 9 |
-| frozen_test_data_pipeline.py | 3 | 4 | 66 |
+| frozen_test_data_pipeline.py | 2 | 5 | 66 |
 | frozen_test_engine_concurrency.py | 0 | 2 | 0 |
 | frozen_test_engine_contract.py | 5 | 2 | 4 |
 | frozen_test_engine_counts.py | 7 | 2 | 1 |
@@ -63,9 +65,9 @@
 | frozen_test_engine_shared_bitmaps.py | 0 | 4 | 3 |
 | frozen_test_engine_solving.py | 39 | 5 | 9 |
 | frozen_test_nas_check_store.py | 1 | 4 | 2 |
-| frozen_test_nas_install.py | 7 | 35 | 10 |
+| frozen_test_nas_install.py（另有 6 項另寫替代） | 1 | 35 | 10 |
 | frozen_test_nas_one_key.py | 1 | 9 | 6 |
-| frozen_test_nas_owner_pc.py | 3 | 8 | 0 |
+| frozen_test_nas_owner_pc.py（另有 2 項另寫替代） | 1 | 8 | 0 |
 | frozen_test_stats_extra.py | 1 | 1 | 5 |
 | frozen_test_stats_main.py | 1 | 1 | 4 |
 | frozen_test_status.py | 2 | 1 | 13 |
