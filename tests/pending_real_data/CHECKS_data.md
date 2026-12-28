@@ -116,56 +116,58 @@
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
 - CommandTest.test_the_times_are_shared_and_avoid_the_reserved_hour
 ### 未驗：未執行；發布阻擋
-- PageTest.test_only_period_date_and_numbers_are_taken
-- PageTest.test_anything_unexpected_rejects_the_whole_page_and_stops
-- PageTest.test_wording_about_rights_or_robots_stops_and_is_not_kept
-- PageTest.test_a_new_year_starts_at_one
-- AccessTest.test_one_read_per_draw_and_only_after_it_is_due
-- AccessTest.test_four_reads_at_the_set_times
-- AccessTest.test_reads_are_never_closer_than_an_hour
-- AccessTest.test_the_page_time_is_logged
-- AccessTest.test_a_longer_wait_is_kept
-- AccessTest.test_a_wait_reaches_beyond_the_next_draw
-- AccessTest.test_a_read_counts_even_if_nothing_can_be_stored
-- AccessTest.test_no_read_that_cannot_be_counted
-- AccessTest.test_a_line_cut_off_does_not_swallow_the_next
-- AccessTest.test_a_refusal_holds_without_the_stop_file
-- AccessTest.test_refusals_stop_until_a_person_resumes
-- AccessTest.test_robots_rules_that_allow_the_page
-- AccessTest.test_only_that_page_no_other_host_and_a_neutral_name
-- AccessTest.test_switched_off_requests_nothing
-- AccessTest.test_switched_off_uses_no_stored_row_either
-- ReconcileTest.test_equal_rows_are_confirmed
-- ReconcileTest.test_only_the_daily_row_is_set_aside
-- ReconcileTest.test_a_set_aside_row_is_no_basis_for_the_next_period
 - ReconcileTest.test_the_snapshot_holds_the_daily_rows
-- DisplayTest.test_an_old_gap_stays_visible_whatever_daily_rows_follow
-- DisplayTest.test_a_damaged_daily_file_costs_only_its_rows
 - DisplayTest.test_a_stop_is_shown
-- DisplayTest.test_continuing_rows_are_calculated_with_and_marked
-- DisplayTest.test_a_row_after_a_gap_is_shown_but_not_calculated_with
-- CommandTest.test_neither_source_stops_the_other
-- CommandTest.test_a_broken_log_or_file_never_holds_up_the_yearly_files
-- CommandTest.test_status_exits_non_zero_for_an_old_gap
-- CommandTest.test_a_repeat_asks_only_the_daily_page
-- CommandTest.test_due_and_status_follow_the_daily_page
-- CommandTest.test_status_names_a_damaged_daily_file
-- CommandTest.test_a_draw_first_shown_at_the_fourth_read_is_stored
-- CommandTest.test_restarts_add_no_reads_and_four_are_all
-- CommandTest.test_status_reports_only_when_no_read_is_left
+### 未驗（部分替代，T-87）：原檢查未通過；所列新檢查只涵蓋一部分；發布阻擋
+- PageTest.test_only_period_date_and_numbers_are_taken → `test_data_daily_static.py::ConditionTest.test_the_row_patterns_take_period_date_and_numbers_only`（另 靜態：`test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`、`test_data_daily_static.py::SourceTest.test_the_yearly_data_are_never_written`；未涵蓋：沒有解析任何頁面、沒有比對存下的列）
+- PageTest.test_anything_unexpected_rejects_the_whole_page_and_stops → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（另 `test_data_daily_static.py::SourceTest.test_nothing_rejected_is_swallowed`；期別推算 `test_data_daily_static.py::PeriodTest.test_announced_lotto_sequences_within_a_year_and_across_years`；未涵蓋：沒有任何壞頁實際被拒或停讀；號碼值域與重複由 draws 把關，本項未驗）
+- PageTest.test_wording_about_rights_or_robots_stops_and_is_not_kept → `test_data_daily_static.py::ConditionTest.test_every_wording_that_stops_is_still_listed`（另 靜態：`test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（先查字樣才保存與解析）；未涵蓋：沒有任何含字樣的頁面）
+- PageTest.test_a_new_year_starts_at_one → `test_data_daily_static.py::PeriodTest.test_announced_lotto_sequences_within_a_year_and_across_years`（只執行 `_checked` 的期別推算敘述；未涵蓋：未執行整個 `_checked` 與入庫）
+- AccessTest.test_one_read_per_draw_and_only_after_it_is_due → `test_data_daily_static.py::EmptyStateTest.test_the_first_read_is_at_the_due_time_of_the_earlier_draw`（另 靜態：`test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`、`test_data_daily_static.py::SourceTest.test_one_request_and_only_after_the_gate`；未涵蓋：讀過之後不再讀）
+- AccessTest.test_four_reads_at_the_set_times → `test_data_daily_static.py::ConditionTest.test_the_conditions_of_use`（另 靜態：`test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（`next_read` 計次）；未涵蓋：累計次數與實際讀取時刻）
+- AccessTest.test_reads_are_never_closer_than_an_hour → `test_data_daily_static.py::ConditionTest.test_the_conditions_of_use`（另 靜態：`test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（`MIN_WAIT`）；未涵蓋：有讀取紀錄時的間隔實跑）
+- AccessTest.test_the_page_time_is_logged → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態：有寫入 `page_modified`；未涵蓋：標頭時間的解析與紀錄內容）
+- AccessTest.test_a_longer_wait_is_kept → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態：`until` 寫入並取最大值；未涵蓋：伺服器要求等候的實跑）
+- AccessTest.test_a_wait_reaches_beyond_the_next_draw → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態：`until` 不分期別取最大值；未涵蓋：伺服器要求等候的實跑）
+- AccessTest.test_a_read_counts_even_if_nothing_can_be_stored → `test_data_daily_static.py::SourceTest.test_one_request_and_only_after_the_gate`（另 靜態：`test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（先記 `started` 才請求）；未涵蓋：儲存失敗的實跑）
+- AccessTest.test_no_read_that_cannot_be_counted → `test_data_daily_static.py::EmptyStateTest.test_an_unreadable_log_allows_no_read`（另 靜態：`test_data_daily_static.py::SourceTest.test_one_request_and_only_after_the_gate`；未涵蓋：紀錄寫入失敗時不請求的實跑）
+- AccessTest.test_a_line_cut_off_does_not_swallow_the_next → `test_data_daily_static.py::EmptyStateTest.test_a_cut_off_line_does_not_swallow_the_next`（截短產品自己寫的紀錄列；未涵蓋：經實際讀取累計的次數）
+- AccessTest.test_a_refusal_holds_without_the_stop_file → `test_data_daily_static.py::EmptyStateTest.test_a_stop_holds_by_the_file_or_the_log_until_resumed`（只有紀錄、沒有停止檔；未涵蓋：由拒絕回應觸發、停止檔寫入失敗）
+- AccessTest.test_refusals_stop_until_a_person_resumes → `test_data_daily_static.py::EmptyStateTest.test_a_stop_holds_by_the_file_or_the_log_until_resumed`（另 靜態：`test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（拒絕判定式）；未涵蓋：任何拒絕回應）
+- AccessTest.test_robots_rules_that_allow_the_page → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態：`_fetch` 先查 robots 才取頁；未涵蓋：robots 內容的判讀）
+- AccessTest.test_only_that_page_no_other_host_and_a_neutral_name → `test_data_daily_static.py::ConditionTest.test_only_that_page_and_a_neutral_name`（另 靜態：`test_data_daily_static.py::SourceTest.test_a_redirect_is_never_followed_for_the_page`；未涵蓋：轉址守衛實跑）
+- AccessTest.test_switched_off_requests_nothing → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態：`next_read` 先查是否啟用；未涵蓋：關閉來源時的實跑）
+- AccessTest.test_switched_off_uses_no_stored_row_either → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態：`read`、`halted` 先查是否啟用；未涵蓋：關閉來源時的實跑與畫面）
+- ReconcileTest.test_equal_rows_are_confirmed → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（另 靜態：`test_data_due_static.py::SourceTest.test_the_rules_are_there_and_in_order`（`awaiting_dates`）；未涵蓋：任何列比對）
+- ReconcileTest.test_only_the_daily_row_is_set_aside → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（另 `test_data_daily_static.py::SourceTest.test_the_yearly_data_are_never_written`；未涵蓋：任何列比對與隔離實跑）
+- ReconcileTest.test_a_set_aside_row_is_no_basis_for_the_next_period → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態：`_known` 排除 `mismatched`；未涵蓋：任何列比對）
+- DisplayTest.test_an_old_gap_stays_visible_whatever_daily_rows_follow → `test_data_due_static.py::SourceTest.test_the_rules_are_there_and_in_order`（靜態：檢查起日取自最後一筆年度資料之後；未涵蓋：有儲存資料的缺期與畫面）
+- DisplayTest.test_a_damaged_daily_file_costs_only_its_rows → `test_data_daily_static.py::EmptyStateTest.test_an_unfit_daily_file_is_named_and_an_empty_one_is_not`（只含表頭、資料夾、超長三種；未涵蓋：壞列、其他資料照用、畫面）
+- DisplayTest.test_continuing_rows_are_calculated_with_and_marked → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態：`extend` 只取連續列；未涵蓋：實際續接與畫面標示）
+- DisplayTest.test_a_row_after_a_gap_is_shown_but_not_calculated_with → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態：`extend` 遇不連續即停；未涵蓋：實際續接與畫面標示）
+- CommandTest.test_neither_source_stops_the_other → `test_data_daily_static.py::SourceTest.test_the_command_line_keeps_the_two_sources_apart`（靜態；未涵蓋：兩來源各種結果的結束碼）
+- CommandTest.test_a_broken_log_or_file_never_holds_up_the_yearly_files → `test_data_daily_static.py::SourceTest.test_the_command_line_keeps_the_two_sources_apart`（靜態；未涵蓋：任何損壞情形下的實跑）
+- CommandTest.test_status_exits_non_zero_for_an_old_gap → `test_data_daily_static.py::SourceTest.test_the_command_line_keeps_the_two_sources_apart`（另 靜態：`test_data_due_static.py::SourceTest.test_the_rules_are_there_and_in_order`；未涵蓋：有儲存資料的舊缺期）
+- CommandTest.test_a_repeat_asks_only_the_daily_page → `test_data_daily_static.py::SourceTest.test_the_command_line_keeps_the_two_sources_apart`（靜態：`--retry` 不問年度檔；未涵蓋：實跑）
+- CommandTest.test_due_and_status_follow_the_daily_page → `test_data_due_static.py::EmptyDataTest.test_the_command_line_and_the_run_record`（只含空資料；另 `test_data_daily_static.py::EmptyStateTest.test_status_names_a_stop_until_it_is_resumed`；未涵蓋：結束碼 6、讀到列之後的狀態）
+- CommandTest.test_status_names_a_damaged_daily_file → `test_data_daily_static.py::EmptyStateTest.test_an_unfit_daily_file_is_named_and_an_empty_one_is_not`（只有超長（全零）一種；未涵蓋：無法解讀的內容）
+- CommandTest.test_a_draw_first_shown_at_the_fourth_read_is_stored → `test_data_due_static.py::ScheduleTest.test_the_wakes_are_the_due_time_and_the_read_hours_after_it`（喚醒時刻；未涵蓋：第四次讀取入庫）
+- CommandTest.test_restarts_add_no_reads_and_four_are_all → `test_data_due_static.py::ScheduleTest.test_the_wakes_are_the_due_time_and_the_read_hours_after_it`（另 靜態：`test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`；未涵蓋：重啟不增加讀取的實跑）
+- CommandTest.test_status_reports_only_when_no_read_is_left → `test_data_daily_static.py::SourceTest.test_the_command_line_keeps_the_two_sources_apart`（靜態；未涵蓋：實際讀取用盡前後）
 
 ## frozen_g8_test_data_daily.py
 防護：第一輪新增的檢查（原版保存）：每日來源解析、異常整頁拒絕、讀取次數與間隔、續接判定、與年度資料比對、停讀
 產品檔：src/lotto_studio/data/daily.py, src/lotto_studio/data/routine.py, src/lotto_studio/data/due.py, src/lotto_studio/data/quality.py, src/lotto_studio/data/snapshot.py, src/lotto_studio/data/fetch.py, src/lotto_studio/data/robots.py, src/lotto_studio/data/publish.py, src/lotto_studio/data/bundle.py, src/lotto_studio/ui/local_data.py, src/lotto_studio/ui/health_view.py, scripts/data_cli.py
 替代方式（擬，未執行）：NAS 存下的真實回應（不進儲存庫）離線重放解析與比對；讀取次數以 NAS 日誌觀察；存取拒絕與停讀在 tests/unit 有部分直接檢查
 ### 未驗：未執行；發布阻擋
-- PageTest.test_a_page_that_is_not_the_result_page_stops_and_stores_nothing
-- PageTest.test_nothing_is_asked_without_data_to_check_against
-- AccessTest.test_a_requested_wait_is_logged
-- FileTest.test_an_unfit_file_is_named_and_not_used
 - FileTest.test_the_snapshot_holds_the_daily_folder_and_log
 - FileTest.test_a_stop_is_shown
-- CommandTest.test_status_names_a_stop_until_it_is_resumed
+### 未驗（部分替代，T-87）：原檢查未通過；所列新檢查只涵蓋一部分；發布阻擋
+- PageTest.test_a_page_that_is_not_the_result_page_stops_and_stores_nothing → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態；另 `test_data_daily_static.py::SourceTest.test_nothing_rejected_is_swallowed`；未涵蓋：任何非結果頁實際被拒）
+- PageTest.test_nothing_is_asked_without_data_to_check_against → `test_data_daily_static.py::EmptyStateTest.test_without_data_nothing_is_asked_or_logged`（另 靜態：`test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`；未涵蓋：到期且可讀時因無資料而停的實跑）
+- AccessTest.test_a_requested_wait_is_logged → `test_data_daily_static.py::SourceTest.test_the_guards_are_there_and_in_order`（靜態；未涵蓋：伺服器要求等候的實跑）
+- FileTest.test_an_unfit_file_is_named_and_not_used → `test_data_daily_static.py::EmptyStateTest.test_an_unfit_daily_file_is_named_and_an_empty_one_is_not`（只含表頭與超長（全零）；未涵蓋：無法解讀的內容）
+- CommandTest.test_status_names_a_stop_until_it_is_resumed → `test_data_daily_static.py::EmptyStateTest.test_status_names_a_stop_until_it_is_resumed`（停止由產品函式寫入；未涵蓋：停止由拒絕回應觸發）
 
 ## frozen_test_data_due.py
 防護：缺期與過期判定、排程抓取時點、例外檔、退避與停抓
@@ -173,7 +175,6 @@
 替代方式（擬，未執行）：以官方公告的真實開獎日與真實儲存資料在擁有者端核對；時點計算另以靜態不變量檢查
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
 - OfficialLayoutTest.test_single_source_matches_the_acceptance_tool
-- FixedScheduleTest.test_the_setting_does_not_verify_any_date
 ### 未驗：未執行；發布阻擋
 - OfficialLayoutTest.test_update_imports_without_a_plan_file
 - OfficialLayoutTest.test_rate_limit_is_not_retried
@@ -203,27 +204,30 @@
 - RequestHoldTest.test_bad_exceptions_file_does_not_lose_the_hold
 - RequestHoldTest.test_unreadable_hold_file_requests_nothing
 - RequestHoldTest.test_scheduled_wakes_after_a_403
-- FixedScheduleTest.test_update_moments_are_those_of_the_ruling
-- FixedScheduleTest.test_a_week_of_daily_wakes_fetches_on_four_days
-- FixedScheduleTest.test_official_calendar_outranks_the_setting
-- FixedScheduleTest.test_hand_entered_postponement_and_bad_file
-- FixedScheduleTest.test_status_reports_failures_and_late_draws
-- OverdueTest.test_due_only_after_draw_time_plus_delay
-- OverdueTest.test_older_misses_are_listed_but_not_fresh
-- OverdueTest.test_inner_miss_added_and_cancelled_days
-- OverdueTest.test_old_data_is_checked_from_its_last_row
-- OverdueTest.test_unverified_days_are_reported_not_guessed
-- OverdueTest.test_no_data_and_bad_settings
-- OverdueTest.test_report_uses_the_registered_calendars
-- OverdueTest.test_cli_exit_code
-- RetryTest.test_bounded_retries_while_a_due_draw_is_missing
-- RetryTest.test_runs_only_when_something_is_due_or_the_check_fails
-- RetryTest.test_wrong_code_is_reported_even_when_nothing_is_due
-- RetryTest.test_refusal_is_never_retried
-- RetryTest.test_timeout_counts_as_a_failure
-- RetryTest.test_stops_before_the_next_scheduled_run
-- RetryTest.test_guard_counts_every_command_timeout
-- RetryTest.test_settings_have_hard_limits
+### 已有替代（可執行）：T-87 改用不含虛構輸入的新檢查（待 L-A07 核證）
+- FixedScheduleTest.test_the_setting_does_not_verify_any_date → `test_data_due_static.py::ScheduleTest.test_the_setting_does_not_verify_any_date`
+- FixedScheduleTest.test_update_moments_are_those_of_the_ruling → `test_data_due_static.py::ScheduleTest.test_the_setting_gives_the_update_moments_of_the_ruling`
+- OverdueTest.test_no_data_and_bad_settings → `test_data_due_static.py::EmptyDataTest.test_no_data_and_bad_settings`
+- OverdueTest.test_report_uses_the_registered_calendars → `test_data_due_static.py::EmptyDataTest.test_the_report_uses_the_registered_calendars`
+- RetryTest.test_wrong_code_is_reported_even_when_nothing_is_due → `test_data_due_static.py::SettingsTest.test_wrong_code_is_refused_before_anything_is_asked`
+- RetryTest.test_settings_have_hard_limits → `test_data_due_static.py::SettingsTest.test_settings_have_hard_limits`
+### 未驗（部分替代，T-87）：原檢查未通過；所列新檢查只涵蓋一部分；發布阻擋
+- FixedScheduleTest.test_a_week_of_daily_wakes_fetches_on_four_days → `test_data_due_static.py::ScheduleTest.test_in_a_week_without_rules_something_falls_due_on_four_days`（到期時刻落在四天；未涵蓋：有儲存資料時每日喚醒只抓四天）
+- FixedScheduleTest.test_official_calendar_outranks_the_setting → `test_data_due_static.py::ScheduleTest.test_the_official_verdict_outranks_the_setting`（公告加開日與開辦前日期；另 靜態：`test_data_due_static.py::SourceTest.test_the_rules_are_there_and_in_order`；未涵蓋：行事曆的停開欄位（產品目前無停開日））
+- FixedScheduleTest.test_hand_entered_postponement_and_bad_file → `test_data_due_static.py::SourceTest.test_the_rules_are_there_and_in_order`（靜態：人工增刪優先；未涵蓋：例外檔讀取、壞檔拒絕、延期實跑）
+- FixedScheduleTest.test_status_reports_failures_and_late_draws → `test_data_due_static.py::EmptyDataTest.test_the_command_line_and_the_run_record`（只有從未執行與空資料過期；未涵蓋：失敗、拒絕、紀錄損壞的回報）
+- OverdueTest.test_due_only_after_draw_time_plus_delay → `test_data_due_static.py::EmptyDataTest.test_due_only_from_draw_time_plus_delay`（空資料狀態；未涵蓋：有儲存資料時的 OK／STALE 轉換）
+- OverdueTest.test_older_misses_are_listed_but_not_fresh → `test_data_due_static.py::EmptyDataTest.test_the_report_uses_the_registered_calendars`（空資料狀態（含 24 小時外不算新缺）；未涵蓋：有儲存資料的多期缺漏）
+- OverdueTest.test_inner_miss_added_and_cancelled_days → `test_data_due_static.py::SourceTest.test_the_rules_are_there_and_in_order`（靜態；未涵蓋：中間缺期、加開與停開的實跑）
+- OverdueTest.test_old_data_is_checked_from_its_last_row → `test_data_due_static.py::SourceTest.test_the_rules_are_there_and_in_order`（靜態；未涵蓋：舊資料起日的實跑）
+- OverdueTest.test_unverified_days_are_reported_not_guessed → `test_data_due_static.py::EmptyDataTest.test_days_no_rule_judges_are_reported_not_guessed`（空資料狀態；未涵蓋：有儲存資料時只回 SCHEDULE_UNVERIFIED）
+- OverdueTest.test_cli_exit_code → `test_data_due_static.py::EmptyDataTest.test_the_command_line_and_the_run_record`（結束碼 5 與 1；未涵蓋：結束碼 0、3）
+- RetryTest.test_bounded_retries_while_a_due_draw_is_missing → `test_data_due_static.py::SourceTest.test_the_rules_are_there_and_in_order`（靜態；未涵蓋：重試次數與間隔實跑）
+- RetryTest.test_runs_only_when_something_is_due_or_the_check_fails → `test_data_due_static.py::SourceTest.test_the_rules_are_there_and_in_order`（靜態；未涵蓋：各檢查結果下是否執行的實跑）
+- RetryTest.test_refusal_is_never_retried → `test_data_due_static.py::SourceTest.test_the_rules_are_there_and_in_order`（靜態；未涵蓋：拒絕結束碼的實跑）
+- RetryTest.test_timeout_counts_as_a_failure → `test_data_due_static.py::SourceTest.test_the_rules_are_there_and_in_order`（靜態；未涵蓋：逾時的實跑）
+- RetryTest.test_stops_before_the_next_scheduled_run → `test_data_due_static.py::SourceTest.test_the_rules_are_there_and_in_order`（靜態；未涵蓋：截止時間的實跑）
+- RetryTest.test_guard_counts_every_command_timeout → `test_data_due_static.py::SourceTest.test_the_rules_are_there_and_in_order`（靜態；未涵蓋：各指令耗盡時限的實跑）
 
 ## frozen_g8_test_data_due.py
 防護：第一輪新增的檢查（原版保存）：缺期與過期判定、排程抓取時點、例外檔、退避與停抓
