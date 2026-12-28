@@ -4,17 +4,19 @@
 
 請用 deploy/acceptance.md 的 .venv。DIR 是 scripts/data_cli.py 的 --data-dir；各工具只讀
 不寫、不連網。依序執行 expectation_check、indicator_check、research_check（不含 --slow，
-S13 未核對）、backtest_full --self-check 30、long_run_check、rating_timing；可能要數小時。
+S13 未核對）、backtest_full --self-check 30、long_run_check、rating_timing、timing_check；可能
+要數小時。timing_check 只量耗時與記憶體峰值（T-50、T-182），它記「通過」只表示兩彩種都
+量到，不判定 T-50。
 某一項需要更多參數或要看完整輸出時，直接執行該工具。
 
 兩個彩種都有資料時，最後核對「缺彩種」的處理（T-144、T-145）：把其中一個彩種（檔案較小
-者）的真實資料檔複製到系統暫存資料夾（不含另一彩種，結束即刪除；原資料目錄不動），六項
+者）的真實資料檔複製到系統暫存資料夾（不含另一彩種，結束即刪除；原資料目錄不動），七項
 工具在其上各跑一次，都必須回 3 並寫「未全部核對」。為省時間，backtest_full 只跑 1 期、
-long_run_check 只用隨機對照跑 2 期分 2 批、rating_timing 不量 S13。
+long_run_check 只用隨機對照跑 2 期分 2 批、rating_timing 不量 S13、timing_check 每種 1 次。
 research_check 沿用第一次的結果；indicator_check 與 rating_timing 需重算該彩種。
 這項核對遇到讀寫錯誤時記「無法判定」，只印錯誤種類，不印路徑，仍照常總結。
 
-彙總只含各工具本來就只印彙總的那些行（通過與否、期數、批數、耗時），不含期別、日期或
+彙總只含各工具本來就只印彙總的那些行（通過與否、期數、批數、耗時、記憶體峰值），不含期別、日期或
 號碼；子程序的錯誤訊息一律不轉印。請把「核對彙總」起的全部文字貼回。
 結束碼：0 全部通過；1 有不符；2 有工具無法執行；3 沒有資料，或任一彩種沒有資料（未全部
 核對，即使該工具本身回 0 也不記通過）；4 有工具未完成或無法判定。
@@ -41,17 +43,20 @@ from lotto_studio.domain.games import GAMES  # noqa: E402
 # (script, further arguments, lines of it to keep)
 BRIEF = r"FAIL|無法|沒有|^總結"  # many PASS lines: counted, not repeated
 SHORT = r"^[LP][ :]|^總結|^沒有|^中斷|^拒絕|^無法|^已中斷"
+TIMING = SHORT + r"|^處理器|^行程記憶體|^未全部"
 TOOLS = (("expectation_check", (), BRIEF),
          ("indicator_check", (), BRIEF),
          ("research_check", (), BRIEF),
          ("backtest_full", ("--self-check", "30"), SHORT),
          ("long_run_check", (), SHORT),
-         ("rating_timing", (), SHORT))
+         ("rating_timing", (), SHORT),
+         ("timing_check", (), TIMING))
 # run once more with one game's file only
 ONE_GAME = (("expectation_check", ()), ("indicator_check", ()), ("research_check", ()),
             ("backtest_full", ("--self-check", "1")),
             ("long_run_check", ("--periods", "2", "--batch", "1", "--strategy", "random")),
-            ("rating_timing", ("--s13-periods", "0")))
+            ("rating_timing", ("--s13-periods", "0")),
+            ("timing_check", ("--runs", "1")))
 MEANING = {0: "通過", 1: "有不符", 2: "無法執行", 3: "沒有資料", 4: "未完成或無法判定"}
 
 
