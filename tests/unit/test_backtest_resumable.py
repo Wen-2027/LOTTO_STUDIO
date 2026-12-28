@@ -148,6 +148,83 @@ class UnfinishedPageTest(unittest.TestCase):
                          ["整段期間尚未完成；完成前不顯示命中數與檢定。按「執行一批」接續。",
                           "尚未開始。選好期間後按「執行一批」才會計算。"])
 
+def show_locked(total: int) -> None:  # the script of an AppTest: imports stay inside
+    import streamlit as st
+
+    from lotto_studio.backtest import resumable
+    from lotto_studio.domain.models import history_hash
+    from lotto_studio.ui import app, backtest_view
+
+    app.keep_widget_values()  # as the page frame does before every page
+    runs = st.session_state.setdefault(backtest_view.LONG_RUNS, {})
+    if "made" not in st.session_state:
+        settings = {"game": "L", "m": 1, "mode": "auto_relax", "h4_disjoint": True, "seed": 7}
+        run = resumable.LongRun("L", "engine", settings, 0, total, history_hash(()), ("", ""))
+        resumable.run_batch(run, lambda t: ([t], {}), 2, 3600)
+        runs["L"], st.session_state["made"] = run, True
+    data = st.session_state["data"] if "data" in st.session_state else history_hash(())
+    current = backtest_view._unfinished("L", data)
+    if current is not None:  # no period labels and no draws: a batch has nothing to walk
+        backtest_view._locked([""] * total, (), current, *st.columns(2))
+
+
+class LockedSettingsTest(unittest.TestCase):
+    """An unfinished long run (T-94). Starting one needs draws and is not tested."""
+
+    def open(self) -> AppTest:
+        app = AppTest.from_function(show_locked, args=(5,), default_timeout=60).run()
+        self.assert_clean(app)
+        return app
+
+    def assert_clean(self, app: AppTest) -> None:
+        self.assertEqual([e.value for e in app.exception], [])
+
+    def press(self, app: AppTest, key: str) -> None:
+        app.button(key=key).click().run()
+        self.assert_clean(app)
+
+    def done(self, app: AppTest) -> int | None:
+        runs = app.session_state["backtest_batch"]
+        return runs["L"].done if "L" in runs else None
+
+    def test_no_setting_can_be_changed_and_the_fixed_ones_are_listed(self) -> None:
+        app = self.open()
+        self.assertEqual((len(app.radio), len(app.selectbox), len(app.number_input)), (0, 0, 0))
+        self.assertEqual([b.key for b in app.button], ["bt_batch", "bt_discard"])
+        fixed = app.table[0].value
+        self.assertEqual(dict(zip(fixed["項目"], fixed["值"]))["亂數種子"], "7")
+
+    def test_progress_goes_only_after_a_confirmation(self) -> None:
+        app = self.open()
+        self.press(app, "bt_discard")
+        self.assertEqual(self.done(app), 2)
+        self.assertEqual([b.key for b in app.button],
+                         ["bt_batch", "bt_discard_yes", "bt_discard_no"])
+        self.assertIn("2／5", app.warning[0].value)
+        self.press(app, "bt_discard_no")
+        self.assertEqual((self.done(app), len(app.warning)), (2, 0))
+        self.press(app, "bt_discard")
+        self.press(app, "bt_discard_yes")
+        self.assertEqual((self.done(app), len(app.button)), (None, 0))
+
+    def test_a_batch_the_walk_refuses_does_not_keep_the_lock(self) -> None:
+        app = self.open()
+        self.press(app, "bt_batch")
+        self.assertEqual((self.done(app), len(app.button), len(app.error)), (None, 0, 1))
+
+    def test_other_data_or_code_ends_the_lock(self) -> None:
+        other = hashlib.sha256(secrets.token_bytes(32)).hexdigest()
+        app = self.open()
+        app.session_state["data"] = other  # the history now has another hash
+        app.run()
+        self.assert_clean(app)
+        self.assertEqual((self.done(app), len(app.button), len(app.warning)), (None, 0, 1))
+        app = self.open()
+        with mock.patch.object(resumable, "code_digest", return_value=other):
+            app.run()
+        self.assert_clean(app)
+        self.assertEqual((self.done(app), len(app.button)), (None, 0))
+
 
 if __name__ == "__main__":
     unittest.main()
