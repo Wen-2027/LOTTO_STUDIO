@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from lotto_studio.backtest import condition_ratio, exclusion  # noqa: E402
 from lotto_studio.ui import research_view  # noqa: E402
+from lotto_studio.ui.texts import PROGRESS_DOWNLOAD_HINT  # noqa: E402
 
 
 def start() -> AppTest:
@@ -76,6 +77,16 @@ class ResearchPageTests(unittest.TestCase):
         self.assertEqual(len(app.dataframe[0].value), 13)
         self.assertIn("本次計算 0 期", app.caption[-2].value)
         self.assertEqual(len(app.get("download_button")), 1)
+
+    def test_the_progress_download_says_what_a_restart_does_to_it(self) -> None:
+        def page() -> None:
+            from lotto_studio.ui import research_view
+            research_view._conditions("L", ())
+
+        app = AppTest.from_function(page, default_timeout=60).run()
+        app.button(key="research_conditions_run").click().run()
+        self.assertEqual(len(app.get("download_button")), 1)
+        self.assertTrue(app.caption[-1].value.startswith(PROGRESS_DOWNLOAD_HINT))
 
     def test_only_a_rule_with_evidence_is_recommended(self) -> None:
         """The function reads ratings only: the four rating constants as arguments."""

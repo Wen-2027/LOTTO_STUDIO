@@ -56,6 +56,9 @@ def _show(game: str, result: PassCounts, s01_enabled: bool) -> None:
     rows.append({"條件": "全部同時通過", "通過組合數": f"{joint:,}",
                  "比例": format_ratio(joint, total)})
     st.table(rows, hide_index=True)
+    st.caption("必選號與排除號（含排除尾數）：各條件列只算該條件本身，兩者都**不套用**。"
+               "「全部同時通過」列**套用**排除號；必選號只在「每注都含」時套用，"
+               "「整組至少一次」時**不套用**。第二區的必選與排除不影響本表，比例的分母一律是全部組合。")
     suspended_table(result.suspended)
     st.caption(f"{GAME_NAMES[game]}第一區全部組合共 {total:,} 組。比例只反映條件的鬆緊，"
                "與中獎機率無關。" + ("S01 只調整抽樣權重、不排除組合，因此不列入。" if s01_enabled else ""))

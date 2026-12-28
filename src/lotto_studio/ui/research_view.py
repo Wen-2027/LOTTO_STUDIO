@@ -20,7 +20,8 @@ from . import compare_view, local_data
 from .attribution import attribution_line
 from .main_stats_view import data_problem
 from .pages import RESEARCH_FLAG as FLAG, RESEARCH_PAGE as PAGE, research_enabled as enabled  # noqa: F401
-from .texts import CONDITIONS, GAME_NAMES, NO_DATA, NOT_ENABLED, segment_name
+from .texts import (CONDITIONS, GAME_NAMES, NO_DATA, NOT_ENABLED, PROGRESS_DOWNLOAD_HINT,
+                    segment_name)
 from .widgets import capped_input, corroborated_warning, init
 
 HALF = (("X04", (3,)), ("X07", (5,)))  # ARCHITECTURE 6.2: must say so
@@ -137,7 +138,8 @@ def _conditions(game: str, draws: Sequence[Draw]) -> None:
         "S01 是加權，淘汰只否定登錄的這一組權重。")
     st.download_button("下載研究進度", research_state.dump(game, held[name]),
                        f"lotto_research_{game}.json", "application/json", on_click="ignore")
-    st.caption("伺服器不保存進度。下次上傳此檔，只計算新增期別；既有期別有任何更正或程式更新，"
+    st.caption(f"{PROGRESS_DOWNLOAD_HINT}\n\n"
+               "伺服器不保存進度。下次上傳此檔，只計算新增期別；既有期別有任何更正或程式更新，"
                "檔案即不採用、整段重算。排除規則不存檔，每次重新計算。")
 
 
