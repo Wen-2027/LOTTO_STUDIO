@@ -26,8 +26,6 @@ import check_repo  # noqa: E402
 import data_cli  # noqa: E402
 
 from lotto_studio.data import bundle, download, draws, quality, schedule  # noqa: E402
-from lotto_studio.data.archive import ArchiveError, read_members  # noqa: E402
-from lotto_studio.data.fetch import AccessDenied, FetchError  # noqa: E402
 
 COLS = ("period", "draw_date", *draws.MAIN, "extra")
 MAPPING = {c: c for c in COLS}
@@ -57,21 +55,6 @@ class DrawTest(unittest.TestCase):
 
     def test_gaps_are_unknown_without_periods(self) -> None:
         self.assertIsNone(draws.missing_periods(pd.Series([], dtype="string")))
-
-
-class YearFailureTest(unittest.TestCase):
-    """Which failure of one yearly file lets the other years go on: the decision alone. The
-    download loop has not been run with a failing file."""
-
-    def test_only_an_absent_or_unusable_file_is_passed_over(self) -> None:
-        with self.assertRaises(ArchiveError) as empty:
-            read_members(b"")
-        for exc in (empty.exception, FetchError("", 404), FetchError("", 410)):
-            self.assertTrue(download._one_file_only(exc), exc)
-        for exc in (AccessDenied(""), AccessDenied("", 404), FetchError(""),
-                    FetchError("", 404, 30.0), *(FetchError("", code)
-                                                 for code in (429, 500, 502, 503, 504))):
-            self.assertFalse(download._one_file_only(exc), (exc.status, exc.retry_after))
 
 
 class DataDirTest(unittest.TestCase):

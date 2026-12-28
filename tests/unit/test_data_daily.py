@@ -22,7 +22,7 @@ for extra in ("src", "deploy/nas"):
 
 import nas_run  # noqa: E402
 
-from lotto_studio.data import daily, due, publish, quality, routine  # noqa: E402
+from lotto_studio.data import daily, due, githubstore, publish, quality, routine  # noqa: E402
 from lotto_studio.data.schedule import CALENDARS  # noqa: E402
 
 
@@ -60,7 +60,7 @@ class CommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {
                 "LOTTO_DATA_DIR": tmp, "LOTTO_CODE_SHA": "0" * 40,
                 "LOTTO_CODE_DIGEST": nas_run.code_digest(ROOT),
-                "LOTTO_STUDIO_BUNDLE_REPO": "owner/name",
+                "LOTTO_STUDIO_BUNDLE_REPO": githubstore.CODE_REPO,
                 "LOTTO_STUDIO_BUNDLE_WRITE_TOKEN": "", "LOTTO_STUDIO_DEPLOY_REPO": ""}):
             run = partial(subprocess.run, capture_output=True)
             with contextlib.redirect_stdout(io.StringIO()):
