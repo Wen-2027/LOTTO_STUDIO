@@ -10,8 +10,8 @@ code refuses the file, and everything is counted again.
 The checksum catches damage, not intent: the app holds no secret to sign with (D-094). A
 file edited on purpose can show its editor other ratings; it switches nothing on.
 
-The exclusion rules have no file: their state is per-period masks, which give away draws
-(D-081), so a new session computes them again from the whole history.
+The exclusion rules have their own totals file, not offered by any page yet:
+exclusion_state.py (their per-period masks give away draws, D-081, and are never written).
 
 Size O(conditions). Loading is O(periods), to hash the covered ones.
 """

@@ -16,15 +16,15 @@
 - [擁有者電腦的真實資料核證工具（部分涵蓋，尚未在真實資料執行）](REAL_DATA_CHECK.md)
 
 ## 數量（第二輪重算）
-| 範圍 | 合計 | 原樣執行 | 縮減版 | 未執行 |
-|---|---|---|---|---|
-| 第一輪原檔的原檢查 | 654 | 88 | 150 | 416 |
-| 第一輪新增、本輪受影響的檢查 | 28 | 3 | 9 | 16 |
-| 本輪新保存原檔的檢查 | 83 | 24 | 3 | 56 |
-| T-91 補登的原檢查（frozen_test_bought.py） | 4 | 0 | 2 | 2 |
-| 清冊合計 | 769 | 115 | 164 | 490 |
+| 範圍 | 合計 | 原樣執行 | 另寫替代 | 縮減版 | 未執行 |
+|---|---|---|---|---|---|
+| 第一輪原檔的原檢查 | 654 | 98 | 14 | 141 | 401 |
+| 第一輪新增、本輪受影響的檢查 | 28 | 3 | 0 | 9 | 16 |
+| 本輪新保存原檔的檢查 | 83 | 24 | 0 | 3 | 56 |
+| T-91 補登的原檢查（frozen_test_bought.py） | 4 | 0 | 0 | 2 | 2 |
+| 清冊合計 | 769 | 125 | 14 | 155 | 475 |
 
-未驗（縮減版加未執行）合計 654 項（T-88：NAS 四檔）。第一輪的「235 項原樣執行」作廢，改為 86 項（D-094 守門清單與 T-83 後的任務紀錄測試調整後為 84 項；D-102 三層介面改版後為 78 項：6 項介面檢查因控制項搬層改了路徑，改列未驗；同檔其餘檢查經共用的 `start()` 改在進階層執行，斷言未改，L-A07 於 PR 181 判定等效，含 `test_ui_pass_ratio.start()` 2 項與 `test_ui_beta.OFFLINE_SCRIPT` 1 項；這些檢查不再涵蓋預設的簡單層）。內容沒有改動、也沒有受影響的測試檔不列入上表。
+未驗（縮減版加未執行）合計 630 項。T-92 起，engine_properties、engine_solving 兩列的「原樣執行」欄含指名替代（清冊以 `→` 標示，L-A07 於 PR 293 判定可接受）。「另寫替代」為 T-87 以新檢查取代的 6 項（PR 292）與 T-88 的 8 項（PR 294 第二稽核接受），清冊列「已有替代」。第一輪的「235 項原樣執行」作廢，改為 86 項（D-094 守門清單與 T-83 後的任務紀錄測試調整後為 84 項；D-102 三層介面改版後為 78 項：6 項介面檢查因控制項搬層改了路徑，改列未驗；同檔其餘檢查經共用的 `start()` 改在進階層執行，斷言未改，L-A07 於 PR 181 判定等效，含 `test_ui_pass_ratio.start()` 2 項與 `test_ui_beta.OFFLINE_SCRIPT` 1 項；這些檢查不再涵蓋預設的簡單層）。內容沒有改動、也沒有受影響的測試檔不列入上表。
 
 | 原檔 | 原樣執行 | 縮減版 | 未執行 |
 |---|---|---|---|
@@ -47,7 +47,7 @@
 | frozen_test_data_bundle.py | 0 | 15 | 27 |
 | frozen_test_data_corroboration.py | 0 | 0 | 9 |
 | frozen_test_data_daily.py | 1 | 1 | 37 |
-| frozen_test_data_due.py | 0 | 2 | 49 |
+| frozen_test_data_due.py（另有 6 項另寫替代） | 0 | 1 | 44 |
 | frozen_test_data_github_store.py | 0 | 3 | 21 |
 | frozen_test_data_nas.py | 5 | 2 | 10 |
 | frozen_test_data_official_format.py | 0 | 0 | 9 |
@@ -58,9 +58,9 @@
 | frozen_test_engine_golden.py | 0 | 1 | 0 |
 | frozen_test_engine_memory.py | 1 | 1 | 1 |
 | frozen_test_engine_prizes.py | 1 | 6 | 2 |
-| frozen_test_engine_properties.py | 5 | 5 | 8 |
+| frozen_test_engine_properties.py | 8 | 4 | 6 |
 | frozen_test_engine_shared_bitmaps.py | 0 | 4 | 3 |
-| frozen_test_engine_solving.py | 24 | 12 | 17 |
+| frozen_test_engine_solving.py | 39 | 5 | 9 |
 | frozen_test_nas_check_store.py | 1 | 4 | 2 |
 | frozen_test_nas_install.py | 7 | 35 | 10 |
 | frozen_test_nas_one_key.py | 1 | 9 | 6 |
@@ -88,8 +88,9 @@
 | frozen_test_ui_upload_guard.py | 1 | 0 | 5 |
 
 ## 本輪新增、可執行的部分替代
-均不足以把任何原檢查改列為已有替代，也不主張等效。
+除註明者或清冊以 `→` 指名者外，均不足以把任何原檢查改列為已有替代，也不主張等效。
 
+- 不需歷史的硬性規則、必選／排除／尾數／第二區指定、鎖定與放寬順序、節點上限、少量候選的窮舉裝箱（`test_engine_user_rules.py`，T-92）。S01、S06、S07、S13、S14 未涵蓋；介面把尾數併入排除號的接線由既有 `test_ui_app` 涵蓋。
 - 密文包：依 deploy/nas/README.md 的方式每次新產金鑰，只含表頭的資料檔、本庫 HEAD、系統時間；逐位元組竄改、截斷、錯誤金鑰、版本降級、無簽章。
 - 整個組合空間每 997 取一的精確切片：向量化條件對獨立覆核器、畫面量值對引擎。
 - 引擎覆核器：拿實際產生的票改寫或重複後須被抓到。
@@ -101,6 +102,7 @@
 - 清冊與 settings.json：改壞真實副本須被擋；CHECKPOINT 只換產生區。
 - 密文包、寫入防護、拒絕設定、撤權與防回放的結構（`test_crypto_access.py`，範圍與缺口見 [CRYPTO_C_R](CRYPTO_C_R.md)）。
 - 精確隨機票券基準（`test_backtest_baseline.py`，T-59）：總和、閉式超幾何與二項、相依、跨期可加、尾端慣例，只用規則、合法參數與期數。不經走步結果，看不到接線、分期獎級表、缺特別號的錯誤；超限注數的拒絕未驗。
+- 每日來源與到期判定（`test_data_daily_static.py`、`test_data_due_static.py`，T-87）：原始碼順序靜態核證、產品常數、公告的加開期號與佐證錨點、由規則表推出的日期、真實時間、空資料狀態。到期判定 6 項列為已有替代（L-A07 已接受；件數見上表「另寫替代」），其餘只列部分替代，逐項見 [CHECKS_data](CHECKS_data.md)。
 - NAS（T-88，`test_nas_*.py`）：真實暫存資料夾、只含表頭的資料檔與改動位元組、本機 sh／tar／ssh（只連本機關閉埠）、靜態核證。逐項範圍見 [NAS](CHECKS_nas.md)；其中列「已有替代」者待 L-A07 核證。保留時段內執行時，一鍵工具的實跑分支只驗到「不開始」。
 
 ## 判定標準（L-A00 裁定，維持 Owner D-089）
@@ -122,6 +124,7 @@
 - 把真實回應、真實紀錄或真實產物改一欄作竄改測試（含改寫 CHECKPOINT、清冊、settings.json 的副本）。
 - 正式產生器以固定種子產生的候選票（合法參數；對應檢查列「部分」，[L-A07 #150](https://github.com/Wen-2027/LOTTO_STUDIO/pull/150#issuecomment-8089398540)）。
 - 只含表頭的資料檔（SPEC 空資料狀態）。
+- 排除規則累計器（`test_exclusion_state.py`，T-93）：以產品規則的排除個數列舉全部可能的命中數序列、逐切點比對；不含號碼與期別。有歷史的接續與拒收只由 `research_check.py` 核對（未驗）。
 - 預期值中的字面常數（組合數、官方級距列、時段界線、允許清單）。
 
 ## 尚待裁定或稽核

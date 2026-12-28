@@ -228,7 +228,9 @@ def _tickets_input(game: GameSpec) -> None:
     key = init("w_m", DEFAULT_TICKETS)
     if st.session_state[key] > cap:
         st.caption(f"注數已由 {st.session_state[key]} 調整為目前上限 {cap}。")
-        st.session_state[key] = cap
+        from . import device_store  # here: it imports this module
+        with device_store.app_change():
+            st.session_state[key] = cap
     st.number_input(f"注數（目前上限 {cap}）", 1, cap, step=1, key=key)
 
 

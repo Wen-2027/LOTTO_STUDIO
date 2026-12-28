@@ -16,7 +16,7 @@ from lotto_studio.domain import CONDITION_IDS, DEFAULT_RELAX_ORDER  # noqa: E402
 from lotto_studio.domain.conditions import default_conditions, param_bounds  # noqa: E402
 from lotto_studio.domain.games import GAMES  # noqa: E402
 from lotto_studio.engine import count_passes, generate as engine_generate  # noqa: E402
-from lotto_studio.ui import app as app_module, panel, results  # noqa: E402
+from lotto_studio.ui import analysis, app as app_module, panel, results  # noqa: E402
 from lotto_studio.ui.messages import shortfall  # noqa: E402
 from lotto_studio.ui.texts import BUSY_NOTE, FOOTER, NO_DATA_NOTICE, NOT_ENABLED  # noqa: E402
 
@@ -511,6 +511,35 @@ class AppTestCase(unittest.TestCase):
         text = results._numbered([str(i) for i in range(1, 51)])
         for index, item in enumerate(text.split(), 1):
             self.assertEqual((unicodedata.numeric(item[0]), item[2:]), (index, str(index)))
+
+    def test_many_tickets_keep_the_actual_value_cells_short(self) -> None:
+        app = start("P")
+        app.toggle(key="w_h4").set_value(False).run()
+        app.toggle(key="w_h6").set_value(False).run()
+        for count in (results.SHOWN_VALUES, 50):
+            app.number_input(key="w_m").set_value(count).run()
+            generate(app)
+            self.assert_clean(app)
+            found = analysis.analyse(*app.session_state["last_result"][:2])
+            rows = app.table[1].value
+            for check, cell in zip(found.checks, rows["實際值（①＝第 1 注）"]):
+                if check.actual is None:
+                    self.assertEqual(cell, results.NOT_AVAILABLE)
+                    continue
+                shown = results._numbered(check.actual[:results.SHOWN_VALUES])
+                more = "" if count == results.SHOWN_VALUES else f" …（共 {count} 注）"
+                self.assertEqual(cell, shown + more)
+            said = any(c.value.startswith("「實際值」只列前") for c in app.caption)
+            self.assertEqual(said, count > results.SHOWN_VALUES)
+        # what the table leaves out is read ticket by ticket, up to the last one
+        box = next(b for b in app.selectbox if b.label == "查看哪一注")
+        box.set_value(49).run()
+        found = analysis.analyse(*app.session_state["last_result"][:2])
+        lines = next(m.value for m in app.markdown
+                     if m.value.startswith("- ") and "：本注 " in m.value)
+        for check in found.checks:
+            if check.actual is not None:
+                self.assertIn(f"：本注 {check.actual[49]}　", lines)
 
     def test_disabled_condition_shows_locked_out_controls(self) -> None:
         app = start()

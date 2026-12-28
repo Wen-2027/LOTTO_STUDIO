@@ -11,7 +11,7 @@ from typing import Any, Mapping
 import streamlit as st
 
 from ..engine import generate
-from . import backtest_view, records_view, results
+from . import records_view, results
 from .analysis import analyse
 from .attribution import attribution_line
 from .messages import STATUS_NAMES
@@ -45,6 +45,7 @@ def _run(request: dict[str, Any]) -> None:
     response = generate(request)
     seconds = time.perf_counter() - started
     st.session_state["last_result"] = (request, response, seconds, analyse(request, response))
+    from . import backtest_view  # on first use: not paid for at cold start (T-96)
     backtest_view.remember_settings(request)
     st.session_state.pop("saved_result", None)
 
