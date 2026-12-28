@@ -67,10 +67,10 @@ Python 3.12（Community Cloud 預設）、Streamlit、NumPy、pandas、pydantic�
 
 ### 3.1 T-105：免每台裝置輸入（伺服器端 Secrets）核證
 **結論已由 3.2 取代；仍不啟用。**原評估乙（只放唯讀權杖，資料以簽章明文放第二私人庫，只靠平台私人名單）與丙（權杖＋現行解密金鑰）經 [L-A00 8151967620](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8151967620) 裁定現案不啟用（原文見 [PR 299](https://github.com/Wen-2027/LOTTO_STUDIO/pull/299)）。
-仍有效：`ui/deploy_data.py` 讀 Secrets 後即向該連線顯示資料、**無訪客身分檢查**，設定一填就只剩平台名單一道門，**不得填寫**（程式待移除）；條款要求交給 Community Cloud 的密鑰唯一、不與他處共用、至少每 90 天更換（[Terms of Use](https://streamlit.io/terms-of-use) 2025-11 版，本庫 12-28 紀錄，本次未重讀）。
+仍有效：`ui/deploy_data.py` 這條路徑的秘密**不得填寫**。原本讀到即顯示、無訪客身分檢查；T-132 起沒有 Owner 驗證（`ui/owner_gate.py`，未啟用）就不讀部署檔、不用權杖、不顯示；條款要求交給 Community Cloud 的密鑰唯一、不與他處共用、至少每 90 天更換（[Terms of Use](https://streamlit.io/terms-of-use) 2025-11 版，本庫 12-28 紀錄，本次未重讀）。
 
 ### 3.2 T-128：簽章私鑰分離與換裝置免輸入
-**狀態：只有方案；無產品碼、未建立任何秘密、未改外部設定。啟用須 D2 與 L-A07。**通行密鑰架構依 [8139292526](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8139292526)、[8141537277](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8141537277) 停置（探測通過才提出具體架構；不放寬 D-081／D-106、密文不寫 Secrets、不批准密碼管理器同步產品秘密），8151967620 未解除。依據：本庫程式、本機已裝套件原始碼（streamlit 1.69.0、cryptography 51.0.1）、Issue #1 紀錄；本次未讀官方文件站。方案比較、遷移、回復、輪替與唯一的 D2 題（簽章分離）見 [deploy/cloud](deploy/cloud/README.md#t-128-換裝置免輸入方案比較與遷移只有方案未啟用)。
+**狀態：開發備包已寫、不啟用（T-130：`data/bundle5.py`、`scripts/sign_key.py`、`ui/owner_gate.py`）；現行產生與接收仍只有第 4 版，未建立任何秘密、未改外部設定。接線與啟用須 D2 與 L-A07。**通行密鑰架構依 [8139292526](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8139292526)、[8141537277](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8141537277) 停置（探測通過才提出具體架構；不放寬 D-081／D-106、密文不寫 Secrets、不批准密碼管理器同步產品秘密），8151967620 未解除。依據：本庫程式、本機已裝套件原始碼（streamlit 1.69.0、cryptography 51.0.1）、Issue #1 紀錄；本次未讀官方文件站。方案比較、遷移、回復、輪替與唯一的 D2 題（簽章分離）見 [deploy/cloud](deploy/cloud/README.md#t-128-換裝置免輸入方案比較與遷移只有方案未啟用)。
 
 **現行推導（事實）**
 - K＝32 隨機位元組（`data/bundle.py:56、96-108`）。簽章種子＝HKDF-SHA256(IKM=K, salt 空, info=`lotto-studio bundle signature v1`, 32)（`:46、111-114`），即 PRK=HMAC-SHA256(0³², K)、seed=HMAC-SHA256(PRK, info‖0x01)（`tests/unit/test_data_bundle.py:102-106`）；Ed25519 私鑰＝seed，公鑰字串 `ed25519:`＋base64（`bundle.py:117-121`）。
@@ -98,7 +98,7 @@ C 若日後獲准：平台另持唯讀權杖與新 D（明文），仍無 S。
 
 **Owner 明確驗證、錯設不顯資料（8151967620 的要求）**
 - 現況：**程式內沒有身分核對**。甲靠平台私人名單＋裝置秘密；設定缺漏、格式錯或偵測到秘密時不載入（`ui/remote.py`），沒有裝置秘密的訪客拿不到資料。「明確 Owner 驗證」尚未達成。
-- 目標閘（任何讓伺服器放出資料的方案都必須有）：①設定齊全且格式正確，否則只顯示「設定不完整」②驗證身分 ③通過後才放出秘密或密文、讀 GitHub、解密、顯示。未通過、登出、任一步出錯：不取、不顯、清掉該連線資料。平台私人名單保留，但不當唯一一道。身分來源候選為 `st.login`：`is_logged_in` 為真且 `iss`＋`sub` 等於平台設定的 Owner 值（不入庫）、`iat` 逾 7 天重登、設了 `server.trustedUserHeaders` 即拒絕（標頭會覆蓋身分）。它要在平台設外部秘密、平台行為未核實，本次不提請、未實作。
+- 目標閘（任何讓伺服器放出資料的方案都必須有）：①設定齊全且格式正確，否則只顯示「設定不完整」②驗證身分 ③通過後才放出秘密或密文、讀 GitHub、解密、顯示。未通過、登出、任一步出錯：不取、不顯、清掉該連線資料。平台私人名單保留，但不當唯一一道。身分來源候選為 `st.login`：`is_logged_in` 為真且 `iss`＋`sub` 等於平台設定的 Owner 值（不入庫）、`iat` 逾 7 天重登、設了 `server.trustedUserHeaders` 即拒絕（標頭會覆蓋身分）。程式閘見 `ui/owner_gate.py`（`ENABLED=False`：一律拒絕；沒有登入按鈕，通過路徑未測）。啟用要在平台設外部秘密、平台行為未核實，本次不提請。現行 `ui/remote.py` 偵測到 `[auth]` 即停用瀏覽器直讀，啟用前須一併裁定。
 
 | 威脅 | 甲（現行） | 通行密鑰（停置） | C（未提請） |
 |---|---|---|---|
@@ -145,7 +145,7 @@ C 若日後獲准：平台另持唯讀權杖與新 D（明文），仍無 S。
 更新排程（D-035、D-049，SPEC 8.5；NAS 版已實機安裝，定時取得新期別未驗，T-31）：資料取得、加密與發布由 NAS 負責（D-063）。下列 GitHub Actions 事實保留備查：`schedule` 可設 `timezone: "Asia/Taipei"`（[範例](https://github.com/github/docs/blob/4810584f/data/reusables/repositories/actions-scheduled-workflow-example.md)，2026-12-25 重讀）。
 - 雲端啟用前置：①私人資料庫、權杖、金鑰，以及 L-A07 對權限、資料範圍、來源使用條件與安全的核證（Owner 授權見 D-068） ②來源自動存取依據與更新及時性實測。開獎時間採 Owner 固定設定（D-049），官方出處核實另行保留、不擋排程。
 - 保存位置：公開庫不得保存開獎資料（D-031）。雲端保存端為只存密文的獨立私人 GitHub 庫（D-063，[#90](https://github.com/Wen-2027/LOTTO_STUDIO/issues/90)）；放行清單依檔案分開：年度觀測檔只准官方年度檔的兩個來源 ID（D-068），每日資料檔只准 `ctbc:result-page`，L-A07 核證完成前不傳輸。
-- 免憑證部署（[D-097](DECISION_LOG.md)；未啟用）：`publish` 在寫完加密資料包後，把同一批已檢查資料以「公鑰＋簽章明文」寫入隔離帳號的私人部署庫（`deploy/cloud/`）；APP 由 `ui/deploy_data.py` 讀部署內檔案（零秘密），或以 Secrets 內只能讀該庫的權杖取回同一檔（D-101，不持有金鑰）。啟用後取代下列瀏覽器直讀。
+- 免憑證部署（[D-097](DECISION_LOG.md)；未啟用）：`publish` 在寫完加密資料包後，把同一批已檢查資料以「公鑰＋簽章明文」寫入隔離帳號的私人部署庫（`deploy/cloud/`）；APP 由 `ui/deploy_data.py` 讀部署內檔案（零秘密），或以 Secrets 內只能讀該庫的權杖取回同一檔（D-101，不持有金鑰）。啟用後取代下列瀏覽器直讀。T-132 起此路徑另須 Owner 驗證，未啟用＝不讀不顯（3.2）。
 - 雲端讀取（T-81、[D-081](DECISION_LOG.md)，SPEC 8.5；未啟用）：APP 設定只有非秘密值：`LOTTO_STUDIO_BUNDLE_REPO`、`LOTTO_STUDIO_BUNDLE_MIN_TIME`、`LOTTO_STUDIO_BUNDLE_VERIFY_KEY`（公鑰）；環境中若出現讀取權杖或金鑰即拒絕啟用。
   - 瀏覽器（自訂元件，不載入第三方指令碼）：唯讀權杖與不可匯出、只能解密的 AES 金鑰存於該裝置；只向 `api.github.com` 取密文、不跟隨轉址，約 10 分鐘以 ETag 重驗；儲存區只放密文，斷線沿用至多 24 小時。設定時先讀取成功，再送一個必定失敗的建立分支請求（不存在的提交）；探測證明可寫入（201 或 422）就不保存；明確的權限不足（403 指定訊息或 404）視為唯讀；其他結果（含連線錯誤）仍保存，畫面註明「唯讀未能由探測確認」（[D-082](DECISION_LOG.md)）；讀取失敗不保存；真實 GitHub 未驗。登出先記標記再清除，清除失敗也不再自動載入。
   - 伺服器：只收「簽章＋明文」。先限大小，再以公鑰驗 Ed25519 簽章，通過才解析、推進行程內最低時間並放進該工作階段；瀏覽器回報的時間與狀態只供顯示。簽章私鑰由資料包金鑰以 HKDF 衍生，NAS 不多存秘密，故只證明「金鑰持有者產生」而非「來自 NAS」；原始金鑰與種子在 APP 端不保存，瀏覽器匯入金鑰後無法再推出。APP 只收簽章的第 4 版資料包；第 3 版只供持有金鑰的工具還原，只含兩個年度觀測檔。

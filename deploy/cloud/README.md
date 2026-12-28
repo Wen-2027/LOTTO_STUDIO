@@ -1,6 +1,6 @@
 # 免憑證部署（D-094、D-097、D-101）
 
-**狀態：未啟用；下列方案 A、C 只靠平台私人名單把關，A 另把明文放第二庫，依 [L-A00 8151967620](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8151967620) 不得啟用。比較與現況見文末「T-128」。** 訪客只需登入，不輸入權杖或金鑰。**GitHub 上不存放資料包金鑰或簽章秘密**，APP 也不持有它們。
+**狀態：未啟用；下列方案 A、C 只靠平台私人名單把關，A 另把明文放第二庫，依 [L-A00 8151967620](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8151967620) 不得啟用。T-132 起 APP 沒有 Owner 驗證就不讀部署檔、不用權杖（該驗證未啟用），下列步驟照做也不顯示資料。比較與現況見文末「T-128」。** 訪客只需登入，不輸入權杖或金鑰。**GitHub 上不存放資料包金鑰或簽章秘密**，APP 也不持有它們。
 
 ## 方案 A：沿用現有帳號（不採：須每 90 天人工換權杖，D-101）
 NAS（`a2e71a7` 起，不必再升級）把「公鑰＋簽章後的整理資料」寫入 Owner 帳號下**第二個私人庫**的 `private_data/draws.signed`；現有私人 APP（部署自公開庫 `main`）用**只能讀那一個庫**的權杖取回、驗簽、顯示，只在該連線記憶體留 10 分鐘。
@@ -126,7 +126,14 @@ NAS 同樣寫入私人部署庫，但該庫屬另一個只放部署庫的帳號�
 
 換新的加密金鑰 D 須每台裝置重貼，本次不做；只有日後伺服器端路徑另經裁定才需要。
 
-**開發備包內容（本任務未寫程式）**：`data/bundle.py`、`publish.py`（第 5 版、釘選 V）；`deploy/nas/`（`sign-key`、設定）；`ui/remote.py`、`remote.js`（收第 4、5 版）；`owner_pc.py`、`data_cli.py unpack`（第 5 版）；移除 `ui/deploy_data.py` 與 `deploy-on` 路徑。測試只用抽象位元組與零列資料包（D-089、D-090）。
+### 開發備包（T-130、T-132；不啟用）
+**已寫**（現行路徑不引用；合併本身不改變正式行為）：
+- `data/bundle5.py`：第 5 版產生與讀取、簽章私鑰建檔與載入。釘選清單 `PINNED` 為空＝一律拒收；最多兩把；拒收第 3、4 版與由資料包金鑰衍生的公鑰；防回退用最低時間。
+- `scripts/sign_key.py`：`new`／`public`，只印公鑰；拒絕覆寫與放進儲存庫。**現在不需要執行。**
+- `ui/owner_gate.py`：Owner 驗證閘，`ENABLED=False`。`ui/deploy_data.py` 先過閘才讀（保留路徑而非移除：改動小、既有檢查不必刪）。
+- 回復：還原本次提交即可，沒有資料、秘密或設定遷移。
+
+**未接線（步 2～4，須 D2）**：NAS 建鑰指令與 `config/sign.key` 唯讀掛載、`publish.py` 改用 `bundle5.pack`、填入 `PINNED`、`ui/remote.py`／`remote.js` 收第 4、5 版、`owner_pc.py`／`data_cli.py unpack` 還原第 5 版、切換後停收第 4 版。啟用 Owner 閘另需 `[auth]` 秘密、Authlib、登入按鈕，並處理 `remote.py` 遇 `[auth]` 停用直讀。
 
 ### 要 D2 裁定
 是否准做簽章私鑰分離（步 2～4：NAS 升級與 `sign-key`，公鑰釘在程式）？建議准：單獨就降低偽造風險，舊裝置不受影響。

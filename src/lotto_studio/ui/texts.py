@@ -18,6 +18,12 @@ BUSY_NOTE = ("多人同時使用時，時間上限內可能只取得部分結果
              "回傳的號碼仍遵守全部硬性與鎖定條件，可稍後再試。")
 USER_INPUT = "使用者輸入、未驗證"
 
+# T-115: a download link lives in the server's memory, so a page left from before a restart
+# still offers it and the browser only says the download failed (on_click="ignore": the
+# click never reaches the server, which therefore cannot say anything itself)
+DOWNLOAD_HINT = ("下載失敗或檔名是一串英數字：伺服器重啟後，舊畫面的下載連結會失效，請重新整理。"
+                 "沒開啟「在這台裝置記住設定與紀錄」時，重新整理後紀錄與設定會消失，請先截圖。")
+
 # D-052: year boundaries joined on the data's own consistency, never an official check
 CORROBORATED = "資料一致性佐證（非官方核實）"
 
