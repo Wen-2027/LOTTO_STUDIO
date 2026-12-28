@@ -7,9 +7,11 @@ runs the real one. A verified log-in is not tested: it would need a made-up iden
 """
 from __future__ import annotations
 
+import ast
 import importlib.util
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -107,6 +109,32 @@ class DeployDataTest(unittest.TestCase):
     def test_without_a_file_or_secrets_nothing_is_configured(self) -> None:
         with mock.patch.object(deploy_data, "FILE", self.file.with_name("absent")):
             self.assertFalse(deploy_data.configured())
+
+
+class NoPlaintextWriteTest(unittest.TestCase):
+    """T-146: settings left by an earlier deploy-on write nothing unencrypted."""
+
+    def test_publish_says_the_setting_is_ignored(self) -> None:
+        """Real command on an empty directory. Without a token it fails before any request."""
+        env = {**os.environ, "LOTTO_STUDIO_BUNDLE_REPO": githubstore.CODE_REPO,
+               "LOTTO_STUDIO_BUNDLE_WRITE_TOKEN": "",
+               "LOTTO_STUDIO_DEPLOY_REPO": githubstore.CODE_REPO, "PYTHONIOENCODING": "utf-8"}
+        with tempfile.TemporaryDirectory() as tmp:
+            done = subprocess.run(
+                [sys.executable, "-B", str(ROOT / "scripts" / "data_cli.py"), "--data-dir", tmp,
+                 "publish", "--github"], env=env, capture_output=True, encoding="utf-8",
+                timeout=120)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("部署庫設定已忽略", done.stderr)
+
+    def test_the_command_has_no_way_to_write_the_deploy_file(self) -> None:
+        """Static: publish_cmd names no deploy store and hands publish() none."""
+        source = (ROOT / "scripts" / "data_cli.py").read_text("utf-8")
+        self.assertNotIn("DEPLOY_NAME", source)
+        self.assertNotIn("LOTTO_STUDIO_DEPLOY_TOKEN", source)
+        calls = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Call)
+                 and ast.unparse(n.func) == "publishing.publish"]
+        self.assertEqual([(len(n.args), n.keywords) for n in calls], [(6, [])])
 
 
 class OwnerGateTest(unittest.TestCase):
