@@ -68,7 +68,10 @@ TOUCH_STYLE = """<style>
 
 
 def keep_widget_values() -> None:
-    """Streamlit drops the state of widgets not drawn in a run; re-assigning keeps it."""
+    """Streamlit drops the state of widgets not drawn in a run; re-assigning keeps it.
+
+    Buttons and file uploaders refuse assignment, so their keys never start with ``w_`` (T-127).
+    """
     for key in list(st.session_state):
         if isinstance(key, str) and key.startswith("w_"):
             st.session_state[key] = st.session_state[key]

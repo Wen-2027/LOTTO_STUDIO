@@ -201,6 +201,26 @@ class LockTest(unittest.TestCase):
                     todo.append((canonicalize_name(req.name), frozenset(req.extras)))
         self.assertEqual(sorted(set(pins) - {name for name, _ in seen}), [])
 
+    def test_nothing_reaches_pillow_imagemath(self) -> None:
+        """Static (T-108): CVE-2026-137940 needs PIL.ImageMath, and no fixed Pillow was
+        published on 2026-12-28. Neither this repository nor a locked package names it."""
+        try:
+            from packaging.requirements import Requirement
+        except ImportError:
+            self.skipTest("requirements.txt is not installed")
+        files = [ROOT / "streamlit_app.py", *(path for folder in ("src", "scripts", "deploy", "tools")
+                                              for path in (ROOT / folder).rglob("*.py"))]
+        for pin in map(Requirement, self.lines):
+            try:
+                dist = metadata.distribution(pin.name)
+            except metadata.PackageNotFoundError:
+                if pin.marker and not pin.marker.evaluate():
+                    continue
+                self.skipTest(f"{pin.name} is not installed")
+            files += [Path(dist.locate_file(name)) for name in dist.files or []
+                      if name.suffix == ".py" and name.as_posix() != "PIL/ImageMath.py"]
+        self.assertEqual([str(path) for path in files if b"ImageMath" in path.read_bytes()], [])
+
 
 if __name__ == "__main__":
     unittest.main()

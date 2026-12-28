@@ -108,8 +108,8 @@ def _conditions(game: str, draws: Sequence[Draw]) -> None:
     st.caption("各條件用預設參數；S13 逐期要列舉全部組合，這裡不計算。通過率是實際開獎符合條件的"
                "期數比例，保留基準是公平開獎下應有的比例；S01 是加權，不列比例。評級只描述歷史。")
     upload = st.file_uploader("研究進度檔（選用：上次下載的檔案，只含累計值、不含開獎號碼）",
-                              type=["json"], max_upload_size=1, key=f"w_research_file_{game}")
-    if not st.button("計算條件評級", width="stretch", key="w_research_conditions"):
+                              type=["json"], max_upload_size=1, key=f"research_file_{game}")
+    if not st.button("計算條件評級", width="stretch", key="research_conditions_run"):
         return
     with st.spinner("計算中（第一次較久）"):
         held = st.session_state.get(STATE, {})
