@@ -16,7 +16,7 @@ from lotto_studio.engine import filters, generate, sampler, verify_tickets
 from lotto_studio.engine.combos import from_mask, iter_blocks, iter_chunks, to_masks
 from lotto_studio.engine.context import build_context
 from lotto_studio.engine.filters import build_predicate
-from lotto_studio.engine.sampler import CandidateBuilder
+from lotto_studio.engine.sampler import CandidateBuilder, Search
 from lotto_studio.engine.verify import _passes
 
 
@@ -125,6 +125,29 @@ class CacheTest(unittest.TestCase):
         self.assertEqual(spy.call_args_list, [])          # the earlier stage is still cached
         self.assertTrue(again.same_rows(first.bits))
         self.assertEqual(again.counts, first.counts)
+
+
+class WeightTest(unittest.TestCase):
+    def test_sampling_is_proportional_to_weight(self) -> None:
+        """P(A) = W(A) / sum W, two weight classes of rows the engine builds itself."""
+        full = []
+        for low, high in ((21, 22), (213, 213)):    # two rows, then one row
+            request = parse_request({"game": "P", "m": 1,
+                                     "conditions": only(S03={"range": [low, high]})})
+            builder = CandidateBuilder(build_context(request))
+            full += builder.build(request.conditions, time.monotonic() + 60).buckets
+        self.assertEqual([len(rows) for rows in full], [2, 1])
+        search = Search(m=1, disjoint=True, weights=[1.0, 4.0], rng=np.random.Generator(
+            np.random.PCG64(7)), node_limit=10**9, deadline=time.monotonic() + 60)
+        rows = [(int(mask), weight) for bucket, weight in zip(full, (1, 4)) for mask in bucket]
+        hits = {mask: 0 for mask, _ in rows}
+        draws = 24_000
+        for _ in range(draws):
+            hits[search.run(full)[0]] += 1  # type: ignore[index]
+        for mask, weight in rows:
+            p = weight / 6
+            sigma = (draws * p * (1 - p)) ** 0.5
+            self.assertLess(abs(hits[mask] - draws * p), 4 * sigma)
 
 
 class SizeTest(unittest.TestCase):
