@@ -94,7 +94,9 @@ def _window(game: str, strategy: str, draws: Sequence[Draw]) -> tuple[int, int]:
     if st.session_state[key] > cap:
         st.caption(f"判定期數已調整為目前上限 {cap}。")
         st.session_state[key] = cap
-    count = int(st.number_input(f"判定期數（上限 {most}）", 1, cap, step=1, key=key))
+    # no max_value: a larger number typed in would stay on screen in red while the old result
+    # stands; without it the line above brings it back to the limit on the next run
+    count = int(st.number_input(f"判定期數（上限 {most}）", 1, step=1, key=key))
     return stop - count, stop
 
 

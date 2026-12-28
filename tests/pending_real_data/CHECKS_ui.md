@@ -115,12 +115,13 @@ T-59（回測基準改精確計算）後：原檔使用的 `decidable`、`simula
 產品檔：src/lotto_studio/ui/messages.py, src/lotto_studio/ui/app.py
 替代方式（擬，未執行）：以實際引擎取得各狀態的回應（忙碌用真實鎖、節點上限用合法參數）後核對提示
 ### 已有替代（可執行）：同一檢查原樣仍在 tests/unit
-- StatusNoticeTest.test_notice_and_statement_come_before_the_controls
+（D-109：下列前兩項改走「我的購號」；第一項只改分頁名稱、斷言不變，第二項的離線腳本另開啟歷史對獎開關以維持涵蓋。）
+- StatusNoticeTest.test_notice_and_statement_come_before_the_controls → `test_ui_beta.py::StatusNoticeTest.test_notice_and_statement_come_before_the_controls`
+- OfflineTest.test_app_never_connects_or_loads_the_data_layer → `test_ui_beta.py::OfflineTest.test_app_never_connects_or_loads_the_data_layer`
 - StatusNoticeTest.test_each_notice_states_its_setting_and_claims_no_release
 - StatusNoticeTest.test_statistics_inputs_are_disabled_without_data
 - BusyNoticeTest.test_busy_engine_shows_the_notice
 - BusyNoticeTest.test_normal_result_has_no_notice
-- OfflineTest.test_app_never_connects_or_loads_the_data_layer
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
 - StatusNoticeTest.test_history_conditions_are_marked_even_when_disabled
 - BusyNoticeTest.test_count_busy_shows_the_notice
