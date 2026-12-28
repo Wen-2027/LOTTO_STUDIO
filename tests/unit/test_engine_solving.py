@@ -4,17 +4,50 @@ from __future__ import annotations
 import dataclasses
 import threading
 import time
+import tracemalloc
 import unittest
 from unittest import mock
+
+import numpy as np
 
 from test_engine_support import locked, only
 
 from lotto_studio.domain import DEFAULT_RELAX_ORDER, GAMES, Response, parse_request
 from lotto_studio.engine import DEFAULT_RELAX_SEQUENCE, api, generate, verify_tickets
+from lotto_studio.engine.context import build_context
 from lotto_studio.engine.relax import relaxation_steps
-from lotto_studio.engine.sampler import nth_free
+from lotto_studio.engine.sampler import CandidateBuilder, LimitHit, Search, nth_free
 
 EMPTY = only(S03={"range": [21, 21]}, S04={"c": 1})   # nothing sums to 21 without a run
+
+
+# Six tickets of sum 117 with small gaps: the search runs far past any limit used here.
+# A real search on a real clock, so nothing is injected.
+LONG = {"game": "P", "m": 6, "seed": 1, "conditions": only(S03={"range": [117, 117]},
+                                                           S12={"p": 1, "q": 8})}
+
+
+def _rows(conditions: dict, required: int = 0) -> np.ndarray:
+    """Candidate masks the engine itself builds for legal settings (no history)."""
+    request = parse_request({"game": "P", "m": 1, "conditions": conditions})
+    builder = CandidateBuilder(build_context(request), required=required)
+    (rows,) = builder.build(request.conditions, time.monotonic() + 60).buckets
+    return rows
+
+
+def _search(m: int, disjoint: bool, node_limit: int = 10**6) -> Search:
+    return Search(m=m, disjoint=disjoint, weights=[1.5] * 7, node_limit=node_limit,
+                  rng=np.random.Generator(np.random.PCG64(1)),
+                  deadline=time.monotonic() + 60)
+
+
+def _traced_peak(action: object) -> int:
+    tracemalloc.start()
+    try:
+        action()  # type: ignore[operator]
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
 
 
 class SolvingCase(unittest.TestCase):
@@ -112,6 +145,16 @@ class LimitTest(SolvingCase):
         self.assertEqual((response.tickets, response.relaxation_log, response.shortfall_reason),
                          ([], [], None))
 
+    def test_timeout_during_a_search_does_not_relax(self) -> None:
+        response = generate({**LONG, "time_limit_ms": 2_000})
+        diag = response.diagnostics
+        self.assertIn(response.status.value, ("PARTIAL", "UNKNOWN"), diag.messages)
+        self.assertEqual((diag.limit_hit, diag.proof, response.relaxation_log),
+                         ("time_limit_ms", None, []))
+        self.assertGreater(diag.nodes, 0)          # the limit ended a search, not the build
+        self.assertEqual(response.applied_conditions["S03"].params["range"], (117, 117))
+        self.assertEqual(response.applied_conditions["S12"].params["q"], 8)
+
     def test_node_budget_is_shared_by_all_relaxation_steps(self) -> None:
         # H4 off draws one node per ticket. Stage 0 has 2 rows ({1..6}, {1..5,7}), stage 1 more.
         payload = {"game": "P", "m": 5, "seed": 1, "h4_disjoint": False,
@@ -134,6 +177,17 @@ class LimitTest(SolvingCase):
                              "node_limit": 1})
         self.assertEqual(response.diagnostics.proof, 4)
         self.assertIn(response.status.value, ("PARTIAL", "INFEASIBLE"))
+
+    def test_nothing_found_after_a_proof_is_infeasible_even_if_search_was_cut(self) -> None:
+        # eight tickets are disproven by their total at once; building the 14 million rows
+        # for a smaller count (nothing shared between requests) outlasts the time limit
+        response = generate({"game": "L", "m": 8, "mode": "strict", "seed": 1,
+                             "conditions": {"S03": {"locked": True, "params": {"range": [95, 95]}}},
+                             "time_limit_ms": 100}, shared_bitmaps={})
+        self.assertEqual(response.status.value, "INFEASIBLE")
+        self.assertEqual((response.diagnostics.proof, response.diagnostics.limit_hit),
+                         (4, "time_limit_ms"))
+        self.assertTrue(any("smaller ticket counts" in m for m in response.diagnostics.messages))
 
 
 class RelaxTest(SolvingCase):
@@ -353,6 +407,22 @@ class StepAsideTest(unittest.TestCase):
         self.assertTrue(still_searching)
         self.assertEqual(first[0].status.value, "PARTIAL")
 
+    def test_only_one_search_runs_beside_the_holder(self) -> None:
+        first, second = api._Turn(), api._Turn()
+        soon = lambda: time.monotonic() + 5
+        self.assertTrue(first.lock(soon()))
+        time.sleep(api.STEP_ASIDE_AFTER_S + 0.05)      # the shipped delay, really waited
+        first.between_nodes(1)
+        self.assertEqual((first.locked, first.aside), (False, True))
+        self.assertTrue(second.lock(soon()))
+        time.sleep(api.STEP_ASIDE_AFTER_S + 0.05)
+        second.between_nodes(1)
+        self.assertEqual((second.locked, second.aside), (True, False))
+        self.assertFalse(first.lock(time.monotonic() - 1))  # cannot build meanwhile
+        second.close()
+        self.assertTrue(first.lock(soon()))
+        first.close()
+
 
 class MemoryTest(unittest.TestCase):
     """Picking among the rows not yet used, and requests without H4."""
@@ -362,6 +432,40 @@ class MemoryTest(unittest.TestCase):
             excluded = [i for i in range(10) if chosen >> i & 1]
             free = [i for i in range(10) if i not in excluded]
             self.assertEqual([nth_free(r, excluded) for r in range(len(free))], free)
+
+    def test_without_h4_draws_distinct_rows_without_copying(self) -> None:
+        full = np.array_split(_rows(only()), 7)         # views of all C(38,6) rows
+        out: list[int] = []
+        peak = _traced_peak(lambda: out.extend(_search(50, False).run(full) or []))
+        self.assertEqual(len(set(out)), 50)
+        self.assertLess(peak, full[0].nbytes // 4)
+
+    def test_without_replacement_exhausts_small_set(self) -> None:
+        full = [_rows(only(S03={"range": [22, 23]}))]
+        self.assertEqual(len(full[0]), 3)               # {1..5,7}, {1..5,8}, {1..4,6,7}
+        self.assertEqual(sorted(_search(3, False).run(full) or []), sorted(map(int, full[0])))
+        search = _search(4, False)
+        self.assertIsNone(search.run(full))
+        self.assertEqual(sorted(search.best), sorted(map(int, full[0])))
+
+    def test_h4_backtracking_does_not_copy_parent(self) -> None:
+        # every row holds number 1, so no pair is disjoint and every pick fails
+        rows = _rows(only(), required=1)
+        self.assertEqual(len(rows), 435_897)            # C(37,5)
+        search = _search(2, True, node_limit=40)
+
+        def run() -> None:
+            with self.assertRaises(LimitHit):
+                search.run([rows])
+
+        self.assertLess(_traced_peak(run), rows.nbytes)
+        self.assertEqual(len(search.best), 1)
+
+    def test_pruned_level_still_extends_the_best_set(self) -> None:
+        full = [_rows(only(S03={"range": [21, 21]}))]   # one row: {1..6}
+        search = _search(3, True)
+        self.assertIsNone(search.run(full))
+        self.assertEqual(search.best, [0b111111])
 
     def test_fifty_tickets_without_h4_end_to_end(self) -> None:
         payload = {"game": "L", "m": 50, "seed": 3, "h4_disjoint": False, "conditions": only()}
@@ -378,6 +482,27 @@ class MemoryTest(unittest.TestCase):
 
 
 class LockWaitTest(unittest.TestCase):
+    def test_wait_counts_against_time_limit(self) -> None:
+        held = threading.Event()
+
+        def hold() -> None:
+            with api._MEMORY_LOCK:                      # the real lock, held for 1.5 s
+                held.set()
+                time.sleep(1.5)
+
+        other = threading.Thread(target=hold)
+        other.start()
+        try:
+            self.assertTrue(held.wait(5))
+            start = time.monotonic()
+            response = generate({**LONG, "time_limit_ms": 2_000})
+            elapsed = time.monotonic() - start
+        finally:
+            other.join()
+        self.assertEqual(response.diagnostics.limit_hit, "time_limit_ms")
+        self.assertNotIn("engine busy with another request", response.diagnostics.messages)
+        self.assertGreater(response.diagnostics.nodes, 0)
+        self.assertLess(elapsed, 3.0)                   # 3.5 s if the wait were not counted
 
     def test_busy_engine_returns_unknown(self) -> None:
         with api._MEMORY_LOCK:
