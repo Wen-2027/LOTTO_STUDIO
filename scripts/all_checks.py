@@ -11,7 +11,8 @@ S13 未核對）、backtest_full --self-check 30、long_run_check、rating_timin
 者）的真實資料檔複製到系統暫存資料夾（不含另一彩種，結束即刪除；原資料目錄不動），前四
 項工具在其上各跑一次（backtest_full 只跑 1 期），都必須回 3 並寫「未全部核對」。
 research_check 沿用第一次的結果；indicator_check 需重算該彩種。long_run_check 與
-rating_timing 的缺彩種分支沒有在此核對。
+rating_timing 的缺彩種分支沒有在此核對。這項核對遇到讀寫錯誤時記「無法判定」，只印錯誤種類，
+不印路徑，仍照常總結。
 
 彙總只含各工具本來就只印彙總的那些行（通過與否、期數、批數、耗時），不含期別、日期或
 號碼；子程序的錯誤訊息一律不轉印。請把「核對彙總」起的全部文字貼回。
@@ -120,6 +121,16 @@ def missing_game(data_dir: Path, folder: Path, unlisted: dict[str, tuple[str, ..
     return 1 if 1 in found else 4 if 4 in found else 0
 
 
+def missing_game_or_unknown(data_dir: Path, folder: Path,
+                            unlisted: dict[str, tuple[str, ...]]) -> int:
+    """missing_game; a file system error is 4 (cannot be told), so the summary still comes."""
+    try:
+        return missing_game(data_dir, folder, unlisted)
+    except OSError as exc:  # its message names paths: the kind only
+        print(f"缺彩種處理：無法判定（{type(exc).__name__}）", flush=True)
+        return 4
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="一次跑完各本機核對工具並彙總。")
     parser.add_argument("--data-dir", type=Path, required=True,
@@ -127,10 +138,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     data_dir = args.data_dir.resolve()
     print(f"核對彙總（程式指紋 {code_digest()[:12]}）", flush=True)
-    codes, partial = [], False
+    codes, partial, folder = [], False, None
     planned = len(TOOLS) + 1  # the last one: missing_game
     try:
-        with tempfile.TemporaryDirectory() as temporary:
+        # a failed removal must not end in a traceback naming paths; it is told below
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
             folder = Path(temporary)
             # the second run of research_check reuses what the first one worked out
             unlisted = {"research_check": ("--state", str(folder / "research.json"))}
@@ -143,12 +155,15 @@ def main(argv: list[str] | None = None) -> int:
                        for game in GAMES)
             if both and not partial and 3 not in codes:
                 print(f"[{planned}/{planned}] 缺彩種處理……", file=sys.stderr, flush=True)
-                codes.append(missing_game(data_dir, folder, unlisted))
+                codes.append(missing_game_or_unknown(data_dir, folder, unlisted))
             else:
                 print("缺彩種處理：未核對（兩個彩種都有資料時才核對）", flush=True)
     except KeyboardInterrupt:
         print(f"中斷：只完成 {len(codes)}/{planned} 項，不是通過", flush=True)
         return 1 if 1 in codes else 4
+    finally:
+        if folder is not None and folder.exists():
+            print("暫存資料夾未能刪除，其中可能有資料檔副本，請清理系統暫存資料夾", flush=True)
     worst = next((code for code in (1, 2, 4, 3) if code in codes), 0)
     meaning = MEANING[worst]
     if partial or (worst == 3 and codes.count(3) < len(codes)):

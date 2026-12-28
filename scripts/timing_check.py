@@ -11,7 +11,8 @@ processor core, so that the requests share it as they would on a small server.
 Printed: seconds, statuses and counts only. No period, date or drawn number. This is one
 computer's figure, not the cloud's: it does not pass or fail T-50.
 
-Exit codes: 0 measured, 2 could not run, 3 there is no data.
+Exit codes: 0 both games measured, 2 could not run, 3 there is no data for one game or both
+(what was measured is still printed).
 """
 from __future__ import annotations
 
@@ -22,13 +23,14 @@ import sys
 import threading
 import time
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.append(str(ROOT / "scripts"))  # -I does not add it
 
-from real_data_checks import items, latest  # noqa: E402
+from real_data_checks import Skip, items, latest  # noqa: E402
 
 from lotto_studio.domain.games import GAMES  # noqa: E402
 from lotto_studio.engine import generate  # noqa: E402
@@ -113,28 +115,47 @@ def measure(game: str, history: list, runs: int) -> list[str]:
     return out
 
 
+def ending(without: Sequence[str]) -> tuple[str, int]:
+    """The closing line and exit code; ``without`` names the games that had no data."""
+    if not without:
+        return "", 0
+    return f"未全部量測（{'、'.join(without)} 沒有資料）", 3
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--one-core", action="store_true")
     parser.add_argument("--runs", type=int, default=5, choices=range(1, 51), metavar="1-50")
     args = parser.parse_args(argv)
-    measured = 0
+    without = []
     try:
         if args.one_core:
             one_core()
         print(f"處理器核心 {os.cpu_count()}，限單核 {'是' if args.one_core else '否'}，每種 {args.runs} 次")
         for game in GAMES:
-            if not (args.data_dir / "observations" / f"draws_{game}.csv").is_file():
+            path = args.data_dir / "observations" / f"draws_{game}.csv"
+            if not path.is_file():
                 print(f"{game}: 沒有資料檔")
+                without.append(game)
                 continue
-            for text in measure(game, items(latest(args.data_dir, game)), args.runs):
+            try:
+                history = latest(args.data_dir, game)
+            except Skip:  # a header alone, for one: no data, not a failure to run
+                if not path.stat().st_size:  # not even a header: a broken file
+                    raise
+                print(f"{game}: 沒有已驗證的連續區段")
+                without.append(game)
+                continue
+            for text in measure(game, items(history), args.runs):
                 print(text, flush=True)
-            measured += 1
     except Exception as exc:  # a message or a traceback could quote a row: the kind only
         print(f"無法量測（{type(exc).__name__}）")
         return 2
-    return 0 if measured else 3
+    closing, code = ending(without)
+    if closing:
+        print(closing)
+    return code
 
 
 if __name__ == "__main__":
