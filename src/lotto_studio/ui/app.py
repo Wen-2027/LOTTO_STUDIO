@@ -47,6 +47,8 @@ TOUCH_STYLE = """<style>
   [data-testid="stBottom"] p { font-size: 0.8rem; line-height: 1.35; }
   [data-testid="stBottom"] [data-testid="stElementContainer"]:has(button) {
     width: 104px !important; flex: 0 0 104px !important; }
+  [data-testid="stBottom"] a { display: inline-flex; align-items: center;
+    min-height: 44px; min-width: 44px; }
 }
 @media (max-width: 900px), (pointer: coarse) and (orientation: portrait) {
   [data-testid="stColumn"] { flex: 1 1 100% !important; min-width: 100% !important; }
