@@ -2,12 +2,13 @@
 
 Descriptive only: nothing here changes a selection or switches a rule on. The page is
 offered only when LOTTO_RESEARCH=1 (SPEC 10: enabled after the basic features are).
-It reads the latest verified segment, the same history the back-test uses.
+It reads the latest verified segment, the same history the back-test uses. A result stays
+on the page over reruns, in this session only; one made with other settings says so.
 """
 from __future__ import annotations
 
 import time
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 import numpy as np
 import streamlit as st
@@ -16,6 +17,7 @@ from ..backtest import condition_ratio, exclusion, incremental, metrics, researc
 from ..domain.conditions import CONDITION_IDS
 from ..domain.games import GAMES, PICK
 from ..domain.models import Draw
+from ..engine.context import S07_MIN_PERIODS
 from . import compare_view, local_data
 from .attribution import attribution_line
 from .main_stats_view import data_problem
@@ -25,7 +27,8 @@ from .widgets import capped_input, corroborated_warning, init
 
 HALF = (("X04", (3,)), ("X07", (5,)))  # ARCHITECTURE 6.2: must say so
 DEFAULT_TICKETS = 5
-STATE = "research_state"  # holds draws: remote._drop() removes it
+STATE = "research_state"  # totals and results; holds draws: remote._drop() removes it
+BLOCK = 100  # periods between two saves of the condition totals
 # S13 counts every combination in every period: minutes of work, left to research_check
 RATED = tuple(cid for cid in CONDITION_IDS if cid != "S13")
 Kept = condition_ratio.Kept
@@ -50,6 +53,33 @@ def effect(game: str, rating: str, k: np.ndarray) -> str:
     theta = metrics.detectable(game, k)
     return (f"連 {min(exclusion.THETAS):g} 都測不出" if theta is None
             else f"約可測出 {theta:g} 以下")
+
+
+def shares_of(game: str, cid: str, draws: Sequence[Draw],
+              found: exclusion.Finding) -> np.ndarray:
+    """pi of the periods that told a filter condition something. Only S07's moves with the
+    history (how many numbers are missing, the X07 mask of the same window); the others mark
+    as many numbers every period, so the mean of the kept totals is each period's pi."""
+    if cid != "S07":
+        return np.full(found.triggers, found.retention_base)
+    params = condition_ratio.request_for(game).conditions[cid].params
+    rule = exclusion.Rule("X07", (params["theta"],))
+    judged = max(S07_MIN_PERIODS, params["theta"])  # as context.data_gaps
+    marked = exclusion.excluded(game, rule, draws)[judged:].sum(axis=1)
+    return np.array([condition_ratio.share_of(GAMES[game].n, int(k), params["range"])
+                     for k in marked])
+
+
+def condition_effect(game: str, cid: str, draws: Sequence[Draw],
+                     found: exclusion.Finding) -> str:
+    """`effect` for a condition (6.6). S01 has one registered weighting, no ladder."""
+    if found.rating != exclusion.NOT_BEYOND_CHANCE:
+        return "—"
+    if cid == "S01":
+        return "不適用"
+    phi = metrics.detectable_ratio(shares_of(game, cid, draws, found))
+    return (f"連 {max(condition_ratio.PHIS):g} 都測不出" if phi is None
+            else f"約可測出 {phi:g} 以上")
 
 
 def _percent(value: float | None) -> str:
@@ -91,9 +121,32 @@ def condition_rows(game: str, draws: Sequence[Draw],
     for cid in RATED:
         found = running[cid].finding()
         out.append({"條件": f"{cid}　{CONDITIONS[cid][0]}", "可判期數": found.triggers,
-                    "評級": found.rating, "通過率": _percent(found.success),
+                    "評級": found.rating,
+                    "可偵測效果": condition_effect(game, cid, draws, found),
+                    "通過率": _percent(found.success),
                     "保留基準": _percent(found.retention_base)})
     return out, held
+
+
+def block_ends(done: int, total: int) -> list[int]:
+    """Where each block of a run from `done` periods ends; always at least one, at `total`."""
+    return [*range(done + BLOCK, total, BLOCK), total]
+
+
+def count_conditions(game: str, draws: Sequence[Draw], kept: Kept | None,
+                     keep: Callable[[Kept], None], tick: Callable[[int], None] = lambda _: None,
+                     budget_s: float = compare_view.TIME_BUDGET_S) -> Kept:
+    """condition_ratio.go_on block by block, which changes no bit of the totals. `keep` gets
+    each block's totals before `tick` hears of them, so a run stopped by a rerun or by the
+    time budget goes on from the last whole block."""
+    deadline = time.monotonic() + budget_s
+    for end in block_ends(len(kept[0]) if kept else 0, len(draws)):
+        _, kept = condition_ratio.go_on(game, draws[:end], RATED, kept)
+        keep(kept)
+        tick(end)
+        if time.monotonic() > deadline:
+            break
+    return kept
 
 
 def recommendation(rated: Sequence[tuple[str, str]]) -> str:
@@ -109,14 +162,14 @@ def _conditions(game: str, draws: Sequence[Draw]) -> None:
                "期數比例，保留基準是公平開獎下應有的比例；S01 是加權，不列比例。評級只描述歷史。")
     upload = st.file_uploader("研究進度檔（選用：上次下載的檔案，只含累計值、不含開獎號碼）",
                               type=["json"], max_upload_size=1, key=f"research_file_{game}")
-    if not st.button("計算條件評級", width="stretch", key="research_conditions_run"):
-        return
-    with st.spinner("計算中（第一次較久）"):
-        held = st.session_state.get(STATE, {})
-        name = f"{game} 條件"
-        before, started = held.get(name), time.monotonic()
-        if before is not None and tuple(draws)[:len(before[0])] != before[0]:
-            before = None
+    draws = tuple(draws)
+    held = st.session_state.setdefault(STATE, {})
+    name, spent = f"{game} 條件", f"{game} 條件耗時"
+    before = held.get(name)
+    if before is not None and draws[:len(before[0])] != before[0]:
+        before = None  # of other data: nothing of it is shown or continued
+        del held[name]
+    if st.button("計算條件評級", width="stretch", key="research_conditions_run"):
         if upload is not None:
             try:
                 loaded = research_state.load(upload.getvalue(), game, RATED, draws)
@@ -125,17 +178,32 @@ def _conditions(game: str, draws: Sequence[Draw]) -> None:
             else:  # this session's own totals win unless the file covers more periods
                 if before is None or len(loaded[0]) > len(before[0]):
                     before = loaded
-        table, held[name] = condition_rows(game, draws, before)
-        seconds = time.monotonic() - started
-        st.session_state[STATE] = held
-    st.dataframe(table, hide_index=True)
-    st.caption(f"本次計算 {len(draws) - (len(before[0]) if before else 0):,} 期，"
-               f"耗時 {seconds:.1f} 秒。「證據成立」門檻已扣除同時檢定多組；評級不保證未來。")
-    st.markdown(
-        "- **未見超出隨機**不等於已證明條件無效。\n"
-        "- **已淘汰**表示實際開獎符合該條件的勝算放大達不到 1.25 倍，會蓋過「證據成立」；"
-        "S01 是加權，淘汰只否定登錄的這一組權重。")
-    st.download_button("下載研究進度", research_state.dump(game, held[name]),
+        start, started = len(before[0]) if before else 0, time.monotonic()
+        bar = st.progress(0.0, text="計算中……")
+
+        def keep(kept: Kept) -> None:
+            held[name], held[spent] = kept, (len(kept[0]) - start, time.monotonic() - started)
+
+        count_conditions(game, draws, before, keep, lambda done: bar.progress(
+            done / max(len(draws), 1), text=f"計算中……已完成 {done:,}／{len(draws):,} 期"))
+        bar.empty()
+    if (kept := held.get(name)) is None:
+        return
+    if (done := len(kept[0])) < len(draws):
+        st.progress(done / len(draws), text=f"條件評級進度：已完成 {done:,}／{len(draws):,} 期")
+        st.info("整段歷史尚未完成；完成前不顯示評級。按「計算條件評級」接續。")
+    else:
+        computed, seconds = held[spent]
+        st.dataframe(condition_rows(game, draws, kept)[0], hide_index=True)
+        st.caption(f"本次計算 {computed:,} 期，耗時 {seconds:.1f} 秒。"
+                   "「證據成立」門檻已扣除同時檢定多組；評級不保證未來。")
+        st.markdown(
+            "- **未見超出隨機**不等於已證明條件無效。「可偵測效果」是勝算比：實際開獎符合條件的勝算是"
+            "公平開獎的幾倍，越接近 1 越弱、越難測出（約 80% 把握）。S01 是加權、只登錄一組權重，"
+            "不適用。\n"
+            "- **已淘汰**表示實際開獎符合該條件的勝算放大達不到 1.25 倍，會蓋過「證據成立」；"
+            "S01 是加權，淘汰只否定登錄的這一組權重。")
+    st.download_button("下載研究進度", research_state.dump(game, kept),
                        f"lotto_research_{game}.json", "application/json", on_click="ignore")
     st.caption("伺服器不保存進度。下次上傳此檔，只計算新增期別；既有期別有任何更正或程式更新，"
                "檔案即不採用、整段重算。排除規則不存檔，每次重新計算。")
@@ -164,19 +232,25 @@ def render() -> None:
         st.caption(note)
     _rules(game, data.draws)
     _conditions(game, data.draws)
-    compare_view.render(game, data.draws)
+    compare_view.render(game, data.draws, st.session_state.setdefault(STATE, {}))
     attribution_line(game)
 
 
 def _rules(game: str, draws: Sequence[Draw]) -> None:
     m = capped_input("注數", "注數（看容不容得下、要不要放寬）", 1, GAMES[game].n // PICK,
                      init(f"w_research_m_{game}", DEFAULT_TICKETS))
-    if not st.button("計算排除規則研究", type="primary", size="large", width="stretch"):
-        return
-    with st.spinner("計算中"):  # kept in this session only; new periods are added to it
-        held = st.session_state.get(STATE, {})
-        table, held[game] = rows(game, draws, m, held.get(game))
-        st.session_state[STATE] = held
+    if st.button("計算排除規則研究", type="primary", size="large", width="stretch"):
+        with st.spinner("計算中"):  # kept in this session only; new periods are added to it
+            held = st.session_state.setdefault(STATE, {})
+            table, held[game] = rows(game, draws, m, held.get(game))
+            held[f"{game} 規則表"] = (tuple(draws), m, table)
+    last = st.session_state.get(STATE, {}).get(f"{game} 規則表")
+    if last is None or last[0] != tuple(draws):
+        return  # none yet, or of other data: nothing of it is shown
+    _, used, table = last
+    if used != m:
+        st.warning(f"**依先前設定**　注數已變更；下面是 {used} 注的結果。"
+                   "要套用新注數請再按一次「計算排除規則研究」。")
     st.markdown(recommendation([(row["排除規則"], row["評級"]) for row in table]))
     st.dataframe(table, hide_index=True)
     st.caption(f"公平開獎基準：誤排率 {_percent(PICK / GAMES[game].n)}、"
@@ -188,5 +262,5 @@ def _rules(game: str, draws: Sequence[Draw]) -> None:
         "- **已淘汰**只表示少開出的程度達不到勝算比 0.8；它會蓋過「證據成立」。\n"
         "- **隨機一注中3以上**：每期從沒被排除的號碼隨機取一注、中第一區 3 碼以上的精確機率，"
         "再對歷史期數平均；不是套用規則後的中獎機率預測。\n"
-        f"- **容得下{m}注**：單用該規則時仍排得出不重複號碼的期數比例。"
+        f"- **容得下{used}注**：單用該規則時仍排得出不重複號碼的期數比例。"
         "**併用放寬**：全部規則一起用時，該規則必須讓步的比例。")

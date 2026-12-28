@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 MAX_DAILY = 512 * 1024  # bytes of a daily/ file (daily.py) that are read or sent
 
@@ -28,15 +30,42 @@ def write_atomic(path: Path, content: bytes) -> None:
             os.unlink(temp)
 
 
+def read_manifest(root: Path) -> list[dict[str, Any]]:
+    """The records of manifest.jsonl. A line that cannot be read (a write cut off) is
+    reported by its number and left out; ``save_raw`` starts the next one on a new line."""
+    try:
+        content = (root / "manifest.jsonl").read_bytes()
+    except FileNotFoundError:
+        return []
+    entries = []
+    # Bytes, line by line: the cut may fall inside a character of one line.
+    for number, line in enumerate(content.split(b"\n"), 1):
+        if not line.strip():
+            continue
+        try:
+            entries.append(json.loads(line.decode("utf-8")))
+        except ValueError:
+            logging.getLogger(__name__).warning(
+                "manifest.jsonl 第 %d 行無法讀取，已略過", number)
+    return entries
+
+
+def _unfinished_line(path: Path) -> bool:
+    """True if the last write to this file stopped before its end of line."""
+    if not path.exists() or not path.stat().st_size:
+        return False
+    with path.open("rb") as stored:
+        stored.seek(-1, os.SEEK_END)
+        return stored.read(1) != b"\n"
+
+
 def recorded(root: Path, content: bytes, source_id: str, origin: str) -> bool:
     """True if these bytes are stored and the manifest already has this origin."""
     digest = hashlib.sha256(content).hexdigest()
-    manifest = root / "manifest.jsonl"
-    if not (root / "raw" / f"{digest}.bin").exists() or not manifest.exists():
+    if not (root / "raw" / f"{digest}.bin").exists():
         return False
-    entries = (json.loads(line) for line in manifest.read_text("utf-8").splitlines() if line)
     return any((e["sha256"], e["source_id"], e["origin"]) == (digest, source_id, origin)
-               for e in entries)
+               for e in read_manifest(root))
 
 
 def save_raw(root: Path, content: bytes, source_id: str, origin: str,
@@ -53,6 +82,8 @@ def save_raw(root: Path, content: bytes, source_id: str, origin: str,
     source = SOURCES.get(source_id)
     if source is not None and not source.rights_fully_verified:
         entry.update(rights_fully_verified=False, rights_note=RIGHTS_NOTE)
-    with (root / "manifest.jsonl").open("a", encoding="utf-8") as manifest:
-        manifest.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    log = root / "manifest.jsonl"
+    start = "\n" if _unfinished_line(log) else ""
+    with log.open("a", encoding="utf-8") as manifest:
+        manifest.write(start + json.dumps(entry, ensure_ascii=False) + "\n")
     return path
