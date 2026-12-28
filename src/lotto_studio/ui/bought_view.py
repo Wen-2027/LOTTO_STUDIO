@@ -9,7 +9,7 @@ from ..domain.prizes import prize_table
 from . import local_data, records_view
 from .attribution import attribution_line, export_notes
 from .bought import Checked, check, known_draws
-from .prize import EXTRA_NAMES, PERIOD_FORMAT, read_period, rule_notes
+from .prize import BONUS_NOTE, EXTRA_NAMES, PERIOD_FORMAT, read_period, rule_notes
 from .records import Record, to_json
 from .texts import DOWNLOAD_HINT, GAME_NAMES, NO_DATA, NOT_ENABLED
 
@@ -109,6 +109,8 @@ def _game(game: str, rows: list[Record], shown: list[str]) -> None:
             if item.bonus is not None)
     if notes := rule_notes(game, (table.first_period for table in used if table is not None)):
         st.caption(f"獎級規則表：{notes}。")
+    if game == "L":
+        st.caption(BONUS_NOTE)
 
 
 def render() -> None:
