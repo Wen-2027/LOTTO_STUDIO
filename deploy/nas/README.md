@@ -265,6 +265,52 @@ echo '{"L": {"added": ["2027-02-05"], "cancelled": []}, "P": {"added": [], "canc
 - 某個年度檔匯不進來時，其他年度照常匯入並建立快照；`update` 回結束碼 4，失敗的年度、彩種與原因寫在輸出與 `update_log.jsonl`（狀態 `partial`）。這些年度不會只因缺資料而每天重抓；修正後可用 `years --years <年> --refresh <年>` 手動重抓。
 - 若實測發現來源是月更，可把 `LOTTO_RETRY_MAX` 設為 0（執行含每日來源的版本時，年度檔已不每小時重試，此值沒有作用）。
 
+### 年度檔手動匯入（115 年，NAS 抓不到時；D-030）
+只在 NAS 的排程抓不到、而 Owner 用瀏覽器下載得到**含 12 月**的 115 年檔時使用。只登記檔案不夠：`cdn.taiwanlottery.com.tw` 的 `robots.txt` 讀不到時，排程在讀它那一步就中止，不會去匯入已登記的檔案，所以要照下列步驟直接匯入。**驗證程度**：指令參數與失敗時的停止已在空資料目錄實跑；`docker exec`、`sudo`、以真實年度檔登記與匯入、快照、發布成功**未實跑**。
+
+1. 以瀏覽器下載資料集 72921 所列的 115 年檔（檔名 `2026.zip`），存成同名，用 DSM File Station 上傳到 `LOTTO_ROOT` 最上層。
+2. 在本庫 Issue 留一則交付紀錄（不附檔案、不寫號碼），複製該留言的網址。
+3. 在 SSH 內執行（避開 19:45～20:15 與 00:15～04:30）。資料夾不同時改第一行的路徑；第二行的 `<交付留言網址>` 換成步驟 2 的網址：
+
+```bash
+sudo /usr/local/bin/docker exec -i lotto-studio-nas_updater_1 sh -c 'cat > /tmp/2026.zip' < /volume1/LOTTO_STUDIO/2026.zip
+sudo /usr/local/bin/docker exec -i lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B - '<交付留言網址>' <<'PY'
+import fnmatch, hashlib, json, subprocess, sys
+sys.path.insert(0, "/app/src")
+from lotto_studio.data.archive import read_members
+from lotto_studio.data.layout import DATE_FORMAT, LAYOUT
+cli = [sys.executable, "-I", "-B", "/app/scripts/data_cli.py", "--data-dir", "/data"]
+path = "/tmp/2026.zip"
+url = "https://cdn.taiwanlottery.com.tw/app/FilesForDownload/Download/LottoResult/2026.zip"
+with open(path, "rb") as handle:
+    raw = handle.read()
+members, digest, found = read_members(raw), hashlib.sha256(raw).hexdigest(), {}
+for game, (pattern, mapping) in LAYOUT.items():
+    names = [name for name in members if fnmatch.fnmatchcase(name, pattern)]
+    if len(names) != 1:
+        sys.exit(f"{game}: ZIP 內符合的檔案有 {len(names)} 個，不匯入")
+    found[game] = names[0]
+    with open(f"/tmp/{game}.json", "w", encoding="utf-8") as out:
+        json.dump(mapping, out)
+
+def step(*args):
+    if subprocess.run([*cli, *args]).returncode:
+        sys.exit(f"停止：{args[0]} 沒有成功")
+
+step("register", "--zip", path, "--url", url, "--owner-supplied", "--decision", sys.argv[1])
+for game, member in found.items():
+    step("import", "--game", game, "--archive", digest, "--member", member,
+         "--mapping", f"/tmp/{game}.json", "--date-format", DATE_FORMAT)
+step("snapshot")
+step("publish", "--github")
+print("IMPORT-OK")
+PY
+```
+
+4. 預期最後一行 `IMPORT-OK`。出現「停止：」或其他錯誤就回報該行，不重試改參數；停在 `publish` 時匯入與快照已完成，下次更新會再送。
+5. 用「日常指令」的 `cli due` 核對：`awaiting_yearly` 與 12 月的 `overdue` 應已清空（1 月新期另計）。仍有 12 月日期表示該檔不含那些期別。
+6. 清除暫存：`sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 rm /tmp/2026.zip`，並刪除 `LOTTO_ROOT` 最上層的 `2026.zip`。
+
 ### 每日來源（發行機構結果頁；已啟用程式，**NAS 尚未升級到此版**）
 `update` 每次先讀每日結果頁、再處理年度檔，任一失敗不擋另一個；只有一方成功時結束碼 4，仍建立快照。
 - 期別到期後讀一次；頁面尚未更新視同失敗，兩者合計至多再試 3 次（每期觸發至多 4 次讀取，兩彩種各自計次；窗口重疊時，同一頁仍可能因另一彩種再被讀）、間隔至少 60 分鐘，不受 `LOTTO_RETRY_*` 影響。漏讀的期別在該彩種下一期開獎前仍會於之後的時點補讀。手動讀一次：`nas_run.py --daily`（同樣的限制與停止規則）。每次請求前先記一筆 `started`，寫不進紀錄就不讀；來源以 `Retry-After` 要求的等待跨期別仍有效；不跟隨任何轉址。
