@@ -14,7 +14,7 @@
 | scripts/data_cli.py | efc35e1782d5835c94944f12de493937c927948e1723f8f8bb1e0307cab11d23 | T-31：有年度檔抓不到時紀錄為 failed、結束碼 4。僅靜態核證。原理由：T-59 C2 F3：手動 probe、index、years 受停讀紀錄約束並記錄拒絕。data_acceptance 等 6 組檢查仍待驗，實際拒絕情境未核證；D-097：publish 另寫 APP 私人部署庫 |
 | scripts/owner_acceptance.py | 687aa5e91044fc205a1d92487c5f833f3c3c04303edcc53fb2a49ebadc6c18d1 | T-59：回測基準改呼叫 exact_baseline，報告欄位 simulation 改為 baseline（D-089）。data_acceptance 檢查仍待驗，真實資料未核證 |
 | src/lotto_studio/backtest/__init__.py | 146119f0272c993cc79bce7804b13e36eb2160e83519e3122bd237e8bddb13b0 | T-59：匯出改為精確基準介面，移除模擬介面（D-089）。backtest_walk 檢查仍待驗 |
-| src/lotto_studio/backtest/baseline.py | f895c793aad73a3a7cc223f504e7e772e80db1999026603ce557c65c4dcdc953 | T-59：抽樣模擬開獎位置改為精確組合計算（D-089、SPEC 6.2）。backtest_walk、ui_backtest 檢查仍待驗，原檔須改寫介面才能執行 |
+| src/lotto_studio/backtest/baseline.py | 4f61e4ccf37496896d0761c28f61f85fc44c9c73e5ed532211604d1a521ec5a3 | T-102：exact_baseline、compare 拆出只吃彙總計數的 period_groups、grouped_baseline、grouped_checks，供全歷史回測工具接續；公式未改。僅靜態核證：拆分前後在真實走步結果上是否相同未驗。原理由：T-59：抽樣模擬開獎位置改為精確組合計算（D-089、SPEC 6.2）。backtest_walk、ui_backtest 檢查仍待驗，原檔須改寫介面才能執行 |
 | src/lotto_studio/backtest/walk.py | 2816100e61ae62d441cc6055c9bdd60ce339d60fa8b60f0e8662a09f73b0aaf3 | T-31（L-A00 8121516002）：previous_from 由回測自身決定，不接受於設定。原理由：凍結於 D-089：backtest_walk 等 3 組檢查待驗 |
 | src/lotto_studio/data/archive.py | eabc71cdb50f4760b8b4f4fc384c74e33feb07cb9ddd503e93b109d1c1ea18de | 凍結於 D-089：data_official_format 等 2 組檢查待驗 |
 | src/lotto_studio/data/blobstore.py | 26d330c84fc0b19d5b5ba1d504559abbc17d5d4b2a5287e5f6b489e5b0617558 | 凍結於 D-089：data_bundle 等 2 組檢查待驗 |
