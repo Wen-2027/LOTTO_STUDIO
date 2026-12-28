@@ -32,7 +32,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           run=true
-          # A pull request that changes only documents no unit test reads (T-164): the code is
+          # A pull request that changes only documents from the list below (T-164): the code is
           # the base's, already tested. Any other file, Markdown or not, runs the tests.
           unread='CONSTITUTION\.md|AGENT_ASSIGNMENT\.md|ARCHITECTURE\.md|deploy/acceptance\.md'
           unread+='|\.github/pull_request_template\.md|\.github/ISSUE_TEMPLATE/task\.md'
