@@ -15,6 +15,7 @@ from . import records_view, results
 from .analysis import analyse
 from .attribution import attribution_line
 from .messages import STATUS_NAMES
+from .pages import research_enabled
 from .panel import build_request, summary
 from .records import from_result
 from .texts import GAME_NAMES, MANUAL_NAMES, condition_label
@@ -38,23 +39,26 @@ def changed_settings(used: Mapping[str, Any], now: Mapping[str, Any]) -> list[st
     return names + [condition_label(c) for c in after if before.get(c) != after[c]]
 
 
-def _run(request: dict[str, Any]) -> None:
+def _run(request: dict[str, Any], research: Any = None) -> None:
     started = time.perf_counter()
     response = generate(request)
     seconds = time.perf_counter() - started
-    st.session_state["last_result"] = (request, response, seconds, analyse(request, response))
+    # research: what the research exclusions did to this request (T-187), else None
+    st.session_state["last_result"] = (request, response, seconds, analyse(request, response),
+                                       research)
     from . import backtest_view  # on first use: not paid for at cold start (T-96)
     backtest_view.remember_settings(request)
     st.session_state.pop("saved_result", None)
 
 
-def _bar(request: Mapping[str, Any], gaps: Mapping[str, str]) -> tuple[bool, Any]:
+def _bar(request: Mapping[str, Any], gaps: Mapping[str, str],
+         research: Any = None) -> tuple[bool, Any]:
     """st.bottom keeps the button in reach on every screen; the links jump within the page."""
     with st.bottom.container(horizontal=True, vertical_alignment="center", gap="small"):
         clicked = st.button("產生號碼", type="primary", size="large", width=132)
         status = st.container(width="stretch", gap="xxsmall")
     with status:
-        st.markdown(summary(request, gaps))
+        st.markdown(summary(request, gaps) + (f"｜{research.note}" if research else ""))
         return clicked, st.empty()
 
 
@@ -63,12 +67,16 @@ def render() -> None:
     with left:
         st.header("選號設定", anchor=SETTINGS)
         request, gaps = build_request()
-    clicked, status = _bar(request, gaps)
+        research = None
+        if research_enabled():  # switched off, or without the flag, the request stays as it is
+            from . import next_exclusion  # on first use: not paid for at cold start (T-96)
+            request, research = next_exclusion.section(request)
+    clicked, status = _bar(request, gaps, research)
     with right:
         st.header("選號結果", anchor=RESULT)
         if clicked:
             with st.spinner("計算中……"):
-                _run(request)
+                _run(request, research)
         _result(request, status)
         st.divider()
         records_view.render()
@@ -80,7 +88,7 @@ def _result(request: dict[str, Any], status: Any) -> None:
     game's) but stays in the session, so switching back shows it again."""
     last = st.session_state.get("last_result")
     if last and last[0]["game"] == request["game"]:
-        used, response, *extra = last
+        used, response, seconds, found, research = last
         changes = changed_settings(used, request)
         if used != request:
             st.warning("**依先前設定**　設定已變更；下面是上一次產生的結果，不是目前設定的結果。"
@@ -89,7 +97,10 @@ def _result(request: dict[str, Any], status: Any) -> None:
         old = "（依先前設定）" if used != request else ""
         status.markdown(f"[結果：{STATUS_NAMES[response.status.value]} {len(response.tickets)} 注{old}]"
                         f"(#{RESULT})　[回設定](#{SETTINGS})")
-        results.render(used, response, *extra, outdated=used != request)
+        if research:
+            from . import next_exclusion
+            next_exclusion.of_result(research, response)
+        results.render(used, response, seconds, found, outdated=used != request)
         if response.tickets:
             st.button("存入我的紀錄", on_click=_save, args=(from_result(used, response),),
                       disabled=st.session_state.get("saved_result", False))

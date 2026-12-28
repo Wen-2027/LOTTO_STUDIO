@@ -10,6 +10,7 @@ are compared with the separate reading of scripts/real_data_checks.py; the close
 S06, S07 and S14 also with a full count at three periods. --slow adds S13, counted
 incrementally (backtest/cooccurrence.py), with a full count at the last period of each block.
 What is registered for re-verification (backtest/reverify.py) is rated over its later periods.
+The next draw's sets of the selection page (backtest.combine.next_draw) are compared too.
 
 The work is cut into items (per game: the rules, the conditions, the gap figures, and S13 in
 blocks of S13_BLOCK periods). With --state each finished item is written to FILE (the printed
@@ -50,8 +51,8 @@ import numpy as np  # noqa: E402
 
 from real_data_checks import Past, holds  # noqa: E402
 
-from lotto_studio.backtest import (condition_ratio, cooccurrence, exclusion,  # noqa: E402
-                                   exclusion_state, features, incremental, metrics,
+from lotto_studio.backtest import (combine, condition_ratio, cooccurrence,  # noqa: E402
+                                   exclusion, exclusion_state, features, incremental, metrics,
                                    research_state, reverify)
 from lotto_studio.data.store import write_atomic  # noqa: E402
 from lotto_studio.domain.conditions import CONDITION_IDS  # noqa: E402
@@ -194,8 +195,31 @@ def check(game: str, parts: list[list[Draw]]) -> bool:
     together = check_together(game, parts, masks)
     unseen = check_never_seen(game, parts)
     extended = check_incremental(game, parts, masks)
-    resumed = check_resume(game, parts, masks)  # all always run and print
-    return together and unseen and extended and resumed and good
+    resumed = check_resume(game, parts, masks)
+    upcoming = check_next(game, parts, masks)  # all always run and print
+    return together and unseen and extended and resumed and upcoming and good
+
+
+def check_next(game: str, parts: list[list[Draw]], masks: dict) -> bool:
+    """The next draw's sets (T-187), worked out from the draws before it alone, for the first
+    101 periods of each segment, the last 50 and the one after it: the same as the row of the
+    full mask (no later draw is read), after the end the same as the plain reading; combined
+    for TICKETS tickets they give way as the plain reading does."""
+    rules, wrong, compared = exclusion.registered(game), 0, 0
+    for i, part in enumerate(parts):
+        ends = {*range(min(len(part), 101)), *range(max(len(part) - 50, 0), len(part) + 1)}
+        for t in sorted(ends):
+            expected = [(rule, set((np.flatnonzero(masks[rule][i][t]) + 1).tolist())
+                         if t < len(part) else plain(game, rule, part)) for rule in rules]
+            sets, got = combine.next_draw(game, TICKETS, rules, part[:t])
+            out = plain_relaxed(game, expected)
+            kept = set().union(*(values for rule, values in expected if rule not in out))
+            compared += 1
+            wrong += (any(sets[rule] != values for rule, values in expected)
+                      or set(got.relaxed) != out or got.excluded != kept or not got.feasible)
+    print(f"{game} 下一期排除（{TICKETS}注）: {'PASS' if not wrong else 'FAIL'}"
+          f"  比對期數={compared}  不符期數={wrong}")
+    return not wrong
 
 
 def check_together(game: str, parts: list[list[Draw]], masks: dict) -> bool:
