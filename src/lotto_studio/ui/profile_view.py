@@ -9,7 +9,7 @@ from ..domain.conditions import CONDITION_IDS, Condition
 from ..domain.models import Request, parse_request
 from .limits import DEFAULT_TICKETS
 from .profile import ProfileError, parse_profile
-from .texts import CUSTOM_WINDOW, GAME_NAMES, WINDOW_CHOICES
+from .texts import CUSTOM_WINDOW, DOWNLOAD_HINT, GAME_NAMES, WINDOW_CHOICES
 
 
 def apply(request: Request) -> None:
@@ -83,6 +83,7 @@ def render(profile: str) -> None:
         else:
             st.download_button("下載目前設定", profile, "lotto_profile.json",
                                "application/json", on_click="ignore")
+            st.caption(DOWNLOAD_HINT)
         upload = st.file_uploader("匯入設定檔（JSON，上限 100 KB）", type=["json"],
                                   max_upload_size=1, key="profile_file")
         st.button("套用設定檔", on_click=_import, disabled=upload is None)

@@ -7,7 +7,7 @@ from . import local_data, records_view
 from .bought import Checked, check, known_draws
 from .prize import EXTRA_NAMES, PERIOD_FORMAT, read_period
 from .records import Record, to_json
-from .texts import GAME_NAMES, NO_DATA, NOT_ENABLED
+from .texts import DOWNLOAD_HINT, GAME_NAMES, NO_DATA, NOT_ENABLED
 
 _PICK = "w_bought_pick"
 
@@ -112,3 +112,4 @@ def render() -> None:
         _game(game, rows)
     st.download_button("下載 JSON（含購買標記）", to_json(rows), "lotto_records.json",
                        "application/json", on_click="ignore")
+    st.caption(DOWNLOAD_HINT)

@@ -157,7 +157,7 @@ def profile_of(code: str) -> str:
     if exclude := sorted(state.get(f"w_{code}_exclude", [])):
         manual["exclude"] = exclude
     h4, h6 = state.get("w_h4", True), state.get("w_h6", True)
-    m = min(int(state.get("w_m", DEFAULT_TICKETS)), ticket_cap(game, h4, h6))
+    m = min(max(int(state.get("w_m", DEFAULT_TICKETS)), 1), ticket_cap(game, h4, h6))
     return build_profile(code, state.get("w_mode", "auto_relax"), m, h4,
                          h6 if game.second_n else True, panel.all_cards(game),
                          order_view.current_order(), manual)
@@ -418,10 +418,6 @@ def sync() -> None:
     """Mount the component once per run, after the page: what this run changed is included."""
     state = st.session_state
     if not state.get(_LOADED):
-        if state.get(ADOPTED) and state.get(_BASE) is not None:
-            # opened from the address, then reconnected: the numbers the browser brought
-            # are part of the screen as opened, not a change that gives up the stored copy
-            state[_BASE] = _screen()
         data = {"op": "read", "max": MAX_STORED}
     elif state.get(_NO_STORAGE):
         data = {"op": "idle"}

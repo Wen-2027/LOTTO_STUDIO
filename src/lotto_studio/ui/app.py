@@ -48,6 +48,12 @@ TOUCH_STYLE = """<style>
   [data-testid="stSlider"] [role="group"] > div:first-child { min-height: 44px; }
   [data-testid="stMultiSelect"] button[aria-label="Clear all"] {
     min-width: 44px; min-height: 44px; }
+  /* a chosen item's remove button is 14x7 px, the toast's close button 14px; a long
+     label (a saved record) then wraps instead of losing its last numbers */
+  [data-testid="stMultiSelect"] [data-tag] { min-height: 44px; height: auto; }
+  [data-testid="stMultiSelect"] [data-tag] > span { white-space: normal; }
+  [data-testid="stMultiSelect"] [data-tag] button, [data-testid="stToast"] button {
+    min-width: 44px; min-height: 44px; }
   /* the 15px "?" only: 44px of hit area, mostly upward, clear of the field below */
   [data-testid="stTooltipIcon"] button[aria-label^="Help for"] {
     box-sizing: content-box; width: 15px; height: 15px;
@@ -87,7 +93,7 @@ def main() -> None:
     st.title("LOTTO STUDIO")
     st.caption(FOOTER)  # also at the foot; here so that it is on the first screen
     if deploy_data.configured():
-        st.caption("開獎資料由私人來源自動載入，不需輸入。")
+        st.caption("開獎資料只取自部署設定的私人來源，不需輸入；是否已載入，以各頁的資料狀態為準。")
     elif local_data.remote():
         remote.panel()
     else:

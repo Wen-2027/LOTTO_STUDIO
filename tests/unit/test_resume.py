@@ -121,6 +121,20 @@ class ReconnectTest(unittest.TestCase):
         self.assertEqual(app.session_state["w_page"], "設定")
         self.assertIn("設定", [h.value for h in app.header])
 
+    def test_a_page_tap_keeps_the_settings_of_the_page_left(self) -> None:
+        # choices, lists, sliders and pills are labels or arrays in the browser, not values
+        shown = {"w_layer": "advanced", "w_game": "P", "w_mode": "strict", "w_m": 3,
+                 "w_include_scope": "each", "w_P_include": [7], "w_P_include2": [2],
+                 "w_P_exclude": [11], "w_P_tails": [3], "w_P_S03_range": (90, 140),
+                 "w_P_S01_beta": 1.5, "w_P_S05_big": [3], "w_P_S06_Wsel": 100}
+        old = old_page(**shown)
+        for page in ("設定", "歷史統計"):
+            app = reconnect(old, fresh(), tap=page)
+            app.run()
+            self.assertFalse(app.exception)
+            for key, value in shown.items():
+                self.assertEqual(app.session_state[key], value, f"{page} {key}")
+
     def test_a_page_no_longer_offered_opens_the_first_one(self) -> None:
         app = reconnect(old_page(), fresh(), tap="已經沒有的頁")
         self.assertIn("選號設定", [h.value for h in app.header])
