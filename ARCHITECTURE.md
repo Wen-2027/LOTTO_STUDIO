@@ -164,7 +164,7 @@ C 若日後獲准：平台另持唯讀權杖與新 D（明文），仍無 S。
 - 資料：第 4 節未確認項、真實下載成功路徑、`gaze.nta.gov.tw` 於 NAS 能否連線（`data_cli.py probe`）、停開／延期之官方明示紀錄、113 年 1 月 1 日規則說明之後有無獎級變更公告。
 
 ## 6. T-83 策略研究方法（L-A03、L-A05）
-施工狀態：6.2～6.6 的檢定在 `backtest/exclusion.py`、`condition_ratio.py`；6.7 指標 `backtest/metrics.py`；6.8 併用與聯集機率 `backtest/combine.py`，S07（含遺漏總和、區間分布 0～4／5～9／10～19／20 以上）與 S09 指標 `backtest/features.py`（歷史統計頁開關，預設關），指定尾數排除是選號頁的手動排除（併入排除號，不檢定、不評級）。研究頁 `ui/research_view.py`（`LOTTO_RESEARCH=1` 才顯示）列排除規則、條件評級（S13 除外）與三個策略預設的並列回測。6.5 重新驗證 `backtest/reverify.py`（研究頁已套用降級，T-168），S13 增量計數 `backtest/cooccurrence.py`。未施工：聯集機率的畫面（T-156）。
+施工狀態：6.2～6.6 的檢定在 `backtest/exclusion.py`、`condition_ratio.py`；6.7 指標 `backtest/metrics.py`；6.8 併用與聯集機率 `backtest/combine.py`，S07（含遺漏總和、區間分布 0～4／5～9／10～19／20 以上）與 S09 指標 `backtest/features.py`（歷史統計頁開關，預設關），指定尾數排除是選號頁的手動排除（併入排除號，不檢定、不評級）。研究頁 `ui/research_view.py`（`LOTTO_RESEARCH=1` 才顯示）列排除規則、條件評級（S13 除外）與三個策略預設的並列回測。6.5 重新驗證 `backtest/reverify.py`（研究頁已套用降級，T-168），S13 增量計數 `backtest/cooccurrence.py`。選號結果下方唯讀顯示這組號碼至少一注中任一獎的精確機率（T-156，`backtest/union_prize.py`：依現行獎級表計全部開獎結果，公式與成本見模組說明；未改任何選號）。
 需求見 SPEC 第 10 節。本節的參數在看任何開獎值之前訂定（工程容器不保存開獎資料），即「預先登錄」。
 
 ### 6.1 不變的事實
