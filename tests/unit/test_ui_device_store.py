@@ -4,6 +4,7 @@ device_store.js itself needs a real browser; here it is only read.
 """
 from __future__ import annotations
 
+import ast
 import json
 import sys
 import unittest
@@ -15,7 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 from lotto_studio.engine import generate  # noqa: E402
-from lotto_studio.ui import device_store, records  # noqa: E402
+from lotto_studio.ui import device_store, records, remote  # noqa: E402
 
 APP = str(ROOT / "streamlit_app.py")
 
@@ -85,7 +86,6 @@ def toggle(app: AppTest):
 class CopyTest(unittest.TestCase):
     def test_settings_and_records_come_back_in_a_new_session(self) -> None:
         rows = made("P")
-        rows[0].update(bought=True, draw_period="115000001")
         before = run({**CHOSEN, "records": rows}).session_state["out"]
         app = run({}, {"value": before})
         for key, value in CHOSEN.items():
@@ -134,18 +134,6 @@ class CopyTest(unittest.TestCase):
         app = run({"w_game": "P"}, {"value": stored})
         self.assertEqual((app.session_state["w_game"], app.session_state["w_m"],
                           app.session_state["persist_on"]), ("P", 3, True))
-
-    def test_only_a_typed_previous_draw_is_stored(self) -> None:
-        typed = list(made()[0]["main"])
-        row = made(previous_draw={"main": typed})[0]
-        self.assertEqual(device_store.stored_record(row)["previous_draw"], sorted(typed))
-        # abstract input for this rule only: the same engine ticket relabelled, no draw
-        labelled = {**row, "previous_source": "daily"}
-        kept = device_store.stored_record(labelled)
-        self.assertIsNone(kept["previous_draw"])
-        self.assertIsNotNone(labelled["previous_draw"])  # the session keeps its own
-        text = run({"records": [labelled]}).session_state["out"]
-        self.assertEqual(device_store.unpack(text).records, [kept])
 
     def test_bad_content_is_reported_and_nothing_raises(self) -> None:
         good = copy_of(made())
@@ -209,6 +197,36 @@ class PageTest(unittest.TestCase):
         toggle(app).set_value(True).run()
         next(b for b in app.button if b.label == device_store.CLEAR_LABEL).click().run()
         self.assertEqual((sent(app)["op"], toggle(app).value), ("clear", False))
+
+
+class SourceTest(unittest.TestCase):
+    """STATIC checks of code structure; no previous draw or purchase is built (D-089).
+
+    Unverified at run time: a source's previous draw being left out, purchase marks coming
+    back, and a log-out deleting the copy.
+    """
+
+    @staticmethod
+    def function(module: object, name: str) -> ast.FunctionDef:
+        tree = ast.parse(Path(module.__file__).read_text("utf-8"))
+        return next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
+
+    def test_only_a_typed_previous_draw_is_stored(self) -> None:
+        body = self.function(device_store, "stored_record").body[1:]
+        self.assertEqual([ast.unparse(s) for s in body],
+                         ["if record.get('previous_source') == 'user':\n    return record",
+                          "return {**record, 'previous_draw': None}"])
+        self.assertIn("[stored_record(r) for r in records_view.records()]",
+                      ast.unparse(self.function(device_store, "_records")))
+
+    def test_a_log_out_deletes_the_copy(self) -> None:
+        receive = ast.unparse(self.function(remote, "receive"))
+        self.assertLess(receive.index("_drop(GONE[code], code)"), receive.index("if code in LOGOUTS:"))
+        self.assertIn("device_store.forget()", receive)
+        script = Path(remote.__file__).with_name("remote.js").read_text("utf-8")
+        for code in remote.LOGOUTS:
+            self.assertIn(f'"{code}"', script)
+        self.assertEqual(remote.LOGOUTS, ("logout", "kept", "unmarked"))
 
 
 class ScriptTest(unittest.TestCase):

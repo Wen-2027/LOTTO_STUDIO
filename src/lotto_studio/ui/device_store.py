@@ -324,7 +324,8 @@ def sync() -> None:
         key=_COMPONENT, data=data, on_message_change=_receive)
 
 
-def _forget() -> None:
+def forget() -> None:
+    """Switch off and delete the stored copy (the switch, the button, a log-out)."""
     state = st.session_state
     state[_FORGET], state[_LOADED] = True, True
     state[_PROBLEMS], state[_SKIPPED] = [], False
@@ -338,7 +339,7 @@ def _toggled(key: str) -> None:
     if state[key]:
         state[_ON], state[_FORGET], state[_PROBLEMS], state[_SKIPPED] = True, False, [], False
     else:
-        _forget()
+        forget()
 
 
 def begin() -> None:
@@ -365,7 +366,7 @@ def controls() -> None:
     st.caption("預設關閉。開啟後，兩種彩種的選號設定與「我的紀錄」（含購買標記）自動存在這個瀏覽器，"
                "下次開啟時還原。**只限這台裝置的這個瀏覽器，不跨裝置同步；能使用這個瀏覽器的人"
                "都看得到。** 關閉即刪除保存的那一份。")
-    st.caption("不保存：亂數種子、手動輸入的上期號碼、資料來源帶入的上期號碼（還原的紀錄因此沒有這一欄）、"
+    st.caption("不保存：「亂數種子」欄位的設定（紀錄內仍含產生當時的種子）、手動輸入的上期號碼、資料來源帶入的上期號碼（還原的紀錄因此沒有這一欄）、"
                "開獎資料、權杖與金鑰。多個分頁同時開啟時，以最後有變動的分頁為準。")
     if unavailable:
         st.warning(UNAVAILABLE)
@@ -373,4 +374,4 @@ def controls() -> None:
         st.caption("正在讀取本機保存……")
     elif state.get(_ON) and _records() is None:
         st.warning(TOO_BIG)
-    st.button(CLEAR_LABEL, on_click=_forget, disabled=unavailable)
+    st.button(CLEAR_LABEL, on_click=forget, disabled=unavailable)
