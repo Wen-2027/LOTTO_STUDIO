@@ -131,8 +131,11 @@ T-59（回測基準改精確計算）後：原檔匯入的 `simulate` 已移除�
 - EnumerationTest.test_block_masks_match_block_numbers
 - InvariantTest.test_identical_tickets_never_appear
 - ReproducibilityTest.test_relaxed_result_equals_direct_run_of_applied_conditions
+### 已有替代（可執行）：由指名的替代檢查涵蓋（T-92，待 L-A07 核證）
+- CacheTest.test_only_the_changed_condition_is_evaluated_again → `test_engine_properties.py::CacheTest.test_only_the_changed_condition_is_evaluated_again`
+- WeightTest.test_sampling_is_proportional_to_weight → `test_engine_properties.py::WeightTest.test_sampling_is_proportional_to_weight`
+- SizeAndHotColdTest.test_big_numbers_start_above_24_and_19 → `test_engine_properties.py::SizeTest.test_big_numbers_start_above_24_and_19`
 ### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
-- CacheTest.test_only_the_changed_condition_is_evaluated_again
 - InvariantTest.test_full_disjoint_sets_over_seeds
 - InvariantTest.test_without_disjoint_constraints
 - InvariantTest.test_h6_off_keeps_h4
@@ -142,10 +145,16 @@ T-59（回測基準改精確計算）後：原檔匯入的 `simulate` 已移除�
 - WeightTest.test_categories_do_not_overlap
 - WeightTest.test_row_weight_is_the_product_over_both_categories
 - WeightTest.test_defaults_leave_previous_numbers_unweighted
-- WeightTest.test_sampling_is_proportional_to_weight
-- SizeAndHotColdTest.test_big_numbers_start_above_24_and_19
 - SizeAndHotColdTest.test_hot_and_cold_never_overlap_and_full_history_is_used
 - InvariantTest.test_all_fourteen_conditions_with_abstract_history
+
+T-92 仍缺（新檢查 `test_engine_user_rules.py` 只涵蓋不需歷史的部分，下列各項列類不因它改變）：
+
+| 原檢查 | 可執行部分 | 仍缺 |
+|---|---|---|
+| 隨機參數的覆核器一致 | S02～S05、S08～S12 固定合法參數的整空間比對與精確切片 | 隨機參數、S01／S06／S07／S13／S14 |
+| S01 加權另三項、熱冷號 | 無 | 上期號碼、歷史 |
+| 14 條全開、跨組與種子不變量、同輸入同輸出 | 9 條件的硬性規則、零重疊、種子 | S01／S06／S07／S13／S14 有資料時 |
 
 ## frozen_test_engine_shared_bitmaps.py
 防護：跨期重用位圖不改結果、歷史改變時不誤用
@@ -190,23 +199,30 @@ T-59（回測基準改精確計算）後：原檔匯入的 `simulate` 已移除�
 - RefineCapTest.test_a_second_request_is_served_while_the_first_is_refining
 - MemoryTest.test_fifty_tickets_without_h4_end_to_end
 - MemoryTest.test_h6_holds_without_h4
-### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
-- LimitTest.test_node_limit_keeps_what_was_found_and_never_relaxes
-- LimitTest.test_time_limit_never_relaxes
 - LimitTest.test_node_budget_is_shared_by_all_relaxation_steps
 - LimitTest.test_limit_after_a_proof_keeps_the_proof
+### 已有替代（可執行）：由指名的替代檢查涵蓋（T-92，待 L-A07 核證）
+- LimitTest.test_node_limit_keeps_what_was_found_and_never_relaxes → `test_engine_solving.py::LimitTest.test_node_limit_keeps_what_was_found_and_never_relaxes`
+- LimitTest.test_time_limit_never_relaxes → `test_engine_solving.py::LimitTest.test_time_limit_never_relaxes`
+- LimitTest.test_timeout_during_a_search_does_not_relax → `test_engine_solving.py::LimitTest.test_timeout_during_a_search_does_not_relax`
+- LimitTest.test_nothing_found_after_a_proof_is_infeasible_even_if_search_was_cut → `test_engine_solving.py::LimitTest.test_nothing_found_after_a_proof_is_infeasible_even_if_search_was_cut`
+- StepAsideTest.test_other_requests_are_served_while_a_long_search_goes_on → `test_engine_solving.py::StepAsideTest.test_other_requests_are_served_while_a_long_search_goes_on`
+- StepAsideTest.test_only_one_search_runs_beside_the_holder → `test_engine_solving.py::StepAsideTest.test_only_one_search_runs_beside_the_holder`
+- MemoryTest.test_nth_free_matches_brute_force → `test_engine_solving.py::MemoryTest.test_nth_free_matches_brute_force`
+- MemoryTest.test_without_h4_draws_distinct_rows_without_copying → `test_engine_solving.py::MemoryTest.test_without_h4_draws_distinct_rows_without_copying`
+- MemoryTest.test_without_replacement_exhausts_small_set → `test_engine_solving.py::MemoryTest.test_without_replacement_exhausts_small_set`
+- MemoryTest.test_h4_backtracking_does_not_copy_parent → `test_engine_solving.py::MemoryTest.test_h4_backtracking_does_not_copy_parent`
+- MemoryTest.test_pruned_level_still_extends_the_best_set → `test_engine_solving.py::MemoryTest.test_pruned_level_still_extends_the_best_set`
+- LockWaitTest.test_wait_counts_against_time_limit → `test_engine_solving.py::LockWaitTest.test_wait_counts_against_time_limit`
+- LockWaitTest.test_busy_engine_returns_unknown → `test_engine_solving.py::LockWaitTest.test_busy_engine_returns_unknown`
+### 未驗（部分）：tests/unit 同名檢查仍執行，但輸入或替身已改，是否等效未經核證；發布阻擋
 - RelaxTest.test_all_conditions_locked_out_of_reach
-- StepAsideTest.test_other_requests_are_served_while_a_long_search_goes_on
-- MemoryTest.test_nth_free_matches_brute_force
-- LockWaitTest.test_busy_engine_returns_unknown
 - VerifierTest.test_detects_violations
 - VerifierTest.test_partial_bounds
 - VerifierTest.test_suspensions_are_checked_independently
 - VerifierTest.test_no_relaxation_allowed_over_capacity
 ### 未驗：未執行；發布阻擋
-- LimitTest.test_timeout_during_a_search_does_not_relax
 - LimitTest.test_a_time_limit_between_relaxation_steps_adds_no_further_step
-- LimitTest.test_nothing_found_after_a_proof_is_infeasible_even_if_search_was_cut
 - LimitTest.test_failed_verification_releases_nothing
 - LeastRelaxedStageTest.test_undecided_stages_are_retried_with_a_larger_share
 - RefineCapTest.test_the_cap_is_marked_but_is_not_a_request_timeout
@@ -215,12 +231,17 @@ T-59（回測基準改精確計算）後：原檔匯入的 `simulate` 已移除�
 - RefineSpeedTest.test_an_undecided_stage_is_given_up_at_the_largest_share
 - StepAsideTest.test_stepping_aside_changes_neither_tickets_nor_nodes
 - StepAsideTest.test_a_large_candidate_set_keeps_the_lock
-- StepAsideTest.test_only_one_search_runs_beside_the_holder
-- MemoryTest.test_without_h4_draws_distinct_rows_without_copying
-- MemoryTest.test_without_replacement_exhausts_small_set
-- MemoryTest.test_h4_backtracking_does_not_copy_parent
-- MemoryTest.test_pruned_level_still_extends_the_best_set
-- LockWaitTest.test_wait_counts_against_time_limit
+
+T-92 指名替代的差異：不再傳上期號碼（受驗性質不依賴它）；原注入例外、替身鎖與改常數者，改用正式常數、真實鎖與真實時鐘；手寫候選遮罩改為引擎對合法參數實際建出的候選列。
+
+T-92 仍缺：
+
+| 原檢查 | 為何仍未驗 |
+|---|---|
+| 覆核器四項 | 票由引擎以固定種子產生（L-A07 #150 列部分）；S14 違規與「有資料卻暫停」需上期號碼 |
+| 全部鎖定仍達不到 | 原輸入含歷史，歷史條件的放寬未走到 |
+| 放寬步之間逾時、覆核失敗不放行 | 須注入例外或代用回傳值 |
+| 未定階段重試、細化上限兩項、細化速度兩項、讓鎖不改結果、大候選集保鎖 | 須改產品常數或注入例外，正式常數下無法穩定觸發 |
 
 ## frozen_test_stats_extra.py
 防護：特別號與第二區的次數、遺漏、熱冷、鄰號率
