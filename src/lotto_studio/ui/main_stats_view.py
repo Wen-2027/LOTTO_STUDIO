@@ -166,6 +166,17 @@ def _not_counted(data: local_data.LocalData, game: str, last_date: str) -> None:
                    f"未納入，其中應入庫而未入庫 {len(health.overdue):,} 期。")
 
 
+def data_warnings(data: local_data.LocalData, game: str, last_date: str) -> None:
+    """What limits figures calculated up to last_date; the extra panels say the same."""
+    if data.newer_unverified:
+        st.warning("資料檔另有較新但未通過驗證的期別，未納入。")
+    if data.stale:
+        st.warning("資料最新一期距今超過 7 天。")
+    _not_counted(data, game, last_date)
+    for note in data.notes:
+        st.caption(note)
+
+
 def _show(data: local_data.LocalData, game: str) -> bool:
     """True when figures of the data are shown."""
     draws = _window(data, game)
@@ -182,13 +193,7 @@ def _show(data: local_data.LocalData, game: str) -> bool:
         corroborated_warning("本段歷史", data.corroborated_boundaries)
     else:
         st.caption("只計最新已驗證的連續區段，不跨缺期或未確認的邊界合併。")
-    if data.newer_unverified:
-        st.warning("資料檔另有較新但未通過驗證的期別，未納入。")
-    if data.stale:
-        st.warning("資料最新一期距今超過 7 天。")
-    _not_counted(data, game, stats.last_date)
-    for note in data.notes:
-        st.caption(note)
+    data_warnings(data, game, stats.last_date)
     n = GAMES[game].n
     _frequency(stats, n)
     _shape(stats, n)

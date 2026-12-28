@@ -127,6 +127,20 @@ class SourceTest(unittest.TestCase):
                       "    st.info(f'{NOT_ENABLED}（{NO_DATA}）。無法核對。')\n"
                       "    return", statements(bought_view, "_game"))
 
+    def test_earlier_verified_segments_are_looked_up(self) -> None:
+        """T-179: a period before a gap needs real draws of two segments."""
+        code = statements(bought_view, "_game")
+        self.assertIn("data = local_data.current(game, every_segment=True)", code)
+        self.assertIn("known = known_draws(chain(*data.earlier, data.draws), health.latest_draw, "
+                      "health.daily_draws, health.daily_mismatch)", code)
+
+    def test_shown_draws_are_attributed_once_with_their_notes(self) -> None:
+        """T-178: a page that shows draws needs real ones."""
+        code = statements(bought_view, "_game")
+        self.assertLess(code.index("if not known:\n    return"), code.index("shown.append(game)"))
+        self.assertIn("for note in data.notes:\n    st.caption(note)", code)
+        self.assertIn("attribution_line(*shown)", statements(bought_view, "render"))
+
 
 if __name__ == "__main__":
     unittest.main()
