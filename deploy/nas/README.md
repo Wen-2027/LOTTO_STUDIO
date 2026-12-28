@@ -311,7 +311,7 @@ PY
 5. 用「日常指令」的 `cli due` 核對：`awaiting_yearly` 與 12 月的 `overdue` 應已清空（1 月新期另計）。仍有 12 月日期表示該檔不含那些期別。
 6. 清除暫存：`sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 rm /tmp/2026.zip`，並刪除 `LOTTO_ROOT` 最上層的 `2026.zip`。
 
-### 每日來源（發行機構結果頁；已啟用程式，**NAS 尚未升級到此版**）
+### 每日來源（發行機構結果頁；NAS `19951fd` 已含，**定時自動取得與入庫尚未驗收**）
 `update` 每次先讀每日結果頁、再處理年度檔，任一失敗不擋另一個；只有一方成功時結束碼 4，仍建立快照。
 - 期別到期後讀一次；頁面尚未更新視同失敗，兩者合計至多再試 3 次（每期觸發至多 4 次讀取，兩彩種各自計次；窗口重疊時，同一頁仍可能因另一彩種再被讀）、間隔至少 60 分鐘，不受 `LOTTO_RETRY_*` 影響。漏讀的期別在該彩種下一期開獎前仍會於之後的時點補讀。手動讀一次：`nas_run.py --daily`（同樣的限制與停止規則）。每次請求前先記一筆 `started`，寫不進紀錄就不讀；來源以 `Retry-After` 要求的等待跨期別仍有效；不跟隨任何轉址。
 - 讀取時點為 00:30、01:45、07:30、13:00（到期後 0、1.25、7、12.5 小時），後三次只讀每日頁，不請求年度檔。頁面何時更新未核實，**最新期可能到隔日 13:00 才入庫**；在那之前 `status` 不把「尚未更新」列為問題，四次用完才列。容器重啟後依 `daily_log.jsonl` 接續，不多讀。
@@ -334,7 +334,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 | 目的 | 指令 |
 |---|---|
 | 立即更新並快照（不重試；會連官方來源） | `sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/deploy/nas/nas_run.py --once` |
-| 只讀每日頁並發布（有應讀期別才讀；`a2e71a7` 尚無此參數） | `sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/deploy/nas/nas_run.py --daily` |
+| 只讀每日頁並發布（有應讀期別才讀） | `sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B /app/deploy/nas/nas_run.py --daily` |
 | 查逾期開獎日 | `cli due` |
 | 來源連線測試（不下載號碼、不存檔；國庫署先讀 robots） | `cli probe` |
 | 監看（有問題時結束碼 1） | `cli status` |
