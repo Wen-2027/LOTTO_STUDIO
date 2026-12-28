@@ -69,7 +69,8 @@ def heat(counts: Mapping[int, int | None], label: str, unit: str, missing: str, 
                     label: note if count is None else f"{note} {unit}"}
     board(cells, ("號碼", label), alt)
     if known:
-        st.caption(f"格內是{label}（{unit}）；顏色由暗到亮＝由少到多（{low:,}～{high:,}）。")
+        st.caption(f"格內是{label}（{unit}）。顏色只表示本圖內的相對高低：由暗到亮＝由少到多"
+                   f"（本圖 {low:,}～{high:,}），不能跨圖或跨期間比較。")
 
 
 def bars(names: Sequence[str], values: Sequence[float], x: str, y: str, alt: str, *,
