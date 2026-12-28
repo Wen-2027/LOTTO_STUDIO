@@ -15,14 +15,17 @@ E0[L | past] = sum_j P(h=j) L(j) = Z / Z = 1. The product M_T is a non-negative
 martingale from 1, so by Ville P0(exists T: M_T >= c) <= 1/c, however often one looks and
 however k moves with the past. A mean of martingales is one too (three thetas).
 
+The totals of that test are kept by `Tally`, which can be fed in blocks (exclusion_state).
+
 Cost: O(T * n * w) for the masks of one rule (w: its window), O(T) for the test.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 from math import comb
-from typing import Sequence
+from typing import Mapping, Sequence
 
 import numpy as np
 
@@ -184,13 +187,6 @@ def log_ratios(game: str, theta: float) -> np.ndarray:
     return table
 
 
-def log_martingales(game: str, h: np.ndarray, k: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """(log of the mean M_t over THETAS, log M_t at RETIRE_THETA), per period."""
-    paths = np.stack([np.cumsum(log_ratios(game, theta)[k, h]) for theta in THETAS])
-    mean = np.logaddexp.reduce(paths, axis=0) - math.log(len(THETAS))
-    return mean, paths[THETAS.index(RETIRE_THETA)]
-
-
 def retention_baseline(game: str, k: int) -> float:
     """Chance that a draw avoids k given numbers: C(n-k,6) / C(n,6)."""
     n = GAMES[game].n
@@ -207,23 +203,73 @@ class Finding:
     rating: str
 
 
+def onward(total: float, steps: np.ndarray) -> np.ndarray:
+    """Running sums that go on from `total`. cumsum adds strictly left to right, so a run
+    split at any period gives bit for bit the sums of one pass."""
+    return np.cumsum(np.concatenate(([total], steps)))[1:]
+
+
+@lru_cache(maxsize=None)
+def _tables(game: str) -> tuple[tuple[np.ndarray, ...], tuple[int, ...]]:
+    """log L per theta, and C(n-k,6) per k (an exact integer)."""
+    n = GAMES[game].n
+    ratios = tuple(log_ratios(game, theta) for theta in THETAS)
+    for table in ratios:
+        table.setflags(write=False)
+    return ratios, tuple(comb(n - k, PICK) for k in range(n + 1))
+
+
+class Tally:
+    """The sequential test of one rule, fed (h, k) block after block in period order.
+
+    It keeps totals only: the log product per theta, two running maxima and integer
+    counts (the sum of C(n-k,6) included, so the retention baseline has no rounding)."""
+
+    COUNTS = ("triggers", "drawn", "excluded", "retained", "base")
+
+    def __init__(self, kept: Mapping | None = None) -> None:
+        kept = kept or {}
+        self.logs = [float(x) for x in kept.get("logs", [0.0] * len(THETAS))]
+        self.peak, self.worst = kept.get("peak", 0.0), kept.get("worst", 0.0)
+        for name in self.COUNTS:
+            setattr(self, name, kept.get(name, 0))
+
+    def kept(self) -> dict:
+        return {"logs": list(self.logs), "peak": self.peak, "worst": self.worst,
+                **{name: getattr(self, name) for name in self.COUNTS}}
+
+    def add(self, game: str, h: np.ndarray, k: np.ndarray) -> "Tally":
+        ratios, avoid = _tables(game)
+        if not len(k):
+            return self
+        paths = np.stack([onward(total, table[k, h]) for total, table in zip(self.logs, ratios)])
+        mean = np.logaddexp.reduce(paths, axis=0) - math.log(len(THETAS))
+        self.logs = [float(x) for x in paths[:, -1]]
+        self.peak = max(self.peak, float(mean.max()))
+        self.worst = max(self.worst, float((-paths[THETAS.index(RETIRE_THETA)]).max()))
+        used = k > 0
+        self.triggers += int(used.sum())
+        self.drawn += int(h.sum())
+        self.excluded += int(k.sum())
+        self.retained += int((h[used] == 0).sum())
+        self.base += sum(avoid[x] for x in k[used].tolist())
+        return self
+
+    def finding(self, game: str, threshold: float = REGISTERED_AT) -> Finding:
+        success = retention = base = None
+        if self.triggers:
+            success = 1 - self.drawn / self.excluded
+            retention = self.retained / self.triggers
+            base = self.base / (self.triggers * comb(GAMES[game].n, PICK))
+        if self.triggers < MIN_TRIGGERS:
+            rating = TOO_FEW
+        elif self.worst >= math.log(RETIRE_AT):  # 6.5: overrides support
+            rating = RETIRED
+        else:
+            rating = SUPPORTED if self.peak >= math.log(threshold) else NOT_BEYOND_CHANCE
+        return Finding(self.triggers, success, retention, base, self.peak, rating)
+
+
 def assess(game: str, h: np.ndarray, k: np.ndarray, threshold: float = REGISTERED_AT) -> Finding:
     """Rate one rule from its (h, k) per period, in period order."""
-    mean, retire = log_martingales(game, h, k)
-    used = k > 0
-    triggers = int(used.sum())
-    peak = float(mean.max(initial=0.0))
-    success = retention = base = None
-    if triggers:
-        n = GAMES[game].n
-        table = np.array([retention_baseline(game, x) for x in range(n + 1)])
-        success = 1 - float(h.sum()) / float(k.sum())
-        retention = float((h[used] == 0).mean())
-        base = float(table[k[used]].mean())
-    if triggers < MIN_TRIGGERS:
-        rating = TOO_FEW
-    elif float((-retire).max(initial=0.0)) >= math.log(RETIRE_AT):  # 6.5: overrides support
-        rating = RETIRED
-    else:
-        rating = SUPPORTED if peak >= math.log(threshold) else NOT_BEYOND_CHANCE
-    return Finding(triggers, success, retention, base, peak, rating)
+    return Tally().add(game, h, k).finding(game, threshold)
