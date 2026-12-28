@@ -17,10 +17,12 @@ import json
 import os
 import py_compile
 import re
+import select
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -576,6 +578,81 @@ class PublishingTest(Folder):
         self.nas.config.parent.chmod(0o700)
         self.nas.root_only()
         self.assertEqual((os.getresuid(), os.getresgid(), os.getgroups()), before)
+
+
+class InterruptedQuestionTest(Folder):
+    """An input that ends or is interrupted at a question of publish-on (T-125)."""
+
+    def test_every_question_goes_through_the_interruption_guard(self) -> None:
+        """Static: input and getpass are only handed to typed(), never called by themselves."""
+        inside = {id(n) for n in ast.walk(method("typed"))}
+        direct = [ast.unparse(n) for n in ast.walk(TREE)
+                  if isinstance(n, ast.Call) and id(n) not in inside
+                  and ast.unparse(n.func) in ("input", "getpass.getpass", "ask")]
+        self.assertEqual(direct, [])
+        self.assertIn("typed", calls(method("ask_and_keep")))
+
+    def test_an_input_at_its_end_is_a_stop(self) -> None:
+        """Real: the product's input() on an input with nothing to read."""
+        with open(os.devnull, encoding="utf-8") as closed, \
+                mock.patch.object(install.sys, "stdin", closed):
+            self.stops("輸入中斷", lambda: install.typed(input, ""))
+
+    @unittest.skipUnless(os.name != "nt" and os.geteuid() == 0, "publish-on needs root")
+    def test_the_real_program_on_a_terminal_stops_without_a_traceback(self) -> None:
+        """A real hand-over and settings, a real terminal, Ctrl+D and Ctrl+C typed on it, at
+        the shown question and at the hidden one. Not tried: ssh, sudo and the NAS."""
+        said(lambda: owner_pc.prepare(self.share, head_commit(), self.digest, None))
+        self.configure()
+        tool = self.share / "incoming" / "code" / "deploy" / "nas" / "install.py"
+        before = self.files()
+        repo = b"Wen-2027/LOTTO_STUDIO\r"  # the real repository; nothing is stored or sent
+        for answers in ((), (repo,)):
+            for key in (b"\x04", b"\x03"):
+                with self.subTest(answered=len(answers), key=key):
+                    code, shown = self.on_a_terminal(tool, answers, key)
+                    self.assertEqual(code, 1, shown)
+                    self.assertIn("停止：輸入中斷，沒有變更任何設定", shown)
+                    self.assertNotIn("Traceback", shown)
+                    self.assertEqual(self.files(), before)
+
+    def on_a_terminal(self, tool: Path, answers: tuple, key: bytes) -> tuple[int, str]:
+        import fcntl
+        import pty
+        import signal
+        import termios
+
+        def own_terminal() -> None:
+            fcntl.ioctl(0, termios.TIOCSCTTY, 0)  # so getpass and Ctrl+C reach this one
+            signal.signal(signal.SIGINT, signal.SIG_DFL)  # a background runner ignores it
+
+        ours, theirs = pty.openpty()
+        self.addCleanup(os.close, ours)
+        self.addCleanup(os.close, theirs)
+        child = subprocess.Popen(
+            [sys.executable, "-I", "-B", "-X", "utf8", str(tool), "publish-on"], stdin=theirs,
+            stdout=theirs, stderr=theirs, start_new_session=True, preexec_fn=own_terminal)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        shown = bytearray()
+        end = time.monotonic() + 120
+
+        def read_until(done) -> None:
+            while not done():
+                self.assertLess(time.monotonic(), end, shown.decode("utf-8", "replace"))
+                if select.select([ours], [], [], 0.05)[0]:
+                    shown.extend(os.read(ours, 4096))
+
+        for number, text in enumerate((*answers, key), 1):
+            read_until(lambda: shown.count("：".encode()) >= number)
+            if number == 2:  # hidden: getpass drops what is typed before it has turned echo off
+                read_until(lambda: not termios.tcgetattr(theirs)[3] & termios.ECHO)
+            time.sleep(0.5)  # the question is shown just before the answer is read
+            os.write(ours, text)
+        read_until(lambda: child.poll() is not None)
+        while select.select([ours], [], [], 0.05)[0]:
+            shown.extend(os.read(ours, 4096))
+        return child.returncode, shown.decode("utf-8", "replace")
 
 
 class AutoTest(Folder):
