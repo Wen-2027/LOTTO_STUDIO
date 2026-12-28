@@ -103,9 +103,10 @@ class AppTestCase(unittest.TestCase):
         self.assertIn("min-height: 44px", sheets[0])
 
     def test_phone_rule_enlarges_the_small_close_buttons(self) -> None:
-        """T-90: sizes need a browser; this only keeps the two rules."""
+        """T-90: sizes need a browser; this only keeps the rules."""
         for rule in ('[data-testid="stMultiSelect"] [data-tag] button',
-                     '[data-testid="stToast"] button'):
+                     '[data-testid="stToast"] button',
+                     '[data-testid="stElementToolbar"] button::after'):
             self.assertIn(rule, app_module.TOUCH_STYLE)
 
     def test_every_download_says_what_a_restart_does_to_it(self) -> None:
