@@ -25,7 +25,7 @@ from __future__ import annotations
 from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import date
-from typing import Iterable, Sequence
+from typing import Container, Iterable, Sequence
 
 from ..domain.conditions import CONDITION_IDS
 from ..domain.games import GAMES
@@ -99,12 +99,15 @@ def _assess(entry: Entry, parts: Sequence[Sequence[Draw]], at: float) -> exclusi
 
 
 def review(game: str, parts: Sequence[Sequence[Draw]],
-           registry: Sequence[Entry] = REGISTERED) -> list[Review]:
+           registry: Sequence[Entry] = REGISTERED,
+           items: Container[exclusion.Rule | str] | None = None) -> list[Review]:
     """The entries of one game over `parts` (its verified gap-free segments, oldest first,
-    the whole history). The numbers j come from the whole registry."""
+    the whole history), only those of `items` if given. The numbers j come from the whole
+    registry."""
     check_registry(registry)
     return [Review(entry, j, _assess(entry, parts, threshold(j)))
-            for j, entry in enumerate(registry, 1) if entry.game == game]
+            for j, entry in enumerate(registry, 1)
+            if entry.game == game and (items is None or entry.item in items)]
 
 
 def standing(rating: str, later: Iterable[str]) -> str:

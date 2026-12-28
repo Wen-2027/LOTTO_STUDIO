@@ -8,11 +8,11 @@ S13 未核對）、backtest_full --self-check 30、long_run_check、rating_timin
 某一項需要更多參數或要看完整輸出時，直接執行該工具。
 
 兩個彩種都有資料時，最後核對「缺彩種」的處理（T-144、T-145）：把其中一個彩種（檔案較小
-者）的真實資料檔複製到系統暫存資料夾（不含另一彩種，結束即刪除；原資料目錄不動），前四
-項工具在其上各跑一次（backtest_full 只跑 1 期），都必須回 3 並寫「未全部核對」。
-research_check 沿用第一次的結果；indicator_check 需重算該彩種。long_run_check 與
-rating_timing 的缺彩種分支沒有在此核對。這項核對遇到讀寫錯誤時記「無法判定」，只印錯誤種類，
-不印路徑，仍照常總結。
+者）的真實資料檔複製到系統暫存資料夾（不含另一彩種，結束即刪除；原資料目錄不動），六項
+工具在其上各跑一次，都必須回 3 並寫「未全部核對」。為省時間，backtest_full 只跑 1 期、
+long_run_check 只用隨機對照跑 2 期分 2 批、rating_timing 不量 S13。
+research_check 沿用第一次的結果；indicator_check 與 rating_timing 需重算該彩種。
+這項核對遇到讀寫錯誤時記「無法判定」，只印錯誤種類，不印路徑，仍照常總結。
 
 彙總只含各工具本來就只印彙總的那些行（通過與否、期數、批數、耗時），不含期別、日期或
 號碼；子程序的錯誤訊息一律不轉印。請把「核對彙總」起的全部文字貼回。
@@ -49,7 +49,9 @@ TOOLS = (("expectation_check", (), BRIEF),
          ("rating_timing", (), SHORT))
 # run once more with one game's file only
 ONE_GAME = (("expectation_check", ()), ("indicator_check", ()), ("research_check", ()),
-            ("backtest_full", ("--self-check", "1")))
+            ("backtest_full", ("--self-check", "1")),
+            ("long_run_check", ("--periods", "2", "--batch", "1", "--strategy", "random")),
+            ("rating_timing", ("--s13-periods", "0")))
 MEANING = {0: "通過", 1: "有不符", 2: "無法執行", 3: "沒有資料", 4: "未完成或無法判定"}
 
 
