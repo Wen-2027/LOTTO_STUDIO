@@ -93,7 +93,7 @@ def main() -> None:
     st.title("LOTTO STUDIO")
     st.caption(FOOTER)  # also at the foot; here so that it is on the first screen
     if deploy_data.configured():
-        st.caption("開獎資料由私人來源自動載入，不需輸入。")
+        st.caption("開獎資料只取自部署設定的私人來源，不需輸入；是否已載入，以各頁的資料狀態為準。")
     elif local_data.remote():
         remote.panel()
     else:

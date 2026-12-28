@@ -12,8 +12,8 @@ from typing import Any, Mapping, Sequence
 
 import streamlit as st
 
-from ..domain.conditions import (CONDITION_IDS, DEFAULT_RELAX_ORDER, S06_MAX_W, Condition,
-                                 default_conditions, param_bounds)
+from ..domain.conditions import (CONDITION_IDS, DEFAULT_RELAX_ORDER, S06_MAX_W, S06_MIN_W,
+                                 Condition, default_conditions, param_bounds)
 from ..domain.games import GAMES, PICK, GameSpec
 from ..domain.models import parse_request
 from ..engine.context import data_gaps
@@ -266,12 +266,12 @@ def _tickets_input(game: GameSpec) -> None:
 
 def _value(game: GameSpec, cid: str, name: str, default: Any) -> Any:
     """One parameter as its widget would report it, drawn in this run or not. A number
-    typed above the limit is held to it here too: the request is read before the widget."""
+    typed outside the limits is held to them here too: the request is read before the widget."""
     prefix = f"w_{game.code}_{cid}_"
     if cid == "S06" and name == "W":
         choice = st.session_state.get(prefix + "Wsel", default)
-        return choice if choice != CUSTOM_WINDOW else min(int(
-            st.session_state.get(prefix + "Wcustom", default or 50)), S06_MAX_W)
+        return choice if choice != CUSTOM_WINDOW else min(max(int(
+            st.session_state.get(prefix + "Wcustom", default or 50)), S06_MIN_W), S06_MAX_W)
     value = st.session_state.get(prefix + name, default)
     if name in ("beta", "beta_prev"):
         return value
@@ -279,7 +279,8 @@ def _value(game: GameSpec, cid: str, name: str, default: Any) -> Any:
         return sorted(value)
     if name.endswith("range"):
         return list(value)
-    return min(int(value), param_bounds(game, cid)[name][1])
+    low, high = param_bounds(game, cid)[name]
+    return min(max(int(value), low), high)
 
 
 def all_cards(game: GameSpec) -> dict[str, dict[str, Any]]:
@@ -551,6 +552,6 @@ def render_settings() -> None:
               help="還原這個彩種的 14 項策略、注數、模式、零重疊開關、放寬順序與必選／排除號；"
                    "手動輸入的上期號碼與種子不變。")
     h4, h6 = st.session_state.get("w_h4", True), st.session_state.get("w_h6", True)
-    m = min(int(st.session_state.get("w_m", DEFAULT_TICKETS)), ticket_cap(game, h4, h6))
+    m = min(max(int(st.session_state.get("w_m", DEFAULT_TICKETS)), 1), ticket_cap(game, h4, h6))
     profile_view.render(build_profile(code, mode, m, h4, h6 if game.second_n else True,
                                       all_cards(game), order, manual_numbers(game)))

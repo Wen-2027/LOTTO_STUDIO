@@ -303,7 +303,7 @@ def _attribution(health: local_data.Health) -> None:
 
 def render() -> None:
     """Call only when local_data.configured()."""
-    st.caption("資料由私人來源自動載入，伺服器驗證簽章與內容；APP 不持有資料包金鑰。" if deploy_data.configured()
+    st.caption("資料只取自部署設定的私人來源，讀到後由伺服器驗證簽章與內容；APP 不持有資料包金鑰。" if deploy_data.configured()
                else "瀏覽器讀取並解密資料包，伺服器驗證簽章與內容；解密內容只留在本次連線的記憶體，不落地。" if local_data.remote()
                else "只讀取本機私人資料檔並即時檢查，不寫入、不下載、不上傳。")
     if local_data.remote():
