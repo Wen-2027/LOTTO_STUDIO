@@ -102,7 +102,8 @@ def _result(request: dict[str, Any], status: Any, plan: Any = None) -> None:
                        "要套用新設定請再按一次「產生號碼」。\n\n"
                        f"已變更：{'、'.join(changes)}")
         old = "（依先前設定）" if outdated else ""
-        status.markdown(f"[結果：{STATUS_NAMES[response.status.value]} {len(response.tickets)} 注{old}]"
+        status.markdown(f"[結果：{STATUS_NAMES[response.status.value]} "
+                        f"{results.count_line(response)}{old}]"
                         f"(#{RESULT})　[回設定](#{SETTINGS})")
         if research:
             from . import next_exclusion
@@ -114,6 +115,9 @@ def _result(request: dict[str, Any], status: Any, plan: Any = None) -> None:
                 rows = [{**row, "research": research.saved()} for row in rows]
             st.button("存入我的紀錄", on_click=_save, args=(rows,),
                       disabled=st.session_state.get("saved_result", False))
+            if response.status.value == "PARTIAL":
+                st.caption(f"這是部分結果：只會存入這 {len(rows)} 注，"
+                           f"不是要求的 {response.requested} 注。")
     else:
         st.write("尚未產生。調整設定不會自動計算，按「產生號碼」才會計算。")
         if last:
