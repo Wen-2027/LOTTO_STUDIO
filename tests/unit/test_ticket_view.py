@@ -12,6 +12,7 @@ import sys
 import unittest
 from itertools import combinations
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -57,6 +58,25 @@ class PageTests(unittest.TestCase):
         self.assertTrue(any("不會改變任何一注的中獎機率" in c.value for c in box.caption))
         self.assertEqual(len(box.dataframe), 2)  # composition and pairs; no omission table
         self.assertTrue(any("不顯示遺漏" in i.value for i in box.info))
+
+
+class PairTableTests(unittest.TestCase):
+    """T-234: what render() asks of st.dataframe. What the grid then draws and prints needs a
+    browser and is not checked here."""
+
+    def test_a_long_table_of_pairs_scrolls_and_says_what_print_holds(self) -> None:
+        for m, long in ((8, False), (9, True), (50, True)):  # 28, 36 and 1,225 pairs
+            with self.subTest(m=m):
+                tickets = generate({"game": "L", "m": m, "seed": 1, "h4_disjoint": m <= 8}).tickets
+                with mock.patch.object(ticket_view, "st") as page:
+                    ticket_view.render("L", tickets)
+                composition, pairs = page.dataframe.call_args_list
+                self.assertEqual(composition.kwargs["height"], "content")
+                self.assertEqual(len(pairs.args[0]), m * (m - 1) // 2)
+                self.assertEqual(pairs.kwargs["height"], 360 if long else "content")
+                said = [c.args[0] for c in page.caption.call_args_list if "列印" in c.args[0]]
+                self.assertEqual(said, [f"共 {m * (m - 1) // 2:,} 組，在表內捲動查看；"
+                                        "列印只含表中當時看得到的列。"] if long else [])
 
 
 class SourceTests(unittest.TestCase):
