@@ -36,6 +36,9 @@ PAGES = {
 # upright touch screen or a narrow window gets one column. The rules hold no input: should
 # Streamlit rename a class or test id, sizes and columns fall back to its own.
 TOUCH_STYLE = """<style>
+/* Streamlit widens a multiselect's input only while focused; beside long chips it wraps,
+   and on blur the box shrinks and what is below moves away from the press (T-208) */
+[data-testid="stMultiSelect"] input { min-width: 3rem; }
 @media (max-width: 640px), (pointer: coarse) {
   .stButton button, .stDownloadButton button, .st-key-w_page button,
   [data-testid="stButtonGroup"] button, [data-testid="stFileUploader"] button,

@@ -18,7 +18,8 @@ from streamlit.testing.v1 import AppTest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from lotto_studio.backtest import condition_ratio, exclusion, metrics, reverify  # noqa: E402
+from lotto_studio.backtest import (condition_ratio, exclusion, incremental, metrics,  # noqa: E402
+                                    reverify)
 from lotto_studio.ui import local_data, research_view  # noqa: E402
 from lotto_studio.ui.texts import PROGRESS_DOWNLOAD_HINT  # noqa: E402
 
@@ -44,8 +45,8 @@ class ResearchPageTests(unittest.TestCase):
 
     def test_an_empty_history_rates_nothing(self) -> None:
         for game in ("L", "P"):
-            table, state = research_view.rows(game, ())
-            self.assertEqual(state.draws, ())
+            table, states = research_view.rows(game, ())
+            self.assertEqual([state.draws for state in states], [()])
             self.assertEqual(len(table), len(exclusion.registered(game)))
             self.assertEqual({(r["觸發期數"], r["評級"], r["誤排率"], r["隨機一注中3以上"])
                               for r in table}, {(0, exclusion.TOO_FEW, "—", "—")})
@@ -169,20 +170,47 @@ class ResearchPageTests(unittest.TestCase):
         self.assertIn(research_view.describe(rule), notes[0])
         self.assertIn("S02", notes[1])
 
-    def test_every_segment_is_read_once_the_game_has_an_entry(self) -> None:
-        """T-176: what the page asks the data for; it is answered "not configured" (None)."""
+    def test_every_segment_is_read_entry_or_not(self) -> None:
+        """T-210: what the page asks the data for; it is answered "not configured" (None).
+        A rating over the latest segment alone would turn 已淘汰 into 資料不足 after a gap."""
         def page() -> None:
             from lotto_studio.ui import research_view
             research_view.render()
 
         entry = reverify.Entry("L", "S02", date.today().isoformat())
-        for registry, wanted in (((), False), ((entry,), True)):
+        for registry in ((), (entry,)):
             with mock.patch.object(reverify, "REGISTERED", registry), \
                     mock.patch.object(local_data, "configured", return_value=True), \
                     mock.patch.object(local_data, "current", return_value=None) as current:
                 app = AppTest.from_function(page, default_timeout=60).run()
             self.assertFalse(app.exception)
-            current.assert_called_once_with("L", every_segment=wanted)
+            current.assert_called_once_with("L", every_segment=True)
+
+    def test_both_ratings_run_one_tally_through_every_segment(self) -> None:
+        """T-210: empty segments. Each is worked out by itself (nothing is read across a
+        gap) and none is left out; the latest is not picked out."""
+        parts = ((), (), ())
+        with mock.patch.object(incremental, "update", wraps=incremental.update) as rules:
+            _, states = research_view.rule_ratings("L", parts)
+            research_view.rows("L", parts, states=states)
+        self.assertEqual([call.args[2] for call in rules.call_args_list], [()] * 6)
+        self.assertEqual(len(states), 3)
+        with mock.patch.object(condition_ratio, "observe",
+                               wraps=condition_ratio.observe) as observe:
+            _, (seen, _) = research_view.condition_rows("L", parts)
+        self.assertEqual((observe.call_count, seen), (3, parts))
+        for function in (research_view.rows, research_view.rule_ratings,
+                         research_view.segment_states, research_view.outcomes,
+                         research_view.condition_rows, research_view._conditions):
+            self.assertNotIn("parts[-1]", inspect.getsource(function))
+
+    def test_kept_totals_go_on_only_from_the_same_segments(self) -> None:
+        """Segments without a draw: only how many there are and their order can differ."""
+        self.assertTrue(condition_ratio.extends((), ((), ())))
+        self.assertTrue(condition_ratio.extends(((),), ((), ())))
+        self.assertTrue(condition_ratio.extends(((), ()), ((), ())))
+        self.assertFalse(condition_ratio.extends(((), ()), ((),)))
+        self.assertEqual(condition_ratio.upto(((), ()), 0), ())
 
     def test_the_earlier_segments_are_handed_on(self) -> None:
         """T-176, static only: a history of two segments needs real draws."""

@@ -48,7 +48,7 @@ class ProgressFileTests(unittest.TestCase):
         self.rejected(b"[" * research_state.MAX_BYTES, "無法讀取")
         self.rejected(b" " * (research_state.MAX_BYTES + 1), "過大")
         self.rejected(b"{}", "格式")
-        self.rejected(blob.replace(b'"periods": 0', b'"periods": 1'), "改動")
+        self.rejected(blob.replace(b'"segments": []', b'"segments": [1]'), "改動")
         self.rejected(resealed(version=research_state.VERSION + 1), "版本")
 
     def test_it_belongs_to_one_game_one_code_and_one_history(self) -> None:
@@ -56,8 +56,24 @@ class ProgressFileTests(unittest.TestCase):
         with mock.patch.object(research_state.np, "__version__", "0"):
             blob = saved()
         self.rejected(blob, "程式已更新")
-        self.rejected(resealed(history="0" * 64), "歷史資料")
-        self.rejected(resealed(periods=1), "歷史資料")
+        self.rejected(resealed(segments=[[0, "0" * 64]]), "歷史資料")  # more than there are
+        self.rejected(resealed(segments=1), "格式")
+
+    def test_it_is_bound_to_every_segment(self) -> None:
+        """Segments without a draw: their number and each one's length and hash."""
+        _, kept = condition_ratio.go_on("L", ((), ()), RATED)
+        blob = research_state.dump("L", kept)
+        self.assertEqual(research_state.load(blob, "L", RATED, ((), ())), kept)
+        self.assertEqual(research_state.load(blob, "L", RATED, ((), (), ())), kept)
+        with self.assertRaisesRegex(research_state.Rejected, "歷史資料"):
+            research_state.load(blob, "L", RATED, ((),))
+        segments = json.loads(blob)["segments"]
+        for changed in ([[0, "0" * 64], segments[1]], [segments[0], [1, segments[1][1]]]):
+            body = {**json.loads(blob), "segments": changed}
+            del body["checksum"]
+            sealed = json.dumps({**body, "checksum": research_state._checksum(body)}).encode()
+            with self.assertRaisesRegex(research_state.Rejected, "歷史資料"):
+                research_state.load(sealed, "L", RATED, ((), ()))
 
     def test_totals_that_cannot_be_are_refused(self) -> None:
         totals = json.loads(saved())["totals"]

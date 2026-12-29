@@ -76,6 +76,23 @@ class ExclusionTests(unittest.TestCase):
         later = sum(Fraction(1, 40 * 2 ** j) for j in range(1, 60))  # combos added later
         self.assertLess(registered + later, Fraction(1, 20))
 
+    def test_a_rule_is_retired_exactly_from_the_registered_figures(self) -> None:
+        """Tally totals set at the registered lines and one step below (T-212); arithmetic
+        only, no period stands behind them."""
+        support, retire = math.log(3240), math.log(20)
+        under_support, under_retire = (math.nextafter(x, 0.0) for x in (support, retire))
+        for triggers, peak, worst, rating in (
+                (100, support, retire, exclusion.RETIRED),
+                (100, under_support, retire, exclusion.RETIRED),
+                (100, support, under_retire, exclusion.SUPPORTED),
+                (100, under_support, under_retire, exclusion.NOT_BEYOND_CHANCE),
+                (99, support, retire, exclusion.TOO_FEW)):
+            with self.subTest(triggers=triggers, peak=peak, worst=worst):
+                tally = exclusion.Tally()
+                tally.triggers = tally.excluded = triggers  # excluded: the divisor
+                tally.peak, tally.worst = peak, worst
+                self.assertEqual(tally.finding("L").rating, rating)
+
     def test_retention_baseline_of_the_design(self) -> None:
         got = [round(100 * exclusion.retention_baseline(g, 5), 2) for g in N]
         self.assertEqual(got, [50.48, 40.12])

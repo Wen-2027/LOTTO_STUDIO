@@ -110,6 +110,11 @@ class AppTestCase(unittest.TestCase):
                      '[data-testid="stElementToolbar"] button::after'):
             self.assertIn(rule, app_module.TOUCH_STYLE)
 
+    def test_a_multiselect_keeps_its_height_on_blur(self) -> None:
+        """T-208: the shift needs a browser; this keeps the rule, for every width."""
+        always = app_module.TOUCH_STYLE.split("@media")[0]
+        self.assertIn('[data-testid="stMultiSelect"] input { min-width: 3rem; }', always)
+
     def test_every_download_says_what_a_restart_does_to_it(self) -> None:
         """T-115: the link of an old page is dead and the click never reaches the server."""
         def hints(app: AppTest) -> int:
