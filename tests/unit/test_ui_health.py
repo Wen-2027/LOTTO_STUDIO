@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 import test_ui_local_data as fixtures
+from test_bought import statements
 from test_ui_stats_page import PageBase
 from lotto_studio.ui import health_view, local_data
 from lotto_studio.ui.texts import NOT_ENABLED
@@ -32,6 +33,17 @@ class StatusWordTest(unittest.TestCase):
         self.assertEqual(set(labels), set(health_view.STATUS_TEXT))
         for code, label in labels.items():
             self.assertEqual(code in label, code == "GAP_UNVERIFIED", label)
+
+
+class DailyListingTest(unittest.TestCase):
+    """T-233. Static only: the table itself needs real daily draws (D-089), unverified."""
+
+    def test_every_waiting_daily_draw_is_listed(self) -> None:
+        listing, = (c for c in statements(health_view, "_waiting") if c.startswith("st.table("))
+        self.assertIn("for d in health.daily_draws]", listing)  # all of them, not daily_draw
+        self.assertIn("_waiting(health)", statements(health_view, "render"))
+        overview = "\n".join(statements(health_view, "_overview"))
+        self.assertIn("len(h.daily_draws)", overview)
 
 
 class HealthPageTest(PageBase):
