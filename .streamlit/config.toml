@@ -3,6 +3,11 @@
 [browser]
 gatherUsageStats = false
 
+# 關閉 Streamlit 內建的匯出與複製（資料表 CSV 與剪貼簿、圖表下載、程式碼區塊複製鈕）：
+# 這些檔案不經本程式，不附 SPEC 8.4 的資料來源顯名。自家的下載按鈕不受影響（T-193）。
+[client]
+disableDataExport = true
+
 # 伺服器端上傳上限（MB）。file_uploader 的上限只在瀏覽器端生效。
 [server]
 maxUploadSize = 1

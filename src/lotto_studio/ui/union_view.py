@@ -10,9 +10,13 @@ from ..domain.models import Ticket
 
 
 def render(game: str, tickets: Sequence[Ticket]) -> None:
+    try:
+        table = current_table(game)
+    except ValueError:  # the prize table no longer fits the counting: the rest still shows
+        st.info("整組中獎機率暫不提供：現行獎級規則與本頁的計算方式不符。選號結果不受影響。")
+        return
     numbers = [(t.main, t.second) for t in tickets]
     whole, one = union_prize(game, numbers), union_prize(game, numbers[:1])
-    table = current_table(game)
     with st.expander("整組中獎機率（精確計算）"):
         with st.grid(2, min_column_width=150, gap="xsmall"):
             st.metric(f"這 {len(numbers)} 注至少一注中獎", f"{whole.share:.2%}")
