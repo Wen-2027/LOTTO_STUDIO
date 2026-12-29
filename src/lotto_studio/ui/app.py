@@ -40,6 +40,8 @@ TOUCH_STYLE = """<style>
    and on blur the box shrinks and what is below moves away from the press (T-208) */
 [data-testid="stMultiSelect"] input { min-width: 3rem; }
 @media (max-width: 640px), (pointer: coarse) {
+  /* the theme's 15px makes captions 13px: 16px gives 16px body and 14px small print (T-229) */
+  :root { font-size: 16px; }
   .stButton button, .stDownloadButton button, .st-key-w_page button,
   [data-testid="stButtonGroup"] button, [data-testid="stFileUploader"] button,
   [data-testid="stExpander"] summary { min-height: 44px; }
@@ -76,7 +78,7 @@ TOUCH_STYLE = """<style>
 }
 @media (max-width: 640px) {
   [data-testid="stBottomBlockContainer"] { padding-top: 8px; padding-bottom: 40px; }
-  [data-testid="stBottom"] p { font-size: 0.8rem; line-height: 1.35; }
+  [data-testid="stBottom"] p { font-size: 0.875rem; line-height: 1.35; }
   [data-testid="stBottom"] [data-testid="stElementContainer"]:has(button) {
     width: 104px !important; flex: 0 0 104px !important; }
   [data-testid="stBottom"] a { display: inline-flex; align-items: center;
@@ -85,6 +87,7 @@ TOUCH_STYLE = """<style>
 @media (max-width: 900px), (pointer: coarse) and (orientation: portrait) {
   [data-testid="stColumn"] { flex: 1 1 100% !important; min-width: 100% !important; }
 }
+@media print { [data-testid="stBottom"] { display: none; } }
 </style>"""
 
 

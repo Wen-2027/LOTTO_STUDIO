@@ -11,7 +11,7 @@ from ..stats import DEFAULT_EXTRA_PARAMS, ExtraStats, extra_statistics
 from . import charts, local_data
 from .main_stats_view import data_warnings
 from .messages import translate
-from .texts import NO_DATA, NOT_ENABLED
+from .texts import LOADING_NOTICE, NO_DATA, NOT_ENABLED
 from .widgets import capped_input, corroborated_warning, init, window_input
 
 PANELS = {"L": "大樂透特別號", "P": "威力彩第二區"}
@@ -57,7 +57,7 @@ def _panel(game: str) -> bool:
     if data is not None:
         corroborated_warning("本段歷史", data.corroborated_boundaries)
     if not draws:  # inputs stay visible but must not look usable
-        st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
+        st.info(LOADING_NOTICE if local_data.loading() else f"{NOT_ENABLED}（{NO_DATA}）。")
     off = not draws
     window = window_input("統計週期", prefix, default.W, off)
     fields = (("hot_n", "熱號取前幾名", default.hot_n, 1, pool - 1),
