@@ -373,7 +373,7 @@ def disagrees(cid: str, params, draw: Draw, past: Past, passed, share: float) ->
     return bool(passed) != bool(holds(cid, params, row, past)[0])
 
 
-def refused(blob: bytes, game: str, ids: tuple[str, ...], history: list[Draw]) -> bool:
+def refused(blob: bytes, game: str, ids: tuple[str, ...], history) -> bool:
     try:
         research_state.load(blob, game, ids, history)
     except research_state.Rejected:
@@ -384,27 +384,35 @@ def refused(blob: bytes, game: str, ids: tuple[str, ...], history: list[Draw]) -
 def check_condition_increment(game: str, parts: list[list[Draw]], ids: tuple[str, ...],
                               series: list, fixed: float, full: float) -> bool:
     """Stop halfway and before the newest period of each segment, save the progress file,
-    load it against the whole segment and go on: the totals must be exactly those of one
-    pass. The file must be refused once its beginning is gone or its history is shorter.
-    Also says what one added period costs, loading included; neither time includes the
-    counts for the fixed shares, made once per process."""
-    wrong, slowest = 0, 0.0
-    for part, whole in zip(parts, series):
+    load it against all segments and go on: the totals must be exactly those of one pass
+    over them. The file must be refused once its beginning is gone or its history is
+    shorter. Also says what one added period costs, loading included; neither time includes
+    the counts for the fixed shares, made once per process."""
+    wrong, slowest, before = 0, 0.0, 0
+    once = {cid: condition_ratio.Running(cid) for cid in ids}
+    for whole in series:
+        for cid in ids:
+            once[cid].add(game, whole[cid])
+    once = {cid: test.kept() for cid, test in once.items()}
+    for i, part in enumerate(parts):
         if not part:
             continue
-        once = {cid: condition_ratio.Running(cid).add(game, whole[cid]).kept() for cid in ids}
-        for cut in sorted({len(part) // 2, len(part) - 1}):
-            _, kept = condition_ratio.go_on(game, part[:cut], ids)
+        for cut in sorted({before + len(part) // 2, before + len(part) - 1}):
+            _, kept = condition_ratio.go_on(game, condition_ratio.upto(parts, cut), ids)
             blob = research_state.dump(game, kept)
             started = time.perf_counter()
             _, (_, got) = condition_ratio.go_on(
-                game, part, ids, research_state.load(blob, game, ids, part))
-            if cut == len(part) - 1:
+                game, parts, ids, research_state.load(blob, game, ids, parts))
+            if cut == before + len(part) - 1:
                 slowest = max(slowest, time.perf_counter() - started)
             wrong += sum(got[cid] != once[cid] for cid in ids)
             if cut:
-                wrong += not refused(blob, game, ids, part[1:])
-                wrong += not refused(blob, game, ids, part[:cut - 1])
+                first = next(n for n, segment in enumerate(parts) if segment)
+                headless = [segment[1:] if n == first else segment
+                            for n, segment in enumerate(parts)]
+                wrong += not refused(blob, game, ids, headless)
+                wrong += not refused(blob, game, ids, condition_ratio.upto(parts, cut - 1))
+        before += len(part)
     print(f"{game} 條件增量（不含 S13）: {'PASS' if not wrong else 'FAIL'}  不符組數={wrong}"
           f"  固定占比計數（一次性）={fixed:.2f} 秒  全量耗時={full:.2f} 秒"
           f"  新增一期最長耗時={slowest * 1000:.1f} 毫秒")

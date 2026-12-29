@@ -29,7 +29,7 @@ from typing import Any, Callable, Collection, Mapping, Sequence
 
 import streamlit as st
 
-from ..backtest import exclusion, reverify
+from ..backtest import exclusion
 from ..backtest.combine import combine, next_draw
 from ..domain.games import GAMES
 from ..domain.models import DEFAULT_TIME_LIMIT_MS, Draw, Response, Status
@@ -265,8 +265,7 @@ def of_result(record: Record) -> None:
 def section(request: Mapping[str, Any]) -> Plan | None:
     """The switch and the rules; the plan to generate with, else None."""
     code = request["game"]
-    data = local_data.current(
-        code, every_segment=any(entry.game == code for entry in reverify.REGISTERED))
+    data = local_data.current(code, every_segment=True)  # the ratings read them all
     loaded = data if data is not None and not data.problem else None
     health = None if loaded is None else local_data.current_health(code)
     newer, overdue, drawn = _freshness(loaded, health)
@@ -287,6 +286,10 @@ def section(request: Mapping[str, Any]) -> Plan | None:
                 ratings = held_ratings(code, parts)
         date = "" if ratings is None else data.last_date
         said.caption(statement(ratings, date))
+        if ratings is not None and health is not None:  # joins of the earlier segments
+            corroborated_warning("評級所用的較早區段", [
+                year for year in health.corroborated_boundaries
+                if year not in data.corroborated_boundaries])
         fallen = [] if ratings is None else [
             name for name, rule in rules.items() if ratings[rule][0] == exclusion.RETIRED]
         dropped = [name for name in st.session_state.get(picked, []) if name in fallen]
