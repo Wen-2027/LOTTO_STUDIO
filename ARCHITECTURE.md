@@ -138,7 +138,7 @@ C 若日後獲准：平台另持唯讀權杖與新 D（明文），仍無 S。
   - 未核實：索引現行內容、年度檔實際更新時間與可達性、`gaze.nta.gov.tw`（本次未連）、72921 留言區有無新回覆；搜尋只涵蓋上列關鍵字。
 - 資料筆數只見 [CHECKPOINT](CHECKPOINT.md)。
 
-匯入流程：索引解析與主機分類（平台索引是快照；新年度尚未列入時，先讀 robots 再向國庫署 API `restful/D423F` 查該年度連結，查不到不影響既有年度）→ 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑、`lotto.ctbcbank.com` 的 robots.txt 與結果頁；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
+匯入流程：索引解析與主機分類（平台索引是快照；新年度尚未列入時，先讀 robots 再向國庫署 API `restful/D423F` 查該年度連結，查不到不影響既有年度；平台索引取不到且非拒絕、429 或 `Retry-After` 時，改用先前存下且完整的連結清單並記下問題代碼，沒有可用的已存清單才結束）→ 取得開獎檔（下載器只准 `data.gov.tw`、`gaze.nta.gov.tw`，及 `cdn.taiwanlottery.com.tw` 的 robots.txt 與年度 ZIP 路徑、`lotto.ctbcbank.com` 的 robots.txt 與結果頁；`years` 先查 robots；`import` 讀本機檔）→ 正規化驗證 → 冪等增量合併（衝突期別隔離）→ 存原始檔雜湊清單與正規檔。
 
 每日來源（T-31，`data/daily.py`，開關為 `quality.SOURCES` 的 `download_confirmed`；已啟用程式，NAS 現行版本已含；定時自動取得未驗）：讀結果頁 → 字樣檢查 → 嚴格解析（整頁通過或整頁不採用）→ 依開獎日程與已存資料核對 → 存於 `daily/draws_*.csv`，不寫入 `observations/`；每次讀取資料時與年度檔逐期核對，不符者只標記每日來源那一列、不採用，年度檔與發布不受影響。執行紀錄在 `daily_log.jsonl`（含主機與頁面 `Last-Modified` 時間；讀取次數以此為準，容器重啟不重算），停止標記在 `daily_stop.json`，紀錄的 `stopped` 同樣有效；快照包含資料與紀錄。原始頁只存 NAS 的 `raw/`。加密資料包可另含 `daily/draws_L.csv`、`daily/draws_P.csv`（`data/publish.py`）：來源、格式或大小不符時只略過該檔，並以固定代碼把原因寫入已簽章的清單；原始頁及其來源紀錄、執行紀錄與停止原因不傳。APP 以同一程式核對與顯示。
 
