@@ -37,6 +37,9 @@ ROUTINE = (ROOT / "src/lotto_studio/data/routine.py").read_text("utf-8")
 NAS = (ROOT / "deploy/nas/nas_run.py").read_text("utf-8")
 UPDATE = (ROOT / "src/lotto_studio/data/update.py").read_text("utf-8")
 CLI = (ROOT / "scripts/data_cli.py").read_text("utf-8")
+RUNS = (ROOT / "src/lotto_studio/data/runs.py").read_text("utf-8")
+LOCAL = (ROOT / "src/lotto_studio/ui/local_data.py").read_text("utf-8")
+VIEW = (ROOT / "src/lotto_studio/ui/health_view.py").read_text("utf-8")
 SETTINGS = routine.DRAW_TIME, routine.DELAY_HOURS
 NONE = routine.Exceptions()
 
@@ -152,14 +155,43 @@ RETRIES: Rules = {
         "return run_once(env, root, run, again=True)"]),
 }
 
+KEPT: Rules = {  # T-225: the run record takes the problem codes along
+    "read_run": (3, ["return RunState(..., _problems(lines[-1]))"]),
+    "to_json": (1, ["if run.problems:\n    out['problems'] = list(run.problems)",
+                    "return out"]),
+    "from_json": (1, ["return RunState(..., tuple(found))"]),
+}
+HANDED: Rules = {"_update_facts": (1, ["{'run_problems': run.problems}"])}
+SHOWN: Rules = {  # T-225: the health page names them and never says plain success
+    "_attempt_result": (2, [
+        "if not health.run_problems:\n    return text",
+        "named = '、'.join(RUN_PROBLEM_TEXT[code][0] for code in health.run_problems)",
+        "return f\"{'未完全成功' if health.attempt == 'ok' else text}：{named}\""]),
+    "_verdicts": (2, [
+        "for code in any_one.run_problems:\n"
+        "    name, meaning = RUN_PROBLEM_TEXT[code]\n"
+        "    out.append(('error', f'{name}（{_taipei(any_one.attempt_at)}）：{meaning}'))",
+        "why = ... if h.attempt == 'ok' and not (h.run_missing or h.run_problems) else ''",
+        "if out:\n    return out"]),
+    "_overview": (2, [
+        "verdicts = _verdicts(reports)",
+        "for level, text in verdicts:\n    getattr(st, level)(text)",
+        "('NAS：年度檔嘗試結果', _attempt_result(one))",
+        "right.table([{'更新狀態': name, '內容': value} for name, value in facts], "
+        "hide_index=True)"]),
+    "render": (2, ["_overview(reports)"]),
+}
+
 
 class SourceTest(unittest.TestCase):
-    """STATIC: the structure of due.py, routine.expects_draw, the NAS repeats and the
-    new year's problem code."""
+    """STATIC: the structure of due.py, routine.expects_draw, the NAS repeats, the
+    new year's problem code, and the way the run problems reach the health page (that
+    needs a really failed lookup to run)."""
 
     def test_the_rules_are_there_and_in_order(self) -> None:
         for source, rules in ((DUE, RULES), (ROUTINE, PRECEDENCE), (NAS, RETRIES),
-                              (UPDATE, NEW_YEAR), (CLI, STATUS)):
+                              (UPDATE, NEW_YEAR), (CLI, STATUS), (RUNS, KEPT),
+                              (LOCAL, HANDED), (VIEW, SHOWN)):
             self.assertEqual(broken(source, rules), [])
 
     def test_the_check_notices_a_changed_source(self) -> None:
@@ -182,7 +214,18 @@ class SourceTest(unittest.TestCase):
                  "if not official else official"),
                 (NAS, RETRIES, "if code == REFUSED or attempt == retries:",
                  "if attempt == retries:"),
-                (NAS, RETRIES, ">= deadline:", "> deadline:")):
+                (NAS, RETRIES, ">= deadline:", "> deadline:"),
+                (RUNS, KEPT, 'out["problems"] = list(run.problems)', "pass"),
+                (RUNS, KEPT, "_problems(lines[-1]))", "())"),
+                (RUNS, KEPT, "tuple(found))", "())"),
+                (LOCAL, HANDED, '"run_problems": run.problems,', ""),
+                (VIEW, SHOWN, "if not health.run_problems:", "if True:"),
+                (VIEW, SHOWN, "'未完全成功' if health.attempt == 'ok' else text", "text"),
+                (VIEW, SHOWN, 'out.append(("error", f"{name}（', 'str(("error", f"{name}（'),
+                (VIEW, SHOWN, "(h.run_missing or h.run_problems)", "h.run_missing"),
+                (VIEW, SHOWN, "getattr(st, level)(text)", "pass"),
+                (VIEW, SHOWN, "_attempt_result(one))", "ATTEMPT_TEXT.get(one.attempt))"),
+                (VIEW, SHOWN, "    _overview(reports)\n", "")):
             with self.subTest(new=new):
                 self.assertIn(old, source)
                 self.assertTrue(broken(source.replace(old, new), rules))
@@ -364,6 +407,21 @@ class NewYearProblemTest(unittest.TestCase):
         self.assertEqual(runs.PROBLEMS, codes)
         self.assertEqual(set(health_view.RUN_PROBLEM_TEXT), set(codes))
         self.assertLessEqual(set(codes), set(owner_report.PROBLEMS))
+
+    def test_only_known_run_problems_are_read(self) -> None:
+        """T-225, on the real record of an empty directory: the field is left out when
+        there is nothing to say (an app from before it still reads that), and anything
+        but known codes, each once and in their order, is refused."""
+        with tempfile.TemporaryDirectory() as tmp:
+            clear = runs.to_json(runs.read_run(Path(tmp)))
+        self.assertNotIn("problems", clear)
+        self.assertEqual(runs.from_json(clear).problems, ())
+        first, last = runs.PROBLEMS[0], runs.PROBLEMS[-1]
+        for found in ([], None, first, ["unknown"], [first, "unknown"], [first, first],
+                      [last, first]):
+            with self.subTest(found=found), \
+                    self.assertRaisesRegex(ValueError, "unknown run problem"):
+                runs.from_json(clear | {"problems": found})
 
     def test_an_empty_directory_has_no_saved_link_list(self) -> None:
         """T-219: without one a failed index fetch still ends the run; nothing is guessed."""
