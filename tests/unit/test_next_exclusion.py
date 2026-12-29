@@ -1,7 +1,8 @@
 """T-187: research exclusions for the next draw. No draw is made up: the number sets and the
 ratings patched or passed in below are parameters chosen here (what a rule would leave out,
 how it is rated), as in test_combine; the engine runs without any history, a plan here has no
-period, a date is today's, and the page tests with ratings hold no draw at all."""
+period, a date is today's, the page tests with ratings hold no draw at all and the segments of
+the re-verification are empty. Limits (T-191) are met on the real clock by real searches."""
 from __future__ import annotations
 
 import contextlib
@@ -10,6 +11,7 @@ import io
 import json
 import os
 import sys
+import time
 import unittest
 from datetime import date
 from pathlib import Path
@@ -23,17 +25,24 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import research_check  # noqa: E402
 
-from lotto_studio.backtest import combine, exclusion  # noqa: E402
+from lotto_studio.backtest import combine, exclusion, reverify  # noqa: E402
 from lotto_studio.domain.conditions import CONDITION_IDS  # noqa: E402
+from lotto_studio.domain.models import DEFAULT_TIME_LIMIT_MS  # noqa: E402
 from lotto_studio.engine import generate  # noqa: E402
 from lotto_studio.ui import (backtest_view, device_store, local_data,  # noqa: E402
-                             next_exclusion, pages, records, research_view)
+                             next_exclusion, pages, records, research_view, results,
+                             selection)
 
 RULES = exclusion.registered("L")
 FIRST, SECOND, LAST = RULES[0], RULES[1], RULES[-1]
 ODD_ONLY = {"enabled": True, "params": {"range": [6, 6]}}  # S02: six odd numbers
 MOST_ODD = tuple(range(1, 42, 2))  # leaves 43 45 47 49 as the only odd numbers
 TODAY = date.today().isoformat()
+# as LONG of test_engine_solving: six tickets of sum 117 with small gaps, far past any limit here
+LONG = {"game": "P", "m": 6, "seed": 1, "h4_disjoint": True,
+        "conditions": {**{cid: {"enabled": False} for cid in CONDITION_IDS},
+                       "S03": {"params": {"range": [117, 117]}},
+                       "S12": {"params": {"p": 1, "q": 8}}}}
 
 
 def request(**more) -> dict:
@@ -59,6 +68,19 @@ def solve(asked: dict, sets: dict, **more):
     before = json.dumps(asked, sort_keys=True)
     response, record = next_exclusion.solve(asked, plan(sets), run, **more)
     assert json.dumps(asked, sort_keys=True) == before  # never merged into the request
+    return response, record, seen
+
+
+def solve_p(asked: dict, excluded: tuple[int, ...]):
+    """A P request with one rule's set chosen here; also each request run and its answer."""
+    rule = exclusion.registered("P")[0]
+    chosen = next_exclusion.Plan(((rule, excluded),), ((rule, (exclusion.TOO_FEW, 0)),), "", TODAY)
+    seen = []
+
+    def run(payload):
+        seen.append((payload, generate(payload)))
+        return seen[-1][1]
+    response, record = next_exclusion.solve(asked, chosen, run)
     return response, record, seen
 
 
@@ -123,7 +145,12 @@ class SolveTests(unittest.TestCase):
         self.assertEqual(record.conditions, ("S02",))
         self.assertEqual([rule for rule, _ in record.released], [FIRST, LAST])
         self.assertEqual(record.added, ())
-        self.assertIs(seen[-1], asked)
+        # the user's own request, unchanged but for what the tries left of its limit
+        final = dict(seen[-1])
+        left = final.pop("time_limit_ms")
+        self.assertEqual(final, asked)
+        self.assertLessEqual(left, DEFAULT_TIME_LIMIT_MS)
+        self.assertGreater(left, DEFAULT_TIME_LIMIT_MS - next_exclusion.TRIAL_BUDGET_S * 1000)
         self.assertTrue(all(p["mode"] == "strict" for p in seen[:-1]))
         strict, record, _ = solve({**asked, "mode": "strict"}, {FIRST: (2,)})
         self.assertEqual((strict.status.value, record.added), ("INFEASIBLE", ()))
@@ -149,6 +176,144 @@ class SolveTests(unittest.TestCase):
         _, record, seen = solve(asked, {FIRST: (2,)}, clock=lambda: next(ticks))
         self.assertEqual(record.released, ((FIRST, next_exclusion.OUT_OF_TIME),))
         self.assertEqual(seen, [asked])
+
+
+class TotalBudgetTests(unittest.TestCase):
+    """T-191: the tries and the user's own request share one limit (SPEC 5.1)."""
+
+    def test_the_tries_take_at_most_a_third_of_the_limit(self) -> None:
+        self.assertEqual(next_exclusion.TRIAL_BUDGET_S * 1000, DEFAULT_TIME_LIMIT_MS // 3)
+        _, _, seen = solve(request(), {FIRST: (2,)})
+        self.assertEqual(len(seen), 1)
+        self.assertLessEqual(seen[0]["time_limit_ms"], DEFAULT_TIME_LIMIT_MS // 3 + 1)
+
+    def test_one_click_stays_within_the_limit_when_every_search_runs_to_it(self) -> None:
+        started = time.monotonic()
+        response, record, seen = solve_p({**LONG, "time_limit_ms": 3000}, (19,))
+        elapsed = time.monotonic() - started
+        (tried, first), (final, last) = seen
+        self.assertEqual([(a.diagnostics.limit_hit, a.status.value != "FEASIBLE")
+                          for a in (first, last)], [("time_limit_ms", True)] * 2)
+        self.assertLessEqual(tried["time_limit_ms"], 1001)
+        self.assertLessEqual(tried["time_limit_ms"] + final["time_limit_ms"], 3001)
+        self.assertGreater(final["time_limit_ms"], 1000)  # the larger part is the user's own
+        self.assertLess(elapsed, 4.5)  # about 6 s if the request had its whole limit again
+        self.assertIs(response, last)
+        self.assertEqual(record.added, ())
+
+
+class PartialTests(unittest.TestCase):
+    """T-191: a try that is short of the tickets is never the answer."""
+
+    def test_a_partial_try_is_not_taken(self) -> None:
+        ran = []
+
+        def run(payload):
+            ran.append(generate(payload))
+            return ran[-1]
+        asked = request(m=2)  # the set leaves ten odd numbers, two tickets need twelve
+        response, record = next_exclusion.solve(asked, plan({FIRST: range(1, 30, 2)}), run)
+        self.assertEqual([(a.status.value, len(a.tickets)) for a in ran],
+                         [("PARTIAL", 1), ("FEASIBLE", 2)])
+        self.assertIs(response, ran[-1])
+        self.assertEqual((record.added, record.applied), ((), ()))
+        self.assertEqual([rule for rule, _ in record.released], [FIRST])
+        self.assertIn("衝突或無解", record.released[0][1])
+
+    def test_a_partial_try_cut_by_a_limit_is_not_called_a_conflict(self) -> None:
+        response, record, seen = solve_p(
+            {"game": "P", "m": 3, "seed": 1, "node_limit": 1, "h4_disjoint": True}, (38,))
+        (_, first), (_, last) = seen
+        self.assertEqual((first.status.value, first.diagnostics.proof), ("PARTIAL", None))
+        self.assertIs(response, last)
+        self.assertEqual(record.added, ())
+        self.assertIn("上限內無法確認", record.released[0][1])
+        self.assertNotIn("衝突或無解", record.released[0][1])
+
+
+def result_page() -> None:
+    import streamlit as st
+
+    from lotto_studio.ui import results
+    results.render(*st.session_state["shown"])
+
+
+class ShortfallShownTests(unittest.TestCase):
+    """T-191: what the user sees of a result that is short or cut by a limit."""
+
+    def rendered(self, asked: dict) -> tuple:
+        response = generate(asked)
+        app = AppTest.from_function(result_page, default_timeout=180)
+        app.session_state["shown"] = (asked, response)
+        app.run()
+        self.assertEqual([e.value for e in app.exception], [])
+        self.assertEqual(response.status.value, "PARTIAL")
+        return response, [w.value for w in app.warning]
+
+    def test_a_timed_out_partial_result_says_both(self) -> None:
+        response, said = self.rendered({**LONG, "mode": "auto_relax",
+                                        "time_limit_ms": 2000})
+        made = len(response.tickets)
+        self.assertIn(results.TIMED_OUT, said)
+        self.assertTrue(any(f"實際 {made} 注" in w and "不是完整結果" in w for w in said))
+        self.assertEqual(results.count_line(response), f"{made}／6 注（逾時）")
+
+    def test_a_node_limit_is_partial_and_not_called_a_timeout(self) -> None:
+        response, said = self.rendered({"game": "P", "m": 3, "seed": 1, "node_limit": 1,
+                                        "mode": "auto_relax", "h4_disjoint": True,
+                                        "conditions": {}})
+        self.assertNotIn(results.TIMED_OUT, said)
+        self.assertTrue(any("不是完整結果" in w for w in said))
+        self.assertEqual(results.count_line(response), f"{len(response.tickets)}／3 注")
+
+    def test_the_page_says_it_in_the_bar_and_at_the_save_button(self) -> None:
+        def short(asked):
+            return generate({**asked, "node_limit": 1})
+
+        with mock.patch.dict(os.environ, {local_data.ENV_VAR: ""}), \
+                mock.patch.object(selection, "generate", short):
+            app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180)
+            app.run()
+            app.radio(key="w_game").set_value("P").run()
+            next(b for b in app.button if b.label == "產生號碼").click().run()
+            _, response, *_ = app.session_state["last_result"]
+            self.assertEqual([e.value for e in app.exception], [])
+        self.assertEqual(response.status.value, "PARTIAL")
+        of = f"{len(response.tickets)}／{response.requested} 注"
+        self.assertTrue(any(f"結果：部分結果 {of}" in m.value for m in app.markdown))
+        self.assertTrue(any(c.value.startswith("這是部分結果") for c in app.caption))
+
+
+class SegmentTests(unittest.TestCase):
+    """T-191: with a registered entry the ratings read the whole history, not the last segment.
+    Every segment here is empty: that each is asked for, handed on and read, not what it rates."""
+
+    ENTRY = reverify.Entry("L", FIRST, TODAY)
+
+    def test_the_section_asks_for_every_segment(self) -> None:
+        for registry, wanted in (((), False), ((self.ENTRY,), True)):
+            with mock.patch.object(reverify, "REGISTERED", registry), \
+                    mock.patch.object(local_data, "current", return_value=None) as current:
+                app = AppTest.from_function(menu_page, default_timeout=180).run()
+            self.assertEqual([e.value for e in app.exception], [])
+            current.assert_called_once_with("L", every_segment=wanted)
+
+    def test_the_section_hands_every_segment_to_the_ratings(self) -> None:
+        worked = mock.Mock(return_value=(dict.fromkeys(RULES, (exclusion.TOO_FEW, 0)), None))
+        data = local_data.LocalData(last_date=TODAY, earlier=((), ()))
+        with mock.patch.object(local_data, "current", lambda *_, **__: data), \
+                mock.patch.object(next_exclusion, "unavailable", lambda *_: ""), \
+                mock.patch.object(research_view, "rule_ratings", worked):
+            app = AppTest.from_function(menu_page, default_timeout=180).run()
+            app.toggle[0].set_value(True).run()
+        self.assertEqual([e.value for e in app.exception], [])
+        self.assertEqual(worked.call_args.args[1], ((), (), ()))
+
+    def test_the_re_verification_reads_every_segment(self) -> None:
+        with mock.patch.object(reverify, "REGISTERED", (self.ENTRY,)), \
+                mock.patch.object(reverify, "first_later", return_value=0) as read:
+            research_view.rule_ratings("L", ((), (), ()))
+        self.assertEqual(read.call_count, 3)
 
 
 class RatingTests(unittest.TestCase):

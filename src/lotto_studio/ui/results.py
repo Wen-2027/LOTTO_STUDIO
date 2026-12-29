@@ -17,6 +17,8 @@ from .texts import (BUSY_NOTE, GAME_NAMES, MANUAL_NAMES, MODE_NAMES, SCOPE_NAMES
 NOT_AVAILABLE = "未取得"
 SHOWN_PAIRS = 10
 SHOWN_VALUES = 10    # per-ticket values in one cell of the check table
+TIMED_OUT = ("**逾時**：本次到達時間上限，搜尋沒有做完。這不是完整結果，"
+             "也不代表湊不出要求的注數。")
 
 
 def _changed(entry: RelaxationEntry) -> tuple[str, str]:
@@ -48,11 +50,22 @@ def _relaxation_log(response: Response) -> None:
 
 
 def _shortfall(response: Response) -> None:
+    if time_limited(response):
+        st.warning(TIMED_OUT)
     if response.status.value != "PARTIAL":
         return
     causes, verdict = shortfall(response.shortfall_reason or "")
-    st.warning(f"部分結果：要求 {response.requested} 注，實際 {len(response.tickets)} 注。\n\n"
+    made = len(response.tickets)
+    st.warning(f"部分結果：要求 {response.requested} 注，實際 {made} 注。"
+               f"**不是完整結果**，還差 {response.requested - made} 注。\n\n"
                + "\n".join(f"- {c}" for c in causes) + (f"\n\n{verdict}" if verdict else ""))
+
+
+def count_line(response: Response) -> str:
+    """The count for a one-line status: a shortfall and a timeout are never left out."""
+    made = len(response.tickets)
+    of = f"／{response.requested}" if response.status.value == "PARTIAL" else ""
+    return f"{made}{of} 注" + ("（逾時）" if time_limited(response) else "")
 
 
 def suspended_table(suspended: Sequence[Suspension]) -> None:

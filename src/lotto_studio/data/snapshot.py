@@ -1,8 +1,8 @@
 """Versioned snapshots of the data directory with a SHA-256 list (standard library).
 
 ``releases/<UTC stamp>/`` is never overwritten. Files that are only ever replaced
-(raw, CSVs) are hard-linked to save space; logs, which are appended in place, are
-copied. A snapshot is not a backup: copy it to other media. A file damaged in place is
+(raw, CSVs) are hard-linked to save space; logs, which are appended in place, and the
+files set by hand (STATE) are copied. A snapshot is not a backup: copy it to other media. A file damaged in place is
 damaged in every release that links it: such a release is left as it is and no longer
 counts as the current one.
 """
@@ -22,6 +22,10 @@ from .store import intact, superseded
 
 TREES = ("raw", "observations", "canonical", "quarantine", "daily")
 LOGS = ("manifest.jsonl", "update_log.jsonl", "daily_log.jsonl")
+# The hand-entered draw dates (routine.py) and the stop of the daily page (daily.py; a test
+# keeps the names equal). No fetch brings them back, and a change of one is new content.
+STOP = "daily_stop.json"
+STATE = ("schedule_exceptions.json", STOP)
 SUMS_NAME = "SHA256SUMS"
 META_NAME = "META.json"
 # Same columns and order as the row hash written by the importer.
@@ -63,7 +67,8 @@ def read_sums(path: Path) -> dict[str, str]:
 
 
 def _content(sums: dict[str, str]) -> dict[str, str]:
-    return {rel: digest for rel, digest in sums.items() if rel.split("/")[0] in TREES}
+    return {rel: digest for rel, digest in sums.items()
+            if rel.split("/")[0] in TREES or rel in STATE}
 
 
 def _place(source: Path, target: Path, link: bool) -> None:
@@ -75,6 +80,18 @@ def _place(source: Path, target: Path, link: bool) -> None:
         except OSError:  # file system without hard links
             pass
     shutil.copyfile(source, target)
+
+
+def _copy_state(source: Path, target: Path) -> None:
+    """A stop holds by being there (daily.py), so one made with ``sudo touch`` that only
+    root may read is kept as an empty file rather than ending the run."""
+    try:
+        _place(source, target, link=False)
+    except PermissionError:
+        if source.name != STOP:
+            raise
+        target.write_bytes(b"")
+        log.warning("%s 讀不到內容，快照只記下停止標記本身（空檔）", source.name)
 
 
 def create(data_dir: Path, code_ref: str) -> dict[str, str]:
@@ -100,6 +117,9 @@ def create(data_dir: Path, code_ref: str) -> dict[str, str]:
         for name in LOGS:
             if (data_dir / name).is_file():
                 _place(data_dir / name, work / name, link=False)
+        for name in STATE:
+            if (data_dir / name).is_file():
+                _copy_state(data_dir / name, work / name)
         sums = {rel: sha256_file(work / rel) for rel in _files(work)}
         damaged = [r for r, d in sums.items() if r.startswith("raw/") and r != f"raw/{d}.bin"]
         if damaged:

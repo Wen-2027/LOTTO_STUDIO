@@ -18,6 +18,7 @@ from .schedule import CALENDARS, DrawCalendar
 
 TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
 LOOKBACK_DAYS = 35  # recent misses between stored draws; older ones are GAP's job
+# ... except at the end of the previous year, which period numbers cannot show: check()
 FRESH = timedelta(hours=24)  # only these are worth a retry before the next daily run
 REPORT_GRACE = timedelta(hours=2)  # for a run and its transfer to finish
 
@@ -77,13 +78,27 @@ def overdue(
         fresh=any(recent), no_data=not have, late=not all(recent))
 
 
+def _lookback(stored: set[date], expects: Callable[[date], bool], today: date) -> int:
+    """LOOKBACK_DAYS; while the previous year's last scheduled draw is not stored, back to
+    the day after the last stored draw of that year however old (SPEC 8.5)."""
+    new_year = date(today.year, 1, 1)
+    end = next((day for day in (new_year - timedelta(n) for n in range(1, 32))
+                if expects(day)), None)
+    before = [day for day in stored if day.year == today.year - 1]
+    if not before or end is None or end in stored:
+        return LOOKBACK_DAYS
+    return max(LOOKBACK_DAYS, (today - max(before)).days - 1)
+
+
 def check(game: str, stored: Iterable[date], waiting: Iterable[date], now: datetime,
           changes: routine.Exceptions, draw_time: str = routine.DRAW_TIME,
           delay_hours: float = routine.DELAY_HOURS) -> Due:
     """``overdue`` by the Owner's schedule: for the report, the health page and daily.py."""
-    calendar = CALENDARS[game]
-    return overdue(calendar, stored, now, draw_time, delay_hours, waiting=waiting,
-                   expects=partial(routine.expects_draw, game, calendar, changes=changes))
+    calendar, have = CALENDARS[game], set(stored)
+    expects = partial(routine.expects_draw, game, calendar, changes=changes)
+    lookback = _lookback(have, expects, now.astimezone(TAIPEI).date())
+    return overdue(calendar, have, now, draw_time, delay_hours, lookback,
+                   expects=expects, waiting=waiting)
 
 
 def next_due(
