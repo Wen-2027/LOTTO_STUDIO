@@ -16,7 +16,9 @@ on. Such a year is listed in ``import_failures.json`` and is not fetched again
 just because its rows are missing (``years --refresh`` does that by hand).
 
 The platform's index is a snapshot. In a year it does not list yet, the agency's own API is
-asked for that year's link; whatever it answers, the known years are updated as usual.
+asked for that year's link, also in a run for years given by hand; whatever it answers, the
+known years are updated as usual. If the index cannot be fetched (not a refusal or a request
+to wait), the link lists saved by earlier runs are used and the run names the failure.
 
 After an HTTP 401, 403 or 451 (or an unreadable Retry-After) nothing is requested until the
 next draw falls due; a readable Retry-After is waited out in full. Both are kept
@@ -34,25 +36,31 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 
 from . import draws, quality, routine
 from .archive import ArchiveError, read_members
 from .download import (
     MAX_CRAWL_DELAY, SOURCE_ID, download_years, read_recorded, robots_rules)
-from .due import LOOKBACK_DAYS, TAIPEI, next_due, stored_dates
+from .due import TAIPEI, next_due, stored_dates, unfinished_years, year_end_draw
 from .fetch import (
     PLATFORM_INDEX_URL, YEAR_INDEX_URL, AccessDenied, FetchError, Fetcher,
     parse_retry_after)
 from .index import parse_index, parse_year_link
 from .layout import DATE_FORMAT, LAYOUT
+from .provenance import INDEX_SOURCE
 from .schedule import CALENDARS
-from .store import now_utc, recorded, save_raw, unfinished_line, write_atomic
+from .store import (
+    intact, now_utc, read_manifest, recorded, save_raw, unfinished_line, write_atomic)
 
 # The agency answers slowly: its reply was not finished in 30 s from the NAS (2026-12-25).
 AGENCY_TIMEOUT = 90.0
 HOLD_FILE = "request_hold.json"
 REFUSALS = (401, 403, 451)  # the source says no: wait for the next period
+# A new year's link may well be missing in its first weeks; after that it is a problem.
+NEW_YEAR_GRACE = timedelta(days=31)
+NEW_YEAR_PROBLEMS = ("failed", "unlisted")
 
 
 @dataclass(frozen=True)
@@ -285,21 +293,62 @@ def request_hold(data_dir: Path) -> Iterator[None]:
 
 
 def _unfinished_year(data_dir: Path, latest: int) -> set[int]:
-    """The year before ``latest`` while its last expected draw is recent but not stored.
+    """ROC years before ``latest`` whose last expected draw is not stored: the one before
+    it once ``latest`` has begun, and any older one with stored draws.
 
-    ``years_with_gaps`` cannot see this where no official year end is known (P).
+    ``years_with_gaps`` cannot see this where no official year end is known (P). Only years
+    the index lists are fetched, each once per run.
     """
     today = _now().astimezone(TAIPEI).date()
     new_year = date(latest + 1911, 1, 1)
-    if not new_year <= today <= new_year + timedelta(days=LOOKBACK_DAYS):
-        return set()
+    previous, found = new_year.year - 1, set()
     changes = routine.load_exceptions(data_dir)
     for game, calendar in CALENDARS.items():
-        last = next((day for day in (new_year - timedelta(n) for n in range(1, 32))
-                     if routine.expects_draw(game, calendar, day, changes[game])), None)
-        if last and last not in stored_dates(data_dir, game):
-            return {latest - 1}
-    return set()
+        expects = partial(routine.expects_draw, game, calendar, changes=changes[game])
+        stored = set(stored_dates(data_dir, game))
+        found |= {year - 1911 for year in unfinished_years(stored, expects, previous)}
+        last = year_end_draw(expects, previous)
+        if today >= new_year and last and last not in stored:
+            found.add(latest - 1)
+    return found
+
+
+def _links(frame) -> dict[int, str]:  # type: ignore[no-untyped-def]
+    """``ROC year -> link`` of the authorised links of a parsed index."""
+    rows = frame[frame["downloadable"]]
+    return {int(y): url for y, url in zip(rows["資料所屬年度"], rows["下載連結"])}
+
+
+def _saved(data_dir: Path, origin: str) -> Iterator[bytes]:
+    """The intact answers from ``origin`` that earlier runs saved, newest first."""
+    for entry in reversed(read_manifest(data_dir)):
+        if (entry.get("source_id"), entry.get("origin")) == (INDEX_SOURCE, origin):
+            path = data_dir / "raw" / f"{entry['sha256']}.bin"
+            if intact(path, entry["sha256"]):
+                yield path.read_bytes()
+
+
+def _saved_links(data_dir: Path, year: int) -> tuple[dict[int, str], dict[int, str]]:
+    """(the platform's list as last saved, the agency's saved links of later years up to
+    ``year``). Both are read from stored answers and checked again; nothing is guessed."""
+    listed: dict[int, str] = {}
+    for raw in _saved(data_dir, PLATFORM_INDEX_URL):
+        try:
+            listed = _links(parse_index(raw))
+        except ValueError:
+            continue
+        if listed:
+            break
+    later: dict[int, str] = {}
+    for wanted in range(max(listed, default=year) + 1, year + 1):
+        for raw in _saved(data_dir, YEAR_INDEX_URL.format(year=wanted)):
+            try:
+                link = parse_year_link(raw, wanted)
+            except (ValueError, AccessDenied):
+                continue
+            later |= {wanted: link} if link else {}
+            break  # the newest readable answer is the one that counts
+    return listed, later
 
 
 def ask_agency(fetcher: Fetcher, year: int) -> tuple[str | None, bytes]:
@@ -325,24 +374,41 @@ def run_update(
     file that alone cannot be had is listed in ``download_failures`` instead."""
     if not quality.SOURCES[SOURCE_ID].download_confirmed:
         raise AccessDenied("yearly files: download not confirmed in quality.SOURCES")
-    with request_hold(data_dir):
-        raw_index = fetcher.get(PLATFORM_INDEX_URL)
-    frame = parse_index(raw_index)
-    save_raw(data_dir, raw_index, "data.gov.tw:72921:index", PLATFORM_INDEX_URL)
-    rows = frame[frame["downloadable"]]
-    available = {int(y): url for y, url in zip(rows["資料所屬年度"], rows["下載連結"])}
-    if not available:
-        raise ValueError("index offers no authorised link")
     year, new_year, refusal = _now().astimezone(TAIPEI).year - 1911, "", None
-    if wanted is None and year > max(available):
+    problem = ""  # one of NEW_YEAR_PROBLEMS: the run goes on, `status` names it
+    index_note = ""  # why the saved lists stand in for the index; `status` names it too
+    try:
+        with request_hold(data_dir):
+            raw_index = fetcher.get(PLATFORM_INDEX_URL)
+    except FetchError as exc:
+        # A refusal or a request to wait ends the run as before; nothing goes round it.
+        if isinstance(exc, AccessDenied) or exc.status == 429 or exc.retry_after is not None:
+            raise
+        available, later = _saved_links(data_dir, year)
+        if not available:
+            raise
+        index_note = f"{type(exc).__name__}: {exc}"
+    else:
+        frame = parse_index(raw_index)
+        save_raw(data_dir, raw_index, INDEX_SOURCE, PLATFORM_INDEX_URL)
+        available, later = _links(frame), {}
+        if not available:
+            raise ValueError("index offers no authorised link")
+    listed = max(available)  # by the platform's list
+    available |= later
+    if year > listed:
         try:
             link, raw = ask_agency(fetcher, year)
-            save_raw(data_dir, raw, "data.gov.tw:72921:index", YEAR_INDEX_URL.format(year=year))
+            save_raw(data_dir, raw, INDEX_SOURCE, YEAR_INDEX_URL.format(year=year))
             new_year = f"{year}: {'listed' if link else 'not listed yet'}"
             available |= {year: link} if link else {}
+            since_new_year = _now().astimezone(TAIPEI).date() - date(year + 1911, 1, 1)
+            if not link and since_new_year > NEW_YEAR_GRACE:
+                problem = "unlisted"
         except (FetchError, ValueError) as exc:
             new_year = f"{year}: {type(exc).__name__}: {exc}"
             refusal = exc if isinstance(exc, FetchError) else None
+            problem = "failed"
     try:  # whatever fails from here on, a refusal by the agency is still recorded
         wanted = sorted(wanted or available, reverse=True)  # newest first
         absent = [y for y in wanted if y not in available]
@@ -361,6 +427,10 @@ def run_update(
         if refusal:  # the other site was asked, with or without success: now wait
             _record_hold(data_dir, refusal)
     summary: dict[str, object] = {"new_year": new_year} if new_year else {}
+    if problem:
+        summary["new_year_problem"] = problem
+    if index_note:
+        summary |= {"index": f"saved list used: {index_note}", "index_problem": "failed"}
     summary |= {
         "years": {i["year"]: i["state"] for i in items},
         "sha256": {i["year"]: i["sha256"] for i in items},
@@ -380,19 +450,33 @@ def run_update(
     return summary
 
 
-def last_run(data_dir: Path) -> dict[str, str] | None:
-    """``{"at", "status"}`` of the latest logged update; None if there is none."""
+def _last_line(data_dir: Path) -> str | None:
     path = data_dir / "update_log.jsonl"
     if not path.is_file():
         return None
     lines = path.read_text("utf-8", errors="replace").splitlines()
-    if not lines:
+    return lines[-1] if lines else None
+
+
+def last_run(data_dir: Path) -> dict[str, str] | None:
+    """``{"at", "status"}`` of the latest logged update; None if there is none."""
+    line = _last_line(data_dir)
+    if line is None:
         return None
     try:
-        entry = json.loads(lines[-1])
+        entry = json.loads(line)
         return {"at": str(entry["at"]), "status": str(entry["status"])}
     except (ValueError, TypeError, KeyError):
         return {"at": "", "status": "unreadable"}
+
+
+def new_year_problem(data_dir: Path) -> str:
+    """What the latest logged update says went wrong with the new year's link; else ""."""
+    try:
+        word = json.loads(_last_line(data_dir) or "{}")["detail"]["new_year_problem"]
+    except (ValueError, TypeError, KeyError):
+        return ""
+    return word if word in NEW_YEAR_PROBLEMS else ""
 
 
 def log_run(data_dir: Path, status: str, detail: object) -> None:

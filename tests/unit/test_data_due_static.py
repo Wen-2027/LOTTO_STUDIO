@@ -17,6 +17,7 @@ import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 for extra in ("src", "scripts", "deploy/nas", "tests/unit"):
@@ -24,14 +25,21 @@ for extra in ("src", "scripts", "deploy/nas", "tests/unit"):
 
 import data_cli  # noqa: E402
 import nas_run  # noqa: E402
+import owner_report  # noqa: E402
 from test_data_daily_static import Rules, broken  # noqa: E402
 
-from lotto_studio.data import due, routine  # noqa: E402
+from lotto_studio.data import due, lock, routine, runs, update  # noqa: E402
 from lotto_studio.data.schedule import CALENDARS  # noqa: E402
+from lotto_studio.ui import health_view  # noqa: E402
 
 DUE = (ROOT / "src/lotto_studio/data/due.py").read_text("utf-8")
 ROUTINE = (ROOT / "src/lotto_studio/data/routine.py").read_text("utf-8")
 NAS = (ROOT / "deploy/nas/nas_run.py").read_text("utf-8")
+UPDATE = (ROOT / "src/lotto_studio/data/update.py").read_text("utf-8")
+CLI = (ROOT / "scripts/data_cli.py").read_text("utf-8")
+RUNS = (ROOT / "src/lotto_studio/data/runs.py").read_text("utf-8")
+LOCAL = (ROOT / "src/lotto_studio/ui/local_data.py").read_text("utf-8")
+VIEW = (ROOT / "src/lotto_studio/ui/health_view.py").read_text("utf-8")
 SETTINGS = routine.DRAW_TIME, routine.DELAY_HOURS
 NONE = routine.Exceptions()
 
@@ -49,9 +57,22 @@ RULES: Rules = {
         "recent = [due_at(d, draw_time, delay_hours) > now - FRESH for d in missing]",
         "return Due(..., fresh=any(recent), no_data=not have, late=not all(recent))",
         "scheduled is None and d not in held"]),
+    "year_end_draw": (1, ["new_year = date(year + 1, 1, 1)",
+                          "(new_year - timedelta(n) for n in range(1, 32))"]),
+    "unfinished_years": (1, [  # every earlier year with stored draws, not only the last
+        "[year for year in sorted({day.year for day in stored if day.year < before})\n"
+        " if (end := year_end_draw(expects, year)) and end not in stored]"]),
+    "_lookback": (2, [
+        "years = unfinished_years(stored, expects, today.year)",
+        "if not years:\n    return LOOKBACK_DAYS",
+        "last = max(day for day in stored if day.year == years[0])",
+        "return max(LOOKBACK_DAYS, (today - last).days - 1)"]),
     "check": (1, [
-        "return overdue(calendar, stored, now, draw_time, delay_hours, waiting=waiting, "
-        "expects=partial(routine.expects_draw, game, calendar, changes=changes))"]),
+        "calendar, have = CALENDARS[game], set(stored)",
+        "expects = partial(routine.expects_draw, game, calendar, changes=changes)",
+        "lookback = _lookback(have, expects, now.astimezone(TAIPEI).date())",
+        "return overdue(calendar, have, now, draw_time, delay_hours, lookback, "
+        "expects=expects, waiting=waiting)"]),
     "awaiting_dates": (2, [
         "rows, yearly = read(data_dir, game)[0], "
         "data_dir / 'observations' / f'draws_{game}.csv'",
@@ -75,6 +96,45 @@ PRECEDENCE: Rules = {"expects_draw": (3, [
     "if day in changes.added:\n    return True",
     "official = calendar.is_draw_day(day)",
     "return day.weekday() in WEEKDAYS[game] if official is None else official"])}
+NEW_YEAR: Rules = {
+    "_unfinished_year": (1, [
+        "new_year = date(latest + 1911, 1, 1)",
+        "previous, found = new_year.year - 1, set()",
+        "stored = set(stored_dates(data_dir, game))",
+        "unfinished_years(stored, expects, previous)",
+        "if today >= new_year and last and last not in stored:\n    found.add(latest - 1)",
+        "return found"]),
+    "run_update": (2, [
+        "except FetchError as exc:\n    ...",
+        "if isinstance(exc, AccessDenied) or exc.status == 429 or exc.retry_after is not None:\n"
+        "    raise",
+        "available, later = _saved_links(data_dir, year)",
+        "if not available:\n    raise",
+        "if year > listed:\n    ...",  # also in a run for years given by hand
+        "if not link and since_new_year > NEW_YEAR_GRACE:\n    problem = 'unlisted'",
+        "problem = 'failed'",
+        "if problem:\n    summary['new_year_problem'] = problem",
+        "summary |= {'index_problem': 'failed'}"]),
+    "_saved": (0, [
+        "for entry in reversed(read_manifest(data_dir)):\n    ...",
+        "(entry.get('source_id'), entry.get('origin')) == (INDEX_SOURCE, origin)",
+        "if intact(path, entry['sha256']):\n    yield path.read_bytes()"]),
+    "_saved_links": (1, [
+        "listed = _links(parse_index(raw))",
+        "link = parse_year_link(raw, wanted)",
+        "return listed, later"]),
+    "new_year_problem": (2, [
+        "word = json.loads(_last_line(data_dir) or '{}')['detail']['new_year_problem']",
+        "return word if word in NEW_YEAR_PROBLEMS else ''"]),
+}
+STATUS: Rules = {
+    "status_cmd": (1, [
+        "if word := new_year_problem(args.data_dir):\n"
+        "    problems.append(f'new_year_{word}')",
+        "if 'index_failed' in read_run(args.data_dir).problems:\n"
+        "    problems.append('index_failed')",
+        "return 1 if problems else 0"]),
+}
 RETRIES: Rules = {
     "run_scheduled": (2, [
         "sha = check_code(env, root)", "retries, minutes = retry_settings(env)",
@@ -95,12 +155,43 @@ RETRIES: Rules = {
         "return run_once(env, root, run, again=True)"]),
 }
 
+KEPT: Rules = {  # T-225: the run record takes the problem codes along
+    "read_run": (3, ["return RunState(..., _problems(lines[-1]))"]),
+    "to_json": (1, ["if run.problems:\n    out['problems'] = list(run.problems)",
+                    "return out"]),
+    "from_json": (1, ["return RunState(..., tuple(found))"]),
+}
+HANDED: Rules = {"_update_facts": (1, ["{'run_problems': run.problems}"])}
+SHOWN: Rules = {  # T-225: the health page names them and never says plain success
+    "_attempt_result": (2, [
+        "if not health.run_problems:\n    return text",
+        "named = '、'.join(RUN_PROBLEM_TEXT[code][0] for code in health.run_problems)",
+        "return f\"{'未完全成功' if health.attempt == 'ok' else text}：{named}\""]),
+    "_verdicts": (2, [
+        "for code in any_one.run_problems:\n"
+        "    name, meaning = RUN_PROBLEM_TEXT[code]\n"
+        "    out.append(('error', f'{name}（{_taipei(any_one.attempt_at)}）：{meaning}'))",
+        "why = ... if h.attempt == 'ok' and not (h.run_missing or h.run_problems) else ''",
+        "if out:\n    return out"]),
+    "_overview": (2, [
+        "verdicts = _verdicts(reports)",
+        "for level, text in verdicts:\n    getattr(st, level)(text)",
+        "('NAS：年度檔嘗試結果', _attempt_result(one))",
+        "right.table([{'更新狀態': name, '內容': value} for name, value in facts], "
+        "hide_index=True)"]),
+    "render": (2, ["_overview(reports)"]),
+}
+
 
 class SourceTest(unittest.TestCase):
-    """STATIC: the structure of due.py, routine.expects_draw and the NAS repeats."""
+    """STATIC: the structure of due.py, routine.expects_draw, the NAS repeats, the
+    new year's problem code, and the way the run problems reach the health page (that
+    needs a really failed lookup to run)."""
 
     def test_the_rules_are_there_and_in_order(self) -> None:
-        for source, rules in ((DUE, RULES), (ROUTINE, PRECEDENCE), (NAS, RETRIES)):
+        for source, rules in ((DUE, RULES), (ROUTINE, PRECEDENCE), (NAS, RETRIES),
+                              (UPDATE, NEW_YEAR), (CLI, STATUS), (RUNS, KEPT),
+                              (LOCAL, HANDED), (VIEW, SHOWN)):
             self.assertEqual(broken(source, rules), [])
 
     def test_the_check_notices_a_changed_source(self) -> None:
@@ -112,11 +203,29 @@ class SourceTest(unittest.TestCase):
                 (DUE, RULES, "late=not all(recent)", "late=False"),
                 (DUE, RULES, "quality.compare(rows, draws.load_canonical(yearly.read_bytes()))[0]",
                  "quality.compare(rows, draws.load_canonical(yearly.read_bytes()))[1]"),
+                (DUE, RULES, "and end not in stored]", "and end in stored]"),
+                (DUE, RULES, "if day.year < before})", "if day.year == before - 1})"),
+                (UPDATE, NEW_YEAR, "if today >= new_year and",
+                 "if new_year <= today <= new_year + timedelta(days=35) and"),
+                (UPDATE, NEW_YEAR, "if year > listed:", "if wanted is None and year > listed:"),
+                (UPDATE, NEW_YEAR, "isinstance(exc, AccessDenied) or exc.status == 429 or ", ""),
+                (CLI, STATUS, 'problems.append(f"new_year_{word}")', "pass"),
                 (ROUTINE, PRECEDENCE, "if official is None else official",
                  "if not official else official"),
                 (NAS, RETRIES, "if code == REFUSED or attempt == retries:",
                  "if attempt == retries:"),
-                (NAS, RETRIES, ">= deadline:", "> deadline:")):
+                (NAS, RETRIES, ">= deadline:", "> deadline:"),
+                (RUNS, KEPT, 'out["problems"] = list(run.problems)', "pass"),
+                (RUNS, KEPT, "_problems(lines[-1]))", "())"),
+                (RUNS, KEPT, "tuple(found))", "())"),
+                (LOCAL, HANDED, '"run_problems": run.problems,', ""),
+                (VIEW, SHOWN, "if not health.run_problems:", "if True:"),
+                (VIEW, SHOWN, "'未完全成功' if health.attempt == 'ok' else text", "text"),
+                (VIEW, SHOWN, 'out.append(("error", f"{name}（', 'str(("error", f"{name}（'),
+                (VIEW, SHOWN, "(h.run_missing or h.run_problems)", "h.run_missing"),
+                (VIEW, SHOWN, "getattr(st, level)(text)", "pass"),
+                (VIEW, SHOWN, "_attempt_result(one))", "ATTEMPT_TEXT.get(one.attempt))"),
+                (VIEW, SHOWN, "    _overview(reports)\n", "")):
             with self.subTest(new=new):
                 self.assertIn(old, source)
                 self.assertTrue(broken(source.replace(old, new), rules))
@@ -288,6 +397,54 @@ class EmptyDataTest(unittest.TestCase):
             self.assertEqual(codes, [5, 1, 1])
             self.assertEqual(json.loads(out.getvalue())["problems"],
                              ["never_ran", "stale_L", "stale_P"])
+
+
+class NewYearProblemTest(unittest.TestCase):
+    def test_every_run_problem_has_its_code_and_text(self) -> None:
+        """T-216, T-219: the codes of `status`, of the bundle, of the health page and of
+        the report are the same ones."""
+        codes = ("index_failed", *(f"new_year_{word}" for word in update.NEW_YEAR_PROBLEMS))
+        self.assertEqual(runs.PROBLEMS, codes)
+        self.assertEqual(set(health_view.RUN_PROBLEM_TEXT), set(codes))
+        self.assertLessEqual(set(codes), set(owner_report.PROBLEMS))
+
+    def test_only_known_run_problems_are_read(self) -> None:
+        """T-225, on the real record of an empty directory: the field is left out when
+        there is nothing to say (an app from before it still reads that), and anything
+        but known codes, each once and in their order, is refused."""
+        with tempfile.TemporaryDirectory() as tmp:
+            clear = runs.to_json(runs.read_run(Path(tmp)))
+        self.assertNotIn("problems", clear)
+        self.assertEqual(runs.from_json(clear).problems, ())
+        first, last = runs.PROBLEMS[0], runs.PROBLEMS[-1]
+        for found in ([], None, first, ["unknown"], [first, "unknown"], [first, first],
+                      [last, first]):
+            with self.subTest(found=found), \
+                    self.assertRaisesRegex(ValueError, "unknown run problem"):
+                runs.from_json(clear | {"problems": found})
+
+    def test_an_empty_directory_has_no_saved_link_list(self) -> None:
+        """T-219: without one a failed index fetch still ends the run; nothing is guessed."""
+        with tempfile.TemporaryDirectory() as tmp:
+            year = datetime.now(due.TAIPEI).year - 1911
+            self.assertEqual(update._saved_links(Path(tmp), year), ({}, {}))
+            self.assertEqual(runs.read_run(Path(tmp)).problems, ())
+
+    def test_a_run_that_never_looked_up_the_new_year_names_no_problem(self) -> None:
+        """T-209, the silent side only, on a real record: an update refused because the
+        directory is locked. A record of a failed lookup is not made up (D-090)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            data, out = Path(tmp), io.StringIO()
+            self.assertEqual(update.new_year_problem(data), "")
+            with lock.data_lock(data), contextlib.redirect_stderr(io.StringIO()), \
+                    mock.patch.object(data_cli, "Fetcher", side_effect=AssertionError):
+                data_cli.main(["--data-dir", tmp, "--lock-timeout", "0", "update"])
+            self.assertEqual(update.last_run(data)["status"], "failed")
+            self.assertEqual(update.new_year_problem(data), "")
+            with contextlib.redirect_stdout(out):
+                data_cli.main(["--data-dir", tmp, "status"])
+            self.assertEqual(json.loads(out.getvalue())["problems"],
+                             ["last_run_failed", "stale_L", "stale_P"])
 
 
 class SettingsTest(unittest.TestCase):

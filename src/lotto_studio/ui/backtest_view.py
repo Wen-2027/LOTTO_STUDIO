@@ -22,7 +22,7 @@ from ..backtest import (Backtest, EngineStrategy, cell_pmf, compare, exact_basel
                         random_strategy, report, walk_forward)
 from ..backtest import resumable
 from ..backtest.walk import PeriodResult, Strategy
-from ..domain.conditions import CONDITION_IDS, default_conditions
+from ..domain.conditions import CONDITION_IDS, DEFAULT_RELAX_ORDER, default_conditions
 from ..domain.games import GAMES, PICK
 from ..domain.models import Draw
 from . import charts, local_data
@@ -30,6 +30,7 @@ from .limits import DEFAULT_TICKETS, ticket_cap
 from .attribution import attribution_line
 from .main_stats_view import data_problem
 from .messages import STATUS_NAMES
+from .pages import research_enabled
 from .prize import rule_notes
 from .texts import (GAME_NAMES, MODE_NAMES, NO_DATA, NOT_ENABLED, condition_label,
                     format_condition, segment_name)
@@ -86,9 +87,27 @@ def _settings(game: str, strategy: str) -> dict[str, Any]:
     else:
         settings = saved
         st.caption(f"注數 {settings['m']}、模式 {MODE_NAMES.get(settings['mode'], settings['mode'])}，"
-                   "沿用策略選號頁；手動輸入的上期號碼不使用。")
+                   "沿用策略選號頁；手動輸入的上期號碼、必選號、排除號（含排除尾數）"
+                   "與第二區指定皆不套用。")
     seed = capped_input("亂數種子", "亂數種子", 0, 2**32 - 1, init("w_bt_seed", 1))
     return {**settings, "seed": seed}
+
+
+def _rule_rows(name: str, settings: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Mode, relaxation order, H4 and H6 a run goes by; the random control has only H4 and H6."""
+    rows = []
+    if name == "engine":
+        mode = settings.get("mode", "auto_relax")
+        order = tuple(settings.get("relax_order") or DEFAULT_RELAX_ORDER)
+        kind = "原順序" if order == DEFAULT_RELAX_ORDER else "自訂"
+        rows += [("模式", MODE_NAMES.get(mode, mode)),
+                 ("放寬順序", f"{kind}：{'、'.join(order)}" if mode == "auto_relax"
+                  else "不適用（嚴格模式不放寬）")]
+    rows.append(("H4 跨組零重疊", "開" if settings.get("h4_disjoint", True) else "關"))
+    if GAMES[settings["game"]].second_n:
+        rows.append(("H6 第二區跨組不重複",
+                     "開" if settings.get("h6_second_disjoint", True) else "關"))
+    return rows
 
 
 def _window(game: str, strategy: str, draws: Sequence[Draw]) -> tuple[int, int]:
@@ -242,6 +261,7 @@ def _show(name: str, outcome: dict[str, Any]) -> None:
         ("策略", STRATEGY_NAMES[name]),
         ("彩種", GAME_NAMES[game]),
         ("每期注數", str(settings["m"])),
+        *_rule_rows(name, settings),
         ("亂數種子", str(settings["seed"])),
         ("區段", f"{data['segment']['first_period']}～{data['segment']['last_period']}"),
         ("總注期數", f"{data['tickets']:,}"),
@@ -297,6 +317,8 @@ def render() -> None:
     st.caption("走步法：逐期只用該期之前的資料產生號碼，再與該期開獎比對。"
                "回測用來檢查實作，不是預測能力的證明；開獎與過去無關，任何只看過去資料的"
                "策略，單注中獎機率都與隨機選號相同。不計獎金與報酬。")
+    if research_enabled():
+        st.caption("本頁回測**不含研究排除**：下一期的研究排除不回填歷史。")
     game = st.radio("彩種", list(GAMES), format_func=GAME_NAMES.__getitem__,
                     horizontal=True, key=init("w_bt_game", "L"))
     data = local_data.current(game)
@@ -385,8 +407,8 @@ def _fixed_rows(current: resumable.LongRun, periods: Sequence[str]) -> list[dict
     rows = [("策略", STRATEGY_NAMES[current.strategy])]
     if current.strategy == "engine":
         source = "selection" if "conditions" in settings else "default"
-        rows += [("引擎條件", SOURCE_NAMES[source]),
-                 ("模式", MODE_NAMES.get(settings["mode"], settings["mode"]))]
+        rows.append(("引擎條件", SOURCE_NAMES[source]))
+    rows += _rule_rows(current.strategy, settings)
     rows += [("每期注數", str(settings["m"])), ("亂數種子", str(settings["seed"])),
              ("起始期別", periods[current.warmup]), ("結束期別", periods[current.stop - 1]),
              ("判定期數", f"{current.total:,}")]

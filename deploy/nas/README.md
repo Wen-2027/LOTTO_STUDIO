@@ -198,7 +198,7 @@
 - 首次安裝後的 `status` 會列 `never_ran` 與 `stale_…`，直到第一次更新成功。
 
 ### 升級（一次貼上）
-**發布順序（T-31）**：升級到會傳送 `daily_halted` 的版本前，先確認 `main` 已含該欄位（`src/lotto_studio/data/runs.py`）；否則來源一停止，APP 會整包拒收並丟掉已載入的資料。NAS 升級後，`main` 不可退回 `678c587` 或更早版本。
+**發布順序（T-31）**：升級到會傳送 `daily_halted` 或 `problems`（連結清單或新年度查詢失敗，T-216）的版本前，APP 必須**已經用認得該欄位（`src/lotto_studio/data/runs.py`）的新程式重新部署並確認**；只併入 `main` 不夠。執行中的 APP 仍是舊版時，來源一停止或查詢一失敗，APP 就整包拒收並丟掉已載入的資料。NAS 升級後，APP 與 `main` 都不可退回不認得所傳欄位的版本（`daily_halted`：`678c587` 或更早）。
 
 等同步驟 2（`$data = ''`）、3、5（已含步驟 4 的檢查），既有資料不動。`$drill = $true` 時接著實測回復：退回前一版並驗證，再裝回新版並驗證；實測過一次後改成 `$false`。更新服務會重新啟動，進行中的更新會中斷：請避開 19:15～20:15 與 00:15～04:30（自動更新與重試）。
 
@@ -236,14 +236,28 @@
 
 輸入密碼三次（傳送、登入、`sudo`），約需數分鐘。預期 `TRANSFER-OK`、每一輪各有「完成。」（演練時共三輪，第二輪為「已回到前一版」），最後 `UPGRADE-OK`；任一輪失敗即停止，不做後面的，原因排除後重貼同一區塊。停在第二、三輪時，NAS 可能停在前一版，仍照常更新。**已啟用發布後的升級**若停在設定檔被其他帳號讀到，服務仍會繼續發布：先執行「[停止傳輸](#停止傳輸)」第 2 步的 `publish-off`，修正權限後再升級，不要只做 `rollback`。升級完成後發布不會自動恢復，需重做「NAS 設定」（`publish-on`）並再貼一次權杖與金鑰。
 
-### 備料：`19951fd` → `68e930d`（未部署）
-**只備料，現在不要貼下列任何區塊。** Owner 於 2026-12-29 晚看證據後裁定是否需要升級。裁定升級後，還須 L-A07 先重核 `68e930d`（升級會自動重送資料包，D-068 第 9 點要求傳輸前先完成 L-A07 核證）。區塊 1 的 `$check` 要換成該重核留言網址，否則不會執行。
+### 備料（選用，未部署）：`19951fd` → `f7217f9`
+**選用；沒有 L-A04 的明確要求，不要貼下列任何區塊。** NAS 現行版本是 `19951fd`，那次升級已完成，不需重做；不升級也照常運作。L-A04 要求時，還須先有 L-A07 對 `f7217f9` 的 NAS 傳輸前重核（升級會自動重送資料包，D-068 第 9 點要求傳輸前先完成 L-A07 核證）。區塊 1 的 `$check` 要換成該重核留言網址，否則不會執行。先前備料的 `68e930d` 作廢：它沒有 T-146（不寫出未加密的部署檔），也沒有「損壞的原始檔不再卡住快照」的修正。
 
-**NAS 上實際改變的行為**（依兩版差異）：
+**NAS 上實際改變的行為**（依 `19951fd`、`68e930d`、`f7217f9` 三版差異，只列 NAS 上會執行的部分）：
+
+`19951fd` → `68e930d`：
 - `deploy/nas/nas_run.py`：01:45、07:30、13:00 沒有應讀期別時，也補送上次沒送出的資料包（舊版等到 00:30）。
-- `data/download.py`、`data/update.py`、`scripts/data_cli.py`：單一年度檔 HTTP 404、410 或不是可用的 ZIP 時，其他年度照常。**`robots.txt` 或年度檔回 503 時兩版都整輪停止，升級解決不了。**
-- 「年度檔手動匯入」用到的程式兩版相同，不必為它升級。
-- 不變：compose、映像、套件（`deps` 代碼相同，不重裝）、安裝程式、資料格式（寫 `publish_state.json`、每日紀錄的程式未改；更新紀錄沿用 `failed`＋文字）。更新服務以同一映像重建；舊版讀得到新版寫的資料。版本碼在發布比對內，升級後與回復後的下一次發布各會重送一次。
+- `data/download.py`、`data/update.py`、`scripts/data_cli.py`：單一年度檔 HTTP 404、410 或不是可用的 ZIP 時，其他年度照常。**`robots.txt` 或年度檔回 503 時仍整輪停止，升級解決不了。**
+
+`68e930d` → `f7217f9` 另外增加：
+- `scripts/data_cli.py`、`deploy/nas/install.py`（T-146）：即使 NAS 留有部署庫設定，發布也不再寫出未加密的部署檔，只印提示、照常送加密資料包；`install.py deploy-on` 改為拒絕。沒設定過部署庫的，發布內容不受影響。
+- `data/snapshot.py`、`data/store.py`：損壞的原始檔若同一來源之後另存了完好版本，快照不收它（原地保留、記警告），不再因此停下；其他損壞（含每日頁的原始頁）仍停下。最新快照的檔案與清單不符時另建新快照，不回 `unchanged`。
+- `data/download.py`、`data/store.py`：已存的年度檔損壞時，下次跑年度檔更新會重抓（舊版當作已有）；重存同一內容時覆寫損壞的副本。
+- `data/store.py`、`data/update.py`、`data/provenance.py`：`manifest.jsonl` 寫到一半的行（例如斷電）只略過該行並記警告（舊版整份讀取失敗）；`manifest.jsonl`、`update_log.jsonl` 的下一筆另起一行；存檔改名前先同步到磁碟。
+- `deploy/nas/nas_run.py`：01:45、07:30、13:00 的到期檢查逾時，只記 `due check failed`、不讀每日頁，照常發布（舊版該次中止、不發布）。
+- `deploy/nas/install.py`：收集狀態時，更新紀錄讀不了的行記為 `unreadable`，不再因此中斷；提問時輸入中斷改為停止訊息。
+
+不變與注意：
+- compose、映像、套件（`requirements.txt`、`compose.yml` 相同，`deps` 不重裝）、排程時刻、資料包版本與內容格式（`publish.py`、`bundle.py`、`daily.py` 相同）。新增的研究、回測程式與 `bundle5.py` 會隨程式複製到 NAS，更新服務不執行。
+- 更新服務以同一映像重建；舊版讀得到新版寫的資料。版本碼在發布比對內，升級後與回復後的下一次發布各會重送一次。
+- 「年度檔手動匯入」的指令與步驟兩版相同，不必為它升級。
+- `f7217f9` 的快照仍不含手填的 `schedule_exceptions.json` 與停讀檔 `daily_stop.json`（見「[備份](#備份)」）。
 
 **時段**：平日 20:15～23:15（台北）開始；一鍵執行在 19:15～20:15 與 00:15～04:30 不會開始。先備好 NAS 密碼、讀取權杖、金鑰。
 
@@ -252,8 +266,8 @@
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
-    $sha = '68e930d88c655fa7d87790063d05486178afaabf'; $digest = '787a6755bf093d670368a73c1a1448b42bd723c585f5c69e40d9393885bb71bc'; $pin = '1af264301faa86c865827fcf9d1df3b879cd8cd9a19ef5d6eba0d69b98d3ef59'
-    $check = '<L-A07 重核 68e930d 的留言網址>'
+    $sha = 'f7217f92e18ee7ca2844c73ba104914c4198b28c'; $digest = '9b485fadf9e81ca63ea66b90a203b1e36b85e7194aa4dc702fb75eb615718069'; $pin = '955cb51fe2dd8cdedcc413fa65c186b7c33e2be2056fd0f3a5b48a13be42221e'
+    $check = '<L-A07 重核 f7217f9 的留言網址>'
     $code = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas"
     try {
         if ("$check" -match '<') { throw '尚未取得 L-A07 重核，不要執行' }
@@ -269,8 +283,8 @@
 }
 ```
 
-預期 `ONE-KEY-OK`；報告的 `原版` 是 `19951fd…`、`現版` 是 `68e930d…`，`升級`、`發布`、`取回`、`比對` 皆 `通過`，`L`、`P` 期數不少於升級前。
-失敗時：出現「停止：」就回報該行。升級或驗證失敗會自動回到 `19951fd`；`服務` 為 `stopped`／`unknown` 時不要重貼；連線中斷可重貼。`現版` 已是 `68e930d` 而發布、取回或比對失敗時，停在新版，回報後再決定是否回復。
+預期 `ONE-KEY-OK`；報告的 `原版` 是 `19951fd…`、`現版` 是 `f7217f9…`，`升級`、`發布`、`取回`、`比對` 皆 `通過`，`L`、`P` 期數不少於升級前。
+失敗時：出現「停止：」就回報該行。升級或驗證失敗會自動回到 `19951fd`；`服務` 為 `stopped`／`unknown` 時不要重貼；連線中斷可重貼。`現版` 已是 `f7217f9` 而發布、取回或比對失敗時，停在新版，回報後再決定是否回復。
 
 **2. 差異驗證**（升級次日 20:15～23:15；唯讀，輸入登入與 `sudo` 密碼，可能問兩次）：
 
@@ -286,27 +300,27 @@
 }
 ```
 
-預期第一行 `code/68e930d…`；某次 `no read of the daily page is due` 的下一行出現 `"unchanged": 1`（舊版這裡沒有這一行），接著 `exit code 0`。改成含 `bytes` 表示補送了未送出的包。00:30 的 `nothing to fetch` 之後兩版都會發布，不算證據。整天沒有 `no read…` 行＝未驗到，隔日再看。出現「停止：」（密碼錯或讀不到容器紀錄）、`failed`／`FAILED`／`Error`／`sudo:`、或沒有 `== end`（即使印了 `DELTA-COLLECTED` 也算沒收到）：回傳輸出到對話，不貼 GitHub。年度檔單檔失敗要來源實際發生才驗得到（輸出 `download failed: <年>`），不製造情境。
+預期第一行 `code/f7217f9…`；某次 `no read of the daily page is due` 的下一行出現 `"unchanged": 1`（舊版這裡沒有這一行），接著 `exit code 0`。改成含 `bytes` 表示補送了未送出的包。00:30 的 `nothing to fetch` 之後兩版都會發布，不算證據。整天沒有 `no read…` 行＝未驗到，隔日再看。出現「停止：」（密碼錯或讀不到容器紀錄）、`failed`／`FAILED`／`Error`／`sudo:`、或沒有 `== end`（即使印了 `DELTA-COLLECTED` 也算沒收到）：回傳輸出到對話，不貼 GitHub。年度檔單檔失敗要來源實際發生才驗得到（輸出 `download failed: <年>`），不製造情境。
 
 **3. 回復到 `19951fd`**（升級成功後才發現問題時；自動回復已發生就不需要）：
 
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
-    $sha = '68e930d88c655fa7d87790063d05486178afaabf'; $code = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas"; $share = '/volume1/LOTTO_STUDIO'
+    $sha = 'f7217f92e18ee7ca2844c73ba104914c4198b28c'; $code = "C:\ls-nas\LOTTO_STUDIO-$sha\deploy\nas"; $share = '/volume1/LOTTO_STUDIO'
     try {
         $o = Get-Content C:\ls-nas\owner.json -Raw -ErrorAction Stop | ConvertFrom-Json
         $h1, $h2 = 'install.py', 'nas_run.py' | ForEach-Object { (Get-FileHash "$code\$_" -ErrorAction Stop).Hash.ToLower() }
         ssh -t -p $o.port $o.ssh "cd $share/incoming/code/deploy/nas && [ `$(readlink $share/current) = code/$sha ] && printf '%s  %s\n' $h1 install.py $h2 nas_run.py | sha256sum -c && sudo python3 -I -B install.py rollback && readlink $share/current"
-        if ($LASTEXITCODE) { throw "沒有回復（結束碼 $LASTEXITCODE）：現在不是 68e930d，或原因見上方" }
+        if ($LASTEXITCODE) { throw "沒有回復（結束碼 $LASTEXITCODE）：現在不是 f7217f9，或原因見上方" }
         'ROLLBACK-OK'
     } catch { "停止：$_" }
 }
 ```
 
-預期「已回到前一版」、「完成。」、`code/19951fd…` 與 `ROLLBACK-OK`；資料不動。重貼不會再切回新版（已不是 `68e930d` 即不執行）。失敗就回報輸出，不重試改指令。
+預期「已回到前一版」、「完成。」、`code/19951fd…` 與 `ROLLBACK-OK`；資料不動。重貼不會再切回新版（已不是 `f7217f9` 即不執行）。失敗就回報輸出，不重試改指令。
 
-**驗證程度**：`68e930d` 的摘要、雜湊、`prepare`（空資料夾）與兩版差異已在開發機核對；三個區塊的 PowerShell、SSH、`docker logs`、升級與回復**本次未實跑**（區塊 2、3 是新寫法）。
+**驗證程度**：摘要與雜湊由 `f7217f9` 的 `git archive` 匯出樹以 `nas_run.py --print-digest`、SHA-256 算出（同法重算 `68e930d` 與原備料值相同）；該匯出樹的 `prepare`（不帶資料）已在開發機實跑；行為差異依三版程式比對。GitHub 的 zip 下載、三個區塊的 PowerShell、SSH、`docker logs`、升級與回復**本次未實跑**。
 
 ## 排程（D-049，Owner 固定設定）
 | 彩種 | 開獎（Asia/Taipei） | 自動更新 |
@@ -413,7 +427,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 | 完整驗證（含還原演練） | 安裝步驟 5 所列的 `verify` |
 | 還原到新的空目錄 | `cli restore --snapshot /data/releases/<時間戳> --to /data/restore-<日期>` |
 
-`cli snapshot` 會印出 `sums_sha256`；另外記下它，驗證時加 `--expect <值>` 才能發現清單連同檔案一起被改。首次更新時，Owner 已交付的年度不會重新下載，只抓索引、`robots.txt` 與當年度檔。跨年後平台索引尚未列出新年度時，另向國庫署查一次該年度連結；查不到只在紀錄的 `new_year` 註明，既有年度照常更新。
+`cli snapshot` 會印出 `sums_sha256`；另外記下它，驗證時加 `--expect <值>` 才能發現清單連同檔案一起被改。首次更新時，Owner 已交付的年度不會重新下載，只抓索引、`robots.txt` 與當年度檔。跨年後平台索引尚未列出新年度時，另向國庫署查一次該年度連結；既有年度照常更新（含此修正的版本：手動指定 `--years` 的更新也查）。查詢失敗，或元旦過 31 天仍查不到時，`cli status` 列 `new_year_failed`、`new_year_unlisted`，資料健康頁也顯示；31 天內尚未列出只在紀錄的 `new_year` 註明。平台索引取得失敗時（來源拒絕或要求暫緩除外，仍整次停止）改用先前存下的連結清單，`cli status` 列 `index_failed`、資料健康頁也顯示；沒有存過清單時整次失敗。
 
 ## 每日監看
 `status` 在最近一次更新不是 `ok`、或有逾期超過一天的期別時回結束碼 1，不對外發送任何訊息。更新服務沒在執行時指令同樣失敗。以 DSM「任務排程表」用 root 每天 08:00 執行上表的 `cli status`（完整前綴，不加 `sudo`；程式只在容器內執行）；2026-12-25 實機建立並執行過一次，結束碼如實為 1。不使用電子郵件通知（Owner 取消，D-073）：請由 DSM 的執行結果或自行執行 `cli status` 查看。`docker exec` 本身失敗也回 1，要看輸出才能分辨。輸出的 `observations_sha256` 與資料健康頁的「資料檔 SHA-256」相同，即表示頁面的期別與號碼和 NAS 一致。
@@ -709,6 +723,8 @@ py -3.12 scripts/empty_bundle.py --out C:\ls-empty-test --code-ref <SHA>
 
 ## 備份
 快照用硬連結節省空間，**不是備份**。備份指令以 SSH 取回最新快照到 Windows 電腦，逐檔驗證並實際演練還原，**全部通過才存入** `$to\<時間戳>`，結果記在 `$to\backup_log.jsonl`。`$to` 是電腦上的資料夾（路徑不要有空格），下列各區塊須一致；`<備份工具版本>` 與雜湊由 L-A04 提供，它與 NAS 上執行的部署版本不同，不要沿用 `<SHA>`。先下載備份工具：
+
+**手填與停讀檔（T-202）**：含此修正的版本，快照另以複製（非硬連結）收入 `schedule_exceptions.json`（手填的開獎日變更）與 `daily_stop.json`（停讀每日頁），兩者有增、改、刪就另建新快照；還原後停讀與手填日期照舊。舊快照照常驗證與還原。`f7217f9` 與更早版本（含 NAS 現行的 `19951fd`）的快照**不含**這兩個檔：用這種快照還原後，先手動重建（見「[延期、停開、臨時加開](#延期停開臨時加開)」；原本停讀的重新 `touch daily_stop.json`），再啟動更新。
 
 ```powershell
 & {

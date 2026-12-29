@@ -1,7 +1,8 @@
 """Exclusion rules X01-X10 and their sequential test (T-83; ARCHITECTURE 6.2-6.5, 6.7, 6.9).
 
 Registered before any drawn value was looked at. Nothing here changes a ticket's chance of
-winning, and no rule is applied to a selection from this module: it only describes history.
+winning, and no rule is applied to a selection from this module: it only says what a rule
+left out, or would leave out of the next draw.
 
 Causality: row t of every mask uses the draws before t only. A mask is computed for one
 verified segment; a gap ends a segment, so run a gap-free segment at a time.
@@ -120,11 +121,15 @@ def never_seen(game: str, segment: Sequence[Draw]) -> np.ndarray:
     return _before(_last(appearances(game, segment)), -1) < 0
 
 
-def excluded(game: str, rule: Rule, segment: Sequence[Draw]) -> np.ndarray:
+def excluded(game: str, rule: Rule, segment: Sequence[Draw],
+             upcoming: bool = False) -> np.ndarray:
     """[period, number - 1] -> the rule would leave it out of that draw.
 
-    A period the rule cannot judge yet (window not full) excludes nothing."""
+    A period the rule cannot judge yet (window not full) excludes nothing. `upcoming` adds
+    a last row for the draw after the segment."""
     seen = appearances(game, segment)
+    if upcoming:  # blank and never read: no row of a mask looks at its own draw
+        seen = np.vstack([seen, np.zeros((1, seen.shape[1]), dtype=bool)])
     periods, n = seen.shape
     code, args, need = rule.code, rule.args, 1
     if periods == 0:
@@ -168,6 +173,12 @@ def excluded(game: str, rule: Rule, segment: Sequence[Draw]) -> np.ndarray:
         raise ValueError(f"unknown rule {code}")
     mask[:min(need, periods)] = False
     return mask
+
+
+def next_excluded(game: str, rule: Rule, segment: Sequence[Draw]) -> frozenset[int]:
+    """What the rule leaves out of the draw after the last one of the gap-free `segment`."""
+    row = excluded(game, rule, segment, upcoming=True)[-1]
+    return frozenset((np.flatnonzero(row) + 1).tolist())
 
 
 def outcome(mask: np.ndarray, seen: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

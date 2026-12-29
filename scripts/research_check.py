@@ -10,6 +10,7 @@ are compared with the separate reading of scripts/real_data_checks.py; the close
 S06, S07 and S14 also with a full count at three periods. --slow adds S13, counted
 incrementally (backtest/cooccurrence.py), with a full count at the last period of each block.
 What is registered for re-verification (backtest/reverify.py) is rated over its later periods.
+The next draw's sets of the selection page (backtest.combine.next_draw) are compared too.
 
 The work is cut into items (per game: the rules, the conditions, the gap figures, and S13 in
 blocks of S13_BLOCK periods). With --state each finished item is written to FILE (the printed
@@ -50,8 +51,8 @@ import numpy as np  # noqa: E402
 
 from real_data_checks import Past, holds  # noqa: E402
 
-from lotto_studio.backtest import (condition_ratio, cooccurrence, exclusion,  # noqa: E402
-                                   exclusion_state, features, incremental, metrics,
+from lotto_studio.backtest import (combine, condition_ratio, cooccurrence,  # noqa: E402
+                                   exclusion, exclusion_state, features, incremental, metrics,
                                    research_state, reverify)
 from lotto_studio.data.store import write_atomic  # noqa: E402
 from lotto_studio.domain.conditions import CONDITION_IDS  # noqa: E402
@@ -194,8 +195,31 @@ def check(game: str, parts: list[list[Draw]]) -> bool:
     together = check_together(game, parts, masks)
     unseen = check_never_seen(game, parts)
     extended = check_incremental(game, parts, masks)
-    resumed = check_resume(game, parts, masks)  # all always run and print
-    return together and unseen and extended and resumed and good
+    resumed = check_resume(game, parts, masks)
+    upcoming = check_next(game, parts, masks)  # all always run and print
+    return together and unseen and extended and resumed and upcoming and good
+
+
+def check_next(game: str, parts: list[list[Draw]], masks: dict) -> bool:
+    """The next draw's sets (T-187), worked out from the draws before it alone, for the first
+    101 periods of each segment, the last 50 and the one after it: the same as the row of the
+    full mask (no later draw is read), after the end the same as the plain reading; combined
+    for TICKETS tickets they give way as the plain reading does."""
+    rules, wrong, compared = exclusion.registered(game), 0, 0
+    for i, part in enumerate(parts):
+        ends = {*range(min(len(part), 101)), *range(max(len(part) - 50, 0), len(part) + 1)}
+        for t in sorted(ends):
+            expected = [(rule, set((np.flatnonzero(masks[rule][i][t]) + 1).tolist())
+                         if t < len(part) else plain(game, rule, part)) for rule in rules]
+            sets, got = combine.next_draw(game, TICKETS, rules, part[:t])
+            out = plain_relaxed(game, expected)
+            kept = set().union(*(values for rule, values in expected if rule not in out))
+            compared += 1
+            wrong += (any(sets[rule] != values for rule, values in expected)
+                      or set(got.relaxed) != out or got.excluded != kept or not got.feasible)
+    print(f"{game} 下一期排除（{TICKETS}注）: {'PASS' if not wrong else 'FAIL'}"
+          f"  比對期數={compared}  不符期數={wrong}")
+    return not wrong
 
 
 def check_together(game: str, parts: list[list[Draw]], masks: dict) -> bool:
@@ -349,7 +373,7 @@ def disagrees(cid: str, params, draw: Draw, past: Past, passed, share: float) ->
     return bool(passed) != bool(holds(cid, params, row, past)[0])
 
 
-def refused(blob: bytes, game: str, ids: tuple[str, ...], history: list[Draw]) -> bool:
+def refused(blob: bytes, game: str, ids: tuple[str, ...], history) -> bool:
     try:
         research_state.load(blob, game, ids, history)
     except research_state.Rejected:
@@ -360,27 +384,35 @@ def refused(blob: bytes, game: str, ids: tuple[str, ...], history: list[Draw]) -
 def check_condition_increment(game: str, parts: list[list[Draw]], ids: tuple[str, ...],
                               series: list, fixed: float, full: float) -> bool:
     """Stop halfway and before the newest period of each segment, save the progress file,
-    load it against the whole segment and go on: the totals must be exactly those of one
-    pass. The file must be refused once its beginning is gone or its history is shorter.
-    Also says what one added period costs, loading included; neither time includes the
-    counts for the fixed shares, made once per process."""
-    wrong, slowest = 0, 0.0
-    for part, whole in zip(parts, series):
+    load it against all segments and go on: the totals must be exactly those of one pass
+    over them. The file must be refused once its beginning is gone or its history is
+    shorter. Also says what one added period costs, loading included; neither time includes
+    the counts for the fixed shares, made once per process."""
+    wrong, slowest, before = 0, 0.0, 0
+    once = {cid: condition_ratio.Running(cid) for cid in ids}
+    for whole in series:
+        for cid in ids:
+            once[cid].add(game, whole[cid])
+    once = {cid: test.kept() for cid, test in once.items()}
+    for i, part in enumerate(parts):
         if not part:
             continue
-        once = {cid: condition_ratio.Running(cid).add(game, whole[cid]).kept() for cid in ids}
-        for cut in sorted({len(part) // 2, len(part) - 1}):
-            _, kept = condition_ratio.go_on(game, part[:cut], ids)
+        for cut in sorted({before + len(part) // 2, before + len(part) - 1}):
+            _, kept = condition_ratio.go_on(game, condition_ratio.upto(parts, cut), ids)
             blob = research_state.dump(game, kept)
             started = time.perf_counter()
             _, (_, got) = condition_ratio.go_on(
-                game, part, ids, research_state.load(blob, game, ids, part))
-            if cut == len(part) - 1:
+                game, parts, ids, research_state.load(blob, game, ids, parts))
+            if cut == before + len(part) - 1:
                 slowest = max(slowest, time.perf_counter() - started)
             wrong += sum(got[cid] != once[cid] for cid in ids)
             if cut:
-                wrong += not refused(blob, game, ids, part[1:])
-                wrong += not refused(blob, game, ids, part[:cut - 1])
+                first = next(n for n, segment in enumerate(parts) if segment)
+                headless = [segment[1:] if n == first else segment
+                            for n, segment in enumerate(parts)]
+                wrong += not refused(blob, game, ids, headless)
+                wrong += not refused(blob, game, ids, condition_ratio.upto(parts, cut - 1))
+        before += len(part)
     print(f"{game} 條件增量（不含 S13）: {'PASS' if not wrong else 'FAIL'}  不符組數={wrong}"
           f"  固定占比計數（一次性）={fixed:.2f} 秒  全量耗時={full:.2f} 秒"
           f"  新增一期最長耗時={slowest * 1000:.1f} 毫秒")

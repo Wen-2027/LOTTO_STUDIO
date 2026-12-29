@@ -204,24 +204,48 @@ class Running:
         return exclusion.Finding(self.triggers, success, success, base, self.peak, rating)
 
 
-Kept = tuple[tuple[Draw, ...], dict[str, dict]]  # periods counted, totals of each condition
+Parts = tuple[tuple[Draw, ...], ...]  # verified gap-free segments, oldest first
+Kept = tuple[Parts, dict[str, dict]]  # periods counted per segment, totals of each condition
 
 
-def go_on(game: str, draws: Sequence[Draw], ids: Sequence[str],
+def upto(parts: Sequence[Sequence[Draw]], periods: int) -> Parts:
+    """The first `periods` periods of the segments, still cut where the gaps are."""
+    out = []
+    for part in parts:
+        if periods <= 0:
+            break
+        out.append(tuple(part[:periods]))
+        periods -= len(part)
+    return tuple(out)
+
+
+def extends(seen: Parts, parts: Parts) -> bool:
+    """`seen` is the beginning of `parts`: every segment unchanged but the last one, which may
+    have grown since."""
+    return (len(seen) <= len(parts) and seen[:-1] == parts[:max(len(seen) - 1, 0)]
+            and (not seen or parts[len(seen) - 1][:len(seen[-1])] == seen[-1]))
+
+
+def go_on(game: str, parts: Sequence[Sequence[Draw]], ids: Sequence[str],
           kept: Kept | None = None) -> tuple[dict[str, Running], Kept]:
-    """The tests of `ids` over one gap-free history. With `kept` (from an earlier call) only
-    the periods after the ones it covers are computed; it is dropped, and everything counted
-    again, unless its periods are the beginning of `draws` and it has totals for every id.
-    Row t still reads only the draws before t."""
-    draws = tuple(draws)
+    """The tests of `ids` over the whole history, its verified segments oldest first: one
+    tally runs on through them, and nothing is read across a gap (row t sees only the draws
+    before t of its own segment). With `kept` (from an earlier call) only the periods after
+    the ones it covers are computed; it is dropped, and everything counted again, unless it
+    `extends` to `parts` and has totals for every id."""
+    parts = tuple(tuple(part) for part in parts)
     seen, totals = kept or ((), {})
-    if draws[:len(seen)] != seen or (seen and not set(ids) <= set(totals)):
+    if not extends(seen, parts) or (seen and not set(ids) <= set(totals)):
         seen, totals = (), {}
-    start = len(seen)
-    series = observe(game, draws, ids, start=start)
-    running = {cid: Running(cid, totals.get(cid)).add(game, Series(
-        series[cid].passed[start:], series[cid].share[start:])) for cid in ids}
-    return running, (draws, {cid: test.kept() for cid, test in running.items()})
+    running = {cid: Running(cid, totals.get(cid)) for cid in ids}
+    for i, part in enumerate(parts):
+        if i + 1 < len(seen):
+            continue
+        start = len(seen[i]) if i < len(seen) else 0
+        series = observe(game, part, ids, start=start)
+        for cid in ids:
+            running[cid].add(game, Series(series[cid].passed[start:], series[cid].share[start:]))
+    return running, (parts, {cid: test.kept() for cid, test in running.items()})
 
 
 def assess(game: str, cid: str, series: Sequence[Series],

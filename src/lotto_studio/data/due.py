@@ -18,6 +18,7 @@ from .schedule import CALENDARS, DrawCalendar
 
 TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
 LOOKBACK_DAYS = 35  # recent misses between stored draws; older ones are GAP's job
+# ... except at the end of an earlier year, which period numbers cannot show: check()
 FRESH = timedelta(hours=24)  # only these are worth a retry before the next daily run
 REPORT_GRACE = timedelta(hours=2)  # for a run and its transfer to finish
 
@@ -77,13 +78,41 @@ def overdue(
         fresh=any(recent), no_data=not have, late=not all(recent))
 
 
+def year_end_draw(expects: Callable[[date], bool], year: int) -> date | None:
+    """The last scheduled draw day of a Gregorian year."""
+    new_year = date(year + 1, 1, 1)
+    return next((day for day in (new_year - timedelta(n) for n in range(1, 32))
+                 if expects(day)), None)
+
+
+def unfinished_years(stored: set[date], expects: Callable[[date], bool],
+                     before: int) -> list[int]:
+    """Gregorian years earlier than ``before``, oldest first, that have stored draws but
+    not their last scheduled one."""
+    return [year for year in sorted({day.year for day in stored if day.year < before})
+            if (end := year_end_draw(expects, year)) and end not in stored]
+
+
+def _lookback(stored: set[date], expects: Callable[[date], bool], today: date) -> int:
+    """LOOKBACK_DAYS; while the last scheduled draw of an earlier year with stored draws is
+    not stored, back to the day after the last stored draw of the oldest such year however
+    old (SPEC 8.5)."""
+    years = unfinished_years(stored, expects, today.year)
+    if not years:
+        return LOOKBACK_DAYS
+    last = max(day for day in stored if day.year == years[0])
+    return max(LOOKBACK_DAYS, (today - last).days - 1)
+
+
 def check(game: str, stored: Iterable[date], waiting: Iterable[date], now: datetime,
           changes: routine.Exceptions, draw_time: str = routine.DRAW_TIME,
           delay_hours: float = routine.DELAY_HOURS) -> Due:
     """``overdue`` by the Owner's schedule: for the report, the health page and daily.py."""
-    calendar = CALENDARS[game]
-    return overdue(calendar, stored, now, draw_time, delay_hours, waiting=waiting,
-                   expects=partial(routine.expects_draw, game, calendar, changes=changes))
+    calendar, have = CALENDARS[game], set(stored)
+    expects = partial(routine.expects_draw, game, calendar, changes=changes)
+    lookback = _lookback(have, expects, now.astimezone(TAIPEI).date())
+    return overdue(calendar, have, now, draw_time, delay_hours, lookback,
+                   expects=expects, waiting=waiting)
 
 
 def next_due(

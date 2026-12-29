@@ -31,7 +31,7 @@ import nas_run  # noqa: E402
 import owner_pc  # noqa: E402
 import owner_report  # noqa: E402
 
-from lotto_studio.data import bundle, fetch  # noqa: E402
+from lotto_studio.data import bundle, fetch, update  # noqa: E402
 from lotto_studio.data.store import now_utc  # noqa: E402
 
 REPORT_SOURCE = (ROOT / "deploy" / "nas" / "owner_report.py").read_text("utf-8")
@@ -165,6 +165,17 @@ class ReportTest(unittest.TestCase):
         self.assertLessEqual(ends - {"unreadable"}, set(owner_report.DAILY))  # log entries
         self.assertEqual(set(owner_report.SITES), set(install.SITES))
         self.assertEqual(set(owner_report.SITES), fetch.ALLOWED_HOSTS)
+
+    def test_the_new_year_problems_of_status_are_written_in_the_report(self) -> None:
+        """T-209: the codes `status` makes from update.NEW_YEAR_PROBLEMS, and every word the
+        update run can set (read from its source), have a name in the report."""
+        source = (ROOT / "src/lotto_studio/data/update.py").read_text("utf-8")
+        self.assertEqual(set(re.findall(r'\bproblem = "([a-z_]+)"', source)),
+                         set(update.NEW_YEAR_PROBLEMS))
+        codes = [f"new_year_{word}" for word in update.NEW_YEAR_PROBLEMS]
+        self.assertEqual(codes, ["new_year_failed", "new_year_unlisted"])
+        self.assertIn("問題 new_year_failed new_year_unlisted\n",
+                      owner_report.text({"problems": codes}))
 
     def test_the_longest_report_fits_into_the_address(self) -> None:
         """Only the fallback: a text too long for an address is left to the clipboard. The

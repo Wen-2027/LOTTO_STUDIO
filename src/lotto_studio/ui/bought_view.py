@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from itertools import chain
+from typing import Callable, Sequence
 
 import streamlit as st
 
@@ -14,6 +15,7 @@ from .records import Record, to_json
 from .texts import DOWNLOAD_HINT, GAME_NAMES, NO_DATA, NOT_ENABLED
 
 _PICK = "w_bought_pick"
+_MARKED = "bought_marked"  # said once, by the run after a mark
 
 
 def _numbers(record: Record) -> str:
@@ -28,7 +30,10 @@ def _label(rows: list[Record], index: int) -> str:
 
 
 def _marking(rows: list[Record]) -> None:
-    if _PICK in st.session_state:  # records may have been cleared since the last run
+    done = st.session_state.pop(_MARKED, None)
+    if done:  # emptied, so that the next period does not fall on the same tickets (T-203)
+        st.session_state[_PICK] = []
+    elif _PICK in st.session_state:  # records may have been cleared since the last run
         st.session_state[_PICK] = [i for i in st.session_state[_PICK] if i < len(rows)]
     picked = st.multiselect("選擇紀錄", list(range(len(rows))),
                             format_func=lambda i: _label(rows, i), key=_PICK,
@@ -38,14 +43,24 @@ def _marking(rows: list[Record]) -> None:
     with st.container(horizontal=True):
         buy = st.button("標記為實際購買")
         undo = st.button("改回僅產生")
+    if done:
+        st.success(done)
     if not (buy or undo):
         return
     if not picked:
         st.error("請先選擇紀錄。")
         return
+    if buy and len({rows[i]["game"] for i in picked}) > 1:
+        st.error("大樂透與威力彩的期別各自編號，請分開標記；未做任何變更。")
+        return
     period, problem = read_period(typed)
     if buy and period is None:
         st.error(problem or f"請填期別（{PERIOD_FORMAT}）。")
+        return
+    if buy and (other := sum(bool(rows[i].get("bought")) and rows[i]["draw_period"] != period
+                             for i in picked)):
+        st.error(f"所選紀錄中有 {other} 筆已標記為其他期別，未做任何變更。"
+                 "要改期別，請先按「改回僅產生」再重新標記。")
         return
     for index in picked:
         if buy:
@@ -53,6 +68,8 @@ def _marking(rows: list[Record]) -> None:
         else:
             rows[index].pop("bought", None)
             rows[index].pop("draw_period", None)
+    if buy:
+        st.session_state[_MARKED] = f"已標記 {len(picked)} 筆（期別 {period}）。"
     st.rerun()
 
 
@@ -70,6 +87,13 @@ def _row(item: Checked, game: str) -> dict[str, object]:
             "含特別號" if game == "L" else "第二區命中":
                 "" if item.bonus is None else "是" if item.bonus else "否",
             "獎級": item.tier, "註記": note}
+
+
+def _listing(game: str, rows: list[Record]) -> None:
+    """What is bought, when there are no draws to set it against (T-205)."""
+    st.dataframe([{"筆": index, "期別": record["draw_period"], "號碼": _numbers(record)}
+                  for index, record in enumerate(rows, 1)
+                  if record["game"] == game and record.get("bought")], hide_index=True)
 
 
 def _game(game: str, rows: list[Record], shown: list[str]) -> None:
@@ -113,7 +137,16 @@ def _game(game: str, rows: list[Record], shown: list[str]) -> None:
         st.caption(BONUS_NOTE)
 
 
-def render() -> None:
+def render(below: Callable[[], Sequence[str]] = tuple) -> None:
+    """`below` draws what follows on the page and names the games whose draws it showed:
+    the page has one folded attribution box, under all of it (SPEC 8.4, T-178, T-194)."""
+    shown: list[str] = []
+    _bought(shown)
+    shown.extend(below())
+    attribution_line(*shown)
+
+
+def _bought(shown: list[str]) -> None:
     st.subheader("我的購號")
     st.caption("只記號碼、期別與是否實際購買，**不記任何金額**；上傳的檔案會送到伺服器，"
                "請勿放金額。購買標記只在 JSON 檔裡，CSV 不含。")
@@ -125,10 +158,10 @@ def render() -> None:
     _marking(rows)
     bought = [game for game in GAME_NAMES if any(
         r.get("bought") and r["game"] == game for r in rows)]
-    shown: list[str] = []
     for game in bought:
         _game(game, rows, shown)
-    attribution_line(*shown)  # one folded box for the page (SPEC 8.4, T-178)
+        if game not in shown:
+            _listing(game, rows)
     st.download_button("下載 JSON（含購買標記）", to_json(rows, export_notes(rows)),
                        "lotto_records.json",
                        "application/json", on_click="ignore")

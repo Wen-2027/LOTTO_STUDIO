@@ -15,6 +15,7 @@ from ..domain.models import PassCounts
 from ..engine import count_passes
 from .local_data import LocalData
 from .messages import STATUS_NAMES, counting_time_limited, translate
+from .pages import research_enabled
 from .results import suspended_table
 from .texts import BUSY_NOTE, GAME_NAMES, condition_label
 
@@ -59,6 +60,8 @@ def _show(game: str, result: PassCounts, s01_enabled: bool) -> None:
     st.caption("必選號與排除號（含排除尾數）：各條件列只算該條件本身，兩者都**不套用**。"
                "「全部同時通過」列**套用**排除號；必選號只在「每注都含」時套用，"
                "「整組至少一次」時**不套用**。第二區的必選與排除不影響本表，比例的分母一律是全部組合。")
+    if research_enabled():
+        st.caption("本表**不含研究排除**（下一期的研究排除不計入任何比例）。")
     suspended_table(result.suspended)
     st.caption(f"{GAME_NAMES[game]}第一區全部組合共 {total:,} 組。比例只反映條件的鬆緊，"
                "與中獎機率無關。" + ("S01 只調整抽樣權重、不排除組合，因此不列入。" if s01_enabled else ""))

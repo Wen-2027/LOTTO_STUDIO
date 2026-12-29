@@ -243,7 +243,8 @@ def _update_yearly(args: argparse.Namespace) -> int:
     try:  # a bad plan or year range is logged too, before anything goes online
         plan = load_plan(args.import_plan.read_bytes()) if args.import_plan else official_plan()
         wanted = parse_years(args.years) if args.years else None
-        # One attempt per request: on a server error the run is logged and ends.
+        # One attempt per request. A server error is logged and ends the run, except where
+        # run_update goes on without that answer (e.g. with saved link lists, T-219).
         fetcher = Fetcher(attempts=1, min_interval=MIN_INTERVAL)
         summary = run_update(fetcher, args.data_dir, wanted, plan)
     except (AccessDenied, FetchError, OSError, ValueError) as exc:
@@ -304,7 +305,8 @@ def status_cmd(args: argparse.Namespace) -> int:
     """For a task scheduler: a non-zero exit is the notification. Sends nothing."""
     from lotto_studio.data import daily
     from lotto_studio.data.due import TAIPEI, report
-    from lotto_studio.data.update import last_run
+    from lotto_studio.data.runs import read_run
+    from lotto_studio.data.update import last_run, new_year_problem
 
     last = last_run(args.data_dir)
     now, settings = datetime.now(TAIPEI), (args.draw_time, args.delay_hours)
@@ -312,6 +314,10 @@ def status_cmd(args: argparse.Namespace) -> int:
     problems = ["never_ran"] if last is None else []
     if last is not None and last["status"] != "ok":
         problems.append(f"last_run_{last['status']}")
+    if word := new_year_problem(args.data_dir):
+        problems.append(f"new_year_{word}")
+    if "index_failed" in read_run(args.data_dir).problems:
+        problems.append("index_failed")
     try:  # plain JSON: status must work without the packages publishing needs
         sent = json.loads((args.data_dir / PUBLISH_STATE).read_text("utf-8"))["ok"]
     except (OSError, ValueError, KeyError, TypeError):
