@@ -14,9 +14,9 @@ condition moves. A copy that cannot give every ticket releases one rule (latest 
 first) and the next is tried. With none left the request runs as the user set it: its own
 conditions are relaxed only after every research rule that stood in the way has given way.
 
-One click has the request's time limit in all (SPEC 5.1, 30 s), the tries included. They may
-take at most a third of it (10 s); the request as the user set it then runs with what is left.
-Only a FEASIBLE try is taken: a PARTIAL one is never passed on as the answer.
+One click has the request's time and node limits in all (SPEC 5.1, 30 s and 2,000,000 nodes),
+the tries included. Together they may take at most a third of each; the request as the user set
+it then runs with what is left, and the node count of the result is that of every run. Only a FEASIBLE try is taken: a PARTIAL one is never passed on as the answer.
 
 Nothing here claims better odds.
 """
@@ -32,7 +32,7 @@ import streamlit as st
 from ..backtest import exclusion
 from ..backtest.combine import combine, next_draw
 from ..domain.games import GAMES
-from ..domain.models import DEFAULT_TIME_LIMIT_MS, Draw, Response, Status
+from ..domain.models import DEFAULT_NODE_LIMIT, DEFAULT_TIME_LIMIT_MS, Draw, Response, Status
 from ..engine import generate
 from . import local_data
 from .messages import translate
@@ -42,7 +42,8 @@ from .texts import NO_DATA, NOT_ENABLED, condition_label
 from .widgets import corroborated_warning, init
 
 EXPLORATORY = (exclusion.TOO_FEW, exclusion.NOT_BEYOND_CHANCE)
-# all the tries with research numbers, out of the request's own limit; past it, none is applied
+# all the tries with research numbers, out of the request's own limits; past them, none is
+# applied. TRIAL_SHARE holds for time and for nodes
 TRIAL_BUDGET_S, TRIAL_SHARE = 10.0, 1 / 3
 NOT_RATED = ("研究排除是使用者自選的探索性軟限制：不推薦、不自動開啟，也不宣稱提高任何一注的"
              "中獎機率。各規則的歷史評級在開啟後顯示。只供研究。")
@@ -53,6 +54,7 @@ NO_ROOM = "併用後剩餘號碼不足本次注數"
 HAND_ONLY = "手動排除後可用號碼已不足，研究排除全部不套用"
 CONFLICT = "必選號與手動排除號衝突"
 OUT_OF_TIME = "逐條嘗試超過時間上限，其餘研究排除全部不套用"
+OUT_OF_NODES = "逐條嘗試用完節點份額，其餘研究排除全部不套用"
 
 
 @dataclass(frozen=True)
@@ -179,14 +181,18 @@ def solve(request: dict[str, Any], plan: Plan,
 
     total_ms = request.get("time_limit_ms", DEFAULT_TIME_LIMIT_MS)  # for the whole click
     trials_s = min(TRIAL_BUDGET_S, total_ms / 1000 * TRIAL_SHARE)
+    total_nodes = request.get("node_limit", DEFAULT_NODE_LIMIT)  # likewise
+    trial_nodes, spent = int(total_nodes * TRIAL_SHARE), 0
     response, used, ran, started = None, hand, False, clock()
     while kept:
         left = trials_s - (clock() - started)
-        if left <= 0:
-            released.update(dict.fromkeys(kept, OUT_OF_TIME))
+        nodes_left = trial_nodes - spent
+        if left <= 0 or nodes_left <= 0:
+            released.update(dict.fromkeys(kept, OUT_OF_TIME if left <= 0 else OUT_OF_NODES))
             break
         tried, ran = run({**request, "mode": "strict", "exclude": sorted(union(kept)),
-                          "time_limit_ms": int(left * 1000) + 1}), True
+                          "time_limit_ms": int(left * 1000) + 1, "node_limit": nodes_left}), True
+        spent += tried.diagnostics.nodes
         if tried.status == Status.FEASIBLE:
             response, used = tried, union(kept)
             break
@@ -197,11 +203,15 @@ def solve(request: dict[str, Any], plan: Plan,
         before = union(kept)
         while kept and union(kept) == before:  # a rule others cover changes nothing
             released[kept.pop()] = why
-    if response is None and ran:  # the tries are paid out of the same limit
-        spent_ms = int((clock() - started) * 1000)
-        response = run({**request, "time_limit_ms": max(1, total_ms - spent_ms)})
-    elif response is None:
-        response = run(request)
+    if response is None:
+        final = request
+        if ran:  # the tries are paid out of the same limits
+            spent_ms = int((clock() - started) * 1000)
+            final = {**request, "time_limit_ms": max(1, total_ms - spent_ms),
+                     **({"node_limit": total_nodes - spent} if spent else {})}
+        response = run(final)
+        spent += response.diagnostics.nodes
+    response.diagnostics.nodes = spent  # of every run of this click
     # a released rule whose numbers the others leave out anyway is in effect
     record = Record(
         plan, tuple((rule, released[rule]) for rule, _ in plan.sets
