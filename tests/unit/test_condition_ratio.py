@@ -70,6 +70,22 @@ class ConditionRatioTests(unittest.TestCase):
                 self.assertLessEqual(rho * math.exp(-yes) + (1 - rho) * math.exp(-no),
                                      1 + 1e-12)
 
+    def test_a_condition_is_retired_exactly_from_the_registered_figures(self) -> None:
+        """Totals set at the registered lines and one step below (T-212); arithmetic only,
+        no period stands behind them."""
+        support, retire = math.log(3240), math.log(20)
+        under_support, under_retire = (math.nextafter(x, 0.0) for x in (support, retire))
+        for triggers, peak, worst, rating in (
+                (100, support, retire, exclusion.RETIRED),
+                (100, under_support, retire, exclusion.RETIRED),
+                (100, support, under_retire, exclusion.SUPPORTED),
+                (100, under_support, under_retire, exclusion.NOT_BEYOND_CHANCE),
+                (99, support, retire, exclusion.TOO_FEW)):
+            with self.subTest(triggers=triggers, peak=peak, worst=worst):
+                test = condition_ratio.Running("S02")
+                test.triggers, test.peak, test.worst = triggers, peak, worst
+                self.assertEqual(test.finding().rating, rating)
+
     def test_the_weighting_has_mean_one_for_any_number_of_neighbours(self) -> None:
         for game, n in N.items():
             table = exclusion.log_ratios(game, 1 + condition_ratio.S01_BETA)

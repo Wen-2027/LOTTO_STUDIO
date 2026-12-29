@@ -6,16 +6,21 @@ closed form of SPEC 4.2 / 6.2.
 from __future__ import annotations
 
 import math
+import sys
 import unittest
 from collections import Counter
 from math import comb
+from pathlib import Path
 
 import numpy as np
 
-from lotto_studio.backtest import (Distribution, cell_pmf, period_pmf, tier_probabilities,
-                                   union_hit_moments)
-from lotto_studio.domain.games import GAMES, PICK
-from lotto_studio.domain.prizes import TABLES
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+
+from lotto_studio.backtest import (Distribution, cell_pmf, period_pmf,  # noqa: E402
+                                   tier_probabilities, union_hit_moments)
+from lotto_studio.backtest.baseline import grouped_baseline, grouped_checks  # noqa: E402
+from lotto_studio.domain.games import GAMES, PICK  # noqa: E402
+from lotto_studio.domain.prizes import TABLES  # noqa: E402
 
 HITS = np.repeat(np.arange(PICK + 1)[:, None], 2, axis=1)
 EXTRA = np.repeat(np.arange(2)[None, :], PICK + 1, axis=0)
@@ -159,6 +164,23 @@ class ManyPeriodsTest(unittest.TestCase):
         np.testing.assert_allclose(total.pmf, want[total.offset:total.offset + total.pmf.size],
                                    rtol=1e-10, atol=1e-35)
         self.assertLess(want.sum() - want[total.offset:total.offset + total.pmf.size].sum(), 1e-30)
+
+
+class BonferroniTest(unittest.TestCase):
+    def test_comparing_more_settings_makes_the_level_stricter(self) -> None:
+        """Counts only (T-213): one ticket in each of 500 periods, one test. The total asked
+        about is taken from the exact law: the first whose p-value is under 0.05."""
+        groups = Counter({(1, None, False): 500})
+        baseline = grouped_baseline("L", groups, [])
+        law = baseline.total_hits
+        total = next(k for k in range(math.ceil(law.expected), law.offset + law.pmf.size)
+                     if law.p_value(k) < 0.05)
+        self.assertTrue(0.05 / 10 <= law.p_value(total) < 0.05)
+        for configurations, significant in ((1, True), (10, False)):
+            with self.subTest(configurations=configurations):
+                [check] = grouped_checks("L", total, 0, {}, groups, baseline, alpha=0.05,
+                                         configurations=configurations)
+                self.assertEqual(check.significant, significant)
 
 
 class TailConventionTest(unittest.TestCase):

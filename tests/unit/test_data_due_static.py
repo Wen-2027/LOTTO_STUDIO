@@ -17,6 +17,7 @@ import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 for extra in ("src", "scripts", "deploy/nas", "tests/unit"):
@@ -26,13 +27,14 @@ import data_cli  # noqa: E402
 import nas_run  # noqa: E402
 from test_data_daily_static import Rules, broken  # noqa: E402
 
-from lotto_studio.data import due, routine  # noqa: E402
+from lotto_studio.data import due, lock, routine, update  # noqa: E402
 from lotto_studio.data.schedule import CALENDARS  # noqa: E402
 
 DUE = (ROOT / "src/lotto_studio/data/due.py").read_text("utf-8")
 ROUTINE = (ROOT / "src/lotto_studio/data/routine.py").read_text("utf-8")
 NAS = (ROOT / "deploy/nas/nas_run.py").read_text("utf-8")
 UPDATE = (ROOT / "src/lotto_studio/data/update.py").read_text("utf-8")
+CLI = (ROOT / "scripts/data_cli.py").read_text("utf-8")
 SETTINGS = routine.DRAW_TIME, routine.DELAY_HOURS
 NONE = routine.Exceptions()
 
@@ -98,6 +100,12 @@ NEW_YEAR: Rules = {
         "word = json.loads(_last_line(data_dir) or '{}')['detail']['new_year_problem']",
         "return word if word in NEW_YEAR_PROBLEMS else ''"]),
 }
+STATUS: Rules = {
+    "status_cmd": (1, [
+        "if word := new_year_problem(args.data_dir):\n"
+        "    problems.append(f'new_year_{word}')",
+        "return 1 if problems else 0"]),
+}
 RETRIES: Rules = {
     "run_scheduled": (2, [
         "sha = check_code(env, root)", "retries, minutes = retry_settings(env)",
@@ -120,11 +128,12 @@ RETRIES: Rules = {
 
 
 class SourceTest(unittest.TestCase):
-    """STATIC: the structure of due.py, routine.expects_draw and the NAS repeats."""
+    """STATIC: the structure of due.py, routine.expects_draw, the NAS repeats and the
+    new year's problem code."""
 
     def test_the_rules_are_there_and_in_order(self) -> None:
         for source, rules in ((DUE, RULES), (ROUTINE, PRECEDENCE), (NAS, RETRIES),
-                              (UPDATE, NEW_YEAR)):
+                              (UPDATE, NEW_YEAR), (CLI, STATUS)):
             self.assertEqual(broken(source, rules), [])
 
     def test_the_check_notices_a_changed_source(self) -> None:
@@ -139,6 +148,7 @@ class SourceTest(unittest.TestCase):
                 (DUE, RULES, "or end in stored:", "or end not in stored:"),
                 (UPDATE, NEW_YEAR, "if today < new_year:",
                  "if not new_year <= today <= new_year + timedelta(days=35):"),
+                (CLI, STATUS, 'problems.append(f"new_year_{word}")', "pass"),
                 (ROUTINE, PRECEDENCE, "if official is None else official",
                  "if not official else official"),
                 (NAS, RETRIES, "if code == REFUSED or attempt == retries:",
@@ -315,6 +325,24 @@ class EmptyDataTest(unittest.TestCase):
             self.assertEqual(codes, [5, 1, 1])
             self.assertEqual(json.loads(out.getvalue())["problems"],
                              ["never_ran", "stale_L", "stale_P"])
+
+
+class NewYearProblemTest(unittest.TestCase):
+    def test_a_run_that_never_looked_up_the_new_year_names_no_problem(self) -> None:
+        """T-209, the silent side only, on a real record: an update refused because the
+        directory is locked. A record of a failed lookup is not made up (D-090)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            data, out = Path(tmp), io.StringIO()
+            self.assertEqual(update.new_year_problem(data), "")
+            with lock.data_lock(data), contextlib.redirect_stderr(io.StringIO()), \
+                    mock.patch.object(data_cli, "Fetcher", side_effect=AssertionError):
+                data_cli.main(["--data-dir", tmp, "--lock-timeout", "0", "update"])
+            self.assertEqual(update.last_run(data)["status"], "failed")
+            self.assertEqual(update.new_year_problem(data), "")
+            with contextlib.redirect_stdout(out):
+                data_cli.main(["--data-dir", tmp, "status"])
+            self.assertEqual(json.loads(out.getvalue())["problems"],
+                             ["last_run_failed", "stale_L", "stale_P"])
 
 
 class SettingsTest(unittest.TestCase):
