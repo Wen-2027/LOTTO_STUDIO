@@ -25,10 +25,12 @@ for extra in ("src", "scripts", "deploy/nas", "tests/unit"):
 
 import data_cli  # noqa: E402
 import nas_run  # noqa: E402
+import owner_report  # noqa: E402
 from test_data_daily_static import Rules, broken  # noqa: E402
 
-from lotto_studio.data import due, lock, routine, update  # noqa: E402
+from lotto_studio.data import due, lock, routine, runs, update  # noqa: E402
 from lotto_studio.data.schedule import CALENDARS  # noqa: E402
+from lotto_studio.ui import health_view  # noqa: E402
 
 DUE = (ROOT / "src/lotto_studio/data/due.py").read_text("utf-8")
 ROUTINE = (ROOT / "src/lotto_studio/data/routine.py").read_text("utf-8")
@@ -52,12 +54,16 @@ RULES: Rules = {
         "recent = [due_at(d, draw_time, delay_hours) > now - FRESH for d in missing]",
         "return Due(..., fresh=any(recent), no_data=not have, late=not all(recent))",
         "scheduled is None and d not in held"]),
+    "year_end_draw": (1, ["new_year = date(year + 1, 1, 1)",
+                          "(new_year - timedelta(n) for n in range(1, 32))"]),
+    "unfinished_years": (1, [  # every earlier year with stored draws, not only the last
+        "[year for year in sorted({day.year for day in stored if day.year < before})\n"
+        " if (end := year_end_draw(expects, year)) and end not in stored]"]),
     "_lookback": (2, [
-        "new_year = date(today.year, 1, 1)",
-        "(new_year - timedelta(n) for n in range(1, 32))",
-        "before = [day for day in stored if day.year == today.year - 1]",
-        "if not before or end is None or end in stored:\n    return LOOKBACK_DAYS",
-        "return max(LOOKBACK_DAYS, (today - max(before)).days - 1)"]),
+        "years = unfinished_years(stored, expects, today.year)",
+        "if not years:\n    return LOOKBACK_DAYS",
+        "last = max(day for day in stored if day.year == years[0])",
+        "return max(LOOKBACK_DAYS, (today - last).days - 1)"]),
     "check": (1, [
         "calendar, have = CALENDARS[game], set(stored)",
         "expects = partial(routine.expects_draw, game, calendar, changes=changes)",
@@ -88,14 +94,32 @@ PRECEDENCE: Rules = {"expects_draw": (3, [
     "official = calendar.is_draw_day(day)",
     "return day.weekday() in WEEKDAYS[game] if official is None else official"])}
 NEW_YEAR: Rules = {
-    "_unfinished_year": (3, [
+    "_unfinished_year": (1, [
         "new_year = date(latest + 1911, 1, 1)",
-        "if today < new_year:\n    return set()",
-        "if last and last not in stored_dates(data_dir, game):\n    return {latest - 1}"]),
+        "previous, found = new_year.year - 1, set()",
+        "stored = set(stored_dates(data_dir, game))",
+        "unfinished_years(stored, expects, previous)",
+        "if today >= new_year and last and last not in stored:\n    found.add(latest - 1)",
+        "return found"]),
     "run_update": (2, [
+        "except FetchError as exc:\n    ...",
+        "if isinstance(exc, AccessDenied) or exc.status == 429 or exc.retry_after is not None:\n"
+        "    raise",
+        "available, later = _saved_links(data_dir, year)",
+        "if not available:\n    raise",
+        "if year > listed:\n    ...",  # also in a run for years given by hand
         "if not link and since_new_year > NEW_YEAR_GRACE:\n    problem = 'unlisted'",
         "problem = 'failed'",
-        "if problem:\n    summary['new_year_problem'] = problem"]),
+        "if problem:\n    summary['new_year_problem'] = problem",
+        "summary |= {'index_problem': 'failed'}"]),
+    "_saved": (0, [
+        "for entry in reversed(read_manifest(data_dir)):\n    ...",
+        "(entry.get('source_id'), entry.get('origin')) == (INDEX_SOURCE, origin)",
+        "if intact(path, entry['sha256']):\n    yield path.read_bytes()"]),
+    "_saved_links": (1, [
+        "listed = _links(parse_index(raw))",
+        "link = parse_year_link(raw, wanted)",
+        "return listed, later"]),
     "new_year_problem": (2, [
         "word = json.loads(_last_line(data_dir) or '{}')['detail']['new_year_problem']",
         "return word if word in NEW_YEAR_PROBLEMS else ''"]),
@@ -104,6 +128,8 @@ STATUS: Rules = {
     "status_cmd": (1, [
         "if word := new_year_problem(args.data_dir):\n"
         "    problems.append(f'new_year_{word}')",
+        "if 'index_failed' in read_run(args.data_dir).problems:\n"
+        "    problems.append('index_failed')",
         "return 1 if problems else 0"]),
 }
 RETRIES: Rules = {
@@ -145,9 +171,12 @@ class SourceTest(unittest.TestCase):
                 (DUE, RULES, "late=not all(recent)", "late=False"),
                 (DUE, RULES, "quality.compare(rows, draws.load_canonical(yearly.read_bytes()))[0]",
                  "quality.compare(rows, draws.load_canonical(yearly.read_bytes()))[1]"),
-                (DUE, RULES, "or end in stored:", "or end not in stored:"),
-                (UPDATE, NEW_YEAR, "if today < new_year:",
-                 "if not new_year <= today <= new_year + timedelta(days=35):"),
+                (DUE, RULES, "and end not in stored]", "and end in stored]"),
+                (DUE, RULES, "if day.year < before})", "if day.year == before - 1})"),
+                (UPDATE, NEW_YEAR, "if today >= new_year and",
+                 "if new_year <= today <= new_year + timedelta(days=35) and"),
+                (UPDATE, NEW_YEAR, "if year > listed:", "if wanted is None and year > listed:"),
+                (UPDATE, NEW_YEAR, "isinstance(exc, AccessDenied) or exc.status == 429 or ", ""),
                 (CLI, STATUS, 'problems.append(f"new_year_{word}")', "pass"),
                 (ROUTINE, PRECEDENCE, "if official is None else official",
                  "if not official else official"),
@@ -328,6 +357,21 @@ class EmptyDataTest(unittest.TestCase):
 
 
 class NewYearProblemTest(unittest.TestCase):
+    def test_every_run_problem_has_its_code_and_text(self) -> None:
+        """T-216, T-219: the codes of `status`, of the bundle, of the health page and of
+        the report are the same ones."""
+        codes = ("index_failed", *(f"new_year_{word}" for word in update.NEW_YEAR_PROBLEMS))
+        self.assertEqual(runs.PROBLEMS, codes)
+        self.assertEqual(set(health_view.RUN_PROBLEM_TEXT), set(codes))
+        self.assertLessEqual(set(codes), set(owner_report.PROBLEMS))
+
+    def test_an_empty_directory_has_no_saved_link_list(self) -> None:
+        """T-219: without one a failed index fetch still ends the run; nothing is guessed."""
+        with tempfile.TemporaryDirectory() as tmp:
+            year = datetime.now(due.TAIPEI).year - 1911
+            self.assertEqual(update._saved_links(Path(tmp), year), ({}, {}))
+            self.assertEqual(runs.read_run(Path(tmp)).problems, ())
+
     def test_a_run_that_never_looked_up_the_new_year_names_no_problem(self) -> None:
         """T-209, the silent side only, on a real record: an update refused because the
         directory is locked. A record of a failed lookup is not made up (D-090)."""

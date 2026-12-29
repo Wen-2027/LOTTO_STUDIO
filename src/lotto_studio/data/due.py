@@ -18,7 +18,7 @@ from .schedule import CALENDARS, DrawCalendar
 
 TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
 LOOKBACK_DAYS = 35  # recent misses between stored draws; older ones are GAP's job
-# ... except at the end of the previous year, which period numbers cannot show: check()
+# ... except at the end of an earlier year, which period numbers cannot show: check()
 FRESH = timedelta(hours=24)  # only these are worth a retry before the next daily run
 REPORT_GRACE = timedelta(hours=2)  # for a run and its transfer to finish
 
@@ -78,16 +78,30 @@ def overdue(
         fresh=any(recent), no_data=not have, late=not all(recent))
 
 
+def year_end_draw(expects: Callable[[date], bool], year: int) -> date | None:
+    """The last scheduled draw day of a Gregorian year."""
+    new_year = date(year + 1, 1, 1)
+    return next((day for day in (new_year - timedelta(n) for n in range(1, 32))
+                 if expects(day)), None)
+
+
+def unfinished_years(stored: set[date], expects: Callable[[date], bool],
+                     before: int) -> list[int]:
+    """Gregorian years earlier than ``before``, oldest first, that have stored draws but
+    not their last scheduled one."""
+    return [year for year in sorted({day.year for day in stored if day.year < before})
+            if (end := year_end_draw(expects, year)) and end not in stored]
+
+
 def _lookback(stored: set[date], expects: Callable[[date], bool], today: date) -> int:
-    """LOOKBACK_DAYS; while the previous year's last scheduled draw is not stored, back to
-    the day after the last stored draw of that year however old (SPEC 8.5)."""
-    new_year = date(today.year, 1, 1)
-    end = next((day for day in (new_year - timedelta(n) for n in range(1, 32))
-                if expects(day)), None)
-    before = [day for day in stored if day.year == today.year - 1]
-    if not before or end is None or end in stored:
+    """LOOKBACK_DAYS; while the last scheduled draw of an earlier year with stored draws is
+    not stored, back to the day after the last stored draw of the oldest such year however
+    old (SPEC 8.5)."""
+    years = unfinished_years(stored, expects, today.year)
+    if not years:
         return LOOKBACK_DAYS
-    return max(LOOKBACK_DAYS, (today - max(before)).days - 1)
+    last = max(day for day in stored if day.year == years[0])
+    return max(LOOKBACK_DAYS, (today - last).days - 1)
 
 
 def check(game: str, stored: Iterable[date], waiting: Iterable[date], now: datetime,

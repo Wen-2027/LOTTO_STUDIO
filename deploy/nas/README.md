@@ -198,7 +198,7 @@
 - 首次安裝後的 `status` 會列 `never_ran` 與 `stale_…`，直到第一次更新成功。
 
 ### 升級（一次貼上）
-**發布順序（T-31）**：升級到會傳送 `daily_halted` 的版本前，先確認 `main` 已含該欄位（`src/lotto_studio/data/runs.py`）；否則來源一停止，APP 會整包拒收並丟掉已載入的資料。NAS 升級後，`main` 不可退回 `678c587` 或更早版本。
+**發布順序（T-31）**：升級到會傳送 `daily_halted` 的版本前，先確認 `main` 已含該欄位（`src/lotto_studio/data/runs.py`）；否則來源一停止，APP 會整包拒收並丟掉已載入的資料。NAS 升級後，`main` 不可退回 `678c587` 或更早版本。傳送 `problems`（連結清單或新年度查詢失敗，T-216）的版本亦同：`main` 未含該欄位時，一發生失敗 APP 就整包拒收。
 
 等同步驟 2（`$data = ''`）、3、5（已含步驟 4 的檢查），既有資料不動。`$drill = $true` 時接著實測回復：退回前一版並驗證，再裝回新版並驗證；實測過一次後改成 `$false`。更新服務會重新啟動，進行中的更新會中斷：請避開 19:15～20:15 與 00:15～04:30（自動更新與重試）。
 
@@ -427,7 +427,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 | 完整驗證（含還原演練） | 安裝步驟 5 所列的 `verify` |
 | 還原到新的空目錄 | `cli restore --snapshot /data/releases/<時間戳> --to /data/restore-<日期>` |
 
-`cli snapshot` 會印出 `sums_sha256`；另外記下它，驗證時加 `--expect <值>` 才能發現清單連同檔案一起被改。首次更新時，Owner 已交付的年度不會重新下載，只抓索引、`robots.txt` 與當年度檔。跨年後平台索引尚未列出新年度時，另向國庫署查一次該年度連結；查不到只在紀錄的 `new_year` 註明，既有年度照常更新。
+`cli snapshot` 會印出 `sums_sha256`；另外記下它，驗證時加 `--expect <值>` 才能發現清單連同檔案一起被改。首次更新時，Owner 已交付的年度不會重新下載，只抓索引、`robots.txt` 與當年度檔。跨年後平台索引尚未列出新年度時，另向國庫署查一次該年度連結；既有年度照常更新（含此修正的版本：手動指定 `--years` 的更新也查）。查詢失敗，或元旦過 31 天仍查不到時，`cli status` 列 `new_year_failed`、`new_year_unlisted`，資料健康頁也顯示；31 天內尚未列出只在紀錄的 `new_year` 註明。平台索引取得失敗時（來源拒絕或要求暫緩除外，仍整次停止）改用先前存下的連結清單，`cli status` 列 `index_failed`、資料健康頁也顯示；沒有存過清單時整次失敗。
 
 ## 每日監看
 `status` 在最近一次更新不是 `ok`、或有逾期超過一天的期別時回結束碼 1，不對外發送任何訊息。更新服務沒在執行時指令同樣失敗。以 DSM「任務排程表」用 root 每天 08:00 執行上表的 `cli status`（完整前綴，不加 `sudo`；程式只在容器內執行）；2026-12-25 實機建立並執行過一次，結束碼如實為 1。不使用電子郵件通知（Owner 取消，D-073）：請由 DSM 的執行結果或自行執行 `cli status` 查看。`docker exec` 本身失敗也回 1，要看輸出才能分辨。輸出的 `observations_sha256` 與資料健康頁的「資料檔 SHA-256」相同，即表示頁面的期別與號碼和 NAS 一致。
