@@ -54,6 +54,7 @@ NAS 同樣寫入私人部署庫，但該庫屬另一個只放部署庫的帳號�
 ### 通行密鑰探針現況
 - `ui/passkey_probe.py`＋`passkey_probe.js`（`?probe=passkey`），已發布 `main`＝`68e930d`（[PR 259](https://github.com/Wen-2027/LOTTO_STUDIO/pull/259)）。只用拋棄式測試密鑰；回報 rpId、外框、PRF 有無、兩次是否一致、可否同步、第二裝置比對碼（[D-108](../../DECISION_LOG.md)；手機用系統 PIN／螢幕解鎖密碼，[8139429298](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8139429298)）。
 - **實機沒做過，沒有任何實機回報。**只有 L-A07 的 [Chromium 虛擬驗證器預查](https://github.com/Wen-2027/LOTTO_STUDIO/pull/257#issuecomment-8140163408)（不是驗收）。實機探測是日後單次可選動作，本方案不要求 Owner 操作。
+- **12-29 18:34 手機實機（[L-A00 轉述](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8182618540)）**：手機瀏覽器仍要求輸入權杖與金鑰，D-094／D-106 目標未達；差額查核無新證據。解除條件：Owner 可選做一次上述無秘密 PRF 實機探測，通過後才提出架構（D2／D3）；或平台出現新能力。不採已否決方案，不要求重新貼憑證。
 
 ### 比較
 **(a) 通行密鑰／WebAuthn PRF：停置中的候選，探測通過才提出。**

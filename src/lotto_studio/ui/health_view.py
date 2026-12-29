@@ -199,6 +199,7 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
                 number(h.daily_draw["extra"]) if h.daily_draw else "無"),
             "每日來源是否納入統計與回測": lambda h: "無" if not h.daily_draw else (
                 "已納入：與年度檔資料連續" if h.daily_used else "未納入：與年度檔資料不連續"),
+            "每日來源待核對累計期數（逐期見明細）": lambda h: f"{len(h.daily_draws):,}",
         }
     left, right = st.columns(2, gap="medium")
     left.table([{"項目": name} | {GAME_NAMES[game]: value(h) for game, h in good.items()}
@@ -288,6 +289,25 @@ def _segments(health: local_data.Health) -> None:
     st.caption("策略選號與歷史統計頁只使用最後一段；不同區段不合併。")
 
 
+def _waiting(health: local_data.Health) -> None:
+    """Every stored draw of the daily page that no yearly file has, not only the newest."""
+    if not health.daily_draws:
+        return
+
+    def used(period: str) -> str:  # those calculated with lie inside a verified segment
+        return "是" if any(s["first_period"] <= period <= s["last_period"]
+                          for s in health.segments) else "否"
+
+    def two(value: int | None) -> str:
+        return "缺" if value is None else f"{value:02d}"
+
+    st.markdown(f"**每日來源已保存、待年度檔核對：{len(health.daily_draws):,} 期**")
+    st.table([{"期別（開獎日期）": f"{_plain(d['period'])}（{_plain(d['date'])}）",
+               "號碼｜特別號／第二區": " ".join(map(two, d["main"])) + "｜" + two(d["extra"]),
+               "納入統計與回測": used(d["period"])} for d in health.daily_draws],
+             hide_index=True)
+
+
 def _source_files(health: local_data.Health) -> None:
     st.markdown("**來源檔與完整性雜湊**")
     st.caption("取自資料目錄 manifest.jsonl 的紀錄值，本頁未重新核對原始檔；兩彩種共用，不逐期對應。")
@@ -349,4 +369,5 @@ def render() -> None:
     with right:
         _segments(health)
         _gaps(health)
+    _waiting(health)
     _attribution(health)

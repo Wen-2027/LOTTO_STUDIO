@@ -12,7 +12,7 @@ from .attribution import attribution_line, export_notes
 from .bought import Checked, check, known_draws
 from .prize import BONUS_NOTE, EXTRA_NAMES, PERIOD_FORMAT, read_period, rule_notes
 from .records import Record, to_json
-from .texts import DOWNLOAD_HINT, GAME_NAMES, NO_DATA, NOT_ENABLED
+from .texts import DOWNLOAD_HINT, GAME_NAMES, LOADING_NOTICE, NO_DATA, NOT_ENABLED
 
 _PICK = "w_bought_pick"
 _MARKED = "bought_marked"  # said once, by the run after a mark
@@ -104,6 +104,9 @@ def _game(game: str, rows: list[Record], shown: list[str]) -> None:
     health = local_data.current_health(game)
     if data is None or health is None:
         st.info(f"{NOT_ENABLED}（{NO_DATA}）。無法核對。")
+        return
+    if local_data.loading():
+        st.info(LOADING_NOTICE)
         return
     for problem in dict.fromkeys(p for p in (data.problem, health.problem) if p):
         st.warning(problem)
