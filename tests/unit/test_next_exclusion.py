@@ -285,18 +285,18 @@ class ShortfallShownTests(unittest.TestCase):
 
 
 class SegmentTests(unittest.TestCase):
-    """T-191: with a registered entry the ratings read the whole history, not the last segment.
+    """T-191, T-210: the ratings read the whole history, not the last segment, entry or not.
     Every segment here is empty: that each is asked for, handed on and read, not what it rates."""
 
     ENTRY = reverify.Entry("L", FIRST, TODAY)
 
     def test_the_section_asks_for_every_segment(self) -> None:
-        for registry, wanted in (((), False), ((self.ENTRY,), True)):
+        for registry in ((), (self.ENTRY,)):
             with mock.patch.object(reverify, "REGISTERED", registry), \
                     mock.patch.object(local_data, "current", return_value=None) as current:
                 app = AppTest.from_function(menu_page, default_timeout=180).run()
             self.assertEqual([e.value for e in app.exception], [])
-            current.assert_called_once_with("L", every_segment=wanted)
+            current.assert_called_once_with("L", every_segment=True)
 
     def test_the_section_hands_every_segment_to_the_ratings(self) -> None:
         worked = mock.Mock(return_value=(dict.fromkeys(RULES, (exclusion.TOO_FEW, 0)), None))
