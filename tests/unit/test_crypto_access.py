@@ -454,6 +454,9 @@ class AccessEndsTest(unittest.TestCase):
         # T-114 widgets: a flag, the keys a reconnecting browser sent until the first run ends,
         # and the names of the settings taken from it
         kept |= {"session_begun", "session_brought", "session_adopted"}
+        # T-203, T-204: two counts of the last save, and the message of the last mark (a count
+        # and the period the user typed)
+        kept |= {"save_report", "bought_marked"}
         self.assertEqual({k for k in written if not k.startswith("w_")},
                          dropped | reset | kept)
         # keys made at run time, one line per write: widgets' own "w_" keys, read in the source

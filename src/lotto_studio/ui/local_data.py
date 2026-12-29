@@ -118,6 +118,7 @@ class Health:
     attempt: str = ""             # ... how it ended (data.runs.WORDS) ...
     download_at: str = ""         # ... the last one whose files arrived ...
     success_at: str = ""          # ... and the last one where they also all passed
+    run_problems: tuple[str, ...] = ()  # what that attempt could not look up (runs.PROBLEMS)
     overdue: tuple[str, ...] = ()  # draw dates that are due and not stored
     drawn: tuple[str, ...] = ()    # ... and held (draw time passed), due or not yet, not stored
     late: bool = False            # one of them has been due for more than a day
@@ -360,6 +361,7 @@ def _update_facts(stored: Any, waiting: Any, game: str, run: Any) -> dict[str, A
         tzinfo=timezone.utc) if run.attempt_at else None)
     return {"attempt_at": run.attempt_at, "attempt": run.attempt,
             "download_at": run.download_at, "success_at": run.success_at,
+            "run_problems": run.problems,
             "overdue": tuple(d.isoformat() for d in result.overdue), "late": result.late,
             "drawn": tuple(d.isoformat() for d in drawn),
             "run_missing": due.run_missing(result.overdue, attempt, now),

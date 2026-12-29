@@ -11,6 +11,7 @@ import json
 import re
 from typing import Any, Mapping, Sequence
 
+from ..domain.conditions import CONDITION_IDS
 from ..domain.games import GAMES, PICK
 from ..domain.models import RequestError, history_hash, parse_request
 from .messages import translate
@@ -27,7 +28,10 @@ _SETTING_KEYS = frozenset({"m", "mode", "h4_disjoint", "h6_second_disjoint", "co
                            "exclude_second", "include_scope"})
 _RECORD_KEYS = frozenset({"game", "main", "second", "seed", "rng_version", "history_hash",
                           "previous_draw", "previous_source", "settings",
-                          "bought", "draw_period"})
+                          "bought", "draw_period", "research"})
+# research exclusions of a result (T-187), never part of its settings
+_RESEARCH_KEYS = frozenset({"applied", "released", "excluded", "through", "conditions_relaxed"})
+_RULE_ID = re.compile(r"X(0[1-9]|10)(-[0-9]{1,3}([.][0-9]{1,3})?){0,2}")
 _RNG = re.compile(r"[A-Za-z][A-Za-z0-9._/-]{0,63}")
 _HASH = re.compile(r"[0-9a-f]{64}")
 _INT = re.compile(r"[0-9]{1,10}")
@@ -79,13 +83,14 @@ def official_use(records: Sequence[Record]) -> tuple[list[str], list[str]]:
 def to_json(records: Sequence[Record], notes: Sequence[str] = ()) -> str:
     """Identical settings are stored once and referenced, to stay within the import limit.
     `notes` is the attribution of an exported file; importing passes over it.
-    `data_years` is a list beside the rows, not a field of them: an earlier version, which
-    refuses a row with an unknown field, still imports the file."""
+    `data_years` and `research` are lists beside the rows, not fields of them: an earlier
+    version, which refuses a row with an unknown field, still imports the file."""
     settings: list[str] = []
     rows = []
     for record in records:
         row = {k: v for k, v in record.items() if k != "settings"}
         row.pop("data_years", None)  # beside the rows, see above
+        row.pop("research", None)
         if record.get("settings") is not None:
             text = json.dumps(record["settings"], sort_keys=True, separators=(",", ":"))
             if text not in settings:
@@ -96,6 +101,9 @@ def to_json(records: Sequence[Record], notes: Sequence[str] = ()) -> str:
     years = [record.get("data_years") for record in records]
     if any(years):
         head["data_years"] = years
+    research = [record.get("research") for record in records]
+    if any(research):
+        head["research"] = research
     return json.dumps({"format": FORMAT, "version": 1, **head,
                        "settings": [json.loads(s) for s in settings], "records": rows},
                       ensure_ascii=False, separators=(",", ":"))
@@ -107,8 +115,35 @@ def safe_cell(value: Any) -> str:
     return "'" + text if text.startswith(FORMULA_PREFIXES) else text
 
 
+def research_text(record: Record) -> str:
+    """Where a record's excluded numbers came from and what gave way; "" without research."""
+    research = record.get("research")
+    if not research:
+        return ""
+    numbers = research.get("excluded")
+    said = (f"研究排除（探索性軟限制，使用者自選）：套用 {'、'.join(research['applied']) or '無'}；"
+            f"放寬未套用 {'、'.join(research['released']) or '無'}")
+    if numbers is not None:
+        said += f"；研究排除號 {' '.join(f'{x:02d}' for x in numbers) or '無'}"
+    if relaxed := research.get("conditions_relaxed"):
+        said += f"；原設定條件自動放寬 {'、'.join(relaxed)}"
+    manual = (record.get("settings") or {}).get("exclude")
+    if manual:
+        said += f"；手動排除號 {' '.join(f'{x:02d}' for x in manual)}"
+    return said
+
+
+def rules_only(records: Sequence[Record]) -> list[Record]:
+    """For the copy kept in the browser: of research exclusions only which rules, never the
+    numbers they left out, which come from draws (D-081)."""
+    return [r if "research" not in r else
+            {**r, "research": {k: v for k, v in r["research"].items() if k != "excluded"}}
+            for r in records]
+
+
 def to_csv(records: Sequence[Record], notes: Sequence[str] = ()) -> str:
-    """`notes` follow the records, one row each, so that the header stays the first line."""
+    """`notes` follow the records, one row each, so that the header stays the first line.
+    A record made with research exclusions gets a note row of its own after them."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\r\n")
     writer.writerow(CSV_COLUMNS)
@@ -118,7 +153,8 @@ def to_csv(records: Sequence[Record], notes: Sequence[str] = ()) -> str:
             r["game"], *r["main"], r.get("second"), r.get("seed"), r.get("rng_version"),
             r.get("history_hash"), " ".join(map(str, previous)) if previous else "",
             r.get("previous_source"))])
-    writer.writerows((NOTE_MARK, safe_cell(line)) for line in notes)
+    marked = [f"第 {i} 筆紀錄｜{said}" for i, r in enumerate(records, 1) if (said := research_text(r))]
+    writer.writerows((NOTE_MARK, safe_cell(line)) for line in (*notes, *marked))
     return out.getvalue()
 
 
@@ -128,6 +164,31 @@ def _numbers(game: str, value: Any, name: str) -> list[int]:
     except (RequestError, TypeError) as exc:
         raise RecordError(f"{name}必須是 {PICK} 個 1～{GAMES[game].n} 且不重複的整數") from exc
     return list(request.previous_draw or ())
+
+
+def research_of(game: str, raw: Any) -> dict[str, Any]:
+    """The research part of a record, checked against its fixed form. `excluded` is absent
+    from the copy kept in the browser: the numbers come from draws (D-081)."""
+    if (not isinstance(raw, Mapping) or set(raw) - _RESEARCH_KEYS
+            or {"applied", "released"} - set(raw)):
+        raise RecordError("research 欄位不符")
+    for key in ("applied", "released"):
+        ids = raw[key]
+        if (not isinstance(ids, list) or len(ids) > 30
+                or any(not isinstance(x, str) or not _RULE_ID.fullmatch(x) for x in ids)):
+            raise RecordError("research 規則格式不符")
+    through = raw.get("through")
+    if through is not None and (not isinstance(through, str) or not _PERIOD.fullmatch(through)):
+        raise RecordError("research 期別格式不符")
+    numbers = raw.get("excluded", [])
+    if (not isinstance(numbers, list)
+            or any(type(x) is not int or not 1 <= x <= GAMES[game].n for x in numbers)
+            or numbers != sorted(set(numbers))):
+        raise RecordError("research 排除號格式不符")
+    conditions = raw.get("conditions_relaxed", [])
+    if not isinstance(conditions, list) or any(c not in CONDITION_IDS for c in conditions):
+        raise RecordError("research 條件格式不符")
+    return dict(raw)
 
 
 def _validate(raw: Mapping[str, Any]) -> Record:
@@ -174,6 +235,8 @@ def _validate(raw: Mapping[str, Any]) -> Record:
                 or years != sorted(set(years))):
             raise RecordError("data_years 格式不符")
         record["data_years"] = years
+    if raw.get("research") is not None:
+        record["research"] = research_of(game, raw["research"])
     # both or neither: a ticket is bought for one period, else it was only generated
     bought, period = raw.get("bought"), raw.get("draw_period")
     if bought is not None or period is not None:
@@ -202,6 +265,10 @@ def _from_json(text: str) -> tuple[list[Record], list[str]]:
     years = data.get("data_years")
     if not isinstance(years, list) or len(years) != len(rows):  # cannot be told apart
         years = [None] * len(rows)
+    research = data.get("research")
+    if research is not None and (not isinstance(research, list) or len(research) != len(rows)):
+        raise RecordError("research 與紀錄筆數不符")  # sources must not be mixed up
+    research = research or [None] * len(rows)
     records, errors = [], []
     for index, row in enumerate(rows, 1):
         try:
@@ -213,7 +280,8 @@ def _from_json(text: str) -> tuple[list[Record], list[str]]:
                 if type(ref) is not int or not 0 <= ref < len(settings):
                     raise RecordError("settings_ref 不存在")
                 raw["settings"] = settings[ref]
-            records.append(_validate({**raw, "data_years": years[index - 1]}))
+            records.append(_validate({**raw, "data_years": years[index - 1],
+                                      "research": research[index - 1]}))
         except RecordError as exc:
             errors.append(f"第 {index} 筆：{exc}")
     return records, errors
@@ -280,6 +348,8 @@ def _identity(record: Record) -> tuple[str, str | None, str | None]:
               record.get("rng_version"), record.get("history_hash"),
               previous and sorted(previous), record.get("previous_source")]
     settings = record.get("settings")
+    if research := record.get("research"):  # by its rules: the browser copy has no numbers
+        settings = [settings, research["applied"], research["released"]]
     mark = [record["draw_period"]] if record.get("bought") else None
     return tuple(None if part is None else json.dumps(part, sort_keys=True)  # type: ignore[return-value]
                  for part in (ticket, settings, mark))

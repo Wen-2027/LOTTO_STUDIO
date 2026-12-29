@@ -385,6 +385,14 @@ def _not_run(cards: Mapping[str, Mapping[str, Any]], gaps: Mapping[str, str]) ->
     return f"缺資料本次不執行：{'、'.join(gaps)}" if gaps else ""
 
 
+SUMMARY_NUMBERS = 10  # the bar is fixed over the page; the controls hold the whole list
+
+
+def _listed(numbers: Sequence[int]) -> str:
+    text = "、".join(map(str, numbers[:SUMMARY_NUMBERS]))
+    return text if len(numbers) <= SUMMARY_NUMBERS else f"{text}…等 {len(numbers)} 個"
+
+
 def summary(request: Mapping[str, Any], gaps: Mapping[str, str]) -> str:
     """The settings in effect, next to the button. Those kept on the settings page are
     named here too, so none acts unseen. `gaps` is the engine's answer (data_gaps)."""
@@ -405,7 +413,7 @@ def summary(request: Mapping[str, Any], gaps: Mapping[str, str]) -> str:
                 parts.append(f"排除尾數 {'、'.join(map(str, sorted(tails)))}")
                 numbers = sorted(st.session_state.get(f"w_{game.code}_exclude", []))
         if numbers:
-            parts.append(f"{short} {'、'.join(map(str, numbers))}")
+            parts.append(f"{short} {_listed(numbers)}")
     if request.get("include_scope") == "each":
         parts.append("每注都含")
     if off and preset == "custom":      # a named preset already says which are off

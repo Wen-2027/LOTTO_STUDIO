@@ -14,9 +14,10 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from lotto_studio.domain import CONDITION_IDS, DEFAULT_RELAX_ORDER  # noqa: E402
 from lotto_studio.domain.conditions import S06_MAX_W, S06_MIN_W, default_conditions, param_bounds  # noqa: E402
+from lotto_studio.domain import models  # noqa: E402
 from lotto_studio.domain.games import GAMES  # noqa: E402
 from lotto_studio.engine import count_passes, generate as engine_generate  # noqa: E402
-from lotto_studio.ui import analysis, app as app_module, panel, results  # noqa: E402
+from lotto_studio.ui import analysis, app as app_module, panel, results, selection  # noqa: E402
 from lotto_studio.ui.messages import shortfall  # noqa: E402
 from lotto_studio.ui.texts import (BUSY_NOTE, CUSTOM_WINDOW, DOWNLOAD_HINT, FOOTER,  # noqa: E402
                                     NO_DATA_NOTICE, NOT_ENABLED)
@@ -108,6 +109,11 @@ class AppTestCase(unittest.TestCase):
                      '[data-testid="stToast"] button',
                      '[data-testid="stElementToolbar"] button::after'):
             self.assertIn(rule, app_module.TOUCH_STYLE)
+
+    def test_a_multiselect_keeps_its_height_on_blur(self) -> None:
+        """T-208: the shift needs a browser; this keeps the rule, for every width."""
+        always = app_module.TOUCH_STYLE.split("@media")[0]
+        self.assertIn('[data-testid="stMultiSelect"] input { min-width: 3rem; }', always)
 
     def test_every_download_says_what_a_restart_does_to_it(self) -> None:
         """T-115: the link of an old page is dead and the click never reaches the server."""
@@ -451,6 +457,28 @@ class AppTestCase(unittest.TestCase):
         self.assert_clean(app)
         for word in ("停用 S09", "鎖定 S02", "種子 5", "放寬順序：自訂"):
             self.assertIn(word, summary(app))
+
+    def test_the_summary_shortens_a_long_number_list(self) -> None:
+        """T-206: the bar is fixed over the page; the control keeps the whole list."""
+        def summary(app: AppTest) -> str:
+            return next(m.value for m in app.markdown if m.value.startswith("大樂透｜"))
+
+        app = start("L", "simple")
+        app.multiselect(key="w_L_exclude").set_value(list(range(1, 11))).run()
+        self.assertIn("排除 1、2、3、4、5、6、7、8、9、10", summary(app))
+        self.assertNotIn("…", summary(app))
+        app.multiselect(key="w_L_exclude").set_value(list(range(1, 41))).run()
+        self.assert_clean(app)
+        self.assertIn("排除 1、2、3、4、5、6、7、8、9、10…等 40 個", summary(app))
+        self.assertNotIn("、11", summary(app))
+        self.assertEqual(app.multiselect(key="w_L_exclude").value, list(range(1, 41)))
+
+    def test_every_setting_that_can_change_has_a_name(self) -> None:
+        """T-207: else the "已變更：" warning is left empty."""
+        self.assertEqual(selection.changed_settings({"previous_from": "none", "conditions": {}},
+                                                    {"conditions": {}}), ["上期判定"])
+        unnamed = models._REQUEST_KEYS - set(selection._SETTING_NAMES)
+        self.assertEqual(unnamed, {"conditions", "node_limit", "time_limit_ms"})
 
     def test_the_summary_tells_switched_on_from_run_when_data_are_missing(self) -> None:
         """L-A00 8117375816: without history "14／14" must not read as fourteen run."""

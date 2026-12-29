@@ -58,7 +58,7 @@ def rows(results: Mapping[str, Backtest], settings: Mapping[str, dict[str, Any]]
          requested: int) -> list[dict[str, Any]]:
     """One row per preset: its first-zone hits against its exact random baseline. A preset
     that made no ticket keeps its row, with nothing to compare. Every row says how many
-    periods were asked for and judged, so the table's download does too."""
+    periods were asked for and judged."""
     judged = [(name, result) for name, result in results.items()
               if any(p.tickets for p in result.periods)]
     configurations = backtest_view.count_runs(
@@ -116,7 +116,8 @@ def render(game: str, draws: Sequence[Draw], held: dict[str, Any] | None = None)
     held = {} if held is None else held
     st.subheader("多策略比較")
     st.caption("三個策略預設在同一段期間走步回測（每期只讀之前的資料），各自對照精確的隨機基準。"
-               "期數少時差異多半只是抽樣波動；這不是預測能力的證明。")
+               "期數少時差異多半只是抽樣波動；這不是預測能力的證明。"
+               "本比較**不含研究排除**，下一期的研究排除不回填歷史。")
     if not draws:
         st.caption("需要歷史資料。")
         return

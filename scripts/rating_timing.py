@@ -3,9 +3,10 @@
     .venv\\Scripts\\python -I -B scripts\\rating_timing.py --data-dir DIR
 
 請用 deploy/acceptance.md 的 .venv。DIR 是 scripts/data_cli.py 的 --data-dir，只讀不寫，
-不連網。每個彩種取最新已驗證連續區段，量三段：固定占比計數（每個程序只做一次）、S13
-以外 13 項的評級（「策略回測」研究區的條件歷史評級用同一套計算）、S13。S13 每期都要
-列舉全部組合，預設只量最後 --s13-periods 期；設成大於區段期數即量整段（很久），0 為不量。
+不連網。每個彩種量三段：固定占比計數（每個程序只做一次）、S13 以外 13 項在全部已驗證
+區段的評級（「策略回測」研究區的條件歷史評級用同一套計算）、最新已驗證連續區段的 S13。
+S13 每期都要列舉全部組合，預設只量最後 --s13-periods 期；設成大於該段期數即量整段
+（很久），0 為不量。
 
 只印耗時與期數，不印評級、期別、日期或號碼；例外只印類別名稱。耗時只代表這台電腦。
 結束碼：0 兩彩種都量完；2 無法執行；3 任一彩種沒有資料（量到的照印，但未全部核對）；
@@ -30,7 +31,7 @@ from lotto_studio.domain.games import GAMES  # noqa: E402
 from lotto_studio.domain.models import Draw  # noqa: E402
 
 
-def measure(game: str, part: list[Draw], s13: int) -> None:
+def measure(game: str, parts: list[list[Draw]], s13: int) -> None:
     ids = tuple(c for c in CONDITION_IDS if c != "S13")
     started = time.perf_counter()
     condition_ratio._fixed(game)  # cached, so timed apart (as research_check does)
@@ -38,12 +39,14 @@ def measure(game: str, part: list[Draw], s13: int) -> None:
     print(f"{game} 固定占比計數（一次性）：{fixed:.2f} 秒", flush=True)
 
     started = time.perf_counter()
-    running, _ = condition_ratio.go_on(game, part, ids)
+    running, _ = condition_ratio.go_on(game, parts, ids)
     for test in running.values():
         test.finding()
     rest = time.perf_counter() - started
-    print(f"{game} {len(ids)} 項評級（不含 S13）：{len(part)} 期，{rest:.2f} 秒", flush=True)
+    print(f"{game} {len(ids)} 項評級（不含 S13）：{sum(map(len, parts))} 期，{rest:.2f} 秒",
+          flush=True)
 
+    part = parts[-1]
     count = min(s13, len(part))
     if not count:
         print(f"{game} S13：未量", flush=True)
@@ -79,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{game}: 沒有資料檔或已驗證的連續區段", flush=True)
                 without.append(game)
                 continue
-            measure(game, found[-1], args.s13_periods)
+            measure(game, found, args.s13_periods)
     except KeyboardInterrupt:
         print("中斷：未完成", flush=True)
         return 4

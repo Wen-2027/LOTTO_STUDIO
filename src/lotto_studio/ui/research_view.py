@@ -2,15 +2,15 @@
 
 Descriptive only: nothing here changes a selection or switches a rule on. The page is
 offered only when LOTTO_RESEARCH=1 (SPEC 10: enabled after the basic features are).
-It reads the latest verified segment, the same history the back-test uses. A result stays
-on the page over reruns, in this session only; one made with other settings says so.
+The rule and condition tables, ratings and figures alike, add up every verified segment, so
+a new gap never turns 已淘汰 back into 資料不足 (T-210). Nothing is read across a gap: a
+period is judged from the earlier draws of its own segment, then enters the one running
+tally. The strategy comparison reads the latest segment, as the back-test does. A result
+stays on the page over reruns, in this session only; one made with other settings says so.
 
 Ratings are shown after re-verification (ARCHITECTURE 6.5, backtest.reverify): an item that
 reached the line of 6.4 over the periods after its registration, however few (T-171), reads
-已淘汰 and is not recommended.
-Those periods may lie in any verified segment, so all are read once something is registered.
-The other figures of a row stay those of the latest segment, and no progress file holds any
-of this.
+已淘汰 and is not recommended. No progress file holds any of this.
 """
 from __future__ import annotations
 
@@ -42,7 +42,9 @@ BLOCK = 100  # periods between two saves of the condition totals
 RATED = tuple(cid for cid in CONDITION_IDS if cid != "S13")
 Kept = condition_ratio.Kept
 Parts = Sequence[Sequence[Draw]]  # verified segments, oldest first
+States = tuple[incremental.State, ...]  # the rule masks of each segment, same order
 Later = Mapping[Any, Sequence[str]]  # rule or condition -> ratings of its re-verifications
+Rated = tuple[str, int]  # rating, triggered periods it rests on
 
 
 def describe(rule: exclusion.Rule) -> str:
@@ -66,8 +68,7 @@ def effect(game: str, rating: str, k: np.ndarray) -> str:
             else f"約可測出 {theta:g} 以下")
 
 
-def shares_of(game: str, cid: str, draws: Sequence[Draw],
-              found: exclusion.Finding) -> np.ndarray:
+def shares_of(game: str, cid: str, parts: Parts, found: exclusion.Finding) -> np.ndarray:
     """pi of the periods that told a filter condition something. Only S07's moves with the
     history (how many numbers are missing, the X07 mask of the same window); the others mark
     as many numbers every period, so the mean of the kept totals is each period's pi."""
@@ -76,19 +77,19 @@ def shares_of(game: str, cid: str, draws: Sequence[Draw],
     params = condition_ratio.request_for(game).conditions[cid].params
     rule = exclusion.Rule("X07", (params["theta"],))
     judged = max(S07_MIN_PERIODS, params["theta"])  # as context.data_gaps
-    marked = exclusion.excluded(game, rule, draws)[judged:].sum(axis=1)
     return np.array([condition_ratio.share_of(GAMES[game].n, int(k), params["range"])
-                     for k in marked])
+                     for part in parts
+                     for k in exclusion.excluded(game, rule, part)[judged:].sum(axis=1)])
 
 
-def condition_effect(game: str, cid: str, draws: Sequence[Draw],
+def condition_effect(game: str, cid: str, parts: Parts,
                      found: exclusion.Finding) -> str:
     """`effect` for a condition (6.6). S01 has one registered weighting, no ladder."""
     if found.rating != exclusion.NOT_BEYOND_CHANCE:
         return "—"
     if cid == "S01":
         return "不適用"
-    phi = metrics.detectable_ratio(shares_of(game, cid, draws, found))
+    phi = metrics.detectable_ratio(shares_of(game, cid, parts, found))
     return (f"連 {max(condition_ratio.PHIS):g} 都測不出" if phi is None
             else f"約可測出 {phi:g} 以上")
 
@@ -113,26 +114,44 @@ def demoted_note(names: Sequence[str]) -> str:
     return ("重新驗證（只看登錄日之後的期別）達淘汰線，撤回推薦、改列「已淘汰」："
             + "；".join(names)
             + f"。達線即撤回，不必滿 {exclusion.MIN_TRIGGERS} 觸發期（此下限仍適用於「證據成立」）。"
-            "該列其他數字仍是最新一段歷史的累積。")
+            "該列其他數字仍是全部已驗證區段的累積。")
 
 
 def _fallen(later: Later) -> list[Any]:
     return [item for item, ratings in later.items() if exclusion.RETIRED in ratings]
 
 
-def rows(game: str, draws: Sequence[Draw], m: int = 1,
-         state: incremental.State | None = None,
-         later: Later | None = None) -> tuple[list[dict[str, Any]], incremental.State]:
-    """One row per registered rule over a gap-free history, for m tickets. Pass back the
-    returned state: only periods it does not cover are computed again. `later` demotes."""
-    state = incremental.with_relaxation(incremental.update(state, game, draws), m)
-    seen = exclusion.appearances(game, draws)
-    rules = exclusion.registered(game)
-    masks = list(zip(rules, state.masks))
-    relaxed, _ = metrics.relaxation_shares(rules, state.masks, state.dropped[m])
+def segment_states(game: str, parts: Parts, states: States = ()) -> States:
+    """The masks of each segment, from that segment's draws alone. One already held is kept
+    where its draws still begin the segment (incremental.update), else worked out again."""
+    return tuple(incremental.update(states[i] if i < len(states) else None, game, part)
+                 for i, part in enumerate(parts or ((),)))
+
+
+def outcomes(game: str, states: States) -> list[tuple[np.ndarray, np.ndarray]]:
+    """(h, k) of each registered rule over all the segments, in period order. Every h and k
+    was settled within its segment, so the running tally over them is the same martingale
+    as over one history (6.3): the bounds hold."""
+    seen = [exclusion.appearances(game, state.draws) for state in states]
     out = []
-    for rule, mask in masks:
-        h, k = exclusion.outcome(mask, seen)
+    for i in range(len(exclusion.registered(game))):
+        h, k = zip(*(exclusion.outcome(s.masks[i], x) for s, x in zip(states, seen)))
+        out.append((np.concatenate(h), np.concatenate(k)))
+    return out
+
+
+def rows(game: str, parts: Parts, m: int = 1, states: States = (),
+         later: Later | None = None) -> tuple[list[dict[str, Any]], States]:
+    """One row per registered rule over all verified segments, for m tickets. Pass back the
+    returned states: only periods they do not cover are computed again. `later` demotes."""
+    states = tuple(incremental.with_relaxation(state, m)
+                   for state in segment_states(game, parts, states))
+    rules = exclusion.registered(game)
+    relaxed, _ = metrics.relaxation_shares(
+        rules, np.concatenate([state.masks for state in states], axis=1),
+        np.concatenate([state.dropped[m] for state in states], axis=1))
+    out = []
+    for rule, (h, k) in zip(rules, outcomes(game, states)):
         found = exclusion.assess(game, h, k)
         figures = metrics.measure(game, h, k, m=m)
         rating = reverify.standing(found.rating, (later or {}).get(rule, ()))
@@ -145,15 +164,47 @@ def rows(game: str, draws: Sequence[Draw], m: int = 1,
             "隨機一注中3以上": _percent(figures.hit),
             f"容得下{m}注": _percent(figures.room), "併用放寬": _percent(relaxed[rule]),
         })
-    return out, state
+    return out, states
 
 
-def condition_rows(game: str, draws: Sequence[Draw], kept: Kept | None = None,
+def rule_ratings(game: str, parts: Parts, states: States = ()
+                 ) -> tuple[dict[exclusion.Rule, Rated], States]:
+    """The rating `rows` shows for each registered rule and the triggered periods behind it,
+    without its other figures: over all of `parts`, demoted by re-verification. States as
+    `rows`."""
+    states = segment_states(game, parts, states)
+    rules = exclusion.registered(game)
+    later = later_ratings(game, parts, rules)
+    out = {}
+    for rule, (h, k) in zip(rules, outcomes(game, states)):
+        found = exclusion.assess(game, h, k)
+        out[rule] = (reverify.standing(found.rating, later.get(rule, ())), found.triggers)
+    return out, states
+
+
+def held_ratings(game: str, parts: Parts) -> dict[exclusion.Rule, Rated] | None:
+    """The ratings this session has worked out for exactly this history, else None."""
+    got = st.session_state.get(STATE, {}).get(f"{game} 評級")
+    return got[1] if got and got[0] == parts else None
+
+
+def ratings_of(game: str, parts: Parts) -> dict[exclusion.Rule, Rated]:
+    """held_ratings, else worked out now and kept with the page's other state (it holds
+    draws, so it is dropped with it). The masks are the ones `rows` keeps, so a new period
+    costs only that period's rows."""
+    if (ratings := held_ratings(game, parts)) is None:
+        held = st.session_state.setdefault(STATE, {})
+        ratings, held[game] = rule_ratings(game, parts, held.get(game, ()))
+        held[f"{game} 評級"] = (parts, ratings)
+    return ratings
+
+
+def condition_rows(game: str, parts: Parts, kept: Kept | None = None,
                    later: Later | None = None) -> tuple[list[dict[str, Any]], Kept]:
-    """One row per condition (registered parameters) over a gap-free history. Pass back the
+    """One row per condition (registered parameters) over all verified segments. Pass back the
     returned totals: only the periods after the ones they cover are computed. `later`
     demotes the rating shown, never the totals."""
-    running, held = condition_ratio.go_on(game, draws, RATED, kept)
+    running, held = condition_ratio.go_on(game, parts, RATED, kept)
     out = []
     for cid in RATED:
         found = running[cid].finding()
@@ -161,7 +212,7 @@ def condition_rows(game: str, draws: Sequence[Draw], kept: Kept | None = None,
         out.append({"條件": _condition_name(cid), "可判期數": found.triggers,
                     "評級": rating,
                     "可偵測效果": ("—" if rating != found.rating else
-                              condition_effect(game, cid, draws, found)),
+                              condition_effect(game, cid, parts, found)),
                     "通過率": _percent(found.success),
                     "保留基準": _percent(found.retention_base)})
     return out, held
@@ -171,20 +222,24 @@ def _condition_name(cid: str) -> str:
     return f"{cid}　{CONDITIONS[cid][0]}"
 
 
+def periods_of(parts: Parts) -> int:
+    return sum(map(len, parts))
+
+
 def block_ends(done: int, total: int) -> list[int]:
     """Where each block of a run from `done` periods ends; always at least one, at `total`."""
     return [*range(done + BLOCK, total, BLOCK), total]
 
 
-def count_conditions(game: str, draws: Sequence[Draw], kept: Kept | None,
+def count_conditions(game: str, parts: Parts, kept: Kept | None,
                      keep: Callable[[Kept], None], tick: Callable[[int], None] = lambda _: None,
                      budget_s: float = compare_view.TIME_BUDGET_S) -> Kept:
     """condition_ratio.go_on block by block, which changes no bit of the totals. `keep` gets
     each block's totals before `tick` hears of them, so a run stopped by a rerun or by the
     time budget goes on from the last whole block."""
     deadline = time.monotonic() + budget_s
-    for end in block_ends(len(kept[0]) if kept else 0, len(draws)):
-        _, kept = condition_ratio.go_on(game, draws[:end], RATED, kept)
+    for end in block_ends(periods_of(kept[0]) if kept else 0, periods_of(parts)):
+        _, kept = condition_ratio.go_on(game, condition_ratio.upto(parts, end), RATED, kept)
         keep(kept)
         tick(end)
         if time.monotonic() > deadline:
@@ -205,40 +260,42 @@ def _conditions(game: str, draws: Sequence[Draw], earlier: Parts = ()) -> None:
                "期數比例，保留基準是公平開獎下應有的比例；S01 是加權，不列比例。評級只描述歷史。")
     upload = st.file_uploader("研究進度檔（選用：上次下載的檔案，只含累計值、不含開獎號碼）",
                               type=["json"], max_upload_size=1, key=f"research_file_{game}")
-    draws = tuple(draws)
+    parts = tuple(tuple(part) for part in (*earlier, draws))
+    total = periods_of(parts)
     held = st.session_state.setdefault(STATE, {})
     name, spent = f"{game} 條件", f"{game} 條件耗時"
     before = held.get(name)
-    if before is not None and draws[:len(before[0])] != before[0]:
+    if before is not None and not condition_ratio.extends(before[0], parts):
         before = None  # of other data: nothing of it is shown or continued
         del held[name]
     if st.button("計算條件評級", width="stretch", key="research_conditions_run"):
         if upload is not None:
             try:
-                loaded = research_state.load(upload.getvalue(), game, RATED, draws)
+                loaded = research_state.load(upload.getvalue(), game, RATED, parts)
             except research_state.Rejected as exc:
                 st.warning(f"進度檔未採用：{exc}。")
             else:  # this session's own totals win unless the file covers more periods
-                if before is None or len(loaded[0]) > len(before[0]):
+                if before is None or periods_of(loaded[0]) > periods_of(before[0]):
                     before = loaded
-        start, started = len(before[0]) if before else 0, time.monotonic()
+        start, started = periods_of(before[0]) if before else 0, time.monotonic()
         bar = st.progress(0.0, text="計算中……")
 
         def keep(kept: Kept) -> None:
-            held[name], held[spent] = kept, (len(kept[0]) - start, time.monotonic() - started)
+            held[name] = kept
+            held[spent] = (periods_of(kept[0]) - start, time.monotonic() - started)
 
-        count_conditions(game, draws, before, keep, lambda done: bar.progress(
-            done / max(len(draws), 1), text=f"計算中……已完成 {done:,}／{len(draws):,} 期"))
+        count_conditions(game, parts, before, keep, lambda done: bar.progress(
+            done / max(total, 1), text=f"計算中……已完成 {done:,}／{total:,} 期"))
         bar.empty()
     if (kept := held.get(name)) is None:
         return
-    if (done := len(kept[0])) < len(draws):
-        st.progress(done / len(draws), text=f"條件評級進度：已完成 {done:,}／{len(draws):,} 期")
+    if (done := periods_of(kept[0])) < total:
+        st.progress(done / total, text=f"條件評級進度：已完成 {done:,}／{total:,} 期")
         st.info("整段歷史尚未完成；完成前不顯示評級。按「計算條件評級」接續。")
     else:
         computed, seconds = held[spent]
-        later = later_ratings(game, (*earlier, draws), RATED)
-        st.dataframe(condition_rows(game, draws, kept, later)[0], hide_index=True)
+        later = later_ratings(game, parts, RATED)
+        st.dataframe(condition_rows(game, parts, kept, later)[0], hide_index=True)
         if note := demoted_note([_condition_name(cid) for cid in _fallen(later)]):
             st.caption(note)
         st.caption(f"本次計算 {computed:,} 期，耗時 {seconds:.1f} 秒。"
@@ -264,8 +321,7 @@ def render() -> None:
         return
     game = st.radio("彩種", list(GAMES), format_func=GAME_NAMES.__getitem__, horizontal=True,
                     key=init("w_research_game", next(iter(GAMES))))
-    data = local_data.current(
-        game, every_segment=any(entry.game == game for entry in reverify.REGISTERED))
+    data = local_data.current(game, every_segment=True)  # the ratings read them all
     if data is None or data.problem:
         if data is not None:
             data_problem(data)
@@ -275,7 +331,13 @@ def render() -> None:
         return
     st.caption(f"最新{segment_name(data.corroborated_boundaries)} {len(data.draws):,} 期"
                f"（期別 {data.first_period}～{data.last_period}），資料截止 {data.last_date}。")
-    corroborated_warning("本段歷史", data.corroborated_boundaries)
+    if data.earlier:
+        st.caption(f"排除規則與條件評級累積全部 {len(data.earlier) + 1} 段連續區段、共 "
+                   f"{periods_of((*data.earlier, data.draws)):,} 期（各段只讀本段內更早的期別，"
+                   "不跨缺期）；策略比較只用最新一段。")
+    health = local_data.current_health(game)  # its boundaries are those of every segment
+    corroborated_warning("本頁所用歷史", data.corroborated_boundaries if health is None
+                         or health.problem else health.corroborated_boundaries)
     for note in data.notes:
         st.caption(note)
     _rules(game, data.draws, data.earlier)
@@ -292,7 +354,7 @@ def _rules(game: str, draws: Sequence[Draw], earlier: Parts = ()) -> None:
         with st.spinner("計算中"):  # kept in this session only; new periods are added to it
             held = st.session_state.setdefault(STATE, {})
             later = later_ratings(game, parts, exclusion.registered(game))
-            table, held[game] = rows(game, draws, m, held.get(game), later)
+            table, held[game] = rows(game, parts, m, held.get(game, ()), later)
             note = demoted_note([describe(rule) for rule in _fallen(later)])
             held[f"{game} 規則表"] = (parts, m, table, note)
     last = st.session_state.get(STATE, {}).get(f"{game} 規則表")

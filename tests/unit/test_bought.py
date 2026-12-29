@@ -20,7 +20,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 from lotto_studio.engine import generate  # noqa: E402
-from lotto_studio.ui import bought, bought_view, prize, records  # noqa: E402
+from lotto_studio.ui import (app, batch_view, bought, bought_view, prize,  # noqa: E402
+                             prize_view, records)
 
 
 def saved(game: str = "L") -> list[records.Record]:
@@ -85,6 +86,19 @@ class PageTests(unittest.TestCase):
         press("改回僅產生")
         self.assertEqual(app.session_state["records"], before)
 
+    def test_one_period_is_not_put_on_both_games(self) -> None:
+        """T-203: refused before the period is read, so none is typed here."""
+        app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180)
+        app.session_state["records"] = saved("L") + saved("P")
+        app.run()
+        app.segmented_control(key="w_page").set_value("我的購號").run()
+        app.multiselect(key="w_bought_pick").set_value([0, 2]).run()
+        before = [dict(r) for r in app.session_state["records"]]
+        next(b for b in app.button if b.label == "標記為實際購買").click().run()
+        self.assertFalse(app.exception)
+        self.assertIn("請分開標記", app.error[0].value)
+        self.assertEqual(app.session_state["records"], before)
+
 
 class SourceTest(unittest.TestCase):
     """STATIC checks of code structure; nothing here marks a ticket or names a period."""
@@ -122,6 +136,27 @@ class SourceTest(unittest.TestCase):
                       "        rows[index].pop('bought', None)\n"
                       "        rows[index].pop('draw_period', None)", code)
 
+    def test_a_mark_neither_overwrites_nor_stays_selected(self) -> None:
+        """T-203. Both need a marked ticket, so a period: unverified at run time here."""
+        code = statements(bought_view, "_marking")
+        refusal = next(c for c in code if c.startswith("if buy and (other := sum("))
+        self.assertIn("rows[i]['draw_period'] != period", refusal)
+        self.assertIn("return", refusal)
+        self.assertLess(code.index(refusal),
+                        next(i for i, c in enumerate(code) if c.startswith("for index in picked")))
+        self.assertIn("st.session_state[_PICK] = []", code)
+        self.assertIn("if buy:\n    st.session_state[_MARKED] = "
+                      "f'已標記 {len(picked)} 筆（期別 {period}）。'", code)
+
+    def test_bought_tickets_are_listed_without_draws(self) -> None:
+        """T-205. The list needs a marked ticket: unverified at run time here."""
+        self.assertIn("if game not in shown:\n    _listing(game, rows)",
+                      statements(bought_view, "_bought"))
+        listing, = (c for c in statements(bought_view, "_listing") if c.startswith("st."))
+        self.assertIn("{'筆': index, '期別': record['draw_period'], '號碼': _numbers(record)}",
+                      listing)
+        self.assertIn("if record['game'] == game and record.get('bought')", listing)
+
     def test_without_a_data_source_nothing_is_tabled(self) -> None:
         self.assertIn("if data is None or health is None:\n"
                       "    st.info(f'{NOT_ENABLED}（{NO_DATA}）。無法核對。')\n"
@@ -142,6 +177,27 @@ class SourceTest(unittest.TestCase):
         self.assertIn("if (notes := rule_notes(game, (table.first_period for table in used "
                       "if table is not None))):\n    st.caption(f'獎級規則表：{notes}。')", code)
         self.assertEqual(prize.rule_notes("L", ()), "")
+
+    def test_lotto_results_say_the_extra_prizes_are_not_included(self) -> None:
+        """T-192: the notice under a checked 大樂透 table. Needs real draws to appear."""
+        tree = ast.parse(Path(bought_view.__file__).read_text("utf-8"))
+        body = next(n for n in tree.body
+                    if isinstance(n, ast.FunctionDef) and n.name == "_game").body
+        top = [ast.unparse(n) for n in body]  # not nested under another condition
+        self.assertIn("if game == 'L':\n    st.caption(BONUS_NOTE)", top)
+        self.assertEqual(bought_view.BONUS_NOTE, prize.BONUS_NOTE)
+        self.assertIn("不含大樂透限期加碼獎項", prize.BONUS_NOTE)
+
+    def test_the_prize_check_below_adds_no_second_attribution_box(self) -> None:
+        """T-194: both parts of the page show draws only with real ones."""
+        self.assertIn("shown.extend(below())", statements(bought_view, "render"))
+        self.assertIn("bought_view.render(below)", statements(app, "_bought_page"))
+        self.assertIn("return prize_view.render()", statements(app, "_bought_page"))
+        self.assertIn("shown = batch_view.render()", statements(prize_view, "render"))
+        self.assertIn("return (game,)", statements(batch_view, "render"))
+        for module in (batch_view, prize_view):
+            self.assertNotIn("attribution_line(",
+                             Path(module.__file__).read_text("utf-8"), module.__name__)
 
     def test_shown_draws_are_attributed_once_with_their_notes(self) -> None:
         """T-178: a page that shows draws needs real ones."""
