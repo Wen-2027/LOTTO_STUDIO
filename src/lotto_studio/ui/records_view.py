@@ -56,6 +56,7 @@ def _clear() -> None:
     st.session_state["records"] = []
     st.session_state.pop("import_report", None)
     st.session_state.pop("saved_result", None)
+    st.session_state.pop("save_report", None)
     st.session_state.pop("confirm_clear", None)
 
 
@@ -96,6 +97,7 @@ def render() -> None:
         st.dataframe([{
             **({"排除來源": research_text(r) or "手動或無"} if researched else {}),
             "彩種": GAME_NAMES[r["game"]],
+            **({"已購期別": r.get("draw_period", "")} if bought else {}),
             "第一區": " ".join(f"{x:02d}" for x in r["main"]),
             "第二區": "" if r["second"] is None else f"{r['second']:02d}",
             "種子": "" if r["seed"] is None else str(r["seed"]),

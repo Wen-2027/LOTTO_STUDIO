@@ -23,13 +23,16 @@ from .texts import GAME_NAMES, MANUAL_NAMES, condition_label
 RESULT, SETTINGS = "result", "settings"  # anchors used by the action bar
 _SETTING_NAMES = {"game": "彩種", "m": "注數", "mode": "模式", "h4_disjoint": "H4 跨組零重疊",
                   "h6_second_disjoint": "H6 第二區跨組不重複", "previous_draw": "上期號碼",
+                  "previous_from": "上期判定",
                   "relax_order": "放寬順序", "seed": "亂數種子", "history": "歷史資料",
                   "include_scope": "必選號範圍", **MANUAL_NAMES}
 
 
 def _save(rows: list) -> None:
-    records_view.add(rows)
-    st.session_state["saved_result"] = True
+    kept = records_view.add(rows)
+    st.session_state["save_report"] = (kept, len(rows) - kept)
+    if kept:  # none kept: the button stays, for after the records are cleared (T-204)
+        st.session_state["saved_result"] = True
 
 
 def changed_settings(used: Mapping[str, Any], now: Mapping[str, Any]) -> list[str]:
@@ -53,6 +56,7 @@ def _run(request: dict[str, Any], plan: Any = None) -> None:
     from . import backtest_view  # on first use: not paid for at cold start (T-96)
     backtest_view.remember_settings(request)
     st.session_state.pop("saved_result", None)
+    st.session_state.pop("save_report", None)
 
 
 def _bar(request: Mapping[str, Any], gaps: Mapping[str, str],
@@ -118,6 +122,13 @@ def _result(request: dict[str, Any], status: Any, plan: Any = None) -> None:
             if response.status.value == "PARTIAL":
                 st.caption(f"這是部分結果：只會存入這 {len(rows)} 注，"
                            f"不是要求的 {response.requested} 注。")
+            if report := st.session_state.get("save_report"):
+                kept, left_out = report
+                if left_out:
+                    st.warning(f"已存入 {kept} 筆，{left_out} 筆未存入：本工作階段最多保存 "
+                               f"{records_view.MAX_ROWS} 筆。需要保存請先下載，清除紀錄後再存。")
+                else:
+                    st.success(f"已存入 {kept} 筆。")
     else:
         st.write("尚未產生。調整設定不會自動計算，按「產生號碼」才會計算。")
         if last:

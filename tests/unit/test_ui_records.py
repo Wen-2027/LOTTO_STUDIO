@@ -164,6 +164,50 @@ class ClearTest(unittest.TestCase):
         self.assertEqual((labels(), app.session_state["records"], stored()), (set(), [], 0))
 
 
+class CapTest(unittest.TestCase):
+    def test_saving_at_the_cap_says_how_many_were_kept(self) -> None:
+        """T-204: the records are the engine's own."""
+        full = [record for seed in range(20) for record in
+                made(m=50, mode="auto_relax", h4_disjoint=False, h6_second_disjoint=False,
+                     seed=seed)]
+        for held, kept in ((len(full), 0), (len(full) - 2, 2)):
+            with self.subTest(held=held):
+                app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180)
+                app.session_state["records"] = full[:held]
+                app.run()
+
+                def button(label: str):
+                    return next(b for b in app.button if b.label == label)
+
+                def press(label: str) -> None:
+                    button(label).click().run()
+                    self.assertFalse(app.exception)
+
+                press("產生號碼")
+                count = len(app.session_state["last_result"][1].tickets)
+                press("存入我的紀錄")
+                self.assertEqual(len(app.session_state["records"]), held + kept)
+                self.assertIn(f"已存入 {kept} 筆，{count - kept} 筆未存入",
+                              " ".join(w.value for w in app.warning))
+                # nothing kept: the result is not taken as saved
+                self.assertEqual(button("存入我的紀錄").disabled, kept > 0)
+                press("清除本次紀錄")
+                press("確定清除")
+                self.assertNotIn("未存入", " ".join(w.value for w in app.warning))
+                press("存入我的紀錄")
+                self.assertEqual(len(app.session_state["records"]), count)
+                self.assertIn(f"已存入 {count} 筆。", [s.value for s in app.success])
+
+    def test_the_bought_column_is_only_there_with_bought_records(self) -> None:
+        """T-205. The column needs a marked ticket: read statically, unverified at run time."""
+        app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180)
+        app.session_state["records"] = made()
+        app.run()
+        self.assertNotIn("已購期別", app.dataframe[-1].value.columns)
+        self.assertIn('**({"已購期別": r.get("draw_period", "")} if bought else {})',
+                      inspect.getsource(records_view.render))
+
+
 class AttributionTest(unittest.TestCase):
     """The attribution lines are the product's own, those for "nothing loaded"."""
 
