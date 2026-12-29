@@ -11,6 +11,7 @@ import hashlib
 import io
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,7 +29,7 @@ for extra in ("src", "scripts", "deploy/nas"):
 import data_cli  # noqa: E402
 import nas_run  # noqa: E402
 
-from lotto_studio.data import draws, lock, snapshot  # noqa: E402
+from lotto_studio.data import daily, draws, lock, routine, snapshot, store  # noqa: E402
 
 
 def quiet(*argv: str) -> int:
@@ -106,6 +107,72 @@ class EmptySnapshotTest(unittest.TestCase):
             copy.chmod(0o644)
             copy.write_bytes(copy.read_bytes() + b"\n")  # the real copy, altered
             self.assertEqual(snapshot.verify(target), ["changed: canonical/draws_L.csv"])
+
+
+class SnapshotStateTest(unittest.TestCase):
+    """T-202: the files set by hand. An empty table recorded by save_raw, an empty stop as
+    ``touch`` leaves it and exceptions without any date: no draw and no date is made up."""
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.data = Path(temp.name) / "data"
+        self.places = Path(temp.name)
+        table = (",".join(draws.CANONICAL) + "\n").encode()
+        store.save_raw(self.data, table, "local:empty-table", "empty-table:state")
+
+    def create(self) -> dict[str, str]:
+        return snapshot.create(self.data, "0" * 40)
+
+    def restored(self, taken: dict[str, str]) -> Path:
+        release = Path(taken["path"])
+        self.assertEqual(snapshot.verify(release, taken["sums_sha256"]), [])
+        target = self.places / f"restored-{release.name}"
+        self.assertEqual(snapshot.restore(release, target, taken["sums_sha256"]), [])
+        return target
+
+    def test_the_names_are_those_of_their_writers(self) -> None:
+        self.assertEqual(snapshot.STATE, (routine.EXCEPTIONS_FILE, daily.STOP_FILE))
+
+    def test_kept_as_copies_and_each_change_is_new_content(self) -> None:
+        old = self.create()  # as made before these files existed
+        self.assertEqual(self.create()["state"], "unchanged")
+        exceptions, stop = (self.data / name for name in snapshot.STATE)
+        seen = [old]
+        for change in (lambda: stop.touch(),
+                       lambda: exceptions.write_bytes(b"{}\n"),
+                       lambda: exceptions.write_bytes(b'{"L": {}, "P": {}}\n'),
+                       lambda: stop.unlink()):  # as daily-resume does
+            change()
+            taken = self.create()
+            self.assertEqual(taken["state"], "created")
+            self.assertNotIn(taken["path"], [one["path"] for one in seen])
+            self.assertEqual(self.create(), {**taken, "state": "unchanged"})
+            target = self.restored(taken)
+            for path in (exceptions, stop):
+                copy, kept = target / path.name, Path(taken["path"]) / path.name
+                self.assertEqual(copy.exists(), path.exists())
+                if path.exists():
+                    self.assertEqual(copy.read_bytes(), path.read_bytes())
+                    self.assertFalse(kept.samefile(path))  # a copy, not a hard link
+            seen.append(taken)
+        self.restored(old)  # a snapshot without them still verifies and restores
+
+    def test_a_stop_that_cannot_be_read_is_still_a_stop(self) -> None:
+        """A refused read is put in by hand: root, who may run this, is never refused."""
+        stop = self.data / daily.STOP_FILE
+        stop.touch()
+        copy = shutil.copyfile
+
+        def refused(source: Path, target: Path) -> object:
+            if Path(source) == stop:
+                raise PermissionError(source)
+            return copy(source, target)
+
+        with mock.patch.object(shutil, "copyfile", refused), \
+                self.assertLogs(snapshot.__name__, "WARNING"):
+            taken = self.create()
+        self.assertEqual((self.restored(taken) / daily.STOP_FILE).read_bytes(), b"")
 
 
 class ComposeTest(unittest.TestCase):
