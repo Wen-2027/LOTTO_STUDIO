@@ -27,7 +27,8 @@ import research_check  # noqa: E402
 
 from lotto_studio.backtest import combine, exclusion, reverify  # noqa: E402
 from lotto_studio.domain.conditions import CONDITION_IDS  # noqa: E402
-from lotto_studio.domain.models import DEFAULT_TIME_LIMIT_MS  # noqa: E402
+from lotto_studio.domain.models import (DEFAULT_NODE_LIMIT,  # noqa: E402
+                                        DEFAULT_TIME_LIMIT_MS)
 from lotto_studio.engine import generate  # noqa: E402
 from lotto_studio.ui import (backtest_view, device_store, local_data,  # noqa: E402
                              next_exclusion, pages, records, research_view, results,
@@ -202,6 +203,55 @@ class TotalBudgetTests(unittest.TestCase):
         self.assertEqual(record.added, ())
 
 
+class NodeBudgetTests(unittest.TestCase):
+    """T-221: the tries and the user's own request share one node limit (SPEC 5.1)."""
+
+    def shared(self, asked: dict) -> tuple:
+        """Two P rules of one number each; (node limit given, nodes used) of every run."""
+        rules = exclusion.registered("P")[:2]
+        chosen = next_exclusion.Plan(
+            ((rules[0], (19,)), (rules[1], (18,))),
+            tuple((rule, (exclusion.TOO_FEW, 0)) for rule in rules), "", TODAY)
+        ran = []
+
+        def run(payload):
+            response = generate(payload)
+            ran.append((payload["node_limit"], response.diagnostics.nodes))
+            return response
+        before = dict(asked)
+        response, record = next_exclusion.solve(asked, chosen, run)
+        self.assertEqual(asked, before)
+        return response, record, ran
+
+    def test_the_tries_share_a_third_and_the_count_is_the_sum(self) -> None:
+        response, _, ran = self.shared({**LONG, "node_limit": 3000})
+        (first, used), (second, then), (final, last) = ran
+        self.assertEqual((first, second, final), (1000, 1000 - used, 2000))
+        self.assertEqual((used + then, last), (1000, 2000))  # every share is used up
+        self.assertEqual(response.diagnostics.nodes, 3000)
+
+    def test_a_used_up_share_leaves_the_other_rules_untried(self) -> None:
+        response, record, ran = self.shared(
+            {"game": "P", "m": 6, "seed": 1, "h4_disjoint": True, "node_limit": 9})
+        self.assertEqual(ran, [(3, 3), (6, 6)])
+        self.assertEqual((response.status.value, response.diagnostics.nodes), ("FEASIBLE", 9))
+        self.assertEqual(record.released[0][1], next_exclusion.OUT_OF_NODES)
+
+    def test_without_a_limit_of_its_own_the_request_shares_the_default(self) -> None:
+        ran = []
+
+        def run(payload):
+            response = generate(payload)
+            ran.append((payload, response.diagnostics.nodes))
+            return response
+        response, _ = next_exclusion.solve(request(m=2), plan({FIRST: range(1, 30, 2)}), run)
+        (tried, first), (final, last) = ran
+        self.assertEqual(tried["node_limit"], DEFAULT_NODE_LIMIT // 3)
+        self.assertGreater(first, 0)
+        self.assertEqual(final["node_limit"], DEFAULT_NODE_LIMIT - first)
+        self.assertEqual(response.diagnostics.nodes, first + last)
+
+
 class PartialTests(unittest.TestCase):
     """T-191: a try that is short of the tickets is never the answer."""
 
@@ -222,7 +272,7 @@ class PartialTests(unittest.TestCase):
 
     def test_a_partial_try_cut_by_a_limit_is_not_called_a_conflict(self) -> None:
         response, record, seen = solve_p(
-            {"game": "P", "m": 3, "seed": 1, "node_limit": 1, "h4_disjoint": True}, (38,))
+            {"game": "P", "m": 3, "seed": 1, "node_limit": 3, "h4_disjoint": True}, (38,))
         (_, first), (_, last) = seen
         self.assertEqual((first.status.value, first.diagnostics.proof), ("PARTIAL", None))
         self.assertIs(response, last)

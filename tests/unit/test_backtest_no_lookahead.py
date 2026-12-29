@@ -4,8 +4,10 @@ These are STATIC checks of code structure. walk.py: the strategy is handed ``seg
 and the identifier of t, and EngineStrategy builds its history from that argument only.
 exclusion.py, condition_ratio.py and cooccurrence.py (T-211): the statements that keep row t
 of a mask or a series to the draws before t are still the ones reviewed, so any change to
-them has to be read again. Nothing is run here and a leak through any other channel is not
-seen, so this does not replace the run-time checks registered as unverified under D-089.
+them has to be read again. The same holds (T-222) for walk.py's judgement of one period, second
+area or special number and prize rank included, and for the date order a segment must be in.
+Nothing is run here and a leak through any other channel is not seen, so this does not replace
+the run-time checks registered as unverified under D-089.
 """
 from __future__ import annotations
 
@@ -209,9 +211,73 @@ SERIES = {  # draw is the outcome being judged: only its numbers are read
 }
 
 
+# The whole of _check_segment, and the loop of walk_forward from the hits to the result.
+SEGMENT_CHECK = (
+    "spec = GAMES[game]",
+    "previous = ''",
+    "for draw in segment:\n"
+    "    if not (isinstance(draw, Draw) and len(set(draw.main)) == PICK == len(draw.main)\n"
+    "            and all(1 <= x <= spec.n for x in draw.main)\n"
+    "            and (draw.extra is None or 1 <= draw.extra <= spec.extra_n)):\n"
+    "        raise ValueError('segment must hold parsed draws of this game')\n"
+    "    if draw.date <= previous:\n"
+    "        raise ValueError('segment must be in increasing date order')\n"
+    "    previous = draw.date",
+    "if len({d.period for d in segment}) != len(segment):\n"
+    "    raise ValueError('segment repeats a period')")
+JUDGEMENT = (
+    "mains = np.array([t_.main for t_ in tickets], dtype=np.int64)"
+    ".reshape(len(tickets), PICK)",
+    "hits = np.isin(mains, draw.main).sum(axis=1)",
+    "table = resolve(game, draw.period)",
+    "extra = ranks = None",
+    "if draw.extra is not None:\n"
+    "    extra = ((mains == draw.extra).any(axis=1) if game == 'L'\n"
+    "             else np.array([t_.second == draw.extra for t_ in tickets], dtype=bool))\n"
+    "    if table is not None:\n"
+    "        ranks = tuple(table.ranks()[hits, extra.astype(int)].tolist())",
+    "result.periods.append(PeriodResult(draw.period, draw.date, tickets, tuple(hits.tolist()),\n"
+    "    None if extra is None else tuple(extra.tolist()), ranks, table, len(limited) > logged,\n"
+    "    len(unrefined) > logged_refine))")
+
+
+def judge_problems(source: str) -> list[str]:
+    tree, out = ast.parse(source), []
+    check = node(tree, ast.FunctionDef, "_check_segment")
+    if statements(check.body) != [plain(x) for x in SEGMENT_CHECK]:
+        out.append("_check_segment is changed")
+    body = node(tree, ast.FunctionDef, "walk_forward").body
+    top = statements(body)
+    loops = [i for i, s in enumerate(top) if s.startswith("for t in range(warmup, stop):")]
+    called = plain("_check_segment(game, segment)")
+    if len(loops) != 1 or called not in top[:loops[0]]:
+        return out + ["the segment is not checked before the walk"]
+    loop = next(s for s in body if isinstance(s, ast.For) and ast.unparse(s.target) == "t")
+    if statements(loop.body)[-len(JUDGEMENT):] != [plain(x) for x in JUDGEMENT]:
+        out.append("a period is judged in another way")
+    return out
+
+
 class NoLookAheadTest(unittest.TestCase):
     def test_the_strategy_is_handed_the_past_only(self) -> None:
         self.assertEqual(problems(SOURCE), [])
+
+    def test_a_period_is_judged_and_a_segment_ordered_as_reviewed(self) -> None:
+        self.assertEqual(judge_problems(SOURCE), [])
+
+    def test_the_judgement_check_notices_a_changed_source(self) -> None:
+        dated = ("        if draw.date <= previous:\n"
+                 '            raise ValueError("segment must be in increasing date order")\n')
+        for old, new in (
+                ("t_.second == draw.extra", "t_.second != draw.extra"),
+                ('if game == "L"\n', "if game in GAMES\n"),
+                (dated, ""),
+                ("draw.date <= previous", "draw.date < previous"),
+                ("    _check_segment(game, segment)\n", ""),
+                ("extra.astype(int)]", "extra.astype(int) * 0]")):
+            with self.subTest(old=old, new=new):
+                self.assertEqual(SOURCE.count(old), 1)
+                self.assertTrue(judge_problems(SOURCE.replace(old, new)))
 
     def test_every_rule_mask_looks_at_the_past_only(self) -> None:
         self.assertEqual(mask_problems(EXCLUSION), [])
