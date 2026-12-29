@@ -58,7 +58,7 @@ def rows(results: Mapping[str, Backtest], settings: Mapping[str, dict[str, Any]]
          requested: int) -> list[dict[str, Any]]:
     """One row per preset: its first-zone hits against its exact random baseline. A preset
     that made no ticket keeps its row, with nothing to compare. Every row says how many
-    periods were asked for and judged, so the table's download does too."""
+    periods were asked for and judged."""
     judged = [(name, result) for name, result in results.items()
               if any(p.tickets for p in result.periods)]
     configurations = backtest_view.count_runs(

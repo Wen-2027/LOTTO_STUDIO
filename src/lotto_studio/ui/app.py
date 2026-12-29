@@ -10,13 +10,16 @@ from .widgets import init
 
 def _bought_page() -> None:
     from . import bought_view, prize_view  # on first use: not paid for at cold start (T-96)
-    bought_view.render()
-    st.divider()
-    # the history prize check is not needed day to day (D-109): kept, off the navigation
-    if st.toggle("顯示歷史對獎（單期與批次）", key=init("w_show_prize", False)):
-        prize_view.render()  # draws its own import control
-    else:
+
+    def below() -> tuple[str, ...]:
+        st.divider()
+        # the history prize check is not needed day to day (D-109): kept, off the navigation
+        if st.toggle("顯示歷史對獎（單期與批次）", key=init("w_show_prize", False)):
+            return prize_view.render()  # draws its own import control
         records_view.render_import()
+        return ()
+
+    bought_view.render(below)  # one attribution box under both (T-194)
 
 
 PAGES = {

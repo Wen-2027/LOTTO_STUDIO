@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from itertools import chain
+from typing import Callable, Sequence
 
 import streamlit as st
 
@@ -113,7 +114,16 @@ def _game(game: str, rows: list[Record], shown: list[str]) -> None:
         st.caption(BONUS_NOTE)
 
 
-def render() -> None:
+def render(below: Callable[[], Sequence[str]] = tuple) -> None:
+    """`below` draws what follows on the page and names the games whose draws it showed:
+    the page has one folded attribution box, under all of it (SPEC 8.4, T-178, T-194)."""
+    shown: list[str] = []
+    _bought(shown)
+    shown.extend(below())
+    attribution_line(*shown)
+
+
+def _bought(shown: list[str]) -> None:
     st.subheader("我的購號")
     st.caption("只記號碼、期別與是否實際購買，**不記任何金額**；上傳的檔案會送到伺服器，"
                "請勿放金額。購買標記只在 JSON 檔裡，CSV 不含。")
@@ -125,10 +135,8 @@ def render() -> None:
     _marking(rows)
     bought = [game for game in GAME_NAMES if any(
         r.get("bought") and r["game"] == game for r in rows)]
-    shown: list[str] = []
     for game in bought:
         _game(game, rows, shown)
-    attribution_line(*shown)  # one folded box for the page (SPEC 8.4, T-178)
     st.download_button("下載 JSON（含購買標記）", to_json(rows, export_notes(rows)),
                        "lotto_records.json",
                        "application/json", on_click="ignore")
