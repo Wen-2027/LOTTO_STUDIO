@@ -67,6 +67,17 @@ def lock_high_sum(app: AppTest) -> None:
     app.slider(key="w_P_S03_range").set_range(200, 213).run()
 
 
+def media_rules(query: str) -> str:
+    """The rules inside the one @media block with exactly this query."""
+    head, tail = app_module.TOUCH_STYLE.split(f"@media {query} {{")
+    depth = 1
+    for index, char in enumerate(tail):
+        depth += {"{": 1, "}": -1}.get(char, 0)
+        if not depth:
+            return tail[:index]
+    raise AssertionError(f"unclosed @media {query}")
+
+
 class AppTestCase(unittest.TestCase):
     def assert_clean(self, app: AppTest) -> None:
         self.assertEqual([e.value for e in app.exception], [])
@@ -109,6 +120,18 @@ class AppTestCase(unittest.TestCase):
                      '[data-testid="stToast"] button',
                      '[data-testid="stElementToolbar"] button::after'):
             self.assertIn(rule, app_module.TOUCH_STYLE)
+
+    def test_phone_text_sizes_stay(self) -> None:
+        """T-229, T-235: rendered sizes need a browser; this keeps the rules in their queries."""
+        root = ":root { font-size: 16px; }"  # body 16px, small print 14px
+        self.assertIn(root, media_rules("(max-width: 640px), (pointer: coarse)"))
+        self.assertEqual(app_module.TOUCH_STYLE.count(":root"), 1)
+        self.assertIn('[data-testid="stBottom"] p { font-size: 0.875rem;',
+                      media_rules("(max-width: 640px)"))
+
+    def test_print_leaves_out_the_fixed_bar(self) -> None:
+        """T-231, T-235: the printed page needs a browser; this keeps the rule."""
+        self.assertIn('[data-testid="stBottom"] { display: none; }', media_rules("print"))
 
     def test_a_multiselect_keeps_its_height_on_blur(self) -> None:
         """T-208: the shift needs a browser; this keeps the rule, for every width."""

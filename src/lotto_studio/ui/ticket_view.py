@@ -16,6 +16,11 @@ from . import local_data
 from .indicator_view import Rows, band_names
 from .texts import LOADING, NO_DATA, NOT_ENABLED, segment_name
 
+# T-234: pairs grow with the square of the tickets (50 tickets: 1,225 rows). Up to 28 rows,
+# the 8 tickets of the largest result with H4 on, the table shows and prints whole
+PAIR_ROWS_SHOWN = 28
+PAIR_TABLE_HEIGHT = 360  # px; a longer table scrolls inside this
+
 
 def tail_rows(game: str, tickets: Sequence[Ticket]) -> Rows:
     rows = []
@@ -80,6 +85,11 @@ def render(game: str, tickets: Sequence[Ticket]) -> None:
         st.caption("尾數是號碼的個位數，只看第一區；「1×2」指尾數 1 的號碼有 2 個。")
         if len(tickets) > 1:
             st.markdown("**注與注之間的共同尾數**")
-            st.dataframe(shared_rows(game, tickets), hide_index=True, height="content")
+            pairs = shared_rows(game, tickets)
+            long = len(pairs) > PAIR_ROWS_SHOWN
+            st.dataframe(pairs, hide_index=True,
+                         height=PAIR_TABLE_HEIGHT if long else "content")
+            if long:  # the grid draws the rows in view only, on paper too
+                st.caption(f"共 {len(pairs):,} 組，在表內捲動查看；列印只含表中當時看得到的列。")
         st.markdown("**各注號碼目前的遺漏**")
         _omissions(game, tickets)

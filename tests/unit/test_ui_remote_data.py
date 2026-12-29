@@ -1,8 +1,8 @@
 """The browser bundle, the parts readable without a session or a bundle (T-81, D-089).
 
-Static reads of remote.js, the form and the texts. The stand-in session, the made-up
-repository and the hand-made messages are preserved, not run, under the pending register;
-remote.js itself needs a real browser.
+Static reads of remote.js, the form and the texts, and the pages while the bundle is
+awaited (T-235). The stand-in session, the made-up repository and the hand-made messages are
+preserved, not run, under the pending register; remote.js itself needs a real browser.
 """
 from __future__ import annotations
 
@@ -16,9 +16,14 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from lotto_studio.ui import local_data, remote  # noqa: E402
+from streamlit.testing.v1 import AppTest  # noqa: E402
+
+from lotto_studio.ui import local_data, next_exclusion, pages, remote  # noqa: E402
 from lotto_studio.data import bundle  # noqa: E402
-from lotto_studio.ui.texts import REMOTE_DATA_NOTICE  # noqa: E402
+from lotto_studio.ui.texts import LOADING, LOADING_NOTICE, REMOTE_DATA_NOTICE  # noqa: E402
+
+APP = str(ROOT / "streamlit_app.py")
+MISSING = ("缺開獎資料", "尚未啟用", "未載入")  # words for data known to be absent
 
 
 class SettingsTest(unittest.TestCase):
@@ -37,6 +42,79 @@ class LoadingTest(unittest.TestCase):
             with mock.patch.object(remote, "configured", lambda: True), \
                     mock.patch.object(remote, "current", lambda why=why: (None, 0, why)):
                 self.assertIs(local_data.loading(), expected, why)
+
+
+def bought_game() -> None:
+    """One game of 我的購號 with no record: a marked record would need a typed period."""
+    from lotto_studio.ui import bought_view
+
+    bought_view._game("L", [], [])
+
+
+class WaitingPagesTest(unittest.TestCase):
+    """T-230, T-235: while the browser's bundle is awaited, pages say so and call nothing
+    missing. As above, only the server's own waiting reason is stood in for: no bundle, key,
+    message or draw. The real transfer and verification are unverified."""
+
+    def setUp(self) -> None:
+        for patch in (mock.patch.object(remote, "configured", lambda: True),
+                      mock.patch.object(remote, "current", lambda: (None, 0, remote.WAITING))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def said(self, app: AppTest) -> list[str]:
+        self.assertEqual([e.value for e in app.exception], [])
+        texts = [e.value for kind in (app.info, app.caption, app.warning, app.error, app.markdown)
+                 for e in kind]
+        for word in MISSING:
+            self.assertEqual([t for t in texts if word in t], [], word)
+        return texts
+
+    def test_selection_page_and_its_cards(self) -> None:
+        app = AppTest.from_file(APP, default_timeout=180)
+        app.session_state["w_layer"] = "advanced"  # the condition cards are drawn there
+        app.session_state["w_L_S06_locked"] = True
+        texts = self.said(app.run())
+        info = [i.value for i in app.info]
+        self.assertTrue(any(i.startswith(LOADING_NOTICE) for i in info))  # data status
+        self.assertTrue(any(f"{LOADING}，完成後清空時" in i for i in info))  # previous draw
+        self.assertIn(":blue-badge[載入中：已鎖定，現在產生會停止選號]", texts)
+        self.assertIn(":blue-badge[載入中：現在產生會暫停]", texts)
+        self.assertTrue(any(t.startswith(f":blue[{LOADING}。完成前") for t in texts))  # card
+        self.assertTrue(any(t.startswith(f"{LOADING}：S06") for t in texts))  # above the cards
+        self.assertTrue(any("資料載入中且鎖定：S06" in t for t in texts))  # beside the button
+        self.assertEqual([t for t in texts if "缺資料本次不執行" in t or "資料不足" in t], [])
+
+    def test_omissions_under_a_result(self) -> None:
+        app = AppTest.from_file(APP, default_timeout=180).run()
+        next(b for b in app.button if b.label == "產生號碼").click().run()
+        box = next(e for e in app.expander if e.label.startswith("逐注尾數與遺漏"))
+        self.assertEqual([i.value for i in box.info], [f"{LOADING}。不顯示遺漏。"])
+        self.assertEqual([w.value for w in box.warning], [])
+
+    def test_the_pages_that_need_data(self) -> None:
+        with mock.patch.dict(os.environ, {pages.RESEARCH_FLAG: "1"}):
+            for page in ("歷史統計", "策略回測", "資料健康", pages.RESEARCH_PAGE):
+                with self.subTest(page=page):
+                    app = AppTest.from_file(APP, default_timeout=180)
+                    app.session_state["w_page"] = page
+                    self.said(app.run())
+                    self.assertIn(LOADING_NOTICE, [i.value for i in app.info])
+
+    def test_history_prize_check_and_bought_tickets(self) -> None:
+        app = AppTest.from_file(APP, default_timeout=180)
+        app.session_state["w_page"] = "我的購號"
+        app.session_state["w_show_prize"] = True
+        app.session_state["w_prize_mode"] = "batch"
+        self.said(app.run())
+        self.assertIn(LOADING_NOTICE, [i.value for i in app.info])
+        app = AppTest.from_function(bought_game, default_timeout=180).run()
+        self.said(app)
+        self.assertEqual([i.value for i in app.info], [LOADING_NOTICE])
+
+    def test_next_draw_sets(self) -> None:
+        why = next_exclusion.unavailable(local_data.current("L"), None, None)
+        self.assertEqual(why, f"{LOADING}。")
 
 
 class ServerSourceTest(unittest.TestCase):
