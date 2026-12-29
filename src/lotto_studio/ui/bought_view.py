@@ -5,10 +5,11 @@ from itertools import chain
 
 import streamlit as st
 
+from ..domain.prizes import prize_table
 from . import local_data, records_view
 from .attribution import attribution_line, export_notes
 from .bought import Checked, check, known_draws
-from .prize import EXTRA_NAMES, PERIOD_FORMAT, read_period
+from .prize import BONUS_NOTE, EXTRA_NAMES, PERIOD_FORMAT, read_period, rule_notes
 from .records import Record, to_json
 from .texts import DOWNLOAD_HINT, GAME_NAMES, NO_DATA, NOT_ENABLED
 
@@ -103,6 +104,13 @@ def _game(game: str, rows: list[Record], shown: list[str]) -> None:
     st.info(f"已購 {len(checked)} 注：可核對 {len(checked) - waiting} 注，"
             f"尚無該期資料 {waiting} 注。")
     st.dataframe([_row(item, game) for item in checked], hide_index=True)
+    # the tables that judged these periods; an unjudged ticket names none (SPEC 4.2)
+    used = (prize_table(game, item.known.draw.period) for item in checked
+            if item.bonus is not None)
+    if notes := rule_notes(game, (table.first_period for table in used if table is not None)):
+        st.caption(f"獎級規則表：{notes}。")
+    if game == "L":
+        st.caption(BONUS_NOTE)
 
 
 def render() -> None:

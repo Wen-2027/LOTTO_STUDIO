@@ -58,6 +58,15 @@ TOUCH_STYLE = """<style>
   [data-testid="stTooltipIcon"] button[aria-label^="Help for"] {
     box-sizing: content-box; width: 15px; height: 15px;
     padding: 21.5px 14.5px 7.5px; margin: -21.5px -14.5px -7.5px; }
+  /* a data table's toolbar stays on a touch screen with 24px buttons: 44px of hit area,
+     10px above and below; further up the button's own tooltip takes the tap. The room
+     above the table keeps the wider toolbar off the text before it */
+  [data-testid="stElementContainer"]:has([data-testid="stDataFrame"]) { margin-top: 20px; }
+  [data-testid="stElementContainer"]:has([data-testid="stDataFrame"])
+    [data-testid="stElementToolbar"] button { min-width: 44px; position: relative; }
+  [data-testid="stElementContainer"]:has([data-testid="stDataFrame"])
+    [data-testid="stElementToolbar"] button::after {
+    content: ""; position: absolute; inset: -10px 0; }
 }
 @media (max-width: 640px) {
   [data-testid="stBottomBlockContainer"] { padding-top: 8px; padding-bottom: 40px; }
