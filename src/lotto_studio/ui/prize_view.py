@@ -94,12 +94,14 @@ def _results(game: str, main: list[int], extra: int | None, period: str) -> None
         st.caption(BONUS_NOTE)
 
 
-def render() -> None:
+def render() -> tuple[str, ...]:
+    """Returns the games whose draws are on the page, for the caller to attribute."""
+    shown: tuple[str, ...] = ()
     st.header("歷史對獎")
     mode = st.radio("對獎方式", list(MODES), format_func=MODES.__getitem__, horizontal=True,
                     key=init("w_prize_mode", "single"))
     if mode == "batch":
-        batch_view.render()
+        shown = batch_view.render()
     else:
         left, right = st.columns([2, 3], gap="medium")
         with left:
@@ -108,3 +110,4 @@ def render() -> None:
             _results(*entered)
     st.divider()
     records_view.render_import()
+    return shown

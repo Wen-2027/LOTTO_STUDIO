@@ -38,6 +38,13 @@ class ServerConfigTest(unittest.TestCase):
         self.assertEqual(data["server"]["maxUploadSize"], 1)
         self.assertIs(data["browser"]["gatherUsageStats"], False)
 
+    def test_built_in_exports_are_off(self) -> None:
+        """T-193 (SPEC 8.4): Streamlit's own table and chart downloads carry no attribution.
+        What the browser then shows needs a browser; this keeps the supported option."""
+        data = tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text("utf-8"))
+        self.assertIs(data["client"]["disableDataExport"], True)
+        self.assertIn("client.disableDataExport", st_config.get_config_options())
+
     def test_theme_is_dark_and_small_print_is_readable(self) -> None:
         """st.caption is the text colour at 60 % opacity (measured in Streamlit 1.69);
         WCAG AA asks 4.5:1, here on the page and on the lighter widget surface."""

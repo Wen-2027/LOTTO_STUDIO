@@ -20,7 +20,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 from lotto_studio.engine import generate  # noqa: E402
-from lotto_studio.ui import bought, bought_view, prize, records  # noqa: E402
+from lotto_studio.ui import (app, batch_view, bought, bought_view, prize,  # noqa: E402
+                             prize_view, records)
 
 
 def saved(game: str = "L") -> list[records.Record]:
@@ -142,6 +143,27 @@ class SourceTest(unittest.TestCase):
         self.assertIn("if (notes := rule_notes(game, (table.first_period for table in used "
                       "if table is not None))):\n    st.caption(f'獎級規則表：{notes}。')", code)
         self.assertEqual(prize.rule_notes("L", ()), "")
+
+    def test_lotto_results_say_the_extra_prizes_are_not_included(self) -> None:
+        """T-192: the notice under a checked 大樂透 table. Needs real draws to appear."""
+        tree = ast.parse(Path(bought_view.__file__).read_text("utf-8"))
+        body = next(n for n in tree.body
+                    if isinstance(n, ast.FunctionDef) and n.name == "_game").body
+        top = [ast.unparse(n) for n in body]  # not nested under another condition
+        self.assertIn("if game == 'L':\n    st.caption(BONUS_NOTE)", top)
+        self.assertEqual(bought_view.BONUS_NOTE, prize.BONUS_NOTE)
+        self.assertIn("不含大樂透限期加碼獎項", prize.BONUS_NOTE)
+
+    def test_the_prize_check_below_adds_no_second_attribution_box(self) -> None:
+        """T-194: both parts of the page show draws only with real ones."""
+        self.assertIn("shown.extend(below())", statements(bought_view, "render"))
+        self.assertIn("bought_view.render(below)", statements(app, "_bought_page"))
+        self.assertIn("return prize_view.render()", statements(app, "_bought_page"))
+        self.assertIn("shown = batch_view.render()", statements(prize_view, "render"))
+        self.assertIn("return (game,)", statements(batch_view, "render"))
+        for module in (batch_view, prize_view):
+            self.assertNotIn("attribution_line(",
+                             Path(module.__file__).read_text("utf-8"), module.__name__)
 
     def test_shown_draws_are_attributed_once_with_their_notes(self) -> None:
         """T-178: a page that shows draws needs real ones."""

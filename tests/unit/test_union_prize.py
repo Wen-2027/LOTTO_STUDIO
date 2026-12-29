@@ -19,6 +19,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from lotto_studio.backtest import union_prize as counting  # noqa: E402
 from lotto_studio.backtest.union_prize import current_table, union_prize  # noqa: E402
 from lotto_studio.domain.prizes import NO_PRIZE  # noqa: E402
 from lotto_studio.engine import generate  # noqa: E402
@@ -135,6 +136,31 @@ class UnionPrizeTests(unittest.TestCase):
                               ("P", [([1, 2, 3, 4, 5, 39], 1)]), ("L", many)):
             with self.assertRaises(ValueError):
                 union_prize(game, tickets)
+
+    def test_a_table_with_other_thresholds_is_refused(self) -> None:
+        """T-195: the counting is right only for the thresholds it was written for."""
+        for game, others in (("L", ((2, 1), (3, 3), (4, 3))), ("P", ((3, 2), (2, 1), (4, 1)))):
+            for other in others:
+                with self.subTest(game=game, other=other), \
+                        mock.patch.dict(counting._THRESHOLDS, {game: other}):
+                    for call in (lambda: current_table(game), lambda: union_prize(game, [])):
+                        with self.assertRaisesRegex(ValueError, "does not fit"):
+                            call()
+
+    def test_the_result_page_survives_a_table_that_does_not_fit(self) -> None:
+        from streamlit.testing.v1 import AppTest
+
+        with mock.patch.dict(os.environ), \
+                mock.patch.dict(counting._THRESHOLDS, {"L": (4, 3)}):
+            for name in [n for n in os.environ if n.startswith("LOTTO_")]:
+                del os.environ[name]
+            app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=60).run()
+            next(b for b in app.button if b.label == "產生號碼").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual([i.value for i in app.info if "整組中獎機率" in i.value],
+                         ["整組中獎機率暫不提供：現行獎級規則與本頁的計算方式不符。選號結果不受影響。"])
+        self.assertFalse([m for m in app.metric if "中獎" in m.label])
+        self.assertIn("逐注尾數與遺漏（只供描述）", [e.label for e in app.expander])  # drawn after it
 
     def test_the_screen_shows_it_under_a_result(self) -> None:
         from streamlit.testing.v1 import AppTest

@@ -9,7 +9,6 @@ from __future__ import annotations
 import streamlit as st
 
 from ..domain.games import GAMES
-from .attribution import attribution_line
 from . import local_data, records_view
 from .batch_prize import Batch, compare
 from .main_stats_view import data_problem
@@ -93,11 +92,12 @@ def _detail(result: Batch, records: list[Record], bonus_name: str) -> None:
     st.table(table, hide_index=True)
 
 
-def render() -> None:
+def render() -> tuple[str, ...]:
+    """Returns the game whose draws are compared, for the page to attribute."""
     st.info("批次對獎尚未完成核證：逐期比對的彙總與明細未驗。是否中獎請以單期對獎與官方公告核對。")
     if not local_data.configured():
         st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
-        return
+        return ()
     st.caption("把本次工作階段的紀錄號碼與過去各期逐一比對。這不代表當時有投注，也不代表之後的"
                "開獎結果；紀錄可能是參考過這些期別的資料產生的，所以這不是回測，不能用來評估選號"
                "方法。不計獎金與報酬。")
@@ -105,15 +105,15 @@ def render() -> None:
                     horizontal=True, key=init("w_batch_game", "L"))
     data = local_data.current(game)
     if data is None:
-        return
+        return ()
     if data.problem:
         data_problem(data)
-        return
+        return ()
     if not data.draws:
         st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
-        return
+        return ()
     _body(game, data)
-    attribution_line(game)
+    return (game,)
 
 
 def _body(game: str, data: local_data.LocalData) -> None:
