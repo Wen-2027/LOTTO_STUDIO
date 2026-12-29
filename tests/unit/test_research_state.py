@@ -1,8 +1,9 @@
 """T-83: the research progress file (ARCHITECTURE 6.9). No draw is made up.
 
-The histories here are empty; the totals are what the product itself writes. That going on
-from a file equals one pass, and that a changed history refuses it, is checked on real data
-by scripts/research_check.py.
+The histories here are empty, or hold opaque labels that are never read; the totals are what
+the product itself writes. That going on
+from a file equals one pass, and that a changed history refuses it, is checked
+on real data by scripts/research_check.py.
 """
 from __future__ import annotations
 
@@ -74,6 +75,24 @@ class ProgressFileTests(unittest.TestCase):
             sealed = json.dumps({**body, "checksum": research_state._checksum(body)}).encode()
             with self.assertRaisesRegex(research_state.Rejected, "歷史資料"):
                 research_state.load(sealed, "L", RATED, ((), ()))
+
+    def test_only_the_last_covered_segment_may_have_grown(self) -> None:
+        """T-223: the file covers two segments of no period; an opaque label stands for one
+        period more, in either. Covering none of it, the file never reads the label."""
+        _, kept = condition_ratio.go_on("L", ((), ()), RATED)
+        blob = research_state.dump("L", kept)
+        self.assertEqual(research_state.load(blob, "L", RATED, ((), ("甲",))), kept)
+        with self.assertRaisesRegex(research_state.Rejected, "歷史資料"):
+            research_state.load(blob, "L", RATED, (("甲",), ()))
+
+    def test_a_file_of_an_older_version_is_said_to_be_one(self) -> None:
+        """T-224: the field names of version 1 and nothing in them."""
+        fields = ("game", "code", "periods", "history", "totals", "checksum")
+        old = {"kind": research_state.KIND, "version": 1, **dict.fromkeys(fields)}
+        self.rejected(json.dumps(old).encode(), "舊版本產生的研究進度檔，需重新計算")
+        for other in ({**old, "kind": None}, {**old, "version": True}, {**old, "version": 0},
+                      [old], None):
+            self.rejected(json.dumps(other).encode(), "格式")
 
     def test_totals_that_cannot_be_are_refused(self) -> None:
         totals = json.loads(saved())["totals"]

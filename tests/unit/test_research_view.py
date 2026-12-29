@@ -10,6 +10,7 @@ import sys
 import unittest
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
@@ -211,6 +212,62 @@ class ResearchPageTests(unittest.TestCase):
         self.assertTrue(condition_ratio.extends(((), ()), ((), ())))
         self.assertFalse(condition_ratio.extends(((), ()), ((),)))
         self.assertEqual(condition_ratio.upto(((), ()), 0), ())
+
+    def test_only_the_last_kept_segment_may_have_grown(self) -> None:
+        """T-223: opaque labels stand for periods; only whether they are equal is read."""
+        seen = (("甲",), ("乙",))
+        for parts, goes_on in (
+                (seen, True), ((("甲",), ("乙", "丙")), True), ((*seen, ("丙",)), True),
+                ((("丙",), ("乙",)), False), ((("甲", "丙"), ("乙",)), False),
+                (((), ("乙",)), False), ((("甲",), ("丙",)), False), ((("甲",), ()), False)):
+            self.assertIs(condition_ratio.extends(seen, parts), goes_on, parts)
+
+    def test_the_rule_tally_gets_every_segment_in_order(self) -> None:
+        """T-223: opaque labels stand for what each segment settled; no draw and no count."""
+        count = len(exclusion.registered("L"))
+        states = tuple(SimpleNamespace(draws=name, masks=[f"{name}{i}" for i in range(count)])
+                       for name in "甲乙丙")
+
+        def outcome(mask: str, seen: str) -> tuple[np.ndarray, np.ndarray]:
+            return np.array([f"h{mask}{seen}"]), np.array([f"k{mask}{seen}"])
+
+        with mock.patch.object(exclusion, "appearances", lambda game, draws: draws), \
+                mock.patch.object(exclusion, "outcome", outcome):
+            got = research_view.outcomes("L", states)
+        self.assertEqual([(h.tolist(), k.tolist()) for h, k in got],
+                         [([f"h{name}{i}{name}" for name in "甲乙丙"],
+                           [f"k{name}{i}{name}" for name in "甲乙丙"]) for i in range(count)])
+        with mock.patch.object(research_view, "outcomes",
+                               wraps=research_view.outcomes) as tally:  # empty segments
+            _, held = research_view.rule_ratings("L", ((), (), ()))
+            research_view.rows("L", ((), (), ()), states=held)
+        self.assertEqual([len(call.args[1]) for call in tally.call_args_list], [3, 3])
+
+    def test_the_condition_tally_gets_every_segment_in_order(self) -> None:
+        """T-223: opaque labels stand for periods and for what was observed of them."""
+        added: list[str] = []
+
+        class Tally:
+            def __init__(self, cid: str, kept: object = None) -> None:
+                pass
+
+            def add(self, game: str, series: condition_ratio.Series) -> None:
+                added.extend(series.passed.tolist())
+
+            def kept(self) -> dict:
+                return {}
+
+        def observe(game, part, ids, start=0):
+            return {cid: condition_ratio.Series(np.array(part), np.array(part)) for cid in ids}
+
+        parts = (("甲", "乙"), ("丙",), ("丁",))
+        with mock.patch.object(condition_ratio, "observe", observe), \
+                mock.patch.object(condition_ratio, "Running", Tally):
+            condition_ratio.go_on("L", parts, ("S02",))
+            self.assertEqual(added, ["甲", "乙", "丙", "丁"])
+            added.clear()  # going on: only what the kept totals do not cover yet
+            condition_ratio.go_on("L", parts, ("S02",), ((("甲",),), {"S02": {}}))
+            self.assertEqual(added, ["乙", "丙", "丁"])
 
     def test_the_earlier_segments_are_handed_on(self) -> None:
         """T-176, static only: a history of two segments needs real draws."""
