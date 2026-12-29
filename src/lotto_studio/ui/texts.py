@@ -6,6 +6,10 @@ from typing import Any, Mapping, Sequence
 FOOTER = "本工具供統計與娛樂，不保證中獎、不提高單注中獎率，請理性投注。"
 NO_DATA = "尚無通過品質檢查的資料"
 NOT_ENABLED = "尚未啟用：缺開獎資料"
+# T-230: while the browser's bundle is on its way nothing is known to be missing
+LOADING = "開獎資料載入中"
+LOADING_NOTICE = (f"{LOADING}：讀取、解密與伺服器驗證完成後本頁自動更新；"
+                  "超過一分鐘仍未更新，請看上方「私人資料」的狀態。")
 NO_DATA_NOTICE = ("**未設定開獎資料來源**　可用：策略選號、手動輸入上期號碼、通過比例、對獎（「我的購號」頁開啟，自行輸入號碼）。"
                   "尚未啟用（缺開獎資料）：歷史統計、策略回測、批次對獎、資料健康，以及 S06、S07、S13。")
 # shown instead when the user has named a private data directory

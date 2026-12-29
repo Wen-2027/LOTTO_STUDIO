@@ -14,7 +14,7 @@ from ..domain.games import GAMES, PICK
 from ..domain.models import Draw, Ticket
 from . import local_data
 from .indicator_view import Rows, band_names
-from .texts import NO_DATA, NOT_ENABLED, segment_name
+from .texts import LOADING, NO_DATA, NOT_ENABLED, segment_name
 
 
 def tail_rows(game: str, tickets: Sequence[Ticket]) -> Rows:
@@ -55,14 +55,15 @@ def gap_rows(game: str, draws: Sequence[Draw], tickets: Sequence[Ticket]) -> Row
 
 def _omissions(game: str, tickets: Sequence[Ticket]) -> None:
     data = local_data.current(game)
-    if data is not None and data.problem:
+    if data is not None and data.problem and not local_data.loading():
         st.warning(data.problem)
     rows = gap_rows(game, () if data is None else data.draws, tickets)
     if data is None or not rows:
-        st.info(f"{NOT_ENABLED}（{NO_DATA}）。不顯示遺漏。")
+        why = LOADING if local_data.loading() else f"{NOT_ENABLED}（{NO_DATA}）"
+        st.info(f"{why}。不顯示遺漏。")
         return
     from .main_stats_view import data_warnings  # on first use: not paid for without data
-    st.dataframe(rows, hide_index=True)
+    st.dataframe(rows, hide_index=True, height="content")
     st.caption(f"以目前載入的最新{segment_name(data.corroborated_boundaries)}計算：{len(data.draws):,} 期，"
                f"截至期別 {data.last_period}（{data.last_date}）。遺漏總和是六個號碼目前遺漏期數相加"
                f"（最新一期開出為 0）；公平遊戲的理論長期平均為 {GAMES[game].n - PICK}。"
@@ -75,10 +76,10 @@ def render(game: str, tickets: Sequence[Ticket]) -> None:
     with st.expander("逐注尾數與遺漏（只供描述）"):
         st.caption("只描述這些號碼與過去開獎，不會改變任何一注的中獎機率，也不代表哪一注比較可能中獎。")
         st.markdown("**各注尾數組成**")
-        st.dataframe(tail_rows(game, tickets), hide_index=True)
+        st.dataframe(tail_rows(game, tickets), hide_index=True, height="content")
         st.caption("尾數是號碼的個位數，只看第一區；「1×2」指尾數 1 的號碼有 2 個。")
         if len(tickets) > 1:
             st.markdown("**注與注之間的共同尾數**")
-            st.dataframe(shared_rows(game, tickets), hide_index=True)
+            st.dataframe(shared_rows(game, tickets), hide_index=True, height="content")
         st.markdown("**各注號碼目前的遺漏**")
         _omissions(game, tickets)

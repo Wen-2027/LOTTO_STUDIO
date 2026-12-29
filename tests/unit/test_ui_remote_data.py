@@ -28,6 +28,17 @@ class SettingsTest(unittest.TestCase):
             self.assertIsNone(local_data.current("L"))
 
 
+class LoadingTest(unittest.TestCase):
+    def test_only_waiting_for_the_browser_counts_as_loading(self) -> None:
+        """T-230: a reason the browser or the server gave is not "still loading". No bundle,
+        key or message is involved: only the reason is stood in for."""
+        for why, expected in ((remote.WAITING, True), (remote.EXPIRED, True),
+                              (remote.GONE["setup"], False), (remote.BAD_BUNDLE, False)):
+            with mock.patch.object(remote, "configured", lambda: True), \
+                    mock.patch.object(remote, "current", lambda why=why: (None, 0, why)):
+                self.assertIs(local_data.loading(), expected, why)
+
+
 class ServerSourceTest(unittest.TestCase):
     def test_the_server_module_keeps_nothing(self) -> None:
         """Static only: nothing that caches, writes or logs is named in remote.py."""

@@ -98,7 +98,7 @@ def _show(table: list[dict[str, Any]], judged_span: tuple[str, str] | None,
           count: int) -> None:
     if judged_span:
         st.caption(judged_span[0])
-    st.dataframe(table, hide_index=True)
+    st.dataframe(table, hide_index=True, height="content")
     if any(row["達時間上限期別"] or row["精修達上限期別"] for row in table):
         st.warning("表中列有期別的策略，該期達到引擎時間或放寬精修上限，結果不保證可重現。")
     if judged_span:

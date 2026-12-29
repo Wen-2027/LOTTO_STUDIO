@@ -165,6 +165,12 @@ def configured() -> bool:
     return remote() or bool(_setting(ENV_VAR))
 
 
+def loading() -> bool:
+    """True while this session still waits for the browser's bundle, first or again (T-230)."""
+    return (remote_data.configured() and not deploy_data.configured()
+            and remote_data.current()[2] in (remote_data.WAITING, remote_data.EXPIRED))
+
+
 def minimum_time() -> str:
     """The fixed minimum time of a remote bundle, else ""."""
     return remote_data.minimum_time()

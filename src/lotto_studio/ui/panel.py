@@ -21,9 +21,10 @@ from . import local_data, order_view, pass_ratio, profile_view
 from .limits import DEFAULT_TICKETS, ticket_cap
 from .messages import translate
 from .profile import build_profile
-from .texts import (CONDITIONS, CUSTOM_WINDOW, GAME_NAMES, LAYER_NAMES, MANUAL_NAMES, MODE_NAMES,
-                    NEEDS_HISTORY, NEEDS_PREVIOUS, NOT_ENABLED, PARAM_NAMES, PRESET_NAMES,
-                    SCOPE_NAMES, USER_INPUT, condition_label, ratio_name, segment_name)
+from .texts import (CONDITIONS, CUSTOM_WINDOW, GAME_NAMES, LAYER_NAMES, LOADING, LOADING_NOTICE,
+                    MANUAL_NAMES, MODE_NAMES, NEEDS_HISTORY, NEEDS_PREVIOUS, NOT_ENABLED,
+                    PARAM_NAMES, PRESET_NAMES, SCOPE_NAMES, USER_INPUT, condition_label,
+                    ratio_name, segment_name)
 from .widgets import capped_input, corroborated_warning, init, window_input
 
 CARD_WIDTH, FIELD_WIDTH = 270, 120  # pixels below which the grids drop a column
@@ -87,7 +88,10 @@ def _data_status(data: local_data.LocalData | None, health: local_data.Health | 
     if data is None:
         return
     if data.problem:
-        st.warning(f"{local_data.label()}未載入：{data.problem}依無資料狀態運作。")
+        if local_data.loading():
+            st.info(f"{LOADING_NOTICE}完成前依無資料狀態運作。")
+        else:
+            st.warning(f"{local_data.label()}未載入：{data.problem}依無資料狀態運作。")
         return
     years = data.corroborated_boundaries
     line, trouble = _status_line(data, health, overdue, drawn)
@@ -138,7 +142,8 @@ def condition_card(game: GameSpec, cid: str, has_history: bool) -> tuple[dict[st
         state = st.empty()
         st.caption(CONDITIONS[cid][1])
         if cid in NEEDS_HISTORY and not has_history:
-            st.caption(f":orange[{NOT_ENABLED}。啟用時本次會暫停此條件；鎖定時則停止選號。]")
+            why = f":blue[{LOADING}。完成前" if local_data.loading() else f":orange[{NOT_ENABLED}。"
+            st.caption(f"{why}啟用時本次會暫停此條件；鎖定時則停止選號。]")
         fields = st.grid(2, min_column_width=FIELD_WIDTH, gap="xsmall",
                          vertical_alignment="bottom") if len(default.params) > 1 and cid != "S05" \
             else st.container(gap="xsmall")
@@ -230,6 +235,8 @@ def _previous_notes(game: GameSpec, latest: local_data.LocalData | None,
         names = "、".join(condition_label(c) for c in needed)
         empty = ("清空時本次會暫停這些條件，鎖定時則停止選號。本工具不會代填號碼。"
                  if latest is None else "清空時改由系統依資料判定上期。")
+        if local_data.loading():
+            empty = f"{LOADING}，完成後清空時改由系統依資料判定上期。"
         st.info(f"{names}需要上一期號碼（已選 {len(typed)} 個，需剛好 6 個或全部清空；"
                 f"在「設定」頁輸入）。{empty}")
 
@@ -380,9 +387,10 @@ def read_request(game: GameSpec, loaded: local_data.LocalData | None,
 
 def _not_run(cards: Mapping[str, Mapping[str, Any]], gaps: Mapping[str, str]) -> str:
     """What the switches alone do not tell: conditions that are on but lack data."""
+    short = "資料載入中" if local_data.loading() else "缺資料"
     if stopped := [cid for cid in gaps if cards[cid]["locked"]]:
-        return f"缺資料且鎖定：{'、'.join(stopped)}（會停止選號）"
-    return f"缺資料本次不執行：{'、'.join(gaps)}" if gaps else ""
+        return f"{short}且鎖定：{'、'.join(stopped)}（會停止選號）"
+    return f"{short}本次不執行：{'、'.join(gaps)}" if gaps else ""
 
 
 SUMMARY_NUMBERS = 10  # the bar is fixed over the page; the controls hold the whole list
@@ -447,9 +455,13 @@ def _gaps(request: Mapping[str, Any]) -> dict[str, str]:
 def _states(slots: Mapping[str, Any], cards: Mapping[str, Mapping[str, Any]],
             gaps: Mapping[str, str]) -> None:
     """State line of every card."""
+    loading = local_data.loading()
     for cid, card in cards.items():
         if not card["enabled"]:
             slots[cid].markdown(":gray-badge[停用]")
+        elif cid in gaps and loading:
+            slots[cid].markdown(":blue-badge[載入中：已鎖定，現在產生會停止選號]" if card["locked"]
+                                else ":blue-badge[載入中：現在產生會暫停]")
         elif cid in gaps and card["locked"]:
             slots[cid].markdown(":red-badge[資料不足：已鎖定，會停止選號]")
         elif cid in gaps:
@@ -503,7 +515,8 @@ def _strategies(game: GameSpec, request: Mapping[str, Any],
                    f"鎖定：{'、'.join(locked) or '無'}")
         waiting = [condition_label(c) for c in NEEDS_HISTORY if cards[c]["enabled"]]
         if waiting and loaded is None:
-            st.caption(f"{NOT_ENABLED}：{'、'.join(waiting)}。")
+            why = LOADING if local_data.loading() else NOT_ENABLED
+            st.caption(f"{why}：{'、'.join(waiting)}。")
         _states(slots, cards, gaps)
 
 

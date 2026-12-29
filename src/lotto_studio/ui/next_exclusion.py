@@ -38,7 +38,7 @@ from . import local_data
 from .messages import translate
 from .panel import _freshness, previous_basis
 from .research_view import Rated, describe, held_ratings, ratings_of
-from .texts import NO_DATA, NOT_ENABLED, condition_label
+from .texts import LOADING, NO_DATA, NOT_ENABLED, condition_label
 from .widgets import corroborated_warning, init
 
 EXPLORATORY = (exclusion.TOO_FEW, exclusion.NOT_BEYOND_CHANCE)
@@ -123,7 +123,7 @@ def unavailable(data: local_data.LocalData | None, newer: Mapping[str, Any] | No
     if data is None:
         return f"{NOT_ENABLED}（{NO_DATA}）。"
     if data.problem:
-        return "開獎資料未載入。"
+        return f"{LOADING}。" if local_data.loading() else "開獎資料未載入。"
     # the same test as for the previous draw: an older draw is never passed off as the last
     if data.newer_unverified or previous_basis(
             data.last_date, newer and newer["date"], drawn) != "history":

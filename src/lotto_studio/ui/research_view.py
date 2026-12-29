@@ -295,7 +295,8 @@ def _conditions(game: str, draws: Sequence[Draw], earlier: Parts = ()) -> None:
     else:
         computed, seconds = held[spent]
         later = later_ratings(game, parts, RATED)
-        st.dataframe(condition_rows(game, parts, kept, later)[0], hide_index=True)
+        st.dataframe(condition_rows(game, parts, kept, later)[0], hide_index=True,
+                     height="content")
         if note := demoted_note([_condition_name(cid) for cid in _fallen(later)]):
             st.caption(note)
         st.caption(f"本次計算 {computed:,} 期，耗時 {seconds:.1f} 秒。"
@@ -365,7 +366,7 @@ def _rules(game: str, draws: Sequence[Draw], earlier: Parts = ()) -> None:
         st.warning(f"**依先前設定**　注數已變更；下面是 {used} 注的結果。"
                    "要套用新注數請再按一次「計算排除規則研究」。")
     st.markdown(recommendation([(row["排除規則"], row["評級"]) for row in table]))
-    st.dataframe(table, hide_index=True)
+    st.dataframe(table, hide_index=True, height="content")
     if note:
         st.caption(note)
     st.caption(f"公平開獎基準：誤排率 {_percent(PICK / GAMES[game].n)}、"
