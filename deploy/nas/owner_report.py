@@ -23,6 +23,8 @@ SERVICE = ("stopped", "unknown")  # only told when going back failed as well
 RUNS = ("ok", "partial", "denied", "rate_limited", "wait_requested", "failed", "unreadable")
 PROBLEMS = ("never_ran", "publish_failed", "stale_L", "stale_P",
             *(f"last_run_{word}" for word in RUNS),
+            # the lookup of the new year's link: data/update.py NEW_YEAR_PROBLEMS
+            "new_year_failed", "new_year_unlisted",
             # the daily result page: src/lotto_studio/data/daily.py and bundle.SKIPPED
             *(f"daily_{word}" for word in (
                 "stopped", "unreadable", "started", "failed", "not_updated",

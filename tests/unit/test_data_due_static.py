@@ -32,6 +32,7 @@ from lotto_studio.data.schedule import CALENDARS  # noqa: E402
 DUE = (ROOT / "src/lotto_studio/data/due.py").read_text("utf-8")
 ROUTINE = (ROOT / "src/lotto_studio/data/routine.py").read_text("utf-8")
 NAS = (ROOT / "deploy/nas/nas_run.py").read_text("utf-8")
+UPDATE = (ROOT / "src/lotto_studio/data/update.py").read_text("utf-8")
 SETTINGS = routine.DRAW_TIME, routine.DELAY_HOURS
 NONE = routine.Exceptions()
 
@@ -49,9 +50,18 @@ RULES: Rules = {
         "recent = [due_at(d, draw_time, delay_hours) > now - FRESH for d in missing]",
         "return Due(..., fresh=any(recent), no_data=not have, late=not all(recent))",
         "scheduled is None and d not in held"]),
+    "_lookback": (2, [
+        "new_year = date(today.year, 1, 1)",
+        "(new_year - timedelta(n) for n in range(1, 32))",
+        "before = [day for day in stored if day.year == today.year - 1]",
+        "if not before or end is None or end in stored:\n    return LOOKBACK_DAYS",
+        "return max(LOOKBACK_DAYS, (today - max(before)).days - 1)"]),
     "check": (1, [
-        "return overdue(calendar, stored, now, draw_time, delay_hours, waiting=waiting, "
-        "expects=partial(routine.expects_draw, game, calendar, changes=changes))"]),
+        "calendar, have = CALENDARS[game], set(stored)",
+        "expects = partial(routine.expects_draw, game, calendar, changes=changes)",
+        "lookback = _lookback(have, expects, now.astimezone(TAIPEI).date())",
+        "return overdue(calendar, have, now, draw_time, delay_hours, lookback, "
+        "expects=expects, waiting=waiting)"]),
     "awaiting_dates": (2, [
         "rows, yearly = read(data_dir, game)[0], "
         "data_dir / 'observations' / f'draws_{game}.csv'",
@@ -75,6 +85,19 @@ PRECEDENCE: Rules = {"expects_draw": (3, [
     "if day in changes.added:\n    return True",
     "official = calendar.is_draw_day(day)",
     "return day.weekday() in WEEKDAYS[game] if official is None else official"])}
+NEW_YEAR: Rules = {
+    "_unfinished_year": (3, [
+        "new_year = date(latest + 1911, 1, 1)",
+        "if today < new_year:\n    return set()",
+        "if last and last not in stored_dates(data_dir, game):\n    return {latest - 1}"]),
+    "run_update": (2, [
+        "if not link and since_new_year > NEW_YEAR_GRACE:\n    problem = 'unlisted'",
+        "problem = 'failed'",
+        "if problem:\n    summary['new_year_problem'] = problem"]),
+    "new_year_problem": (2, [
+        "word = json.loads(_last_line(data_dir) or '{}')['detail']['new_year_problem']",
+        "return word if word in NEW_YEAR_PROBLEMS else ''"]),
+}
 RETRIES: Rules = {
     "run_scheduled": (2, [
         "sha = check_code(env, root)", "retries, minutes = retry_settings(env)",
@@ -100,7 +123,8 @@ class SourceTest(unittest.TestCase):
     """STATIC: the structure of due.py, routine.expects_draw and the NAS repeats."""
 
     def test_the_rules_are_there_and_in_order(self) -> None:
-        for source, rules in ((DUE, RULES), (ROUTINE, PRECEDENCE), (NAS, RETRIES)):
+        for source, rules in ((DUE, RULES), (ROUTINE, PRECEDENCE), (NAS, RETRIES),
+                              (UPDATE, NEW_YEAR)):
             self.assertEqual(broken(source, rules), [])
 
     def test_the_check_notices_a_changed_source(self) -> None:
@@ -112,6 +136,9 @@ class SourceTest(unittest.TestCase):
                 (DUE, RULES, "late=not all(recent)", "late=False"),
                 (DUE, RULES, "quality.compare(rows, draws.load_canonical(yearly.read_bytes()))[0]",
                  "quality.compare(rows, draws.load_canonical(yearly.read_bytes()))[1]"),
+                (DUE, RULES, "or end in stored:", "or end not in stored:"),
+                (UPDATE, NEW_YEAR, "if today < new_year:",
+                 "if not new_year <= today <= new_year + timedelta(days=35):"),
                 (ROUTINE, PRECEDENCE, "if official is None else official",
                  "if not official else official"),
                 (NAS, RETRIES, "if code == REFUSED or attempt == retries:",

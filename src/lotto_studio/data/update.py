@@ -40,7 +40,7 @@ from . import draws, quality, routine
 from .archive import ArchiveError, read_members
 from .download import (
     MAX_CRAWL_DELAY, SOURCE_ID, download_years, read_recorded, robots_rules)
-from .due import LOOKBACK_DAYS, TAIPEI, next_due, stored_dates
+from .due import TAIPEI, next_due, stored_dates
 from .fetch import (
     PLATFORM_INDEX_URL, YEAR_INDEX_URL, AccessDenied, FetchError, Fetcher,
     parse_retry_after)
@@ -53,6 +53,9 @@ from .store import now_utc, recorded, save_raw, unfinished_line, write_atomic
 AGENCY_TIMEOUT = 90.0
 HOLD_FILE = "request_hold.json"
 REFUSALS = (401, 403, 451)  # the source says no: wait for the next period
+# A new year's link may well be missing in its first weeks; after that it is a problem.
+NEW_YEAR_GRACE = timedelta(days=31)
+NEW_YEAR_PROBLEMS = ("failed", "unlisted")
 
 
 @dataclass(frozen=True)
@@ -285,13 +288,13 @@ def request_hold(data_dir: Path) -> Iterator[None]:
 
 
 def _unfinished_year(data_dir: Path, latest: int) -> set[int]:
-    """The year before ``latest`` while its last expected draw is recent but not stored.
+    """The year before ``latest``, once over, while its last expected draw is not stored.
 
     ``years_with_gaps`` cannot see this where no official year end is known (P).
     """
     today = _now().astimezone(TAIPEI).date()
     new_year = date(latest + 1911, 1, 1)
-    if not new_year <= today <= new_year + timedelta(days=LOOKBACK_DAYS):
+    if today < new_year:
         return set()
     changes = routine.load_exceptions(data_dir)
     for game, calendar in CALENDARS.items():
@@ -334,15 +337,20 @@ def run_update(
     if not available:
         raise ValueError("index offers no authorised link")
     year, new_year, refusal = _now().astimezone(TAIPEI).year - 1911, "", None
+    problem = ""  # one of NEW_YEAR_PROBLEMS: the run goes on, `status` names it
     if wanted is None and year > max(available):
         try:
             link, raw = ask_agency(fetcher, year)
             save_raw(data_dir, raw, "data.gov.tw:72921:index", YEAR_INDEX_URL.format(year=year))
             new_year = f"{year}: {'listed' if link else 'not listed yet'}"
             available |= {year: link} if link else {}
+            since_new_year = _now().astimezone(TAIPEI).date() - date(year + 1911, 1, 1)
+            if not link and since_new_year > NEW_YEAR_GRACE:
+                problem = "unlisted"
         except (FetchError, ValueError) as exc:
             new_year = f"{year}: {type(exc).__name__}: {exc}"
             refusal = exc if isinstance(exc, FetchError) else None
+            problem = "failed"
     try:  # whatever fails from here on, a refusal by the agency is still recorded
         wanted = sorted(wanted or available, reverse=True)  # newest first
         absent = [y for y in wanted if y not in available]
@@ -361,6 +369,8 @@ def run_update(
         if refusal:  # the other site was asked, with or without success: now wait
             _record_hold(data_dir, refusal)
     summary: dict[str, object] = {"new_year": new_year} if new_year else {}
+    if problem:
+        summary["new_year_problem"] = problem
     summary |= {
         "years": {i["year"]: i["state"] for i in items},
         "sha256": {i["year"]: i["sha256"] for i in items},
@@ -380,19 +390,33 @@ def run_update(
     return summary
 
 
-def last_run(data_dir: Path) -> dict[str, str] | None:
-    """``{"at", "status"}`` of the latest logged update; None if there is none."""
+def _last_line(data_dir: Path) -> str | None:
     path = data_dir / "update_log.jsonl"
     if not path.is_file():
         return None
     lines = path.read_text("utf-8", errors="replace").splitlines()
-    if not lines:
+    return lines[-1] if lines else None
+
+
+def last_run(data_dir: Path) -> dict[str, str] | None:
+    """``{"at", "status"}`` of the latest logged update; None if there is none."""
+    line = _last_line(data_dir)
+    if line is None:
         return None
     try:
-        entry = json.loads(lines[-1])
+        entry = json.loads(line)
         return {"at": str(entry["at"]), "status": str(entry["status"])}
     except (ValueError, TypeError, KeyError):
         return {"at": "", "status": "unreadable"}
+
+
+def new_year_problem(data_dir: Path) -> str:
+    """What the latest logged update says went wrong with the new year's link; else ""."""
+    try:
+        word = json.loads(_last_line(data_dir) or "{}")["detail"]["new_year_problem"]
+    except (ValueError, TypeError, KeyError):
+        return ""
+    return word if word in NEW_YEAR_PROBLEMS else ""
 
 
 def log_run(data_dir: Path, status: str, detail: object) -> None:
