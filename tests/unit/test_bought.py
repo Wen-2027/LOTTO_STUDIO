@@ -86,6 +86,19 @@ class PageTests(unittest.TestCase):
         press("改回僅產生")
         self.assertEqual(app.session_state["records"], before)
 
+    def test_one_period_is_not_put_on_both_games(self) -> None:
+        """T-203: refused before the period is read, so none is typed here."""
+        app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180)
+        app.session_state["records"] = saved("L") + saved("P")
+        app.run()
+        app.segmented_control(key="w_page").set_value("我的購號").run()
+        app.multiselect(key="w_bought_pick").set_value([0, 2]).run()
+        before = [dict(r) for r in app.session_state["records"]]
+        next(b for b in app.button if b.label == "標記為實際購買").click().run()
+        self.assertFalse(app.exception)
+        self.assertIn("請分開標記", app.error[0].value)
+        self.assertEqual(app.session_state["records"], before)
+
 
 class SourceTest(unittest.TestCase):
     """STATIC checks of code structure; nothing here marks a ticket or names a period."""
@@ -122,6 +135,27 @@ class SourceTest(unittest.TestCase):
                       "    else:\n"
                       "        rows[index].pop('bought', None)\n"
                       "        rows[index].pop('draw_period', None)", code)
+
+    def test_a_mark_neither_overwrites_nor_stays_selected(self) -> None:
+        """T-203. Both need a marked ticket, so a period: unverified at run time here."""
+        code = statements(bought_view, "_marking")
+        refusal = next(c for c in code if c.startswith("if buy and (other := sum("))
+        self.assertIn("rows[i]['draw_period'] != period", refusal)
+        self.assertIn("return", refusal)
+        self.assertLess(code.index(refusal),
+                        next(i for i, c in enumerate(code) if c.startswith("for index in picked")))
+        self.assertIn("st.session_state[_PICK] = []", code)
+        self.assertIn("if buy:\n    st.session_state[_MARKED] = "
+                      "f'已標記 {len(picked)} 筆（期別 {period}）。'", code)
+
+    def test_bought_tickets_are_listed_without_draws(self) -> None:
+        """T-205. The list needs a marked ticket: unverified at run time here."""
+        self.assertIn("if game not in shown:\n    _listing(game, rows)",
+                      statements(bought_view, "_bought"))
+        listing, = (c for c in statements(bought_view, "_listing") if c.startswith("st."))
+        self.assertIn("{'筆': index, '期別': record['draw_period'], '號碼': _numbers(record)}",
+                      listing)
+        self.assertIn("if record['game'] == game and record.get('bought')", listing)
 
     def test_without_a_data_source_nothing_is_tabled(self) -> None:
         self.assertIn("if data is None or health is None:\n"
