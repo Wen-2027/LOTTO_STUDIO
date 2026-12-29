@@ -52,9 +52,9 @@
 | T-79 | M7 | P1 | D0 | 正式版操作文件（D-057 第九節結案條件） | L-A01 | WAIT | 依賴：T-35。（畫面定稿）可先做（[L-A00 12-27](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8108358898)）：已定案功能的操作文件，最終畫面後補。使用說明已補「我的購號」與資料健康（[#201](https://github.com/Wen-2027/LOTTO_STUDIO/pull/201)）。畫面現況版已發布（[#255](https://github.com/Wen-2027/LOTTO_STUDIO/pull/255)、[#259](https://github.com/Wen-2027/LOTTO_STUDIO/pull/259)）。 | `deploy/`、根目錄文件 | L-A07 | 否 |
 | T-80 | M7 | P1 | D2 | 部署後 L-A00 最終驗收與結案、凍結任務池（D-057 第九節） | L-A00、L-A04 | WAIT | 依賴：T-31、T-35、T-50、T-58、T-79。 | Issue、CHECKPOINT | L-A00 驗收紀錄 | 否 |
 | T-93 | M7 | P2 | D1 | 排除規則序貫檢定的可接續加總（跨工作階段增量） | L-A03 | WAIT | 依賴：無。條件：程式已併（PR 298）；真實資料跨工作階段加總實跑並核證（併 T-180） | `backtest/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-95 | M7 | P2 | D1 | S07／S09 指標對 SPEC 公式核對：推導、靜態檢查、Owner 端獨立重算腳本 | L-A03 | WAIT | 依賴：無。條件：程式與腳本已併（PR 305）；Owner 端獨立重算實跑並核證（併 T-180） **12-29** Owner 實跑 `indicator_check` [全部相符](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8182789911)；待 L-A07 確認快照適用性與輸出證據。 | `stats/`、`scripts/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-102 | M7 | P2 | D1 | 擁有者電腦全歷史回測命令列工具備包（分批、可接續、只輸出彙總） | L-A03 | WAIT | 依賴：無。拆自 T-83。條件：工具併入後，在本機真實資料跑 `--self-check` 與全歷史回測 **12-29** `--self-check 30` [兩款一致](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8182841879)；全歷史回測未完成（`--minutes 60` 分段）。 | `scripts/`、`tests/` | PR、L-A07 核證 | 否 |
-| T-144 | M7 | P2 | D0 | PR 316 的期望值分別標示與缺彩種處理以真實資料補驗，併 T-135／T-140 擁有者集中實跑（L-A00 8153253314） | L-A03 | WAIT | 依賴：無。工具併入（PR 331）。條件：擁有者集中指令在真實資料實跑（併 T-135／T-140） **12-29** `expectation_check` [全部相符](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8182813605)；缺彩種處理未驗。 | `scripts/` | PR、L-A07 核證 | 否 |
+| T-95 | M7 | P2 | D1 | S07／S09 指標對 SPEC 公式核對：推導、靜態檢查、Owner 端獨立重算腳本 | L-A03 | WAIT | 依賴：無。條件：程式與腳本已併（PR 305）；Owner 端獨立重算實跑並核證（併 T-180） **12-29** Owner 實跑 `indicator_check` [全部相符](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8182789911)；[L-A07 判定證據適用](https://github.com/Wen-2027/LOTTO_STUDIO/pull/373#issuecomment-8184235402)，附彙總全文即可結案。 | `stats/`、`scripts/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-102 | M7 | P2 | D1 | 擁有者電腦全歷史回測命令列工具備包（分批、可接續、只輸出彙總） | L-A03 | WAIT | 依賴：無。拆自 T-83。條件：工具併入後，在本機真實資料跑 `--self-check` 與全歷史回測 **12-29** `--self-check 30` [兩款一致](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8182841879)；全歷史回測未完成（`--minutes 60` 分段）。 [L-A07：僅 30 期自我核對](https://github.com/Wen-2027/LOTTO_STUDIO/pull/373#issuecomment-8184235402)，維持 WAIT。 | `scripts/`、`tests/` | PR、L-A07 核證 | 否 |
+| T-144 | M7 | P2 | D0 | PR 316 的期望值分別標示與缺彩種處理以真實資料補驗，併 T-135／T-140 擁有者集中實跑（L-A00 8153253314） | L-A03 | WAIT | 依賴：無。工具併入（PR 331）。條件：擁有者集中指令在真實資料實跑（併 T-135／T-140） **12-29** `expectation_check` [全部相符](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8182813605)；缺彩種處理未驗。 [L-A07：適用但只含期望值一半](https://github.com/Wen-2027/LOTTO_STUDIO/pull/373#issuecomment-8184235402)，維持 WAIT。 | `scripts/` | PR、L-A07 核證 | 否 |
 | T-37 | M2 | P4 | D0 | 威力彩 113～116 年歷史日程官方核實（不擋例行排程，D-049）（非阻塞發布，D-062） | L-A02 | BLOCKED | 依賴：無。期限：2027-01-31 複查。原因：缺歷年加開、停開、延期的官方公告。解除：取得並核對官方公告。方案：維持 `GAP_UNVERIFIED` 與佐證接合標示，不阻塞發布（D-062）。下一步：無主動工作；出現官方來源時由 L-A02 核對。背景：T-52 的規則說明載明 113/1/1 起威力彩週一、四開獎（例行星期的官方書面規則）；D-052 佐證接合不登錄為已核實（T-76）；首期 `GAP_UNVERIFIED` 依 D-055 維持、不傳 `first_period` | `data/`、`scripts/`、`ui/` | 出處與測試；固定設定不得登錄為已核實 | 否 |
 | T-56 | M6 | P4 | D0 | 開獎時間官方出處核實（不擋例行排程，D-049）（非阻塞發布，D-062） | L-A08 | BLOCKED | 依賴：無。期限：2027-01-31 複查。原因：沒有載明開獎時刻的官方原文。解除：讀到官方原文。方案：排程採 Owner 固定設定（D-049），不再詢問 Owner。下一步：無主動工作，不阻塞發布（D-062）。背景：T-52 的規則說明第 1～8 頁只載 20:00 截止銷售，沒有開獎時刻 | Issue | 出處與核實日 | 否 |
 | T-44 | M2 | P4 | D0 | 第二合法來源交叉核對（Q11） | L-A02 | WAIT | 依賴：無。條件：出現第二個已確認權利的來源 | `data/` | 衝突隔離測試 | 否 |
@@ -68,11 +68,11 @@
 由 [`tools/status.py`](tools/status.py) 依 GitHub 上的 `CLAIM`／`RELEASE`、鎖、開啟中 PR、CI 與稽核留言產生（[D-083](DECISION_LOG.md)）；未列者無有效租約。`WAIT`、`BLOCKED` 任務的租約只做不受阻的提前子工作，完成不等於父任務 `DONE`。`MERGE_READY`＝已可併入，不計待審。
 
 <!-- 以下由 tools/status.py 產生，不手改 -->
-產生時的 `next`：`fcf23b45c27c84fd4ef29f5699d4be2358fe8bd1`。
+產生時的 `next`：`fb461a1e40ed9a546d68119908864c0d7ae75250`。
 
 | ID | 代次 | 租約到期（UTC） | 施工者 |
 |---|---|---|---|
-| T-08 | g68 | 2026-12-29T14:00Z | L-A04（代 L-A01） |
+| T-08 | g69 | 2026-12-29T14:08Z | L-A04（代 L-A01） |
 
 | 待審與待整合 | 任務 | 稽核分級 | 狀態 | 送審（UTC） | 退修 |
 |---|---|---|---|---|---|
