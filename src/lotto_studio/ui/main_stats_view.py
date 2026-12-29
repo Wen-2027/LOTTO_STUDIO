@@ -14,8 +14,8 @@ from ..domain.models import Draw
 from ..stats import MainStats, main_statistics
 from ..stats.main import ZONE_STARTS
 from . import charts, indicator_view, local_data
-from .texts import (CUSTOM_WINDOW, GAME_NAMES, NO_DATA, NOT_ENABLED, WINDOW_CHOICES,
-                    window_name)
+from .texts import (CUSTOM_WINDOW, GAME_NAMES, LOADING_NOTICE, NO_DATA, NOT_ENABLED,
+                    WINDOW_CHOICES, window_name)
 from .widgets import corroborated_warning, init, period_span
 
 TOP = 10
@@ -26,6 +26,9 @@ SHARE_NOTE = "排行只描述過去，不代表之後較可能或較不可能開
 
 def data_problem(data: local_data.LocalData | local_data.Health) -> None:
     """Why the configured data gives no figures."""
+    if local_data.loading():
+        st.info(LOADING_NOTICE)
+        return
     st.warning(f"{local_data.label()}未載入：{data.problem}")
     st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
 
