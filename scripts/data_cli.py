@@ -304,6 +304,7 @@ def status_cmd(args: argparse.Namespace) -> int:
     """For a task scheduler: a non-zero exit is the notification. Sends nothing."""
     from lotto_studio.data import daily
     from lotto_studio.data.due import TAIPEI, report
+    from lotto_studio.data.runs import read_run
     from lotto_studio.data.update import last_run, new_year_problem
 
     last = last_run(args.data_dir)
@@ -314,6 +315,8 @@ def status_cmd(args: argparse.Namespace) -> int:
         problems.append(f"last_run_{last['status']}")
     if word := new_year_problem(args.data_dir):
         problems.append(f"new_year_{word}")
+    if "index_failed" in read_run(args.data_dir).problems:
+        problems.append("index_failed")
     try:  # plain JSON: status must work without the packages publishing needs
         sent = json.loads((args.data_dir / PUBLISH_STATE).read_text("utf-8"))["ok"]
     except (OSError, ValueError, KeyError, TypeError):

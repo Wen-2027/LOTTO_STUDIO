@@ -47,6 +47,26 @@ ATTEMPT_TEXT = {
 }
 
 
+# data.runs.PROBLEMS: the update went on, but not everything was looked up (T-216, T-219)
+RUN_PROBLEM_TEXT = {
+    "index_failed": ("下載連結清單取得失敗", "本次改用先前成功取得並存下的清單，"
+                     "之後新增或變更的連結不會在其中。"),
+    "new_year_failed": ("新年度下載連結查詢失敗", "平台清單尚未列出新年度，向國庫署查詢未完成；"
+                        "沒有已知連結時，新年度的年度檔本次未取得。"),
+    "new_year_unlisted": ("新年度下載連結仍查不到", "元旦已過 31 天，平台清單與向國庫署的查詢"
+                          "仍沒有新年度。"),
+}
+
+
+def _attempt_result(health: local_data.Health) -> str:
+    """The attempt in words; never plain success while something could not be looked up."""
+    text = ATTEMPT_TEXT.get(health.attempt, "尚無自動更新紀錄")
+    if not health.run_problems:
+        return text
+    named = "、".join(RUN_PROBLEM_TEXT[code][0] for code in health.run_problems)
+    return f"{'未完全成功' if health.attempt == 'ok' else text}：{named}"
+
+
 DAILY_HALTED_TEXT = {  # data.daily.halted
     "stopped": "每日來源已停止讀取，直到人工確認後解除：來源拒絕或限流，或頁面出現權利字樣、"
                "內容不符。原因見 NAS 的 status。",
@@ -108,6 +128,9 @@ def _verdicts(reports: Mapping[str, local_data.Health]) -> list[tuple[str, str]]
                  if any(h.daily_draw for h in good.values()) else "")
         out.append(("error", f"年度檔{ATTEMPT_TEXT[any_one.attempt]}"
                              f"（{_taipei(any_one.attempt_at)}）。{daily}"))
+    for code in any_one.run_problems:
+        name, meaning = RUN_PROBLEM_TEXT[code]
+        out.append(("error", f"{name}（{_taipei(any_one.attempt_at)}）：{meaning}"))
     if any_one.daily_halted:
         out.append(("error", DAILY_HALTED_TEXT[any_one.daily_halted]))
     for game, h in good.items():
@@ -129,7 +152,7 @@ def _verdicts(reports: Mapping[str, local_data.Health]) -> list[tuple[str, str]]
         if h.overdue:
             days = "、".join(h.overdue[-3:]) + ("等" if len(h.overdue) > 3 else "")
             why = ("最近一次下載成功，但其中沒有這些期別。"
-                   if h.attempt == "ok" and not h.run_missing else "")
+                   if h.attempt == "ok" and not (h.run_missing or h.run_problems) else "")
             out.append(("error" if h.late else "warning",
                         f"資料過期：{GAME_NAMES[game]}有 {len(h.overdue):,} 期應入庫而未入庫"
                         f"（開獎日 {days}）。{why}"))
@@ -183,7 +206,7 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
     one = next(iter(good.values()))
     missing = any(h.run_missing for h in good.values())
     facts = [("NAS：年度檔最近下載嘗試", _taipei(one.attempt_at)),
-             ("NAS：年度檔嘗試結果", ATTEMPT_TEXT.get(one.attempt, "尚無自動更新紀錄")),
+             ("NAS：年度檔嘗試結果", _attempt_result(one)),
              ("NAS：年度檔最近成功下載", _taipei(one.download_at)),
              ("NAS：年度檔最近全部通過驗證", _taipei(one.success_at))]
     if local_data.remote():

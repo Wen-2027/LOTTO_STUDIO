@@ -25,6 +25,8 @@ PROBLEMS = ("never_ran", "publish_failed", "stale_L", "stale_P",
             *(f"last_run_{word}" for word in RUNS),
             # the lookup of the new year's link: data/update.py NEW_YEAR_PROBLEMS
             "new_year_failed", "new_year_unlisted",
+            # the platform's index could not be fetched and the saved list was used
+            "index_failed",
             # the daily result page: src/lotto_studio/data/daily.py and bundle.SKIPPED
             *(f"daily_{word}" for word in (
                 "stopped", "unreadable", "started", "failed", "not_updated",

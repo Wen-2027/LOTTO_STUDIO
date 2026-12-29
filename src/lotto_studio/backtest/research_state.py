@@ -108,7 +108,11 @@ def load(blob: bytes, game: str, ids: Sequence[str],
     _need(len(blob) <= MAX_BYTES, "檔案過大")
     try:
         stored = json.loads(blob.decode("utf-8"))
-        _need(isinstance(stored, dict) and set(stored) == FIELDS)
+        _need(isinstance(stored, dict))
+        version = stored.get("version")  # before the fields: an older version had others
+        _need(not (stored.get("kind") == KIND and type(version) is int and 0 < version < VERSION),
+              "這是舊版本產生的研究進度檔，需重新計算")
+        _need(set(stored) == FIELDS)
         checksum = stored.pop("checksum")
         _need(stored["kind"] == KIND and type(stored["version"]) is int
               and stored["version"] == VERSION, "不是本版本的研究進度檔")
