@@ -18,6 +18,9 @@ RAMP = ("#0e3d7e", "#0f4a96", "#1757ac", "#1b64be", "#2370cd", "#257de0", "#338c
         "#6aabf1", "#84b9f3", "#9dc8f7", "#b6d5f8", "#cce3fd")  # low -> high on dark
 _WHITE_INK_STEPS = 5     # ramp steps from here on need dark ink
 BOARD_COLUMNS = 10
+# T-244: 14px, the small print of a phone. A cell is about 30px wide at 360px: a note wider
+# than four digits ("10次" fits) keeps the smaller size instead of running into the next one
+_CELL_FONT, _LONG_NOTE_FONT, _NOTE_ROOM = 14, 11, 4
 _BOTTOM = 20               # Streamlit always takes this much of the height as bottom padding
 _CONFIG = {"background": "transparent", "view": {"stroke": None},
            "axis": {"labelColor": INK_SOFT, "titleColor": INK_SOFT, "gridColor": GRID,
@@ -32,16 +35,23 @@ def ramp(value: float, low: float, high: float) -> tuple[str, str]:
     return RAMP[step], INK if step < _WHITE_INK_STEPS else INK_DARK
 
 
+def _note_size(note: str) -> int:
+    wide = sum(2 if ord(c) > 0x2E7F else 1 for c in note)  # a CJK character counts twice
+    return _CELL_FONT if wide <= _NOTE_ROOM else _LONG_NOTE_FONT
+
+
 def board(cells: Mapping[int, Mapping[str, Any]], tooltip: Sequence[str], alt: str) -> None:
     """Numbers 1..n in rows of ten; a cell has `fill`, `ink`, `note` and tooltip fields."""
     rows = [{**cell, "number": f"{x:02d}", "column": (x - 1) % BOARD_COLUMNS,
-             "row": (x - 1) // BOARD_COLUMNS} for x, cell in cells.items()]
+             "row": (x - 1) // BOARD_COLUMNS, "size": _note_size(cell["note"])}
+            for x, cell in cells.items()]
     height = 40 * (1 + max(r["row"] for r in rows)) + _BOTTOM
 
-    def text(field: str, offset: int, size: int, weight: str) -> dict[str, Any]:
-        return {"mark": {"type": "text", "dy": offset, "fontSize": size, "fontWeight": weight},
+    def text(field: str, offset: int, weight: str, **size: Any) -> dict[str, Any]:
+        return {"mark": {"type": "text", "dy": offset, "fontSize": _CELL_FONT,
+                         "fontWeight": weight},
                 "encoding": {"text": {"field": field}, "color": {
-                    "field": "ink", "type": "nominal", "scale": None}}}
+                    "field": "ink", "type": "nominal", "scale": None}, **size}}
 
     st.vega_lite_chart({
         "description": alt, "height": height, "padding": 0, "data": {"values": rows},
@@ -53,7 +63,9 @@ def board(cells: Mapping[int, Mapping[str, Any]], tooltip: Sequence[str], alt: s
                      "tooltip": [{"field": name, "title": name} for name in tooltip]},
         "layer": [{"mark": {"type": "rect", "cornerRadius": 4},
                    "encoding": {"color": {"field": "fill", "type": "nominal", "scale": None}}},
-                  text("number", -8, 13, "bold"), text("note", 9, 11, "normal")],
+                  text("number", -8, "bold"),
+                  text("note", 9, "normal",
+                       size={"field": "size", "type": "quantitative", "scale": None})],
     }, width="stretch", theme=None)
 
 
