@@ -46,6 +46,7 @@ from lotto_studio.domain.games import GAMES, PICK  # noqa: E402
 from lotto_studio.domain.models import Draw, history_hash  # noqa: E402
 from lotto_studio.domain.prizes import TABLES  # noqa: E402
 from lotto_studio.ui.limits import DEFAULT_TICKETS, ticket_cap  # noqa: E402
+from lotto_studio.ui.texts import corroborated_notice  # noqa: E402  (the pages' wording)
 
 FORMAT = "lotto-backtest-full/1"
 MAX_BYTES = 1_000_000
@@ -272,14 +273,24 @@ def check_name(game: str, name: str) -> str:
     return name.replace(" (table from ", "（規則表起始期別 ").replace(")", "）")
 
 
-def report(game: str, tally: Tally, hashes: list[str], strategy: str,
-           configurations: int) -> None:
+def joined_years(path: Path) -> list[list[int]]:
+    """各區段以佐證接合的跨年年度（D-052），順序同 segments；判定取自產品的品質報告。"""
+    from lotto_studio.data import draws, quality
+
+    _, health = quality.assess(draws.load_canonical(path.read_bytes()))
+    return [segment.get("corroborated_boundaries", []) for segment in health["segments"]]
+
+
+def report(game: str, tally: Tally, hashes: list[str], joined: Sequence[Sequence[int]],
+           strategy: str, configurations: int) -> None:
     by = lambda keep: sum(count for key, count in tally.groups.items() if keep(key))  # noqa: E731
     print(f"[{game}] 判定 {tally.done:,} 期、{tally.tickets:,} 注期、{len(hashes)} 個區段")
     print(f"[{game}] 沒有號碼 {by(lambda k: not k[0]):,} 期；獎級規則未核實 "
           f"{by(lambda k: k[1] is None):,} 期；缺特別號／第二區 {by(lambda k: not k[2]):,} 期")
-    for number, digest in enumerate(hashes, 1):
+    for number, (digest, years) in enumerate(zip(hashes, joined), 1):
         print(f"[{game}] 區段 {number} history_hash {digest}")
+        if years:
+            print(corroborated_notice(f"[{game}] 區段 {number} ", years))
     if strategy == "engine":
         print(f"[{game}] 引擎各期狀態：" + "、".join(
             f"{k} {v} 期" for k, v in sorted(tally.statuses.items())))
@@ -380,13 +391,14 @@ def run(args: argparse.Namespace) -> int:
         for folder in (ROOT, args.data_dir.resolve()):
             _need(not state.is_relative_to(folder), "--state 須放在資料目錄與程式資料夾之外")
     parts: dict[str, list[list[Draw]]] = {}
+    joined: dict[str, list[list[int]]] = {}
     for game in GAMES:
         path = args.data_dir / "observations" / f"draws_{game}.csv"
         # 只有表頭是沒有資料，不是無法執行
         found = (segments(path) if path.is_file()
                  and len(path.read_bytes().splitlines()) > 1 else [])
         if found:
-            parts[game] = found
+            parts[game], joined[game] = found, joined_years(path)
         else:
             print(f"{game}: 沒有資料檔或已驗證的連續區段", flush=True)
     todo = {game: places(found, args.warmup) for game, found in parts.items()}
@@ -424,7 +436,7 @@ def run(args: argparse.Namespace) -> int:
     print(f"策略：{STRATEGIES[args.strategy]}；每期 {args.m} 注；種子 {args.seed}；"
           f"每段暖身 {args.warmup} 期")
     for game, tally in tallies.items():
-        report(game, tally, ident["history"][game], args.strategy, configurations)
+        report(game, tally, ident["history"][game], joined[game], args.strategy, configurations)
     print("回測只用來檢查實作，不是預測能力的證明；「超出隨機範圍：是」表示應檢查實作或資料。")
     return 0
 

@@ -308,7 +308,7 @@ Pearson Q=Σ(Oᵢ−Np)²/(Np) ≈ (n−k)/(n−1)·χ²ₙ₋₁，因此使用
 見 [UI_UX](UI_UX.md)。
 
 ## 8. 資料健康度與來源顯名（項目八）
-欄位：game、period、draw_date、第一區（大小序；有開出序則另存）、special 或 second（程式欄名統一為 `extra`）、source_id、retrieved_at、content_sha256。
+欄位：game、period、draw_date、第一區（大小序；不另存開出順序，原始檔照原樣私人留存，[D-115](DECISION_LOG.md)）、special 或 second（程式欄名統一為 `extra`）、source_id、retrieved_at、content_sha256。
 狀態：`OK`、`STALE`（最新一期距今超過 7 天）、`GAP`（缺期）、`GAP_UNVERIFIED`（無法確認期間是否完整）、`CONFLICT`（來源不一致）、`BLOCKED`（權利未確認）。缺值一律保持缺值；禁止假資料、補零及猜測。
 
 ### 8.1 來源〔Q11〕
