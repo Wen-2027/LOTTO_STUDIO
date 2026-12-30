@@ -68,6 +68,11 @@ def lock_high_sum(app: AppTest) -> None:
     app.slider(key="w_P_S03_range").set_range(200, 213).run()
 
 
+# the fixed bar's rules: an upright phone by its width, one on its side by its height (T-251)
+PHONE_BAR = ("(max-width: 640px), "
+             "(pointer: coarse) and (orientation: landscape) and (max-height: 500px)")
+
+
 def media_rules(query: str) -> str:
     """The rules inside the one @media block with exactly this query."""
     head, tail = app_module.TOUCH_STYLE.split(f"@media {query} {{")
@@ -128,14 +133,24 @@ class AppTestCase(unittest.TestCase):
         self.assertIn(root, media_rules("(max-width: 640px), (pointer: coarse)"))
         self.assertEqual(app_module.TOUCH_STYLE.count(":root"), 1)
         self.assertIn('[data-testid="stBottom"] p { font-size: 0.875rem;',
-                      media_rules("(max-width: 640px)"))
+                      media_rules(PHONE_BAR))
 
     def test_phone_action_bar_stays_low(self) -> None:
         """T-243: the height needs a browser; this keeps the rules that give the summary the
         whole width, under the button and the links."""
-        rules = media_rules("(max-width: 640px)")
+        rules = media_rules(PHONE_BAR)
         for rule in ("padding-bottom: 16px;", "display: contents;", "order: 1; flex: 1 1 0;",
                      "order: 2; flex: 0 0 100%;", "min-height: 44px; min-width: 44px;"):
+            self.assertIn(rule, rules)
+
+    def test_phone_on_its_side_gets_the_low_bar(self) -> None:
+        """T-251: heights and overflow need a browser; this keeps a touch screen on its side,
+        wider than 640px but low, under the rules that give 44px links and the low bar."""
+        self.assertIn(f"@media {PHONE_BAR} {{", app_module.TOUCH_STYLE)
+        rules = media_rules(PHONE_BAR)
+        for rule in ('[data-testid="stBottom"] a { display: inline-flex;',
+                     "min-height: 44px; min-width: 44px;", "padding-bottom: 16px;",
+                     "order: 2; flex: 0 0 100%;"):
             self.assertIn(rule, rules)
 
     def test_number_cells_use_the_small_print_size(self) -> None:

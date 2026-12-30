@@ -6,6 +6,7 @@ preserved, not run, under the pending register; remote.js itself needs a real br
 """
 from __future__ import annotations
 
+import ast
 import os
 import re
 import sys
@@ -17,9 +18,11 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from streamlit.runtime.scriptrunner_utils.script_run_context import ScriptRunContext  # noqa: E402
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
-from lotto_studio.ui import local_data, next_exclusion, pages, remote  # noqa: E402
+from lotto_studio.engine.context import NO_PREVIOUS  # noqa: E402
+from lotto_studio.ui import local_data, next_exclusion, pages, remote, results  # noqa: E402
 from lotto_studio.data import bundle  # noqa: E402
 from lotto_studio.ui.texts import LOADING, LOADING_NOTICE, REMOTE_DATA_NOTICE  # noqa: E402
 
@@ -118,6 +121,37 @@ class WaitingPagesTest(unittest.TestCase):
         self.assertTrue(any(f"[結果：{LOADING} 0 注]" in m for m in said))
         self.assertEqual([m for m in said if "目前只有 0 期" in m or "資料不足" in m], [])
         self.assertEqual([m for m in said if m.startswith("**第 ")], [])  # no ticket
+        tips, = [m for m in said if m.startswith("**可以調整**")]
+        self.assertIn("- 等資料載入完成後再按一次「產生號碼」。", tips)
+
+    def test_a_gap_is_worded_by_what_is_still_to_come(self) -> None:
+        """The engine's own reason for the previous draw; any other is about history."""
+        for reason, what in ((NO_PREVIOUS, "上期號碼"), ("", "歷史資料")):
+            self.assertEqual(results._awaited(reason), f"{LOADING}，產生時尚未取得{what}。")
+
+    def test_pass_ratios_while_loading_list_what_is_still_to_come(self) -> None:
+        app = AppTest.from_file(APP, default_timeout=180)
+        app.session_state["w_layer"] = "advanced"
+        app.session_state["w_game"] = "P"  # the smaller pool keeps the test quick
+        app.run()
+        next(b for b in app.button if b.label == "計算通過比例").click().run()
+        self.said(app)
+        suspended, = [t.value for t in app.table if "尚未取得的資料" in t.value.columns]
+        said = {name.split()[0]: why for name, why in
+                zip(suspended["條件"], suspended["尚未取得的資料"])}
+        history = f"{LOADING}，產生時尚未取得歷史資料。"
+        self.assertEqual(said, {"S06": history, "S07": history, "S13": history,
+                                "S14": f"{LOADING}，產生時尚未取得上期號碼。"})
+
+    def test_a_locked_pass_ratio_while_loading_is_not_called_lacking(self) -> None:
+        app = AppTest.from_file(APP, default_timeout=180)
+        app.session_state["w_layer"] = "advanced"
+        app.session_state["w_L_S06_locked"] = True
+        app.run()
+        next(b for b in app.button if b.label == "計算通過比例").click().run()
+        self.said(app)
+        self.assertIn(f"通過比例｜{LOADING}\n- 鎖定的條件需要的資料尚未取得，載入完成後再計算一次。",
+                      [e.value for e in app.error])
 
     def test_omissions_under_a_result(self) -> None:
         app = AppTest.from_file(APP, default_timeout=180).run()
@@ -153,13 +187,16 @@ class WaitingPagesTest(unittest.TestCase):
 
 class SilentBrowserTest(unittest.TestCase):
     """T-246: a component whose script never runs sends nothing, as here. Only the settings
-    check is stood in for and the wait is shortened to nothing: no token, key, bundle or draw."""
+    check and the server's own reasons are stood in for, and the wait is shortened to nothing:
+    no token, key, bundle or draw."""
 
-    def test_after_a_bounded_wait_the_pages_say_what_to_check(self) -> None:
+    def setUp(self) -> None:
         for patch in (mock.patch.object(remote, "configured", lambda: True),
                       mock.patch.object(remote, "_settings", lambda: SimpleNamespace(repo=""))):
             patch.start()
             self.addCleanup(patch.stop)
+
+    def test_after_a_bounded_wait_the_pages_say_what_to_check(self) -> None:
         app = AppTest.from_file(APP, default_timeout=180).run()
         self.assertIn(LOADING_NOTICE, " ".join(i.value for i in app.info))
         with mock.patch.object(remote, "ANSWER_SECONDS", 0):
@@ -169,6 +206,32 @@ class SilentBrowserTest(unittest.TestCase):
         self.assertNotIn(LOADING, " ".join(i.value for i in app.info))
         self.assertIn(str(remote.ANSWER_SECONDS), remote.SILENT)
 
+    def test_a_timer_is_mounted_only_while_waiting(self) -> None:
+        """Without it nothing runs the script again when the browser stays silent."""
+        timers: list[float] = []
+        enqueue = ScriptRunContext.enqueue
+
+        def seen(context, message) -> None:
+            if message.WhichOneof("type") == "auto_rerun":
+                timers.append(message.auto_rerun.interval)
+            enqueue(context, message)
+
+        with mock.patch.object(ScriptRunContext, "enqueue", seen):
+            app = AppTest.from_file(APP, default_timeout=180).run()
+            self.assertEqual(len(timers), 1)
+            self.assertLessEqual(timers[0], remote.ANSWER_SECONDS)
+            timers.clear()
+            with mock.patch.object(remote, "ANSWER_SECONDS", 0):
+                app.run()
+            self.assertEqual(timers, [])
+
+    def test_the_timer_asks_for_the_whole_page_once_the_wait_is_over(self) -> None:
+        for why, asked in ((remote.WAITING, []), (remote.SILENT, [mock.call()])):
+            with self.subTest(why=why), mock.patch.object(remote.st, "rerun") as rerun, \
+                    mock.patch.object(remote, "current", lambda why=why: (None, 0, why)):
+                remote._watch.__wrapped__()  # what each tick of the fragment runs
+                self.assertEqual(rerun.call_args_list, asked)  # no scope: a full rerun
+
 
 class ServerSourceTest(unittest.TestCase):
     def test_the_server_module_keeps_nothing(self) -> None:
@@ -176,6 +239,27 @@ class ServerSourceTest(unittest.TestCase):
         source = Path(remote.__file__).read_text("utf-8")
         for word in ("cache_data", "cache_resource", "write_", "open(", "logging", "print("):
             self.assertNotIn(word, source.replace("bundle.open_plain(", ""))
+
+
+class HeldSourceTest(unittest.TestCase):
+    """STATIC: running these branches needs a held bundle or a session state that stands in
+    for what receive() leaves, neither of which is built (D-089)."""
+
+    def test_a_rejection_ends_the_wait(self) -> None:
+        """So that a later wait is measured from its own start."""
+        tree = ast.parse(Path(remote.__file__).read_text("utf-8"))
+        current = next(n for n in tree.body
+                       if isinstance(n, ast.FunctionDef) and n.name == "current")
+        self.assertIn("if why not in (WAITING, EXPIRED):\n            state.pop(_SINCE, None)",
+                      ast.unparse(current))
+
+    def test_a_held_bundle_ends_the_wait(self) -> None:
+        tree = ast.parse(Path(remote.__file__).read_text("utf-8"))
+        current = next(n for n in tree.body
+                       if isinstance(n, ast.FunctionDef) and n.name == "current")
+        before, last = map(ast.unparse, current.body[-2:])
+        self.assertEqual(before, "state.pop(_SINCE, None)")
+        self.assertTrue(last.startswith("return (held.bundle,"), last)
 
 
 class ScriptTest(unittest.TestCase):
