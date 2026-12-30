@@ -17,7 +17,8 @@ from lotto_studio.domain.conditions import S06_MAX_W, S06_MIN_W, default_conditi
 from lotto_studio.domain import models  # noqa: E402
 from lotto_studio.domain.games import GAMES  # noqa: E402
 from lotto_studio.engine import count_passes, generate as engine_generate  # noqa: E402
-from lotto_studio.ui import analysis, app as app_module, panel, results, selection  # noqa: E402
+from lotto_studio.ui import (analysis, app as app_module, charts, panel, results,  # noqa: E402
+                             selection)
 from lotto_studio.ui.messages import shortfall  # noqa: E402
 from lotto_studio.ui.texts import (BUSY_NOTE, CUSTOM_WINDOW, DOWNLOAD_HINT, FOOTER,  # noqa: E402
                                     NO_DATA_NOTICE, NOT_ENABLED)
@@ -128,6 +129,28 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(app_module.TOUCH_STYLE.count(":root"), 1)
         self.assertIn('[data-testid="stBottom"] p { font-size: 0.875rem;',
                       media_rules("(max-width: 640px)"))
+
+    def test_phone_action_bar_stays_low(self) -> None:
+        """T-243: the height needs a browser; this keeps the rules that give the summary the
+        whole width, under the button and the links."""
+        rules = media_rules("(max-width: 640px)")
+        for rule in ("padding-bottom: 16px;", "display: contents;", "order: 1; flex: 1 1 0;",
+                     "order: 2; flex: 0 0 100%;", "min-height: 44px; min-width: 44px;"):
+            self.assertIn(rule, rules)
+
+    def test_number_cells_use_the_small_print_size(self) -> None:
+        """T-244: the specification only; widths were measured in a browser. A note too wide
+        for a cell keeps the smaller size."""
+        cells = {x: {"fill": charts.EMPTY, "ink": charts.INK, "note": note}
+                 for x, note in enumerate(("·", "注1", "10次", "未出現"), 1)}
+        with mock.patch.object(charts, "st") as page:
+            charts.board(cells, (), "")
+        spec = page.vega_lite_chart.call_args.args[0]
+        self.assertEqual([row["size"] for row in spec["data"]["values"]], [14, 14, 14, 11])
+        number, note = spec["layer"][1:]
+        self.assertEqual((number["mark"]["fontSize"], note["mark"]["fontSize"]), (14, 14))
+        self.assertEqual(note["encoding"]["size"],
+                         {"field": "size", "type": "quantitative", "scale": None})
 
     def test_print_leaves_out_the_fixed_bar(self) -> None:
         """T-231, T-235: the printed page needs a browser; this keeps the rule."""

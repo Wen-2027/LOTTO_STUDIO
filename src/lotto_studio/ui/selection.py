@@ -11,10 +11,9 @@ from typing import Any, Mapping
 import streamlit as st
 
 from ..engine import generate
-from . import records_view, results
+from . import local_data, records_view, results
 from .analysis import analyse
 from .attribution import attribution_line
-from .messages import STATUS_NAMES
 from .pages import research_enabled
 from .panel import build_request, summary
 from .records import from_result
@@ -43,6 +42,8 @@ def changed_settings(used: Mapping[str, Any], now: Mapping[str, Any]) -> list[st
 
 
 def _run(request: dict[str, Any], plan: Any = None) -> None:
+    # T-246: said with the result for as long as it is kept, also after the data arrived
+    st.session_state["result_while_loading"] = local_data.loading()
     started = time.perf_counter()
     research = None  # what became of the research plan (T-187); it never enters the request
     if plan is None:
@@ -106,13 +107,14 @@ def _result(request: dict[str, Any], status: Any, plan: Any = None) -> None:
                        "要套用新設定請再按一次「產生號碼」。\n\n"
                        f"已變更：{'、'.join(changes)}")
         old = "（依先前設定）" if outdated else ""
-        status.markdown(f"[結果：{STATUS_NAMES[response.status.value]} "
+        loading = st.session_state.get("result_while_loading", False)
+        status.markdown(f"[結果：{results.status_name(response, loading)} "
                         f"{results.count_line(response)}{old}]"
                         f"(#{RESULT})　[回設定](#{SETTINGS})")
         if research:
             from . import next_exclusion
             next_exclusion.of_result(research)
-        results.render(used, response, seconds, found, outdated=outdated)
+        results.render(used, response, seconds, found, outdated=outdated, loading=loading)
         if response.tickets:
             rows = from_result(used, response)
             if research:  # kept apart from the settings, where only hand-typed numbers are

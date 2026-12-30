@@ -45,6 +45,8 @@ SECRET_NAMES = ("LOTTO_BUNDLE_KEY", "LOTTO_STUDIO_BUNDLE_REPO_TOKEN",
                 "LOTTO_STUDIO_BUNDLE_WRITE_TOKEN")
 TOKEN_PREFIXES = ("github_pat_", "ghp_")  # GitHub tokens, under whatever name
 HOLD_SECONDS = 12 * 3600
+# T-246: a read may take 60 s (remote.js TIMEOUT), then come decrypting and sending
+ANSWER_SECONDS = 90
 MAX_LATE = 24 * 60  # minutes
 
 SECRETS_PRESENT = ("部署設定中有權杖、金鑰或登入密鑰，已停用遠端資料。請從 secrets 移除（含各區段內的"
@@ -64,6 +66,9 @@ REFUSALS = {  # the server's own checks, by exception class name
 BAD_BUNDLE = "資料包格式不符，拒絕載入。"
 WAITING = "正在等待瀏覽器讀取並解密。"
 EXPIRED = "已載入超過 12 小時，等待瀏覽器重新讀取。"
+SILENT = (f"超過 {ANSWER_SECONDS} 秒沒有收到瀏覽器的讀取結果。請檢查網路並重新整理；上方出現錯誤框，或「私人資料」"
+          "一直停在「讀取中…」時，請更新瀏覽器、關閉內容封鎖器，改用系統瀏覽器的一般（非無痕）視窗。"
+          "之後收到結果時本頁會自動更新。")
 LOGOUTS = ("logout", "kept", "unmarked")  # the codes remote.js sends for a log-out
 GONE = {  # why the browser has nothing to send; also why remote.js did not save
     "setup": "此裝置尚未設定唯讀權杖與金鑰。",
@@ -120,6 +125,7 @@ UNPROVEN = ("唯讀未能由探測確認。請到 GitHub 核對這把權杖的 C
             "寫入權杖，請登出此裝置，並撤銷、更換該權杖。")
 
 _HELD, _SEEN, _GONE, _WHY = "remote_held", "remote_seen", "remote_gone", "remote_why"
+_SINCE = "remote_since"  # monotonic seconds: when the wait for the browser began
 _COMPONENT = "remote_component"
 _JS = Path(__file__).with_name("remote.js").read_text("utf-8")
 _HTML = f"""
@@ -327,7 +333,12 @@ def current() -> tuple[Bundle | None, int, str]:
         seen, gone = ("", "") if held else (state.get(_SEEN, ""), state.get(_GONE, ""))
         _drop(why, gone)
         state[_SEEN] = seen
+        if why not in (WAITING, EXPIRED):
+            state.pop(_SINCE, None)
+        elif now - state.setdefault(_SINCE, now) >= ANSWER_SECONDS:
+            why = SILENT  # no longer "loading"; a message that still comes is received as ever
         return None, 0, why
+    state.pop(_SINCE, None)
     return held.bundle, max(1, round((now - held.late) / 60)) if held.late is not None else 0, ""
 
 
@@ -338,6 +349,13 @@ def _receive() -> None:
 def _refused(why: str) -> tuple[str, str]:
     """What the component says when the server turned the bundle down for this reason."""
     return NEXT[next((name for name, text in REFUSALS.items() if text == why), "BadBundle")]
+
+
+@st.fragment(run_every=10)
+def _watch() -> None:
+    """Redraws the page once the wait is over: a script that never runs sends nothing."""
+    if current()[2] == SILENT:
+        st.rerun()
 
 
 def panel() -> None:
@@ -360,3 +378,5 @@ def panel() -> None:
               "stale": why == REFUSALS["StaleBundle"],
               "held": opened is not None, "late": minutes > 0, "seen": state.get(_SEEN, ""),
               "gone": state.get(_GONE, ""), "floor": opened.created_at if opened else ""})
+    if why in (WAITING, EXPIRED):
+        _watch()

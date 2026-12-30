@@ -11,6 +11,7 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -85,6 +86,39 @@ class WaitingPagesTest(unittest.TestCase):
         self.assertTrue(any("資料載入中且鎖定：S06" in t for t in texts))  # beside the button
         self.assertEqual([t for t in texts if "缺資料本次不執行" in t or "資料不足" in t], [])
 
+    def test_a_result_made_while_loading_says_so_and_keeps_saying_so(self) -> None:
+        """T-246: the engine's answer is unchanged, only its wording."""
+        app = AppTest.from_file(APP, default_timeout=180).run()
+        next(b for b in app.button if b.label == "產生號碼").click().run()
+        for after in (False, True):
+            if after:  # the browser then said why it has nothing: no longer loading
+                mock.patch.object(remote, "current",
+                                  lambda: (None, 0, remote.GONE["setup"])).start()
+                app.run()
+            with self.subTest(after=after):
+                self.assertIn(f"**暫停的條件（{LOADING}，不是放寬）**",
+                              [m.value for m in app.markdown])
+                suspended = app.table[0].value
+                checks = next(t.value for t in app.table if "符合" in t.value.columns)
+                self.assertEqual(list(suspended.columns), ["條件", "尚未取得的資料"])
+                self.assertTrue(all(v.startswith(f"{LOADING}，產生時尚未取得")
+                                    for v in suspended["尚未取得的資料"]))
+                self.assertEqual(set(checks["符合"]) & {"— 暫停（缺資料）"}, set())
+                self.assertIn("— 暫停（資料載入中）", set(checks["符合"]))
+
+    def test_a_locked_condition_while_loading_is_not_called_lacking(self) -> None:
+        """T-246: it still stops the request."""
+        app = AppTest.from_file(APP, default_timeout=180)
+        app.session_state["w_L_S06_locked"] = True
+        app.run()
+        next(b for b in app.button if b.label == "產生號碼").click().run()
+        self.assertIn(f"大樂透｜自動放寬模式｜{LOADING}", [e.value for e in app.error])
+        said = [m.value for m in app.markdown]
+        self.assertTrue(any(f"（已鎖定）：{LOADING}，產生時尚未取得歷史資料。" in m for m in said))
+        self.assertTrue(any(f"[結果：{LOADING} 0 注]" in m for m in said))
+        self.assertEqual([m for m in said if "目前只有 0 期" in m or "資料不足" in m], [])
+        self.assertEqual([m for m in said if m.startswith("**第 ")], [])  # no ticket
+
     def test_omissions_under_a_result(self) -> None:
         app = AppTest.from_file(APP, default_timeout=180).run()
         next(b for b in app.button if b.label == "產生號碼").click().run()
@@ -115,6 +149,25 @@ class WaitingPagesTest(unittest.TestCase):
     def test_next_draw_sets(self) -> None:
         why = next_exclusion.unavailable(local_data.current("L"), None, None)
         self.assertEqual(why, f"{LOADING}。")
+
+
+class SilentBrowserTest(unittest.TestCase):
+    """T-246: a component whose script never runs sends nothing, as here. Only the settings
+    check is stood in for and the wait is shortened to nothing: no token, key, bundle or draw."""
+
+    def test_after_a_bounded_wait_the_pages_say_what_to_check(self) -> None:
+        for patch in (mock.patch.object(remote, "configured", lambda: True),
+                      mock.patch.object(remote, "_settings", lambda: SimpleNamespace(repo=""))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        app = AppTest.from_file(APP, default_timeout=180).run()
+        self.assertIn(LOADING_NOTICE, " ".join(i.value for i in app.info))
+        with mock.patch.object(remote, "ANSWER_SECONDS", 0):
+            app.run()
+        self.assertEqual([e.value for e in app.exception], [])
+        self.assertTrue(any(remote.SILENT in w.value for w in app.warning))
+        self.assertNotIn(LOADING, " ".join(i.value for i in app.info))
+        self.assertIn(str(remote.ANSWER_SECONDS), remote.SILENT)
 
 
 class ServerSourceTest(unittest.TestCase):

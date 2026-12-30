@@ -56,7 +56,12 @@ class PageTests(unittest.TestCase):
         box = next(e for e in app.expander if e.label.startswith("逐注尾數與遺漏"))
         self.assertFalse(box.proto.expanded)
         self.assertTrue(any("不會改變任何一注的中獎機率" in c.value for c in box.caption))
-        self.assertEqual(len(box.dataframe), 2)  # composition and pairs; no omission table
+        # composition (a static table: no sideways scroll, T-245) and pairs; no omission table
+        self.assertEqual(len(box.dataframe), 1)
+        lines = next(m.value for m in box.markdown if m.value.startswith("- 第 1 注：")).split("\n")
+        self.assertEqual(len(lines), 5)  # every ticket, none scrolled away
+        for line in lines:
+            self.assertRegex(line, r"^- 第 \d 注：(\d×\d、?)+（不同尾數 \d、同尾最多 \d）$")
         self.assertTrue(any("不顯示遺漏" in i.value for i in box.info))
 
 
@@ -70,8 +75,10 @@ class PairTableTests(unittest.TestCase):
                 tickets = generate({"game": "L", "m": m, "seed": 1, "h4_disjoint": m <= 8}).tickets
                 with mock.patch.object(ticket_view, "st") as page:
                     ticket_view.render("L", tickets)
-                composition, pairs = page.dataframe.call_args_list
-                self.assertEqual(composition.kwargs["height"], "content")
+                (pairs,) = page.dataframe.call_args_list
+                composition = next(c.args[0] for c in page.markdown.call_args_list
+                                   if c.args[0].startswith("- 第 1 注："))
+                self.assertEqual(len(composition.splitlines()), m)  # whole, and it wraps
                 self.assertEqual(len(pairs.args[0]), m * (m - 1) // 2)
                 self.assertEqual(pairs.kwargs["height"], 360 if long else "content")
                 said = [c.args[0] for c in page.caption.call_args_list if "列印" in c.args[0]]
