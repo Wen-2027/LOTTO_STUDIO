@@ -35,6 +35,7 @@ from lotto_studio.domain.models import (DEFAULT_NODE_LIMIT,  # noqa: E402
                                         DEFAULT_TIME_LIMIT_MS, parse_request)
 from lotto_studio.domain.prizes import TABLES  # noqa: E402
 from lotto_studio.ui.limits import DEFAULT_TICKETS  # noqa: E402
+from lotto_studio.ui.texts import corroborated_notice  # noqa: E402
 
 TOTAL = 7
 TOTALS = {"L": TOTAL}
@@ -200,11 +201,30 @@ class SettingsGuardTest(unittest.TestCase):
                 (("judge_one",), "walk_forward(game, part, strategy, warmup=t, stop=t + 1)"),
                 (("run", "judge"), "judge_one(game, parts[game][i], t, made[game], tally)"),
                 (("run",), "parts[game], joined[game] = (found, joined_years(path))"),
+                (("run",), "report(game, tally, ident['history'][game], joined[game], "),
                 (("run",), "todo = {game: places(found, args.warmup) "
                            "for game, found in parts.items()}"),
                 (("make_strategy",), "EngineStrategy(settings(game, m, seed))")):
             with self.subTest(part=part):
                 self.assertIn(part, written(source, *names))
+
+
+class JoinedMarkerTest(unittest.TestCase):
+    """T-249：空的彙總只印表頭。雜湊欄是佔位字、年度是直接傳入的參數，不含任何開獎資料。"""
+
+    def test_each_joined_segment_prints_its_marker_under_its_own_hash(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            tool.report("L", tool.Tally(), ["甲", "乙", "丙"], [[101], [], [103, 104]],
+                        "random", 1)
+        first = corroborated_notice("[L] 區段 1 ", [101])
+        third = corroborated_notice("[L] 區段 3 ", [103, 104])
+        self.assertEqual(out.getvalue().splitlines()[2:], [
+            "[L] 區段 1 history_hash 甲", first,
+            "[L] 區段 2 history_hash 乙",
+            "[L] 區段 3 history_hash 丙", third,
+            "[L] 沒有任何號碼，無法比較。"])
+        self.assertIn("民國 103 年底與次年之間、民國 104 年底與次年之間", third)
 
 
 class GroupedBaselineTest(unittest.TestCase):

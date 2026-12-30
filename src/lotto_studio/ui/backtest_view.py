@@ -31,7 +31,7 @@ from .attribution import attribution_line
 from .main_stats_view import data_problem
 from .messages import STATUS_NAMES
 from .pages import research_enabled
-from .prize import rule_notes
+from .prize import presumed_note, rule_notes
 from .texts import (GAME_NAMES, MODE_NAMES, NO_DATA, NOT_ENABLED, condition_label,
                     format_condition, segment_name)
 from .widgets import capped_input, corroborated_warning, init, period_span
@@ -286,9 +286,9 @@ def _show(name: str, outcome: dict[str, Any]) -> None:
     } for c in data["checks"]], hide_index=True)
     st.caption(f"p 值低於 {level:.5f} 才標示「是」。出現「是」表示應檢查實作或資料，"
                "不代表策略有效。")
-    if notes := rule_notes(game, (m[2] for c in data["checks"]
-                                  if (m := _TIER_CHECK.fullmatch(c["name"])))):
-        st.caption(f"獎級規則表：{notes}。")
+    firsts = [m[2] for c in data["checks"] if (m := _TIER_CHECK.fullmatch(c["name"]))]
+    if notes := rule_notes(game, firsts):
+        st.caption(f"獎級規則表：{notes}。{presumed_note(game, firsts)}")
 
     st.markdown("**第一區命中數分布（注期）**")
     pmf = cell_pmf(game).sum(axis=1)

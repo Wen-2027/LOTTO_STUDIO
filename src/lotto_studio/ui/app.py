@@ -77,12 +77,24 @@ TOUCH_STYLE = """<style>
     content: ""; position: absolute; inset: -10px 0; }
 }
 @media (max-width: 640px) {
-  [data-testid="stBottomBlockContainer"] { padding-top: 8px; padding-bottom: 40px; }
+  [data-testid="stBottomBlockContainer"] { padding-top: 8px; padding-bottom: 16px; }
   [data-testid="stBottom"] p { font-size: 0.875rem; line-height: 1.35; }
   [data-testid="stBottom"] [data-testid="stElementContainer"]:has(button) {
     width: 104px !important; flex: 0 0 104px !important; }
   [data-testid="stBottom"] a { display: inline-flex; align-items: center;
     min-height: 44px; min-width: 44px; }
+  /* T-243: beside the button the summary wrapped in a narrow column, above the links.
+     Now the links sit beside the button and the summary takes the whole width below */
+  [data-testid="stBottom"] [data-testid="stHorizontalBlock"] { row-gap: 4px; flex-wrap: wrap; }
+  [data-testid="stBottom"] [data-testid="stHorizontalBlock"] > [data-testid="stLayoutWrapper"],
+  [data-testid="stBottom"] [data-testid="stHorizontalBlock"] [data-testid="stVerticalBlock"] {
+    display: contents; }
+  [data-testid="stBottom"] [data-testid="stVerticalBlock"]
+    [data-testid="stHorizontalBlock"] [data-testid="stVerticalBlock"]
+    > [data-testid="stElementContainer"] { order: 1; flex: 1 1 0; min-width: 0; }
+  [data-testid="stBottom"] [data-testid="stVerticalBlock"]
+    [data-testid="stHorizontalBlock"] [data-testid="stVerticalBlock"]
+    > [data-testid="stElementContainer"]:first-child { order: 2; flex: 0 0 100%; }
 }
 @media (max-width: 900px), (pointer: coarse) and (orientation: portrait) {
   [data-testid="stColumn"] { flex: 1 1 100% !important; min-width: 100% !important; }

@@ -10,8 +10,8 @@ from . import analysis, charts
 from .messages import (STATUS_NAMES, relax_reason, shortfall, suggestions, time_limited,
                        translate)
 from ..domain.games import GAMES
-from .texts import (BUSY_NOTE, GAME_NAMES, MANUAL_NAMES, MODE_NAMES, SCOPE_NAMES, USER_INPUT,
-                    condition_label, format_condition)
+from .texts import (BUSY_NOTE, GAME_NAMES, LOADING, MANUAL_NAMES, MODE_NAMES, SCOPE_NAMES,
+                    USER_INPUT, condition_label, format_condition)
 
 
 NOT_AVAILABLE = "未取得"
@@ -68,12 +68,27 @@ def count_line(response: Response) -> str:
     return f"{made}{of} 注" + ("（逾時）" if time_limited(response) else "")
 
 
-def suspended_table(suspended: Sequence[Suspension]) -> None:
+def status_name(response: Response, loading: bool = False) -> str:
+    """T-246: data still on its way is not said to be lacking."""
+    if loading and response.status.value == "DATA_UNAVAILABLE":
+        return LOADING
+    return STATUS_NAMES[response.status.value]
+
+
+def _awaited(reason: str) -> str:
+    """The engine's reason for a gap, worded for a result made while the data was loading."""
+    what = "上期號碼" if reason.startswith("previous draw missing") else "歷史資料"
+    return f"{LOADING}，產生時尚未取得{what}。"
+
+
+def suspended_table(suspended: Sequence[Suspension], loading: bool = False) -> None:
     """Conditions left out for lack of data: not a relaxation, so listed separately."""
     if not suspended:
         return
-    st.markdown("**暫停的條件（資料不足，不是放寬）**")
-    st.table([{"條件": condition_label(s.condition), "缺少的資料": translate(s.reason)}
+    why, column, reason = (LOADING, "尚未取得的資料", _awaited) if loading else (
+        "資料不足", "缺少的資料", translate)
+    st.markdown(f"**暫停的條件（{why}，不是放寬）**")
+    st.table([{"條件": condition_label(s.condition), column: reason(s.reason)}
               for s in suspended], hide_index=True)
 
 
@@ -132,16 +147,17 @@ def _actual(values: Sequence[str] | None) -> str:
     return _numbered(values[:SHOWN_VALUES]) + more
 
 
-def _verdict(check: analysis.Check) -> str:
+def _verdict(check: analysis.Check, loading: bool = False) -> str:
     if check.passed is not None:
         met, total = sum(check.passed), len(check.passed)
         return f"{'✓' if met == total else '✗'} {met}／{total}"
     return {analysis.WEIGHT: "— 只加權", analysis.OFF: "— 停用",
             analysis.RELAXED_OFF: "△ 放寬後停用",
-            analysis.SUSPENDED: "— 暫停（缺資料）"}[check.state]
+            analysis.SUSPENDED: f"— 暫停（{'資料載入中' if loading else '缺資料'}）"}[check.state]
 
 
-def _applied(request: Mapping[str, Any], response: Response, found: analysis.Analysis) -> None:
+def _applied(request: Mapping[str, Any], response: Response, found: analysis.Analysis,
+             loading: bool) -> None:
     st.markdown("**條件驗證：設定值與實際值**")
     lines = [f"- H4 跨組零重疊：{'開' if request['h4_disjoint'] else '關'}"]
     if "h6_second_disjoint" in request:
@@ -155,14 +171,15 @@ def _applied(request: Mapping[str, Any], response: Response, found: analysis.Ana
     st.table([{"策略": condition_label(c.condition) + ("（鎖定）" if c.final.locked else ""),
                "設定值": _setting(c),
                "實際值（①＝第 1 注）": _actual(c.actual),
-               "符合": _verdict(c)} for c in found.checks], hide_index=True)
+               "符合": _verdict(c, loading)} for c in found.checks], hide_index=True)
     if len(response.tickets) > SHOWN_VALUES:
         st.caption(f"「實際值」只列前 {SHOWN_VALUES} 注，其餘各注請在下方「逐注解釋」選注查看；"
                    "「符合」仍計全部注數。")
     st.caption("「符合」採引擎自己的判定式；引擎回傳前另已獨立複核全部條件。")
 
 
-def _explain(request: Mapping[str, Any], response: Response, found: analysis.Analysis) -> None:
+def _explain(request: Mapping[str, Any], response: Response, found: analysis.Analysis,
+             loading: bool) -> None:
     """One ticket at a time: the checks of the table below, read down instead of across."""
     with st.expander("逐注解釋"):
         # no key: another number of tickets is another widget, so it starts at the first one
@@ -181,7 +198,7 @@ def _explain(request: Mapping[str, Any], response: Response, found: analysis.Ana
             if c.state == analysis.OFF:
                 continue
             value = NOT_AVAILABLE if c.actual is None else c.actual[index]
-            mark = _verdict(c) if c.passed is None else "✓" if c.passed[index] else "✗"
+            mark = _verdict(c, loading) if c.passed is None else "✓" if c.passed[index] else "✗"
             lines.append(f"- {condition_label(c.condition)}：本注 {value}　{mark}　"
                          f"（設定：{_setting(c)}）")
         st.markdown("\n".join(lines))
@@ -245,10 +262,12 @@ def _pass_counts(response: Response) -> None:
 
 
 def render(request: Mapping[str, Any], response: Response, seconds: float | None = None,
-           found: analysis.Analysis | None = None, *, outdated: bool = False) -> None:
+           found: analysis.Analysis | None = None, *, outdated: bool = False,
+           loading: bool = False) -> None:
+    """`loading`: the request was made while the draw data was still on its way."""
     status = response.status.value
     title = (f"{'依先前設定｜' if outdated else ''}{GAME_NAMES[request['game']]}｜"
-             f"{MODE_NAMES[request['mode']]}模式｜{STATUS_NAMES[status]}")
+             f"{MODE_NAMES[request['mode']]}模式｜{status_name(response, loading)}")
     # shortfall, suspensions and the relaxation log always precede the numbers, never collapsed
     produced = status in ("FEASIBLE", "PARTIAL")
     (st.success if status == "FEASIBLE" else st.warning if produced else st.error)(title)
@@ -256,7 +275,7 @@ def render(request: Mapping[str, Any], response: Response, seconds: float | None
     _shortfall(response)
     if time_limited(response):
         st.info(BUSY_NOTE)
-    suspended_table(response.suspended)
+    suspended_table(response.suspended, loading)
     _comparison(request, response)
     _relaxation_log(response)
     if produced:
@@ -273,12 +292,17 @@ def render(request: Mapping[str, Any], response: Response, seconds: float | None
         from . import ticket_view, union_view  # on first use: not paid for at cold start (T-96)
         union_view.render(request["game"], response.tickets)
         ticket_view.render(request["game"], response.tickets)
-        _applied(request, response, found)
-        _explain(request, response, found)
+        _applied(request, response, found, loading)
+        _explain(request, response, found, loading)
     else:
         reasons = [translate(m) for m in response.diagnostics.messages] or ["引擎未提供原因。"]
+        if loading and status == "DATA_UNAVAILABLE":  # "S06: needs ...": the locked ones
+            reasons = [f"{condition_label(m.split(':')[0])}（已鎖定）："
+                       f"{_awaited(m.split(': ', 1)[1])}" for m in response.diagnostics.messages]
         st.markdown("**原因**\n" + "\n".join(f"- {r}" for r in reasons))
         tips = suggestions(response)
+        if loading and status == "DATA_UNAVAILABLE":
+            tips = ["等資料載入完成後再按一次「產生號碼」。"] + tips
         if status == "INFEASIBLE" and request["mode"] == "strict":
             tips = tips + ["或改用「自動放寬」模式（只放寬未鎖定的軟性條件）。"]
         st.markdown("**可以調整**\n" + "\n".join(f"- {t}" for t in tips))

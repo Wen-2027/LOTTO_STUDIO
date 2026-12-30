@@ -13,11 +13,12 @@ import streamlit as st
 
 from ..domain.models import PassCounts
 from ..engine import count_passes
+from . import local_data
 from .local_data import LocalData
 from .messages import STATUS_NAMES, counting_time_limited, translate
 from .pages import research_enabled
 from .results import suspended_table
-from .texts import BUSY_NOTE, GAME_NAMES, condition_label
+from .texts import BUSY_NOTE, GAME_NAMES, LOADING, condition_label
 
 MAX_CACHED = 20
 
@@ -40,11 +41,14 @@ def _payload(game: str, conditions: Mapping[str, Any],
     return {"game": game, "m": 1, "conditions": dict(conditions), "previous_draw": previous}
 
 
-def _show(game: str, result: PassCounts, s01_enabled: bool) -> None:
+def _show(game: str, result: PassCounts, s01_enabled: bool, loading: bool) -> None:
     if result.error is not None:
         status = result.error.value
         reasons = [translate(m) for m in result.messages] or ["引擎未提供原因。"]
-        st.error(f"通過比例｜{STATUS_NAMES[status]}\n"
+        name = STATUS_NAMES[status]
+        if loading and status == "DATA_UNAVAILABLE":  # T-246: not lacking, still on its way
+            name, reasons = LOADING, ["鎖定的條件需要的資料尚未取得，載入完成後再計算一次。"]
+        st.error(f"通過比例｜{name}\n"
                  + "\n".join(f"- {r}" for r in reasons))
         if counting_time_limited(result.messages):
             st.info(BUSY_NOTE)
@@ -62,7 +66,7 @@ def _show(game: str, result: PassCounts, s01_enabled: bool) -> None:
                "「整組至少一次」時**不套用**。第二區的必選與排除不影響本表，比例的分母一律是全部組合。")
     if research_enabled():
         st.caption("本表**不含研究排除**（下一期的研究排除不計入任何比例）。")
-    suspended_table(result.suspended)
+    suspended_table(result.suspended, loading)
     st.caption(f"{GAME_NAMES[game]}第一區全部組合共 {total:,} 組。比例只反映條件的鬆緊，"
                "與中獎機率無關。" + ("S01 只調整抽樣權重、不排除組合，因此不列入。" if s01_enabled else ""))
 
@@ -87,4 +91,5 @@ def render(game: str, conditions: Mapping[str, Any], previous: Mapping[str, Any]
             while len(cache) > MAX_CACHED:
                 del cache[next(iter(cache))]
     if (result := cache.get(key)) is not None:
-        _show(game, result, bool(conditions["S01"]["enabled"]))
+        _show(game, result, bool(conditions["S01"]["enabled"]),
+              data is None and local_data.loading())

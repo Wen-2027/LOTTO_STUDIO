@@ -439,6 +439,7 @@ class AccessEndsTest(unittest.TestCase):
         forgot = ast.unparse(function(SRC / "ui" / "deploy_data.py", "forget"))
         self.in_order(forgot, "st.session_state.pop(KEPT, None)", "remote._drop()")
         reset = {remote._SEEN, remote._GONE, remote._WHY}  # a signature, a code, a message
+        reset |= {remote._SINCE}  # T-246: when the wait for the browser began, a time only
         kept = {"records", "import_report", "saved_result", "relax_order", "profile_report",
                 "backtest_runs",  # settings and period ids stay, with no drawn number
                 "selection_settings",  # per game; history and previous draw are left out
@@ -457,6 +458,7 @@ class AccessEndsTest(unittest.TestCase):
         # T-203, T-204: two counts of the last save, and the message of the last mark (a count
         # and the period the user typed)
         kept |= {"save_report", "bought_marked"}
+        kept |= {"result_while_loading"}  # T-246: a flag kept beside the last result
         self.assertEqual({k for k in written if not k.startswith("w_")},
                          dropped | reset | kept)
         # keys made at run time, one line per write: widgets' own "w_" keys, read in the source
