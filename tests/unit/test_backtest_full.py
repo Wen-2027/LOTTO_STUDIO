@@ -199,7 +199,7 @@ class SettingsGuardTest(unittest.TestCase):
                               "for t in range(warmup, len(part))]"),
                 (("judge_one",), "walk_forward(game, part, strategy, warmup=t, stop=t + 1)"),
                 (("run", "judge"), "judge_one(game, parts[game][i], t, made[game], tally)"),
-                (("run",), "parts[game] = found"),
+                (("run",), "parts[game], joined[game] = found, joined_years(path)"),
                 (("run",), "todo = {game: places(found, args.warmup) "
                            "for game, found in parts.items()}"),
                 (("make_strategy",), "EngineStrategy(settings(game, m, seed))")):
