@@ -179,6 +179,7 @@ class UnionPrizeTests(unittest.TestCase):
                          f"{union_prize('L', tickets).share:.2%}")
         self.assertEqual(shown["單注中獎（每一注都相同）"], "3.10%")
         self.assertIn("單注中獎機率沒有改變", "".join(c.value for c in app.caption))
+        self.assertIn("起始期別屬推定：113000001", "".join(c.value for c in app.caption))  # T-250
 
 
 if __name__ == "__main__":

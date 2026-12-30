@@ -10,8 +10,8 @@ import streamlit as st
 from ..domain.games import GAMES, PICK
 from ..domain.prizes import prize_table
 from . import batch_view, records_view
-from .prize import (BONUS_NOTE, EXTRA_NAMES, PERIOD_FORMAT, draw_problem, match, read_period, rule_note,
-                    tier_labels, unverified_reason)
+from .prize import (BONUS_NOTE, EXTRA_NAMES, PERIOD_FORMAT, draw_problem, match, presumed_note,
+                    read_period, rule_note, tier_labels, unverified_reason)
 from .texts import GAME_NAMES, USER_INPUT
 from .widgets import capped_input, init
 
@@ -57,7 +57,7 @@ def _tier_note(game: str, period: str, reason: str | None) -> None:
     assert table is not None
     links = "、".join(f"[公告 {i}]({url})" for i, url in enumerate(table.sources, 1))
     st.info(f"獎級依期別 {period.strip()} 適用的規則表（{rule_note(table)}）。"
-            f"來源：{links}。")
+            f"來源：{links}。{presumed_note(game, [table.first_period])}")
 
 
 def _results(game: str, main: list[int], extra: int | None, period: str) -> None:
