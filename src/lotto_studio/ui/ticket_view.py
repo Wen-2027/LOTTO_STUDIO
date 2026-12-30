@@ -32,6 +32,13 @@ def tail_rows(game: str, tickets: Sequence[Ticket]) -> Rows:
     return rows
 
 
+def _tail_lines(rows: Rows) -> str:
+    """T-245: one line per ticket wraps with the page; four columns scrolled sideways on a
+    phone. Only for cells of our own figures: nothing is escaped."""
+    return "\n".join(f"- {row['注']}：{row['尾數×個數']}（不同尾數 {row['不同尾數']}、"
+                     f"同尾最多 {row['同尾最多']}）" for row in rows)
+
+
 def shared_rows(game: str, tickets: Sequence[Ticket]) -> Rows:
     """One row per pair of tickets."""
     rows = []
@@ -81,7 +88,7 @@ def render(game: str, tickets: Sequence[Ticket]) -> None:
     with st.expander("逐注尾數與遺漏（只供描述）"):
         st.caption("只描述這些號碼與過去開獎，不會改變任何一注的中獎機率，也不代表哪一注比較可能中獎。")
         st.markdown("**各注尾數組成**")
-        st.dataframe(tail_rows(game, tickets), hide_index=True, height="content")
+        st.markdown(_tail_lines(tail_rows(game, tickets)))
         st.caption("尾數是號碼的個位數，只看第一區；「1×2」指尾數 1 的號碼有 2 個。")
         if len(tickets) > 1:
             st.markdown("**注與注之間的共同尾數**")

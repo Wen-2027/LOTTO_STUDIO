@@ -2,9 +2,13 @@
 
 這裡「判定一期」只把沒有號碼的期數加一，只看記帳；資料目錄是空的，歷史是空段。走步、
 彙總真實結果、引擎與檢定輸出只能在擁有者電腦上以真實資料執行，這裡都沒有執行。
+
+T-237 另以靜態核證守住：引擎條件即「策略回測」頁的預設、預設種子 1 與暖身 0、每個區段
+分開走步且第 t 期只交給 walk_forward 該區段與 t。
 """
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import json
@@ -25,7 +29,13 @@ import backtest_full as tool  # noqa: E402
 import numpy as np  # noqa: E402
 
 from lotto_studio.backtest import baseline  # noqa: E402
+from lotto_studio.domain.conditions import DEFAULT_RELAX_ORDER, default_conditions  # noqa: E402
+from lotto_studio.domain.games import GAMES  # noqa: E402
+from lotto_studio.domain.models import (DEFAULT_NODE_LIMIT,  # noqa: E402
+                                        DEFAULT_TIME_LIMIT_MS, parse_request)
 from lotto_studio.domain.prizes import TABLES  # noqa: E402
+from lotto_studio.ui.limits import DEFAULT_TICKETS  # noqa: E402
+from lotto_studio.ui.texts import corroborated_notice  # noqa: E402
 
 TOTAL = 7
 TOTALS = {"L": TOTAL}
@@ -151,6 +161,70 @@ class CommandTest(FolderTest):
                 main(*base, *extra)
         with self.assertRaises(SystemExit):
             main("--data-dir", str(self.folder))
+
+
+def written(path: Path, *names: str) -> str:
+    """The function reached through `names` (nested), as ast writes it."""
+    node: ast.AST = ast.parse(path.read_text("utf-8"))
+    for name in names:
+        node = next(n for n in ast.walk(node)
+                    if isinstance(n, ast.FunctionDef) and n.name == name)
+    return ast.unparse(node)
+
+
+class SettingsGuardTest(unittest.TestCase):
+    """T-237：只用正式程式的合法參數與原始碼；不走步、不建任何開獎紀錄。"""
+
+    def test_the_engine_gets_the_page_defaults(self) -> None:
+        for game, spec in GAMES.items():
+            request = parse_request(tool.settings(game, DEFAULT_TICKETS, 1))
+            self.assertEqual(
+                (request.m, request.mode, request.h4_disjoint, request.h6_second_disjoint,
+                 request.conditions, request.relax_order, request.node_limit,
+                 request.time_limit_ms),
+                (DEFAULT_TICKETS, "auto_relax", True, True, default_conditions(spec),
+                 DEFAULT_RELAX_ORDER, DEFAULT_NODE_LIMIT, DEFAULT_TIME_LIMIT_MS))
+        page = written(ROOT / "src/lotto_studio/ui/backtest_view.py", "_settings")
+        for part in ("{'game': game, 'm': m, 'mode': 'auto_relax', 'h4_disjoint': True}",
+                     "settings['h6_second_disjoint'] = True", "DEFAULT_TICKETS",
+                     "init('w_bt_seed', 1)"):
+            self.assertIn(part, page)
+        args = tool.parse(["--data-dir", "d", "--state", "s"])
+        self.assertEqual((args.strategy, args.m, args.seed, args.warmup, args.compared),
+                         ("engine", DEFAULT_TICKETS, 1, 0, None))
+
+    def test_each_segment_is_walked_alone_and_period_t_gets_only_it(self) -> None:
+        source = ROOT / "scripts/backtest_full.py"
+        for names, part in (
+                (("places",), "return [(i, t) for i, part in enumerate(parts) "
+                              "for t in range(warmup, len(part))]"),
+                (("judge_one",), "walk_forward(game, part, strategy, warmup=t, stop=t + 1)"),
+                (("run", "judge"), "judge_one(game, parts[game][i], t, made[game], tally)"),
+                (("run",), "parts[game], joined[game] = (found, joined_years(path))"),
+                (("run",), "report(game, tally, ident['history'][game], joined[game], "),
+                (("run",), "todo = {game: places(found, args.warmup) "
+                           "for game, found in parts.items()}"),
+                (("make_strategy",), "EngineStrategy(settings(game, m, seed))")):
+            with self.subTest(part=part):
+                self.assertIn(part, written(source, *names))
+
+
+class JoinedMarkerTest(unittest.TestCase):
+    """T-249：空的彙總只印表頭。雜湊欄是佔位字、年度是直接傳入的參數，不含任何開獎資料。"""
+
+    def test_each_joined_segment_prints_its_marker_under_its_own_hash(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            tool.report("L", tool.Tally(), ["甲", "乙", "丙"], [[101], [], [103, 104]],
+                        "random", 1)
+        first = corroborated_notice("[L] 區段 1 ", [101])
+        third = corroborated_notice("[L] 區段 3 ", [103, 104])
+        self.assertEqual(out.getvalue().splitlines()[2:], [
+            "[L] 區段 1 history_hash 甲", first,
+            "[L] 區段 2 history_hash 乙",
+            "[L] 區段 3 history_hash 丙", third,
+            "[L] 沒有任何號碼，無法比較。"])
+        self.assertIn("民國 103 年底與次年之間、民國 104 年底與次年之間", third)
 
 
 class GroupedBaselineTest(unittest.TestCase):

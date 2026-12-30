@@ -23,6 +23,12 @@ BONUS_NOTE = "不含大樂透限期加碼獎項；顯示未中獎不代表沒中
 NOT_WON = "未中獎"
 PERIOD_FORMAT = "9 位半形數字：民國年 3 碼＋當年序號 6 碼"
 _PERIOD = re.compile(r"[0-9]{3}(?!000000)[0-9]{6}")
+# First periods that no official document states (SPEC 4.2; D-072 keeps the label). Words
+# only. Not in domain/: its files bind the research progress files a user downloaded.
+_SEQUENCE = "序號 000001 依期別編號推定，公告只載實施日期"
+_UNDATED = "113/1/1 規則說明沒有施行日條款，依文件日期推定"
+PRESUMED_STARTS = {("L", "096000001"): _SEQUENCE, ("P", "097000001"): _SEQUENCE,
+                   ("L", "113000001"): _UNDATED, ("P", "113000001"): _UNDATED}
 
 
 def read_period(text: str) -> tuple[str | None, str | None]:
@@ -57,6 +63,13 @@ def rule_notes(game: str, first_periods: Iterable[str]) -> str:
     return "｜".join(rule_note(t) for t in TABLES if t.game == game and t.first_period in chosen)
 
 
+def presumed_note(game: str, first_periods: Iterable[str]) -> str:
+    """Which of those tables' first periods are presumed, oldest first; "" when none is."""
+    found = [f"{first}（{PRESUMED_STARTS[game, first]}）" for first in sorted(set(first_periods))
+             if (game, first) in PRESUMED_STARTS]
+    return f"起始期別屬推定：{'；'.join(found)}。" if found else ""
+
+
 def unverified_reason(game: str, text: str) -> str | None:
     """Why no tier can be named for this input; None when a verified table covers it."""
     period, problem = read_period(text)
@@ -67,7 +80,7 @@ def unverified_reason(game: str, text: str) -> str | None:
     covered = [t for t in TABLES if t.game == game]
     where = "早於" if int(period) < int(covered[0].first_period) else "不在"
     return (f"期別 {period} {where}已核實範圍（{'、'.join(map(_span, covered))}），"
-            "該期間的獎級表未核實。")
+            "該期間的獎級表未核實。" + presumed_note(game, (t.first_period for t in covered)))
 
 
 def tier_labels(game: str, text: str, hits: Sequence[int], bonus: Sequence[bool]) -> list[str]:
