@@ -12,7 +12,7 @@ from ..domain.games import GAMES
 from . import local_data, records_view
 from .batch_prize import Batch, compare
 from .main_stats_view import data_problem
-from .prize import BONUS_NOTE, EXTRA_NAMES, TIER_UNVERIFIED, rule_notes
+from .prize import BONUS_NOTE, EXTRA_NAMES, TIER_UNVERIFIED, presumed_note, rule_notes
 from .records import Record
 from .texts import GAME_NAMES, NO_DATA, NOT_ENABLED, segment_name
 from .widgets import capped_input, corroborated_warning, init, period_span
@@ -53,7 +53,8 @@ def _tiers(result: Batch, bonus_name: str) -> None:
     tiers = result.tier_counts()
     st.table([{"規則表起始期別": first, "獎級": name, "注期數": f"{count:,}"}
               for first, name, count in tiers], hide_index=True)
-    st.caption(f"規則表：{rule_notes(result.game, (first for first, _, _ in tiers))}。")
+    firsts = [first for first, _, _ in tiers]
+    st.caption(f"規則表：{rule_notes(result.game, firsts)}。{presumed_note(result.game, firsts)}")
     st.caption(f"可判獎級 {verified:,} 期；各期依其適用的規則表。只看命中條件，不含獎金。")
 
 

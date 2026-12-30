@@ -7,6 +7,7 @@ import streamlit as st
 
 from ..backtest.union_prize import current_table, union_prize
 from ..domain.models import Ticket
+from .prize import presumed_note
 
 
 def render(game: str, tickets: Sequence[Ticket]) -> None:
@@ -26,4 +27,4 @@ def render(game: str, tickets: Sequence[Ticket]) -> None:
         st.caption("單注中獎機率沒有改變。整組數字較高只是因為注數較多、要付的注金也較多，"
                    "不代表每一注或每一元的中獎機會提高。各注號碼重疊時，整組數字會低於各注機率相加。")
         st.caption(f"獎級依版本日期 {table.issued_on}、最後核對日 {table.verified_on} 的規則；"
-                   "之後若公告變更，以公告為準。")
+                   f"之後若公告變更，以公告為準。{presumed_note(game, [table.first_period])}")
