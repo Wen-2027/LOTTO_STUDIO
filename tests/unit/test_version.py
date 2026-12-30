@@ -97,6 +97,17 @@ class FingerprintTest(Temporary):
         self.assertEqual([name for name, _ in version.source_files(ROOT)],
                          sorted(kept.splitlines()))
 
+    def test_each_top_file_counts(self) -> None:
+        tree, before = self.copy(), version.fingerprint(ROOT)
+        for name in ("streamlit_app.py", "requirements.txt", ".streamlit/config.toml"):
+            with self.subTest(name):
+                path = tree / name
+                original = path.read_bytes()
+                path.write_bytes(original + b"\n")
+                self.assertNotEqual(version.fingerprint(tree), before)
+                path.write_bytes(original)
+                self.assertEqual(version.fingerprint(tree), before)
+
     def test_same_files_give_the_same_value_without_git(self) -> None:
         tree, expected = self.copy(), version.fingerprint(ROOT)
         self.assertEqual(len(expected), 64)
