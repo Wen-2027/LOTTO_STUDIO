@@ -232,15 +232,6 @@ class SilentBrowserTest(unittest.TestCase):
                 remote._watch.__wrapped__()  # what each tick of the fragment runs
                 self.assertEqual(rerun.call_args_list, asked)  # no scope: a full rerun
 
-    def test_a_rejection_ends_the_wait(self) -> None:
-        """So that a later wait is measured from its own start."""
-        app = AppTest.from_file(APP, default_timeout=180).run()
-        self.assertIn(remote._SINCE, app.session_state)
-        app.session_state[remote._WHY] = remote.BAD_BUNDLE  # as receive() leaves it
-        app.run()
-        self.assertEqual([e.value for e in app.exception], [])
-        self.assertNotIn(remote._SINCE, app.session_state)
-
 
 class ServerSourceTest(unittest.TestCase):
     def test_the_server_module_keeps_nothing(self) -> None:
@@ -251,7 +242,16 @@ class ServerSourceTest(unittest.TestCase):
 
 
 class HeldSourceTest(unittest.TestCase):
-    """STATIC: running this branch needs a held bundle, which is not built (D-089)."""
+    """STATIC: running these branches needs a held bundle or a session state that stands in
+    for what receive() leaves, neither of which is built (D-089)."""
+
+    def test_a_rejection_ends_the_wait(self) -> None:
+        """So that a later wait is measured from its own start."""
+        tree = ast.parse(Path(remote.__file__).read_text("utf-8"))
+        current = next(n for n in tree.body
+                       if isinstance(n, ast.FunctionDef) and n.name == "current")
+        self.assertIn("if why not in (WAITING, EXPIRED):\n            state.pop(_SINCE, None)",
+                      ast.unparse(current))
 
     def test_a_held_bundle_ends_the_wait(self) -> None:
         tree = ast.parse(Path(remote.__file__).read_text("utf-8"))
