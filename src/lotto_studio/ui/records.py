@@ -191,33 +191,27 @@ def research_of(game: str, raw: Any) -> dict[str, Any]:
     return dict(raw)
 
 
-def _validate(raw: Mapping[str, Any]) -> Record:
-    game = raw.get("game")
-    if not isinstance(game, str) or game not in GAMES:
-        raise RecordError("game 必須是 L 或 P")
-    main = _numbers(game, raw.get("main"), "第一區號碼")
-    second, top = raw.get("second"), GAMES[game].second_n
+def _check_second(second: Any, top: int | None) -> None:
+    """`top`: the game's highest second number; none for a game without one."""
     if top:
         if type(second) is not int or not 1 <= second <= top:
             raise RecordError(f"第二區必須是 1～{top} 的整數")
     elif second is not None:
         raise RecordError("大樂透不需填第二區")
-    seed = raw.get("seed")
+
+
+def _check_seed(seed: Any) -> None:
     if seed is not None and (type(seed) is not int or not 0 <= seed < 2**32):
         raise RecordError("種子超出範圍")
-    record: Record = {"game": game, "main": main, "second": second, "seed": seed}
-    for key, pattern in (("rng_version", _RNG), ("history_hash", _HASH)):
-        value = raw.get(key)
-        if value is not None and (not isinstance(value, str) or not pattern.fullmatch(value)):
-            raise RecordError(f"{key} 格式不符")
-        record[key] = value
-    previous = raw.get("previous_draw")
-    record["previous_draw"] = None if previous is None else _numbers(game, previous, "上期號碼")
-    source = raw.get("previous_source")
-    if source not in (None, "user", "daily", "history"):
-        raise RecordError("previous_source 格式不符")
-    record["previous_source"] = source
-    settings = raw.get("settings")
+
+
+def _check_form(key: str, value: Any, pattern: re.Pattern[str]) -> None:
+    if value is not None and (not isinstance(value, str) or not pattern.fullmatch(value)):
+        raise RecordError(f"{key} 格式不符")
+
+
+def _check_settings(game: str, settings: Any) -> None:
+    """Stored settings must still make a request of the current version."""
     if settings is not None:
         if not isinstance(settings, Mapping) or set(settings) - _SETTING_KEYS:
             raise RecordError("settings 欄位不符")
@@ -227,13 +221,41 @@ def _validate(raw: Mapping[str, Any]) -> Record:
             raise RecordError(f"產生設定不符合目前版本（舊版紀錄不支援匯入）：{translate(str(exc))}") from exc
         except (ValueError, TypeError, OverflowError, RecursionError) as exc:
             raise RecordError("settings 內容不符合引擎格式") from exc
+
+
+def _check_years(years: Any) -> None:
+    if (not isinstance(years, list) or not 0 < len(years) <= 1000
+            or any(type(y) is not int or not 0 <= y <= 999 for y in years)
+            or years != sorted(set(years))):
+        raise RecordError("data_years 格式不符")
+
+
+def _validate(raw: Mapping[str, Any]) -> Record:
+    game = raw.get("game")
+    if not isinstance(game, str) or game not in GAMES:
+        raise RecordError("game 必須是 L 或 P")
+    main = _numbers(game, raw.get("main"), "第一區號碼")
+    second, top = raw.get("second"), GAMES[game].second_n
+    _check_second(second, top)
+    seed = raw.get("seed")
+    _check_seed(seed)
+    record: Record = {"game": game, "main": main, "second": second, "seed": seed}
+    for key, pattern in (("rng_version", _RNG), ("history_hash", _HASH)):
+        value = raw.get(key)
+        _check_form(key, value, pattern)
+        record[key] = value
+    previous = raw.get("previous_draw")
+    record["previous_draw"] = None if previous is None else _numbers(game, previous, "上期號碼")
+    source = raw.get("previous_source")
+    if source not in (None, "user", "daily", "history"):
+        raise RecordError("previous_source 格式不符")
+    record["previous_source"] = source
+    settings = raw.get("settings")
+    _check_settings(game, settings)
     record["settings"] = settings
     years = raw.get("data_years")
     if years is not None:
-        if (not isinstance(years, list) or not 0 < len(years) <= 1000
-                or any(type(y) is not int or not 0 <= y <= 999 for y in years)
-                or years != sorted(set(years))):
-            raise RecordError("data_years 格式不符")
+        _check_years(years)
         record["data_years"] = years
     if raw.get("research") is not None:
         record["research"] = research_of(game, raw["research"])
