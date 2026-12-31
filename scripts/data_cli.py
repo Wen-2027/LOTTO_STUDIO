@@ -280,7 +280,7 @@ def _update_yearly(args: argparse.Namespace) -> int:
 
 def _one_view(args: argparse.Namespace) -> argparse.Namespace:
     """``args`` whose data directory is read once per file, for a command that only reads."""
-    from lotto_studio.data.store import ReadView
+    from lotto_studio.data.readview import ReadView
 
     return argparse.Namespace(**{**vars(args), "data_dir": ReadView(args.data_dir)})
 

@@ -22,7 +22,7 @@ for extra in ("src", "scripts"):
 
 import data_cli  # noqa: E402
 
-from lotto_studio.data import daily, draws, lock, store  # noqa: E402
+from lotto_studio.data import daily, draws, lock, readview  # noqa: E402
 
 HEADER_ONLY = (",".join(draws.CANONICAL) + "\n").encode()
 OPENED: list[str] = []
@@ -81,8 +81,8 @@ class ReadViewTest(unittest.TestCase):
     def test_every_caller_sees_the_first_answer(self) -> None:
         first, later = ((ROOT / name).read_bytes() for name in ("AGENTS.md", "requirements.txt"))
         path = self.data / "file"
-        view = store.ReadView(self.data) / "file"
-        absent = store.ReadView(self.data) / "absent"
+        view = readview.ReadView(self.data) / "file"
+        absent = readview.ReadView(self.data) / "absent"
         path.write_bytes(first)
         self.assertFalse(absent.is_file())
         self.assertTrue(view.is_file())
@@ -95,7 +95,7 @@ class ReadViewTest(unittest.TestCase):
 
     def test_an_unreadable_file_is_an_error_for_every_caller(self) -> None:
         (self.data / "folder").mkdir()
-        view = store.ReadView(self.data) / "folder"
+        view = readview.ReadView(self.data) / "folder"
         self.assertEqual((view.exists(), view.is_file()), (True, False))
         for _ in range(2):
             with self.assertRaises(OSError):
@@ -104,7 +104,7 @@ class ReadViewTest(unittest.TestCase):
                 handle.read(1)
 
     def test_a_view_can_only_read(self) -> None:
-        view = store.ReadView(self.data)
+        view = readview.ReadView(self.data)
         for name in ("write_bytes", "write_text", "unlink", "mkdir", "rename", "replace"):
             self.assertFalse(hasattr(view, name), name)
         with self.assertRaises(ValueError), view.open("ab"):

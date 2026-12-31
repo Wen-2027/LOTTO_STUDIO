@@ -39,7 +39,8 @@ from .download import MAX_CRAWL_DELAY, robots_rules
 from .due import TAIPEI, awaiting_dates, check, due_at, stored_dates
 from .fetch import DAILY_HOST, DAILY_URL, AccessDenied, FetchError, Fetcher
 from .schedule import CALENDARS
-from .store import MAX_DAILY, now_utc, parsed, recorded, save_raw, write_atomic
+from .readview import parsed
+from .store import MAX_DAILY, now_utc, recorded, save_raw, write_atomic
 
 SOURCE_ID = "ctbc:result-page"
 LOG_FILE = "daily_log.jsonl"

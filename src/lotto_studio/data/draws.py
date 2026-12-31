@@ -16,7 +16,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from .store import parsed
+from .readview import parsed
 
 
 @dataclass(frozen=True)
