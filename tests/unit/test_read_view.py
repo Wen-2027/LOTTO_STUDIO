@@ -1,4 +1,4 @@
-"""T-253: `status` and `due` read each file of the data directory once (D-089, D-090).
+"""T-253, T-285: `status`, `due` and next_read read each file once (D-089, D-090).
 
 No draw row, run record or server answer is made up: the tables are the header alone
 (draws.CANONICAL), the update log is the line the product writes when it cannot take the
@@ -13,6 +13,7 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -22,7 +23,7 @@ for extra in ("src", "scripts"):
 
 import data_cli  # noqa: E402
 
-from lotto_studio.data import daily, draws, lock, readview  # noqa: E402
+from lotto_studio.data import daily, draws, due, lock, readview, routine  # noqa: E402
 
 HEADER_ONLY = (",".join(draws.CANONICAL) + "\n").encode()
 OPENED: list[str] = []
@@ -77,6 +78,19 @@ class ReadViewTest(unittest.TestCase):
                     self.assertEqual({p: n for p, n in opened.items() if n > 1}, {})
                     with mock.patch.object(data_cli, "_one_view", lambda args: args):
                         self.assertEqual(self.cli(command), said)
+
+    def test_next_read_opens_the_log_once(self) -> None:
+        """T-285: also for halted(), which next_read asks; daily.run calls it in the lock.
+        Real: an empty directory, so no log line is made up."""
+        global LISTENING
+        days = {next(iter(daily.NAMES)): datetime.now(due.TAIPEI).date()}
+        OPENED.clear()
+        LISTENING = True
+        try:
+            daily.next_read(self.data, days, routine.DRAW_TIME, routine.DELAY_HOURS)
+        finally:
+            LISTENING = False
+        self.assertEqual(OPENED.count(str(self.data / daily.LOG_FILE)), 1)
 
     def test_every_caller_sees_the_first_answer(self) -> None:
         first, later = ((ROOT / name).read_bytes() for name in ("AGENTS.md", "requirements.txt"))
