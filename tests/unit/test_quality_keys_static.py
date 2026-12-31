@@ -9,21 +9,22 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 KEY = "corroborated_boundaries"
-FILES = ("src/lotto_studio/data/quality.py", "scripts/research_check.py",
-         "scripts/owner_acceptance.py", "src/lotto_studio/ui/local_data.py")
+# How often each file names the key: one misspelled use lowers its count.
+USES = {
+    "src/lotto_studio/data/quality.py": 2,
+    "scripts/research_check.py": 1,
+    "scripts/owner_acceptance.py": 2,
+    "src/lotto_studio/ui/local_data.py": 2,
+}
 
 
 class CorroboratedKeyTest(unittest.TestCase):
     def test_writer_and_readers_name_the_same_key(self) -> None:
-        for name in FILES:
+        for name, uses in USES.items():
             with self.subTest(file=name):
                 tree = ast.parse((ROOT / name).read_text("utf-8"))
-                strings = [n.value for n in ast.walk(tree)
-                           if isinstance(n, ast.Constant) and isinstance(n.value, str)]
-                self.assertIn(KEY, strings)
-                self.assertEqual([s for s in strings
-                                  if s.startswith("corrob") and " " not in s and s != KEY
-                                  and s.endswith("boundaries")], [])
+                self.assertEqual(sum(1 for n in ast.walk(tree)
+                                     if isinstance(n, ast.Constant) and n.value == KEY), uses)
 
 
 if __name__ == "__main__":
