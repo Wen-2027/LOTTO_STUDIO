@@ -96,6 +96,50 @@ def _params(code: str, pool: int, overrides: Mapping[str, Any] | None) -> ExtraP
                        as_int(values["r"], 1, 5, "r"))
 
 
+def _foreign(history: object, pool: int) -> bool:
+    """True if the history is not parsed draws of this game's special number."""
+    return not isinstance(history, (list, tuple)) or not all(
+        isinstance(d, Draw) and (d.extra is None
+                                 or type(d.extra) is int and 1 <= d.extra <= pool)
+        for d in history)
+
+
+def _counts_and_gaps(out: ExtraStats, p: ExtraParams, values: list[int | None],
+                     known: list[int], numbers: range) -> None:
+    """Frequency in the window; gaps, never seen and overdue over the whole history."""
+    out.frequency = dict.fromkeys(numbers, 0)
+    for value in known:
+        out.frequency[value] += 1
+    last_at = {v: i for i, v in enumerate(values) if v is not None}
+    out.gaps = {x: len(values) - 1 - last_at[x] if x in last_at else None for x in numbers}
+    out.never_seen = [x for x in numbers if x not in last_at]
+    out.overdue = [x for x in numbers
+                   if (len(values) if out.gaps[x] is None else out.gaps[x]) >= p.theta]
+
+
+def _hot_cold(out: ExtraStats, p: ExtraParams, history: Sequence[Draw],
+              values: list[int | None], numbers: range) -> None:
+    """Hot and cold numbers, or why there are none."""
+    need = MIN_FULL_PERIODS if p.W == S06_FULL_HISTORY else p.W
+    if len(history) >= need:
+        order = sorted(numbers, key=lambda x: (
+            -out.frequency[x], len(values) if out.gaps[x] is None else out.gaps[x], x))
+        out.hot, out.cold = order[:p.hot_n], order[-p.cold_n:]
+    else:
+        out.messages.append(f"hot/cold: needs {need} periods of history, got {len(history)}")
+
+
+def _rates(out: ExtraStats, p: ExtraParams, drawn: list[int | None]) -> None:
+    """Neighbour and repeat rates of adjacent periods of the window."""
+    pairs = [(a, b) for a, b in zip(drawn, drawn[1:]) if a is not None and b is not None]
+    out.pair_count = len(pairs)
+    out.neighbour_hits = sum(1 <= abs(a - b) <= p.r for a, b in pairs)
+    out.repeat_hits = sum(a == b for a, b in pairs)
+    if pairs:
+        out.neighbour_rate = out.neighbour_hits / len(pairs)
+        out.repeat_rate = out.repeat_hits / len(pairs)
+
+
 def extra_statistics(history: Sequence[Draw], game: str,
                      params: Mapping[str, Any] | None = None) -> ExtraStats:
     """Statistics over `parse_request(...).history`. Never raises on bad input.
@@ -109,10 +153,7 @@ def extra_statistics(history: Sequence[Draw], game: str,
         p = _params(game, pool, params)
     except RequestError as exc:
         return ExtraStats(Status.INVALID_REQUEST, [str(exc)])
-    if not isinstance(history, (list, tuple)) or not all(
-            isinstance(d, Draw) and (d.extra is None
-                                     or type(d.extra) is int and 1 <= d.extra <= pool)
-            for d in history):
+    if _foreign(history, pool):
         return ExtraStats(Status.INVALID_REQUEST,
                           [f"history must be parsed draws with extra in 1..{pool} or None"])
 
@@ -133,28 +174,7 @@ def extra_statistics(history: Sequence[Draw], game: str,
         return out
 
     numbers = range(1, pool + 1)
-    out.frequency = dict.fromkeys(numbers, 0)
-    for value in known:
-        out.frequency[value] += 1
-    last_at = {v: i for i, v in enumerate(values) if v is not None}
-    out.gaps = {x: len(values) - 1 - last_at[x] if x in last_at else None for x in numbers}
-    out.never_seen = [x for x in numbers if x not in last_at]
-    out.overdue = [x for x in numbers
-                   if (len(values) if out.gaps[x] is None else out.gaps[x]) >= p.theta]
-
-    need = MIN_FULL_PERIODS if p.W == S06_FULL_HISTORY else p.W
-    if len(history) >= need:
-        order = sorted(numbers, key=lambda x: (
-            -out.frequency[x], len(values) if out.gaps[x] is None else out.gaps[x], x))
-        out.hot, out.cold = order[:p.hot_n], order[-p.cold_n:]
-    else:
-        out.messages.append(f"hot/cold: needs {need} periods of history, got {len(history)}")
-
-    pairs = [(a, b) for a, b in zip(drawn, drawn[1:]) if a is not None and b is not None]
-    out.pair_count = len(pairs)
-    out.neighbour_hits = sum(1 <= abs(a - b) <= p.r for a, b in pairs)
-    out.repeat_hits = sum(a == b for a, b in pairs)
-    if pairs:
-        out.neighbour_rate = out.neighbour_hits / len(pairs)
-        out.repeat_rate = out.repeat_hits / len(pairs)
+    _counts_and_gaps(out, p, values, known, numbers)
+    _hot_cold(out, p, history, values, numbers)
+    _rates(out, p, drawn)
     return out
