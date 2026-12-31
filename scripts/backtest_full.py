@@ -118,24 +118,32 @@ def _tables(game: str) -> dict:
     return {t.first_period: t for t in TABLES if t.game == game}
 
 
-def tally_from(game: str, m: int, strategy: str, total: int, stored: object) -> Tally:
-    """由進度檔還原並核對彼此一致；任何不符都拒絕。"""
-    _need(isinstance(stored, dict) and set(stored) == TALLY_FIELDS)
-    tables, groups, tiers = _tables(game), {}, {}
-    for size, table, has_extra, count in stored["groups"]:
+def _groups_from(tables: dict, m: int, rows: object) -> dict:
+    """進度檔的（注數、獎級表、有無特別號）期數。"""
+    groups = {}
+    for size, table, has_extra, count in rows:
         _need(_count(size) and size <= m and (table is None or table in tables)
               and type(has_extra) is bool and _count(count) and count > 0
               and (size, table, has_extra) not in groups)
         groups[size, table, has_extra] = count
-    for first, name, count in stored["tiers"]:
+    return groups
+
+
+def _tiers_from(tables: dict, groups: dict, rows: object) -> dict:
+    """進度檔的各獎級中獎數；不得多於該獎級表可比對的注期數。"""
+    tiers = {}
+    for first, name, count in rows:
         _need(first in tables and name in [t.name for t in tables[first].tiers]
               and _count(count) and (first, name) not in tiers
               and count <= sum(k[0] * n for k, n in groups.items() if k[1:] == (first, True))
               and any(k[1:] == (first, True) for k in groups))
         tiers[first, name] = count
-    hits, statuses = stored["hits"], stored["statuses"]
-    out = Tally(groups, tuple(hits), stored["extra_hits"], tiers, statuses,
-                stored["time_limited"], stored["refine_limited"])
+    return tiers
+
+
+def _check_totals(out: Tally, groups: dict, strategy: str, total: int, hits: object,
+                  statuses: object) -> None:
+    """各項總數彼此一致。"""
     _need(isinstance(hits, list) and len(hits) == PICK + 1 and all(map(_count, hits))
           and sum(hits) == out.tickets and out.done <= total
           and _count(out.extra_hits)
@@ -144,6 +152,18 @@ def tally_from(game: str, m: int, strategy: str, total: int, stored: object) -> 
           and sum(statuses.values()) == (out.done if strategy == "engine" else 0)
           and _count(out.time_limited) and out.time_limited <= out.done
           and _count(out.refine_limited) and out.refine_limited <= out.done)
+
+
+def tally_from(game: str, m: int, strategy: str, total: int, stored: object) -> Tally:
+    """由進度檔還原並核對彼此一致；任何不符都拒絕。"""
+    _need(isinstance(stored, dict) and set(stored) == TALLY_FIELDS)
+    tables = _tables(game)
+    groups = _groups_from(tables, m, stored["groups"])
+    tiers = _tiers_from(tables, groups, stored["tiers"])
+    hits, statuses = stored["hits"], stored["statuses"]
+    out = Tally(groups, tuple(hits), stored["extra_hits"], tiers, statuses,
+                stored["time_limited"], stored["refine_limited"])
+    _check_totals(out, groups, strategy, total, hits, statuses)
     return out
 
 
