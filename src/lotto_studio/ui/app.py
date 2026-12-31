@@ -75,9 +75,8 @@ TOUCH_STYLE = """<style>
   [data-testid="stElementContainer"]:has([data-testid="stDataFrame"])
     [data-testid="stElementToolbar"] button::after {
     content: ""; position: absolute; inset: -10px 0; }
-}
-/* T-251: a phone on its side is wider than 640px and gets the same bar, by its low height */
-@media (max-width: 640px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  /* the fixed bar of every touch screen (a phone on its side, a tablet: T-251, T-268) and of a
+     narrow window */
   [data-testid="stBottomBlockContainer"] { padding-top: 8px; padding-bottom: 16px; }
   [data-testid="stBottom"] p { font-size: 0.875rem; line-height: 1.35; }
   [data-testid="stBottom"] [data-testid="stElementContainer"]:has(button) {
