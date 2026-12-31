@@ -278,10 +278,18 @@ def _update_yearly(args: argparse.Namespace) -> int:
     return 4 if failures or missed else 0
 
 
+def _one_view(args: argparse.Namespace) -> argparse.Namespace:
+    """``args`` whose data directory is read once per file, for a command that only reads."""
+    from lotto_studio.data.store import ReadView
+
+    return argparse.Namespace(**{**vars(args), "data_dir": ReadView(args.data_dir)})
+
+
 def due_cmd(args: argparse.Namespace) -> int:
     from lotto_studio.data import daily
     from lotto_studio.data.due import TAIPEI, report
 
+    args = _one_view(args)
     now, settings = datetime.now(TAIPEI), (args.draw_time, args.delay_hours)
     result = report(args.data_dir, now, *settings)
     print(json.dumps(result, ensure_ascii=False))
@@ -308,6 +316,7 @@ def status_cmd(args: argparse.Namespace) -> int:
     from lotto_studio.data.runs import read_run
     from lotto_studio.data.update import last_run, new_year_problem
 
+    args = _one_view(args)
     last = last_run(args.data_dir)
     now, settings = datetime.now(TAIPEI), (args.draw_time, args.delay_hours)
     games = report(args.data_dir, now, *settings)

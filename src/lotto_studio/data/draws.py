@@ -16,6 +16,8 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
+from .store import parsed
+
 
 @dataclass(frozen=True)
 class Game:
@@ -159,6 +161,10 @@ def _row_hashes(frame: pd.DataFrame) -> pd.Series:
 
 def load_canonical(raw: bytes) -> pd.DataFrame:
     """Reload a canonical CSV and verify every row hash."""
+    return parsed(raw, _load_canonical)
+
+
+def _load_canonical(raw: bytes) -> pd.DataFrame:
     frame = read_csv(raw)
     if list(frame.columns) != list(CANONICAL):
         raise DataError("canonical file has unexpected columns")
