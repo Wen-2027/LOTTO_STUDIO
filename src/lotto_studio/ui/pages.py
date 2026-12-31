@@ -5,19 +5,11 @@ them at cold start (T-96).
 """
 from __future__ import annotations
 
-import os
-
 import streamlit as st
 
 from . import local_data
+from .flags import RESEARCH_FLAG, RESEARCH_PAGE, research_enabled  # noqa: F401 (re-exported)
 from .texts import NO_DATA, NOT_ENABLED
-
-RESEARCH_PAGE = "策略研究"
-RESEARCH_FLAG = "LOTTO_RESEARCH"
-
-
-def research_enabled() -> bool:
-    return os.environ.get(RESEARCH_FLAG, "").strip() == "1"
 
 
 def research() -> None:
