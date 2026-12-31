@@ -28,8 +28,8 @@ from ..domain.models import Draw
 from ..engine.context import S07_MIN_PERIODS
 from . import compare_view, local_data
 from .attribution import attribution_line
+from .flags import RESEARCH_FLAG as FLAG, RESEARCH_PAGE as PAGE, research_enabled as enabled  # noqa: F401
 from .main_stats_view import no_figures
-from .pages import RESEARCH_FLAG as FLAG, RESEARCH_PAGE as PAGE, research_enabled as enabled  # noqa: F401
 from .texts import (CONDITIONS, GAME_NAMES, NO_DATA, NOT_ENABLED, PROGRESS_DOWNLOAD_HINT,
                     segment_name)
 from .widgets import capped_input, corroborated_warning, init

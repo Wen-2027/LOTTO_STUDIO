@@ -719,7 +719,7 @@ def main(argv: list[str] | None = None) -> int:
             content = path.read_bytes()
             data = hashlib.sha256(content).hexdigest()
             # a header alone is no data, not a failure to run
-            parts = segments(path) if len(content.splitlines()) > 1 else []
+            parts = verified(content)[0] if len(content.splitlines()) > 1 else []
             if not any(parts):
                 print(f"{game}: 沒有已驗證的連續區段", flush=True)
                 without.append(game)

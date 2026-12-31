@@ -28,9 +28,9 @@ from ..domain.models import Draw
 from . import charts, local_data
 from .limits import DEFAULT_TICKETS, ticket_cap
 from .attribution import attribution_line
+from .flags import research_enabled
 from .main_stats_view import no_figures
 from .messages import STATUS_NAMES
-from .pages import research_enabled
 from .prize import presumed_note, rule_notes
 from .texts import (GAME_NAMES, MODE_NAMES, condition_label, format_condition,
                     segment_name)
