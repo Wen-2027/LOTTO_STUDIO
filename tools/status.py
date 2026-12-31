@@ -27,6 +27,10 @@ A number anywhere else is a mention; the branch then says the task, unless the t
 An open pull request whose title mentions a task that is not counted gets a printed hint (T-131);
 the way to write a title is in GOVERNANCE section 3.
 
+A release into main carries its head and that head's CI result in its body (GOVERNANCE,
+G-REL): the line is made here from what GitHub holds and printed while the body lacks it;
+until then the pull request is not shown as MERGE_READY.
+
 Verdicts: a PASS counts only from the owner's account, posted through the Claude app, with
 "head <SHA>" on its first line. THIS DOES NOT TELL THE AUDITOR FROM THE BUILDER: every
 session posts under the same account and app, and GitHub records nothing else that differs.
@@ -77,6 +81,7 @@ CHANGE = re.compile(rf"(T-\d{{2,}}) ({'|'.join(EVIDENT)})→({'|'.join(EVIDENT)}
 MADE_ON = re.compile(r"(?m)^產生時的 `next`：`([0-9a-f]{40})`。$")
 PART = re.compile(r"(原因|解除|方案|下一步|條件)：[^。]*(?:。|$)")
 FULL, WAITED = 3, timedelta(minutes=60)  # then a second auditor is called
+RELEASE = "受審 head `{}`；CI `repo-gate` {}"  # the one wording of that line
 
 
 def risk(paths: Iterable[str]) -> str:
@@ -111,14 +116,24 @@ def verdicts(comments: Sequence[dict[str, Any]], head: str, owner: str) -> tuple
     return word, back
 
 
+def release_gap(base: str, body: str | None, head: str, checks: Sequence[str | None]) -> str:
+    """The line the body of a release into main still lacks; empty if none."""
+    if base != "main":
+        return ""
+    result = "尚無結果" if not checks or None in checks else "、".join(sorted(set(checks)))
+    line = RELEASE.format(head, result)
+    return "" if line in (body or "") else line
+
+
 def state(level: str, checks: Sequence[str | None], word: str,
-          mergeable: bool | None = True) -> str:
+          mergeable: bool | None = True, listed: bool = True) -> str:
     """`checks`: the conclusions of repo-gate on the head; None while it runs.
     `mergeable`: GitHub's answer for the head; a conflict sends it back, unknown waits.
+    `listed`: nothing of the release list is missing (release_gap).
     A ruling still awaited cannot be read from here: L-A04 holds such a merge."""
     if mergeable is False or word not in ("", "PASS") or any(c not in (None, "success") for c in checks):
         return "REWORK"
-    done = mergeable is True and bool(checks) and all(c == "success" for c in checks)
+    done = listed and mergeable is True and bool(checks) and all(c == "success" for c in checks)
     return "MERGE_READY" if done and (word == "PASS" or level == LOW) else "REVIEW"
 
 
@@ -317,7 +332,11 @@ def pull_row(repo: str, pull: dict[str, Any]) -> list[str]:
     if missed:
         print(missed)
     single = json.loads(run("gh", "api", f"{repo}/pulls/{number}"))  # the list omits it
-    return [f"PR {number}", tasks, level, state(level, checks, word, single["mergeable"]),
+    missing = release_gap(pull["base"]["ref"], single["body"], head, checks)
+    if missing:
+        print(f"PR {number} 發布清單缺本 head 的受審 head 與 CI 結果，請貼進 PR 本文：{missing}")
+    return [f"PR {number}", tasks, level,
+            state(level, checks, word, single["mergeable"], not missing),
             max(pull["created_at"], commit), str(back)]
 
 
