@@ -115,12 +115,11 @@ def plain_totals(n: int, history: Sequence[Draw]) -> tuple[list[int], list[int]]
 
 # ---- comparisons --------------------------------------------------------------------------
 
-def check_indicators(tally: Tally, game: str, history: Sequence[Draw]) -> None:
-    """Every figure shown about a history (the empty one gives nothing)."""
+def check_gap_summary(tally: Tally, game: str, history: Sequence[Draw],
+                      truth: dict[int, tuple[int, bool, list[int]]]) -> None:
+    """The S07 extended figures of each number."""
     n, size = POOL[game], len(history)
     p = 6 / n
-    truth = plain_gaps(n, history)
-
     summary = features.gap_summary(game, history)
     tally("S07 擴充指標", set(summary) == (set(truth) if size else set()))
     for x, got in summary.items():
@@ -135,12 +134,21 @@ def check_indicators(tally: Tally, game: str, history: Sequence[Draw]) -> None:
               and same(got.percentile, math.fsum(p * (1 - p) ** i for i in range(gap + 1)))
               and same(got.multiple, gap * 6 / (n - 6)))
 
+
+def check_stats_gaps(tally: Tally, game: str, history: Sequence[Draw],
+                     truth: dict[int, tuple[int, bool, list[int]]]) -> None:
+    """The gaps of the statistics page."""
+    size = len(history)
     stats = main_statistics(history, game)
     tally("S07 統計頁遺漏",
           stats.gaps == ({x: None if never else gap for x, (gap, never, _) in truth.items()}
                          if size else {})
           and stats.never_seen == ([x for x, v in truth.items() if v[1]] if size else []))
 
+
+def check_tails(tally: Tally, game: str, history: Sequence[Draw]) -> None:
+    """S09: the tail gaps and how the tails were spread."""
+    size = len(history)
     rows = [digits_of(d.main) for d in history]
     ages = []
     for d in range(10) if size else ():
@@ -154,6 +162,10 @@ def check_indicators(tally: Tally, game: str, history: Sequence[Draw]) -> None:
           and kinds.tolist() == [different[k] for k in range(7)]
           and most.tolist() == [fullest[k] for k in range(7)])
 
+
+def check_gap_totals(tally: Tally, game: str, history: Sequence[Draw]) -> None:
+    """S07: the sum of the gaps before each draw and the bands the numbers came from."""
+    n = POOL[game]
     sums, bands = plain_totals(n, history)
     got = features.gap_totals(game, history)
     tally("S07 遺漏總和與區間", got.periods == len(sums)
@@ -162,6 +174,15 @@ def check_indicators(tally: Tally, game: str, history: Sequence[Draw]) -> None:
                and len(got.bands) == len(bands)
                and all(same(share, count / (6 * len(sums)))
                        for share, count in zip(got.bands, bands))))
+
+
+def check_indicators(tally: Tally, game: str, history: Sequence[Draw]) -> None:
+    """Every figure shown about a history (the empty one gives nothing)."""
+    truth = plain_gaps(POOL[game], history)
+    check_gap_summary(tally, game, history, truth)
+    check_stats_gaps(tally, game, history, truth)
+    check_tails(tally, game, history)
+    check_gap_totals(tally, game, history)
 
 
 def check_combination(tally: Tally, game: str, history: Sequence[Draw],

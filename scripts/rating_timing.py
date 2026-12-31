@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.append(str(ROOT / "scripts"))  # -I does not add it
 
-from research_check import segments, ticker  # noqa: E402  (same reading of the data)
+from research_check import game_data, ticker  # noqa: E402  (same reading of the data)
 
 from lotto_studio.backtest import condition_ratio  # noqa: E402
 from lotto_studio.domain.conditions import CONDITION_IDS  # noqa: E402
@@ -74,10 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     without, game = [], ""
     try:
         for game in GAMES:
-            path = args.data_dir / "observations" / f"draws_{game}.csv"
-            # a header alone is no data, not a failure to run
-            found = (segments(path) if path.is_file()
-                     and len(path.read_bytes().splitlines()) > 1 else [])
+            found, _ = game_data(args.data_dir, game)
             if not found:
                 print(f"{game}: 沒有資料檔或已驗證的連續區段", flush=True)
                 without.append(game)

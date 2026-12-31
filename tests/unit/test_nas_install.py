@@ -190,6 +190,23 @@ class CheckTest(Folder):
         self.assertLessEqual({"self.handover", "self.snapshot_source"}, set(calls(method("check"))))
 
 
+class SharedSettingsTest(unittest.TestCase):
+    """T-255: what more than one link of the chain needs is defined once, or compared."""
+
+    def test_compose_defaults_are_those_of_nas_run(self) -> None:
+        compose = (ROOT / nas_run.COMPOSE_FILE).read_text("utf-8")
+        for name, value in (("LOTTO_DRAW_TIME", nas_run.DRAW_TIME),
+                            ("LOTTO_DELAY_HOURS", nas_run.DELAY_HOURS)):
+            self.assertIn(f'{name}: "${{{name}:-{value}}}"', compose)
+
+    def test_the_words_both_ends_of_ssh_know_are_written_once(self) -> None:
+        for literal in (nas_run.MARK, nas_run.RELEASE.pattern):
+            found = [path.name for path in sorted(NAS_DIR.glob("*.py"))
+                     for node in ast.walk(ast.parse(path.read_text("utf-8")))
+                     if isinstance(node, ast.Constant) and node.value == literal]
+            self.assertEqual(found, ["nas_run.py"])
+
+
 class GuardTest(unittest.TestCase):
     def test_window_in_taipei_time(self) -> None:
         def refused(now: datetime, lead: int) -> bool:

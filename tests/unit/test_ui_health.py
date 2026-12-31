@@ -42,8 +42,9 @@ class DailyListingTest(unittest.TestCase):
         listing, = (c for c in statements(health_view, "_waiting") if c.startswith("st.table("))
         self.assertIn("for d in health.daily_draws]", listing)  # all of them, not daily_draw
         self.assertIn("_waiting(health)", statements(health_view, "render"))
-        overview = "\n".join(statements(health_view, "_overview"))
-        self.assertIn("len(h.daily_draws)", overview)
+        rows = "\n".join(statements(health_view, "_draw_rows"))
+        self.assertIn("len(h.daily_draws)", rows)
+        self.assertIn("rows = _draw_rows(good)", statements(health_view, "_overview"))
 
 
 class HealthPageTest(PageBase):

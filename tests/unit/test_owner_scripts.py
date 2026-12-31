@@ -13,6 +13,7 @@ import os
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
@@ -27,6 +28,7 @@ import backtest_full  # noqa: E402
 import expectation_check  # noqa: E402
 import long_run_check  # noqa: E402
 import rating_timing  # noqa: E402
+import real_data_checks  # noqa: E402
 import research_check  # noqa: E402
 
 from lotto_studio.backtest import features  # noqa: E402
@@ -96,12 +98,34 @@ class OwnerScriptTest(unittest.TestCase):
         header_only(self.folder)
         base = ["--data-dir", str(self.folder)]
         for tool, extra in ((expectation_check, []), (research_check, []),
-                            (backtest_full, ["--self-check", "1"])):
+                            (backtest_full, ["--self-check", "1"]), (long_run_check, []),
+                            (rating_timing, [])):
             with self.subTest(tool=tool.__name__):
                 code, said = call(tool, *base, *extra)
                 self.assertEqual(code, 3, said)
                 self.assertEqual(said.count("沒有已驗證的連續區段") + said.count("沒有資料檔"), 2,
                                  said)
+
+    def test_the_timing_tools_read_through_the_shared_reader(self) -> None:
+        """T-270: source only; a file with rows needs real draws."""
+        for name in ("long_run_check", "rating_timing"):
+            with self.subTest(tool=name):
+                source = (ROOT / "scripts" / f"{name}.py").read_text("utf-8")
+                self.assertEqual(source.count("found, _ = game_data(args.data_dir, game)"), 1)
+                for own in ("read_bytes(", "segments(path)", "draws_{game}.csv"):
+                    self.assertNotIn(own, source)
+
+    def test_a_request_without_history_is_judged_in_full(self) -> None:
+        """T-274: legal parameters and no draw; every part of judge() runs on the tickets."""
+        for game in ("L", "P"):
+            bad, info = Counter(), Counter()
+            past = real_data_checks.Past([], real_data_checks.POOL[game])
+            payload = {"game": game, "m": 5, "seed": 1, "history": []}
+            with self.subTest(game=game):
+                self.assertEqual(real_data_checks.judge(payload, past, bad, info), 5)
+                self.assertEqual(+bad, Counter())
+                self.assertLessEqual({"suspension_wrong", "illegal_ticket",
+                                      "product_verifier_rejects"}, set(bad))
 
     def test_a_game_without_data_is_never_a_full_pass(self) -> None:
         for bad, stopped, finished, without, want in (

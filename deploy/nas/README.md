@@ -348,10 +348,18 @@ echo '{"L": {"added": ["2027-02-05"], "cancelled": []}, "P": {"added": [], "canc
   - 401、403、451：停到下一個開獎期別到期（任一彩種的下一個應開獎日＋延遲）。
   - `Retry-After`：依要求的時間等滿（超過一天也一樣）；格式無法解讀時比照上列拒絕。
   - 429、5xx 未帶 `Retry-After`：不暫停，隔日排程照常請求。
-  - 確認可提早恢復時，刪除該檔即可；檔案損毀時也不發請求，需刪除。手動的 `index`、`years`、`probe` 不受此檔限制。
+  - 確認可提早恢復時，刪除該檔即可；檔案損毀時也不發請求，需刪除。手動的 `index`、`years`、`probe` 也受此檔限制，遭拒時同樣寫入暫停。
 - 某個年度檔抓不到（HTTP 404、410，或回應不是可用的 ZIP）時，其他年度照常下載與匯入；該次在 `update_log.jsonl` 記為 `failed`、結束碼 4。拒絕、限流、要求等候、伺服器錯誤與連線錯誤仍整輪停止（需含此修正的版本；較舊版本任一檔失敗即整輪停止）。
 - 某個年度檔匯不進來時，其他年度照常匯入並建立快照；`update` 回結束碼 4，失敗的年度、彩種與原因寫在輸出與 `update_log.jsonl`（狀態 `partial`）。這些年度不會只因缺資料而每天重抓；修正後可用 `years --years <年> --refresh <年>` 手動重抓。
 - 若實測發現來源是月更，可把 `LOTTO_RETRY_MAX` 設為 0（執行含每日來源的版本時，年度檔已不每小時重試，此值沒有作用）。
+
+### 每次執行最多請求幾次（靜態核對 `next` 程式，非實測）
+- 年度檔（`update` 不帶 `--retry`）：data.gov.tw 清單 1 次；清單尚未列當年時，國庫署 `robots.txt` 與當年連結各 1 次；本次處理的連結涉及的每台主機 `robots.txt` 各 1 次；沒存過或要重抓的年度 ZIP 各 1 次（至少最新一年，首次最多為清單全部年度）。每個網址只試一次，主機轉址另計（只跟到白名單主機）。不跨次沿用：下次執行清單、`robots.txt`、最新年度檔都重新請求。
+- 每日頁：`robots.txt` 與結果頁共最多 2 次，不跟隨轉址；每期最多讀 4 次，即最多 8 次請求。
+- 排程（使用每日來源時）：`due` 不回「可重試」，年度檔每個排程日最多執行一次（有到期、缺期或待年度檔確認，或 `due` 檢查本身失敗）；其餘三個時點只讀每日頁。停用每日來源時，年度檔最多執行 1＋`LOTTO_RETRY_MAX`（預設 3、上限 6）次。
+- 手動：`--once` 等於一次完整執行（不重試）；`--daily` 只讀每日頁；`index`、`years` 每個網址遇暫時性錯誤最多試 3 次，`probe` 1 次。
+- 暫停中（`request_hold.json`）不發年度檔與國庫署請求；每日頁另由 `daily_stop.json` 與要求等候的時間控制。發布到 `api.github.com` 的請求不計在內。
+- 19951fd 版本的次數上限相同；差別是手動指定年度時不查國庫署、清單抓不到時不改用已存清單、任一年度檔失敗即整輪停止。
 
 ### 年度檔手動匯入（115 年，NAS 抓不到時；D-030）
 只在 NAS 的排程抓不到、而 Owner 用瀏覽器下載得到**含 12 月**的 115 年檔時使用。只登記檔案不夠：`cdn.taiwanlottery.com.tw` 的 `robots.txt` 讀不到時，排程在讀它那一步就中止，不會去匯入已登記的檔案，所以要照下列步驟直接匯入。**驗證程度**：指令參數與失敗時的停止已在空資料目錄實跑；`docker exec`、`sudo`、以真實年度檔登記與匯入、快照、發布成功**未實跑**。
@@ -457,7 +465,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
     $exec = 'sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1'
     $cli = "$exec /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data"
     $dsm = "sudo /usr/syno/bin/synoschedtask --get | sed -n '/LOTTO_STUDIO_monitor/,/Status/p' | head -n 15"
-    $nas = "$exec true || exit 3; echo == status; $cli status; echo exit=`$?; echo == update_log; $exec tail -n 4 /data/update_log.jsonl; echo == dsm; $dsm; echo == end"
+    $nas = "$exec true || exit 3; echo == status; $cli status; echo exit=`$?; echo == update_log; $exec tail -n 4 /data/update_log.jsonl; echo == daily_log; $exec cat /data/daily_log.jsonl; echo == dsm; $dsm; echo == end"
     try {
         if ("$me $port" -match '<') { throw '尚有 <…> 沒有換成實際值' }
         '== windows'
@@ -471,7 +479,9 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 }
 ```
 
-`COLLECT-OK` 只表示收集完成，不是驗收通過；把全部輸出回傳到對話，不貼到 GitHub（備份日誌的失敗行可能含 NAS 位址）。`sudo` 或容器失敗時停在結束碼 3；`== status` 之下須有含 `problems` 的 JSON 才算監看輸出。各段依序為：電腦備份排程與兩份日誌（各最後 20 行）、NAS 監看輸出與結束碼（來源落後時為 1）、最近四次更新紀錄（含期數與最新日期，不含號碼）、DSM 監看任務的指令碼與上次執行時間、結果。`synoschedtask` 不是官方文件記載的指令；DSM 任務名稱不是 `LOTTO_STUDIO_monitor` 時 `== dsm` 之後也是空白；空白時，改在 DSM「任務排程表」查看該任務的上次執行結果。
+`COLLECT-OK` 只表示收集完成，不是驗收通過；把全部輸出回傳到對話，不貼到 GitHub（備份日誌的失敗行可能含 NAS 位址）。`sudo` 或容器失敗時停在結束碼 3；`== status` 之下須有含 `problems` 的 JSON 才算監看輸出。各段依序為：電腦備份排程與兩份日誌（各最後 20 行）、NAS 監看輸出與結束碼（來源落後時為 1）、最近四次更新紀錄（含期數與最新日期，不含號碼）、每日來源紀錄全檔（沒有號碼欄）、DSM 監看任務的指令碼與上次執行時間、結果。`synoschedtask` 不是官方文件記載的指令；DSM 任務名稱不是 `LOTTO_STUDIO_monitor` 時 `== dsm` 之後也是空白；空白時，改在 DSM「任務排程表」查看該任務的上次執行結果。
+
+`== daily_log` 這一段是 2026-12-31 才加的（T-286），路徑與寫法只照程式核對（`19951fd` 相同），**未在 NAS 實測**。該檔只往後追加；要認 12-29 那幾次讀取，看 `for` 含 `2026-12-29` 的 `started` 列，其下一列若不是另一筆 `started`，就是該次結果（`at` 是 UTC，`12-29T16:30` 左右＝台北 12-30 00:30）。
 
 ## 發布加密資料包到私人庫（D-063）
 

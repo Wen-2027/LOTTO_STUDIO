@@ -94,6 +94,82 @@ def _copy_state(source: Path, target: Path) -> None:
         log.warning("%s 讀不到內容，快照只記下停止標記本身（空檔）", source.name)
 
 
+def _collect(data_dir: Path, work: Path) -> None:
+    """Put the data, logs and hand-set files into ``work``; refused without raw files."""
+    for tree in TREES:
+        if (data_dir / tree).is_dir():
+            for rel in _files(data_dir / tree):
+                _place(data_dir / tree / rel, work / tree / rel, link=True)
+    if not (work / "raw").is_dir():
+        raise ValueError("nothing to snapshot: no raw files")
+    for name in LOGS:
+        if (data_dir / name).is_file():
+            _place(data_dir / name, work / name, link=False)
+    for name in STATE:
+        if (data_dir / name).is_file():
+            _copy_state(data_dir / name, work / name)
+
+
+def _misnamed_raw(sums: dict[str, str]) -> list[str]:
+    """Raw files whose bytes are no longer the ones their name stands for."""
+    return [r for r, d in sums.items() if r.startswith("raw/") and r != f"raw/{d}.bin"]
+
+
+def _leave_out_replaced(data_dir: Path, work: Path, sums: dict[str, str]) -> None:
+    """Drop from ``work`` and ``sums`` the damaged raw files that were stored again;
+    refused, with nothing dropped, while any other raw file is damaged."""
+    damaged = _misnamed_raw(sums)
+    if not damaged:
+        return
+    replaced = {f"raw/{digest}.bin" for digest in superseded(data_dir)}
+    if blocking := [r for r in damaged if r not in replaced]:
+        raise ValueError(f"raw files do not match their names: {blocking}")
+    for rel in damaged:
+        (work / rel).unlink()  # the link or copy in work only
+        del sums[rel]
+        log.warning("%s 已損壞；同一來源之後另存了完好的版本，本次快照不收它，檔案原地保留", rel)
+
+
+def _unchanged(releases: Path, sums: dict[str, str]) -> dict[str, str] | None:
+    """The latest release, if it lists this content and still holds what it lists."""
+    older = sorted(p for p in releases.iterdir() if not p.name.startswith("."))
+    if not older:
+        return None
+    listed = read_sums(older[-1] / SUMS_NAME)
+    if _content(listed) != _content(sums):
+        return None
+    if broken := [r for r, d in listed.items() if not intact(older[-1] / r, d)]:
+        log.warning("快照 %s 的檔案與清單不符，另建新快照，舊快照保留原狀：%s",
+                    older[-1].name, broken[:10])
+        return None
+    return {"path": str(older[-1]), "state": "unchanged",
+            "sums_sha256": sha256_file(older[-1] / SUMS_NAME)}
+
+
+def _release(releases: Path, work: Path, sums: dict[str, str], code_ref: str) -> dict[str, str]:
+    """Write META and the sum list into ``work`` and give it its name under ``releases``."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    meta = {"created_at": stamp, "code_ref": code_ref}
+    (work / META_NAME).write_text(json.dumps(meta) + "\n", "utf-8")
+    sums[META_NAME] = sha256_file(work / META_NAME)
+    listing = "".join(f"{sums[rel]}  {rel}\n" for rel in sorted(sums))
+    (work / SUMS_NAME).write_text(listing, "utf-8")
+    # Not on Windows: read-only also marks the linked originals there, and a
+    # read-only file cannot be replaced by the next import.
+    if os.name != "nt":
+        for path in work.rglob("*"):
+            if path.is_file():
+                path.chmod(0o444)
+    target, number = releases / stamp, 0
+    while target.exists():
+        number += 1
+        target = releases / f"{stamp}-{number:02d}"
+    work.chmod(0o755)
+    work.rename(target)
+    return {"path": str(target), "state": "created",
+            "sums_sha256": sha256_file(target / SUMS_NAME)}
+
+
 def create(data_dir: Path, code_ref: str) -> dict[str, str]:
     """Snapshot the current data; nothing new is written if the data is unchanged and the
     latest release still holds the bytes it lists.
@@ -108,58 +184,10 @@ def create(data_dir: Path, code_ref: str) -> dict[str, str]:
         shutil.rmtree(leftover)
     work = Path(tempfile.mkdtemp(dir=releases, prefix=".tmp-"))
     try:
-        for tree in TREES:
-            if (data_dir / tree).is_dir():
-                for rel in _files(data_dir / tree):
-                    _place(data_dir / tree / rel, work / tree / rel, link=True)
-        if not (work / "raw").is_dir():
-            raise ValueError("nothing to snapshot: no raw files")
-        for name in LOGS:
-            if (data_dir / name).is_file():
-                _place(data_dir / name, work / name, link=False)
-        for name in STATE:
-            if (data_dir / name).is_file():
-                _copy_state(data_dir / name, work / name)
+        _collect(data_dir, work)
         sums = {rel: sha256_file(work / rel) for rel in _files(work)}
-        damaged = [r for r, d in sums.items() if r.startswith("raw/") and r != f"raw/{d}.bin"]
-        if damaged:
-            replaced = {f"raw/{digest}.bin" for digest in superseded(data_dir)}
-            if blocking := [r for r in damaged if r not in replaced]:
-                raise ValueError(f"raw files do not match their names: {blocking}")
-            for rel in damaged:
-                (work / rel).unlink()  # the link or copy in work only
-                del sums[rel]
-                log.warning("%s 已損壞；同一來源之後另存了完好的版本，本次快照不收它，檔案原地保留", rel)
-        older = sorted(p for p in releases.iterdir() if not p.name.startswith("."))
-        if older:
-            listed = read_sums(older[-1] / SUMS_NAME)
-            if _content(listed) == _content(sums):
-                broken = [r for r, d in listed.items() if not intact(older[-1] / r, d)]
-                if not broken:
-                    return {"path": str(older[-1]), "state": "unchanged",
-                            "sums_sha256": sha256_file(older[-1] / SUMS_NAME)}
-                log.warning("快照 %s 的檔案與清單不符，另建新快照，舊快照保留原狀：%s",
-                            older[-1].name, broken[:10])
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        meta = {"created_at": stamp, "code_ref": code_ref}
-        (work / META_NAME).write_text(json.dumps(meta) + "\n", "utf-8")
-        sums[META_NAME] = sha256_file(work / META_NAME)
-        listing = "".join(f"{sums[rel]}  {rel}\n" for rel in sorted(sums))
-        (work / SUMS_NAME).write_text(listing, "utf-8")
-        # Not on Windows: read-only also marks the linked originals there, and a
-        # read-only file cannot be replaced by the next import.
-        if os.name != "nt":
-            for path in work.rglob("*"):
-                if path.is_file():
-                    path.chmod(0o444)
-        target, number = releases / stamp, 0
-        while target.exists():
-            number += 1
-            target = releases / f"{stamp}-{number:02d}"
-        work.chmod(0o755)
-        work.rename(target)
-        return {"path": str(target), "state": "created",
-                "sums_sha256": sha256_file(target / SUMS_NAME)}
+        _leave_out_replaced(data_dir, work, sums)
+        return _unchanged(releases, sums) or _release(releases, work, sums, code_ref)
     finally:
         if work.exists():
             shutil.rmtree(work)

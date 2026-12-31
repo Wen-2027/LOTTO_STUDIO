@@ -200,13 +200,31 @@ class SettingsGuardTest(unittest.TestCase):
                               "for t in range(warmup, len(part))]"),
                 (("judge_one",), "walk_forward(game, part, strategy, warmup=t, stop=t + 1)"),
                 (("run", "judge"), "judge_one(game, parts[game][i], t, made[game], tally)"),
-                (("run",), "parts[game], joined[game] = (found, joined_years(path))"),
+                (("run",), "found, years = game_data(args.data_dir, game)"),
+                (("run",), "parts[game], joined[game] = (found, years)"),
                 (("run",), "report(game, tally, ident['history'][game], joined[game], "),
                 (("run",), "todo = {game: places(found, args.warmup) "
                            "for game, found in parts.items()}"),
                 (("make_strategy",), "EngineStrategy(settings(game, m, seed))")):
             with self.subTest(part=part):
                 self.assertIn(part, written(source, *names))
+
+
+class SingleReadTest(unittest.TestCase):
+    """T-269：區段與佐證接合年度出自同一份快照的同一次解析。只看原始碼（沒有開獎資料）。"""
+
+    def test_each_game_is_read_and_parsed_once(self) -> None:
+        shared = ROOT / "scripts/research_check.py"
+        reader, parser = written(shared, "game_data"), written(shared, "verified")
+        self.assertEqual(reader.count("read_bytes("), 1)
+        self.assertEqual(reader.count("verified(content)"), 1)
+        for once in ("draws.load_canonical(content)", "quality.assess("):
+            self.assertEqual(parser.count(once), 1, once)
+        self.assertNotIn("read_bytes(", parser)
+        run = written(ROOT / "scripts/backtest_full.py", "run")
+        self.assertEqual(run.count("game_data("), 1)
+        for again in ("read_bytes(", "segments(", "assess(draws", "load_canonical("):
+            self.assertNotIn(again, run)
 
 
 class JoinedMarkerTest(unittest.TestCase):

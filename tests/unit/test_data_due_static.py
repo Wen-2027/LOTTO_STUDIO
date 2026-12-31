@@ -173,7 +173,7 @@ SHOWN: Rules = {  # T-225: the health page names them and never says plain succe
         "    out.append(('error', f'{name}（{_taipei(any_one.attempt_at)}）：{meaning}'))",
         "why = ... if h.attempt == 'ok' and not (h.run_missing or h.run_problems) else ''",
         "if out:\n    return out"]),
-    "_overview": (2, [
+    "_overview": (1, [
         "verdicts = _verdicts(reports)",
         "for level, text in verdicts:\n    getattr(st, level)(text)",
         "('NAS：年度檔嘗試結果', _attempt_result(one))",

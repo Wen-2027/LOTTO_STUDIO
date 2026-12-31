@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.append(str(ROOT / "scripts"))  # -I does not add it
 
-from research_check import segments, ticker  # noqa: E402  (same reading of the data)
+from research_check import game_data, ticker  # noqa: E402  (same reading of the data)
 
 from lotto_studio.backtest import (EngineStrategy, baseline, cell_pmf,  # noqa: E402
                                    random_strategy, resumable, walk_forward)
@@ -118,24 +118,32 @@ def _tables(game: str) -> dict:
     return {t.first_period: t for t in TABLES if t.game == game}
 
 
-def tally_from(game: str, m: int, strategy: str, total: int, stored: object) -> Tally:
-    """由進度檔還原並核對彼此一致；任何不符都拒絕。"""
-    _need(isinstance(stored, dict) and set(stored) == TALLY_FIELDS)
-    tables, groups, tiers = _tables(game), {}, {}
-    for size, table, has_extra, count in stored["groups"]:
+def _groups_from(tables: dict, m: int, rows: object) -> dict:
+    """進度檔的（注數、獎級表、有無特別號）期數。"""
+    groups = {}
+    for size, table, has_extra, count in rows:
         _need(_count(size) and size <= m and (table is None or table in tables)
               and type(has_extra) is bool and _count(count) and count > 0
               and (size, table, has_extra) not in groups)
         groups[size, table, has_extra] = count
-    for first, name, count in stored["tiers"]:
+    return groups
+
+
+def _tiers_from(tables: dict, groups: dict, rows: object) -> dict:
+    """進度檔的各獎級中獎數；不得多於該獎級表可比對的注期數。"""
+    tiers = {}
+    for first, name, count in rows:
         _need(first in tables and name in [t.name for t in tables[first].tiers]
               and _count(count) and (first, name) not in tiers
               and count <= sum(k[0] * n for k, n in groups.items() if k[1:] == (first, True))
               and any(k[1:] == (first, True) for k in groups))
         tiers[first, name] = count
-    hits, statuses = stored["hits"], stored["statuses"]
-    out = Tally(groups, tuple(hits), stored["extra_hits"], tiers, statuses,
-                stored["time_limited"], stored["refine_limited"])
+    return tiers
+
+
+def _check_totals(out: Tally, groups: dict, strategy: str, total: int, hits: object,
+                  statuses: object) -> None:
+    """各項總數彼此一致。"""
     _need(isinstance(hits, list) and len(hits) == PICK + 1 and all(map(_count, hits))
           and sum(hits) == out.tickets and out.done <= total
           and _count(out.extra_hits)
@@ -144,6 +152,18 @@ def tally_from(game: str, m: int, strategy: str, total: int, stored: object) -> 
           and sum(statuses.values()) == (out.done if strategy == "engine" else 0)
           and _count(out.time_limited) and out.time_limited <= out.done
           and _count(out.refine_limited) and out.refine_limited <= out.done)
+
+
+def tally_from(game: str, m: int, strategy: str, total: int, stored: object) -> Tally:
+    """由進度檔還原並核對彼此一致；任何不符都拒絕。"""
+    _need(isinstance(stored, dict) and set(stored) == TALLY_FIELDS)
+    tables = _tables(game)
+    groups = _groups_from(tables, m, stored["groups"])
+    tiers = _tiers_from(tables, groups, stored["tiers"])
+    hits, statuses = stored["hits"], stored["statuses"]
+    out = Tally(groups, tuple(hits), stored["extra_hits"], tiers, statuses,
+                stored["time_limited"], stored["refine_limited"])
+    _check_totals(out, groups, strategy, total, hits, statuses)
     return out
 
 
@@ -273,14 +293,6 @@ def check_name(game: str, name: str) -> str:
     return name.replace(" (table from ", "（規則表起始期別 ").replace(")", "）")
 
 
-def joined_years(path: Path) -> list[list[int]]:
-    """各區段以佐證接合的跨年年度（D-052），順序同 segments；判定取自產品的品質報告。"""
-    from lotto_studio.data import draws, quality
-
-    _, health = quality.assess(draws.load_canonical(path.read_bytes()))
-    return [segment.get("corroborated_boundaries", []) for segment in health["segments"]]
-
-
 def report(game: str, tally: Tally, hashes: list[str], joined: Sequence[Sequence[int]],
            strategy: str, configurations: int) -> None:
     by = lambda keep: sum(count for key, count in tally.groups.items() if keep(key))  # noqa: E731
@@ -393,12 +405,10 @@ def run(args: argparse.Namespace) -> int:
     parts: dict[str, list[list[Draw]]] = {}
     joined: dict[str, list[list[int]]] = {}
     for game in GAMES:
-        path = args.data_dir / "observations" / f"draws_{game}.csv"
-        # 只有表頭是沒有資料，不是無法執行
-        found = (segments(path) if path.is_file()
-                 and len(path.read_bytes().splitlines()) > 1 else [])
+        # 同一份快照只讀、只解析一次：區段與各區段的佐證接合年度
+        found, years = game_data(args.data_dir, game)
         if found:
-            parts[game], joined[game] = found, joined_years(path)
+            parts[game], joined[game] = found, years
         else:
             print(f"{game}: 沒有資料檔或已驗證的連續區段", flush=True)
     todo = {game: places(found, args.warmup) for game, found in parts.items()}

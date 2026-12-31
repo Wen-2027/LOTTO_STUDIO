@@ -68,9 +68,8 @@ def lock_high_sum(app: AppTest) -> None:
     app.slider(key="w_P_S03_range").set_range(200, 213).run()
 
 
-# the fixed bar's rules: an upright phone by its width, one on its side by its height (T-251)
-PHONE_BAR = ("(max-width: 640px), "
-             "(pointer: coarse) and (orientation: landscape) and (max-height: 500px)")
+# the fixed bar's rules: a narrow window, and a touch screen of any size and way up (T-268)
+PHONE_BAR = "(max-width: 640px), (pointer: coarse)"
 
 
 def media_rules(query: str) -> str:
@@ -144,8 +143,9 @@ class AppTestCase(unittest.TestCase):
             self.assertIn(rule, rules)
 
     def test_phone_on_its_side_gets_the_low_bar(self) -> None:
-        """T-251: heights and overflow need a browser; this keeps a touch screen on its side,
-        wider than 640px but low, under the rules that give 44px links and the low bar."""
+        """T-251, T-268: heights and overflow need a browser; this keeps a touch screen wider
+        than 640px (a phone on its side, a tablet) under the rules that give 44px links and the
+        low bar, whatever its height."""
         self.assertIn(f"@media {PHONE_BAR} {{", app_module.TOUCH_STYLE)
         rules = media_rules(PHONE_BAR)
         for rule in ('[data-testid="stBottom"] a { display: inline-flex;',

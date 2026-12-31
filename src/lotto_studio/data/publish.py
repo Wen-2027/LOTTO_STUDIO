@@ -21,7 +21,7 @@ import hashlib
 import hmac
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import Protocol
 
 from .bundle import (
     DAILY, MAX_MEMBER, MEMBERS, BundleError, deploy_file, pack, parse_key, verify_key)
@@ -30,9 +30,6 @@ from .draws import load_canonical
 from .provenance import INDEX_SOURCE, read_facts
 from .runs import read_run, to_json
 from .store import MAX_DAILY, write_atomic
-
-if TYPE_CHECKING:  # blobstore imports this module
-    from .blobstore import BlobStore
 
 # The Owner's conditional permission of 2026-12-25 (D-068): draw facts and source records
 # of the official yearly files, encrypted, to the Owner's private repository only. It
@@ -68,6 +65,14 @@ def cleared_bytes(item: object) -> bytes:
     if type(item) is not ClearedBundle:  # exact type: a subclass could skip the seal
         raise TransferDenied("a store accepts only what publish() produced")
     return item._blob
+
+
+class Store(Protocol):
+    """What publish() asks of a destination. blobstore.BlobStore, which imports this
+    module, is what meets it: its put() holds the check and the size limit."""
+
+    def put(self, cleared: ClearedBundle) -> None:
+        """Replace the stored bundle as a whole."""
 
 
 def _checked(data_dir: Path, name: str) -> tuple[bytes, set[str]]:
@@ -119,9 +124,9 @@ def _last_sent(state: Path) -> object:
         return None
 
 
-def publish(data_dir: Path, store: BlobStore, key_text: str, code_sha: str,
+def publish(data_dir: Path, store: Store, key_text: str, code_sha: str,
             state: Path | None = None, target: str = "",
-            deploy: BlobStore | None = None) -> dict[str, object]:
+            deploy: Store | None = None) -> dict[str, object]:
     """Check every row of each file, then encrypt exactly the checked bytes and store.
 
     For attribution, the facts of manifest.jsonl (URL, SHA-256, time) go along for

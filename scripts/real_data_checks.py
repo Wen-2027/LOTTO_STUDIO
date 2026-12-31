@@ -525,21 +525,9 @@ def widened(before: Any, after: Any) -> bool:
     return True
 
 
-def judge(payload: dict[str, Any], past: Past, bad: Counter[str], info: Counter[str]) -> int:
-    """Generate once and re-check everything; returns the number of tickets checked."""
-    request, response = parse_request(payload), generate(payload)
-    info["requests"] += 1
-    status, tickets, m = response.status.value, response.tickets, request.m
-    info["time_limited"] += response.diagnostics.limit_hit == "time_limit_ms"
-    info["relaxed_requests"] += bool(response.relaxation_log)
-    bad["request_refused"] += status == "INVALID_REQUEST"
-    if not tickets:
-        info["without_tickets"] += 1
-        bad["ticket_count"] += status in ("FEASIBLE", "PARTIAL")
-        return 0
-    bad["ticket_count"] += not (status == "FEASIBLE" and len(tickets) == m
-                                or status == "PARTIAL" and 0 < len(tickets) < m
-                                and bool(response.shortfall_reason))
+def judge_conditions(request: Any, response: Any, tickets: Any, past: Past,
+                     bad: Counter[str]) -> None:
+    """Suspended, relaxed and applied conditions of a response that has tickets."""
     lacking = {cid for cid, c in request.conditions.items()
                if c.enabled and past.lacking(cid, c.params)}
     bad["suspension_wrong"] += lacking != {s.condition for s in response.suspended}
@@ -557,6 +545,10 @@ def judge(payload: dict[str, Any], past: Past, bad: Counter[str], info: Counter[
                 or not widened(asked.params, final.params))
         if final.enabled:
             bad["condition_violated"] += int((~holds(cid, final.params, rows, past)).sum())
+
+
+def judge_tickets(request: Any, tickets: Any, bad: Counter[str]) -> None:
+    """Each ticket is legal, and no two clash with one another."""
     n = request.game.n
     bad["illegal_ticket"] += sum(
         not (len(set(t.main)) == 6 and list(t.main) == sorted(t.main)
@@ -568,6 +560,25 @@ def judge(payload: dict[str, Any], past: Past, bad: Counter[str], info: Counter[
         bad["overlap"] += request.h4_disjoint and bool(set(a.main) & set(b.main))
     if request.game.second_n and request.h6_second_disjoint:
         bad["overlap"] += len({t.second for t in tickets}) != len(tickets)
+
+
+def judge(payload: dict[str, Any], past: Past, bad: Counter[str], info: Counter[str]) -> int:
+    """Generate once and re-check everything; returns the number of tickets checked."""
+    request, response = parse_request(payload), generate(payload)
+    info["requests"] += 1
+    status, tickets, m = response.status.value, response.tickets, request.m
+    info["time_limited"] += response.diagnostics.limit_hit == "time_limit_ms"
+    info["relaxed_requests"] += bool(response.relaxation_log)
+    bad["request_refused"] += status == "INVALID_REQUEST"
+    if not tickets:
+        info["without_tickets"] += 1
+        bad["ticket_count"] += status in ("FEASIBLE", "PARTIAL")
+        return 0
+    bad["ticket_count"] += not (status == "FEASIBLE" and len(tickets) == m
+                                or status == "PARTIAL" and 0 < len(tickets) < m
+                                and bool(response.shortfall_reason))
+    judge_conditions(request, response, tickets, past, bad)
+    judge_tickets(request, tickets, bad)
     bad["product_verifier_rejects"] += bool(verify_tickets(
         request, tickets, response.applied_conditions, suspended=response.suspended,
         partial=status == "PARTIAL"))
