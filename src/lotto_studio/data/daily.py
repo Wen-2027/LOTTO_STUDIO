@@ -39,7 +39,7 @@ from .download import MAX_CRAWL_DELAY, robots_rules
 from .due import TAIPEI, awaiting_dates, check, due_at, stored_dates
 from .fetch import DAILY_HOST, DAILY_URL, AccessDenied, FetchError, Fetcher
 from .schedule import CALENDARS
-from .readview import parsed
+from .readview import ReadView, parsed
 from .store import MAX_DAILY, now_utc, recorded, save_raw, write_atomic
 
 SOURCE_ID = "ctbc:result-page"
@@ -281,6 +281,8 @@ def next_read(data_dir: Path, days: Mapping[str, date], draw_time: str,
     that cannot be read is an OSError: no count, no read."""
     if not enabled() or not days:
         return None
+    if not isinstance(data_dir, ReadView):  # halted() below then reads the same log (T-285)
+        data_dir = ReadView(data_dir)
     entries = read_log(data_dir)
     if halted(data_dir):
         return None
