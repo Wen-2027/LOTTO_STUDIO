@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.append(str(ROOT / "scripts"))  # -I does not add it
 
-from research_check import segments, ticker  # noqa: E402  (same reading of the data)
+from research_check import game_data, ticker  # noqa: E402  (same reading of the data)
 
 from lotto_studio.backtest import (EngineStrategy, baseline, cell_pmf,  # noqa: E402
                                    random_strategy, resumable, walk_forward)
@@ -273,14 +273,6 @@ def check_name(game: str, name: str) -> str:
     return name.replace(" (table from ", "（規則表起始期別 ").replace(")", "）")
 
 
-def joined_years(path: Path) -> list[list[int]]:
-    """各區段以佐證接合的跨年年度（D-052），順序同 segments；判定取自產品的品質報告。"""
-    from lotto_studio.data import draws, quality
-
-    _, health = quality.assess(draws.load_canonical(path.read_bytes()))
-    return [segment.get("corroborated_boundaries", []) for segment in health["segments"]]
-
-
 def report(game: str, tally: Tally, hashes: list[str], joined: Sequence[Sequence[int]],
            strategy: str, configurations: int) -> None:
     by = lambda keep: sum(count for key, count in tally.groups.items() if keep(key))  # noqa: E731
@@ -393,12 +385,10 @@ def run(args: argparse.Namespace) -> int:
     parts: dict[str, list[list[Draw]]] = {}
     joined: dict[str, list[list[int]]] = {}
     for game in GAMES:
-        path = args.data_dir / "observations" / f"draws_{game}.csv"
-        # 只有表頭是沒有資料，不是無法執行
-        found = (segments(path) if path.is_file()
-                 and len(path.read_bytes().splitlines()) > 1 else [])
+        # 同一份快照只讀、只解析一次：區段與各區段的佐證接合年度
+        found, years = game_data(args.data_dir, game)
         if found:
-            parts[game], joined[game] = found, joined_years(path)
+            parts[game], joined[game] = found, years
         else:
             print(f"{game}: 沒有資料檔或已驗證的連續區段", flush=True)
     todo = {game: places(found, args.warmup) for game, found in parts.items()}
