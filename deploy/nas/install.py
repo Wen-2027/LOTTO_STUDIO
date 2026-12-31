@@ -33,7 +33,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # this tree is mounted into the container as it is
@@ -47,12 +47,11 @@ code_digest, data_requirements = nas_run.code_digest, nas_run.data_requirements
 
 PROJECT = "lotto-studio-nas"
 ID = 61041  # user and group number of the containers; no DSM account has it (checked)
-COMPOSE_FILE = "deploy/nas/compose.yml"
-MARK = "LS-RESULT "  # starts the one line owner_pc.py run reads
+COMPOSE_FILE, MARK, RELEASE = nas_run.COMPOSE_FILE, nas_run.MARK, nas_run.RELEASE
 MONITOR = "LOTTO_STUDIO_monitor"  # the Owner's task in DSM
 SCHEDULER = "/usr/syno/bin/synoschedtask"
 NO_TASK = ("no_answer", "no_task")
-WATCH = ("/usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python -I -B "
+WATCH = (f"/usr/local/bin/docker exec {PROJECT}_updater_1 /deps/venv/bin/python -I -B "
          "/app/scripts/data_cli.py --data-dir /data status")  # what the task runs (README.md)
 BUSY = (19 * 60 + 45, 20 * 60 + 15)  # minutes of the day (Taipei) kept free for other work
 LEAD = 30  # a whole installation must not start this many minutes before that either
@@ -62,7 +61,6 @@ TIMEOUT = 3600  # nas_run.py --once may run two commands of 1800 s
 SITES = {"data.gov.tw": "/qc_download/", "gaze.nta.gov.tw": "/ntaOpenApi/",
          "cdn.taiwanlottery.com.tw": "/LottoResult/", "lotto.ctbcbank.com": "/result_all.htm"}
 SHARE = re.compile(r"/volume[0-9]+/[^/]+")
-RELEASE = re.compile(r"[0-9]{8}T[0-9]{6}Z(-[0-9]{2})?")
 PUBLISHING = {  # what the Owner types, and its form; no character special to Compose
     "LOTTO_STUDIO_BUNDLE_REPO": ("私人庫（擁有者/庫名）", r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}"),
     "LOTTO_STUDIO_BUNDLE_WRITE_TOKEN": ("寫入權杖（不顯示）", r"[A-Za-z0-9_]{20,255}"),
@@ -100,7 +98,7 @@ def typed(ask, prompt: str) -> str:
 
 
 def guard_time(lead: int = 0, now: datetime | None = None) -> None:
-    local = (now or datetime.now(timezone.utc)).astimezone(timezone(timedelta(hours=8)))
+    local = (now or datetime.now(timezone.utc)).astimezone(nas_run.TAIPEI)
     minute = local.hour * 60 + local.minute
     if BUSY[0] - lead <= minute < BUSY[1]:
         raise Stop("現在是保留給 NAS 其他工作的時段，不執行。請於 20:15 後再試。")
