@@ -16,7 +16,7 @@ import test_ui_local_data as fixtures
 from test_ui_stats_page import PageBase
 from lotto_studio.backtest import Distribution, period_pmf
 from lotto_studio.domain.conditions import DEFAULT_RELAX_ORDER
-from lotto_studio.ui import backtest_view
+from lotto_studio.ui import backtest_view, research_view
 from lotto_studio.ui.texts import NOT_ENABLED
 
 
@@ -99,6 +99,13 @@ class BacktestPageTest(PageBase):
                 app = self.open("策略回測", configured, address)
                 self.assertEqual((len(app.table), len(app.button)), (0, 0))
                 self.assertTrue(any(i.value.startswith(NOT_ENABLED) for i in app.info))
+
+    def test_both_pages_stop_through_the_shared_check(self) -> None:
+        """Static (T-262): the research page needs draws to get past its own stop."""
+        for page in (backtest_view, research_view):
+            source = inspect.getsource(page.render)
+            self.assertIn("if data is None or no_figures(data):\n        return\n", source)
+            self.assertNotIn("data.problem", source)
 
 
 if __name__ == "__main__":

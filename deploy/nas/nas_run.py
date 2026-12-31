@@ -43,7 +43,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 TAIPEI = timezone(timedelta(hours=8))  # Taiwan has no daylight saving time
 CODE_DIRS = ("src", "scripts", "deploy")
-CODE_FILES = ("requirements.txt", "deploy/nas/compose.yml")  # they decide what runs, too
+COMPOSE_FILE = "deploy/nas/compose.yml"
+CODE_FILES = ("requirements.txt", COMPOSE_FILE)  # they decide what runs, too
+# shared by install.py and owner_pc.py, which talk across the SSH connection
+MARK = "LS-RESULT "  # starts the one line of install.py auto that owner_pc.py run reads
+RELEASE = re.compile(r"[0-9]{8}T[0-9]{6}Z(-[0-9]{2})?")  # the name of a snapshot
 # The data layer only; the app (Streamlit and friends) is not installed on the NAS.
 # cryptography (and what it needs) is for publishing the encrypted bundle.
 DATA_PACKAGES = ("numpy", "pandas", "python-dateutil", "tzdata",
@@ -52,6 +56,7 @@ DATA_PACKAGES = ("numpy", "pandas", "python-dateutil", "tzdata",
 NOTHING_DUE, REFUSED, RETRY_USEFUL, PARTIAL, DAILY_USEFUL = 0, 2, 3, 4, 6
 READ_HOURS = (0.0, 1.25, 7.0, 12.5)  # same as data/daily.py; a test keeps them equal
 DRAW_TIME = "20:30"  # same as data/routine.py; a test keeps them equal
+DELAY_HOURS = "4"  # the default of LOTTO_DELAY_HOURS; compose.yml has it too, a test compares
 MAX_RETRIES, MIN_RETRY_MINUTES = 6, 30.0  # hard limits on what settings may ask for
 
 
@@ -134,7 +139,7 @@ def _cli(env: Mapping[str, str], root: Path) -> list[str]:
 
 def _due(env: Mapping[str, str], root: Path) -> list[str]:
     return [*_cli(env, root), "due", "--draw-time", env.get("LOTTO_DRAW_TIME", DRAW_TIME),
-            "--delay-hours", str(float(env.get("LOTTO_DELAY_HOURS", "4")))]
+            "--delay-hours", str(float(env.get("LOTTO_DELAY_HOURS", DELAY_HOURS)))]
 
 
 def _run_timeout(env: Mapping[str, str]) -> float:
@@ -210,7 +215,7 @@ def run_scheduled(
     sha = check_code(env, root)  # first: a skipped day must not hide a wrong checkout
     retries, minutes = retry_settings(env)
     draw_time = env.get("LOTTO_DRAW_TIME", DRAW_TIME)
-    delay = float(env.get("LOTTO_DELAY_HOURS", "4"))
+    delay = float(env.get("LOTTO_DELAY_HOURS", DELAY_HOURS))
     deadline = next_run(clock(), draw_time, delay)
     # Skip only on a clear "nothing due": if the check itself fails, update anyway.
     if _due_code(env, root, run) == NOTHING_DUE:
@@ -264,7 +269,7 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     draw_time = os.environ.get("LOTTO_DRAW_TIME", DRAW_TIME)
-    delay = float(os.environ.get("LOTTO_DELAY_HOURS", "4"))
+    delay = float(os.environ.get("LOTTO_DELAY_HOURS", DELAY_HOURS))
     check_code(os.environ, ROOT)
     retry_settings(os.environ)
     # As process 1 of the container it would otherwise ignore a stop and be killed later.

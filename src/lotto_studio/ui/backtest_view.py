@@ -28,12 +28,12 @@ from ..domain.models import Draw
 from . import charts, local_data
 from .limits import DEFAULT_TICKETS, ticket_cap
 from .attribution import attribution_line
-from .main_stats_view import data_problem
+from .flags import research_enabled
+from .main_stats_view import no_figures
 from .messages import STATUS_NAMES
-from .pages import research_enabled
 from .prize import presumed_note, rule_notes
-from .texts import (GAME_NAMES, MODE_NAMES, NO_DATA, NOT_ENABLED, condition_label,
-                    format_condition, segment_name)
+from .texts import (GAME_NAMES, MODE_NAMES, condition_label, format_condition,
+                    segment_name)
 from .widgets import capped_input, corroborated_warning, init, period_span
 
 STRATEGY_NAMES = {"engine": "本工具引擎", "random": "隨機選號（對照）"}
@@ -322,13 +322,7 @@ def render() -> None:
     game = st.radio("彩種", list(GAMES), format_func=GAME_NAMES.__getitem__,
                     horizontal=True, key=init("w_bt_game", "L"))
     data = local_data.current(game)
-    if data is None:
-        return
-    if data.problem:
-        data_problem(data)
-        return
-    if not data.draws:
-        st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
+    if data is None or no_figures(data):
         return
     _body(game, data)
     attribution_line(game)

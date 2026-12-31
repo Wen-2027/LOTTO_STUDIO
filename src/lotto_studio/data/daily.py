@@ -39,6 +39,7 @@ from .download import MAX_CRAWL_DELAY, robots_rules
 from .due import TAIPEI, awaiting_dates, check, due_at, stored_dates
 from .fetch import DAILY_HOST, DAILY_URL, AccessDenied, FetchError, Fetcher
 from .schedule import CALENDARS
+from .readview import parsed
 from .store import MAX_DAILY, now_utc, recorded, save_raw, write_atomic
 
 SOURCE_ID = "ctbc:result-page"
@@ -203,11 +204,15 @@ def _moment(until: object) -> datetime:
 
 def read_log(data_dir: Path) -> list[dict[str, object]]:
     try:
-        lines = (data_dir / LOG_FILE).read_text("utf-8", errors="replace").splitlines()
+        text = (data_dir / LOG_FILE).read_text("utf-8", errors="replace")
     except FileNotFoundError:
         return []
+    return parsed(text, _entries)
+
+
+def _entries(text: str) -> list[dict[str, object]]:
     out = []
-    for line in lines:
+    for line in text.splitlines():
         try:
             entry = json.loads(line)
             at = datetime.fromisoformat(entry["at"])
