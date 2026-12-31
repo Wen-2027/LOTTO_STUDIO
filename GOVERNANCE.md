@@ -128,7 +128,7 @@ L-A04 每個里程碑彙整一次記於 Issue #1。「工程問題」指屬 D1 �
 
 **治理變更另需簽核**（回寫 Issue）：CONSTITUTION 須 Owner 確認後才可併入；GOVERNANCE、AGENT_ASSIGNMENT 的 L-A00 ACK 為進 `main` 的前置，不阻擋併入 `next`（[D-021](DECISION_LOG.md)）。`tools/`、`.github/`、`.claude/` 屬核心級。**D-093 適用（[L-A00 確認](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8090902889)）**：僅本次基本功能併入 `main` 與正式 APP 啟用，以附條件常設授權取代 D2⑥、G-REL 的 L-A00 核准與本段 D-021 的 L-A00 ACK；保留一次 L-A07 獨立發布稽核；T-08 全文簽核後補、不得標完成。其後的例行發布依 D-103。
 
-**G-REL 發布清單**（寫在發布 PR 本文）：受審 head 與 CI 結果、資料權利依據與秘密掃描的通過結果、回復用的前一版 `main` SHA 與回復方式。
+**G-REL 發布清單**（寫在發布 PR 本文）：受審 head 與 CI 結果、資料權利依據與秘密掃描的通過結果、回復用的前一版 `main` SHA 與回復方式。**防再犯**（[L-A00 8209865641](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8209865641)）：新增功能前先列既有共用實作與呼叫端；缺陷 PR 列根因、類似處搜尋、修源、原版會失敗的最小反例（真資料、規則或靜態；無則記 NV）與回退證據，欄位見 PR 範本。L-A07 核新增差額與獨立性；歷史債只列基準、不擋既有施工，新增或惡化且可重現的高風險錯誤依本節 Gate 退修。
 
 ## 6. 交接與恢復
 接手順序見 [AGENTS](AGENTS.md)；中斷或額度恢復後從 CHECKPOINT 接手，核對分支 HEAD 與租約代次，重派前查分支與既有會話。
