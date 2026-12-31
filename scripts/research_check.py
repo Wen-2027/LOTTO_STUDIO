@@ -61,13 +61,14 @@ from lotto_studio.domain.models import Draw  # noqa: E402
 from lotto_studio.engine.combos import iter_blocks  # noqa: E402
 
 
-def segments(path: Path) -> list[list[Draw]]:
-    """The verified segments of one stored observation file, oldest first."""
+def verified(content: bytes) -> tuple[list[list[Draw]], list[list[int]]]:
+    """One parse of one snapshot of a stored observation file: its verified segments, oldest
+    first, and in the same order the years each one joins by D-052 (the quality report)."""
     import pandas as pd
 
     from lotto_studio.data import draws, quality
 
-    resolved, report = quality.assess(draws.load_canonical(path.read_bytes()))
+    resolved, report = quality.assess(draws.load_canonical(content))
     out = []
     for segment in report["segments"]:
         rows = resolved.clean[resolved.clean["period"].between(
@@ -76,7 +77,20 @@ def segments(path: Path) -> list[list[Draw]]:
                          tuple(sorted(int(getattr(r, m)) for m in draws.MAIN)),
                          None if pd.isna(r.extra) else int(r.extra))
                     for r in rows.sort_values("period").itertuples(index=False)])
-    return out
+    return out, [segment.get("corroborated_boundaries", []) for segment in report["segments"]]
+
+
+def segments(path: Path) -> list[list[Draw]]:
+    """The verified segments of one stored observation file, oldest first."""
+    return verified(path.read_bytes())[0]
+
+
+def game_data(data_dir: Path, game: str) -> tuple[list[list[Draw]], list[list[int]]]:
+    """`verified` of one game's observation file, read once. No file, or a header alone, is
+    no data rather than a failure to run."""
+    path = data_dir / "observations" / f"draws_{game}.csv"
+    content = path.read_bytes() if path.is_file() else b""
+    return verified(content) if len(content.splitlines()) > 1 else ([], [])
 
 
 def plain(game: str, rule: exclusion.Rule, past: list[Draw]) -> set[int]:
