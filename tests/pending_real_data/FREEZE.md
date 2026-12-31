@@ -29,7 +29,7 @@
 | src/lotto_studio/data/layout.py | 4b9b6efd6af7fe3a2de9510004e120ee7c954f01701b6bfee5bf692a7cbb6236 | 凍結於 D-089：data_pipeline檢查待驗 |
 | src/lotto_studio/data/lock.py | 466a0340e17e8002c83ee745273eb037ec74c82feb781c5e230c895f6be606d3 | 凍結於 D-089：data_nas檢查待驗 |
 | src/lotto_studio/data/provenance.py | e952994968760e208418419e3559c9496feb84400bfde0d2f85154c7ca370bfc | T-151：manifest.jsonl 逐行解碼，截在多位元組字中間只略過該行，不再丟掉全部來源紀錄。只以空表紀錄截斷實跑到略過旗標，有效來源紀錄並存時未以真實紀錄實跑。原理由：凍結於 D-089：data_bundle 等 2 組檢查待驗 |
-| src/lotto_studio/data/publish.py | 904f38a2430d072b12ceba739be04d3e815b39bbf0a79f41866b9f67f0468da7 | 凍結於 D-089：data_bundle 等 3 組檢查待驗；D-097：同一批已檢查資料另以簽章明文寫部署庫 |
+| src/lotto_studio/data/publish.py | bc28afc184e3dff1d9f80217925118330d9d3f86c13f5a78c6d88853db270fcd | T-277：型別標註改用本檔宣告的 Store 協定，不再於型別檢查時匯入 blobstore；執行期行為、封存戳記、來源檢查與封包不變（靜態核證與既有檢查）。原理由：凍結於 D-089：data_bundle 等 3 組檢查待驗；D-097：同一批已檢查資料另以簽章明文寫部署庫 |
 | src/lotto_studio/data/quality.py | a9c33370e427d0baba18dc7a33cca5616403f32682528011d26348704297035c | 凍結於 D-089：data_bundle 等 7 組檢查待驗 |
 | src/lotto_studio/data/reader.py | d1ad9a61da8f88e15a33db0f5c734d5fd18853894fa07c636ce376fa66c0fb28 | 凍結於 D-089：data_github_store 等 2 組檢查待驗 |
 | src/lotto_studio/data/robots.py | ce04d27ea86639725597b0f3668929aff8db7d4b9c176ccb0060d20e224757b5 | 凍結於 D-089：data_daily檢查待驗 |
