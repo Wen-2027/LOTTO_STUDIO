@@ -35,7 +35,7 @@
 | APP 顯示 | 12-27 21:45 資料健康頁（[L-A00 核閱](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8121845597)） | 兩款每日期別可讀；資料包 13:26 由手動發布 |
 | 定時自動更新 | 12-29 [畫面](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8181153759)：資料包 12-29 00:30（分鐘精度）、威力彩每日新期 | 部分觀察；定時與正式入庫未核證 |
 ## 任務池（唯一）
-統計（自動產生）：DONE 234、LEASED 13、REWORK 0、REVIEW 0、READY 8、WAIT 15、BLOCKED 5；有效 275（另併入或取消 3）；完成率 85.1%，不代表產品可用程度。可領 READY 8（甲 3、乙 2、丙 3），另已有併入紀錄待核對 0；待審 0、已過閘未併（MERGE_READY）0、退修 0。
+統計（自動產生）：DONE 234、LEASED 3、REWORK 0、REVIEW 0、READY 18、WAIT 15、BLOCKED 5；有效 275（另併入或取消 3）；完成率 85.1%，不代表產品可用程度。可領 READY 18（甲 8、乙 7、丙 3），另已有併入紀錄待核對 0；待審 0、已過閘未併（MERGE_READY）0、退修 0。
 施工線（[D-111](DECISION_LOG.md)；優先序：新期正確、缺期、手機、全歷史回測先於研究擴充）：甲 資料／安全／工具 T-87、T-88、T-98、T-99、T-101、T-103、T-105、T-107、T-108、T-110、T-113、T-117、T-118、T-125、T-128、T-130、T-131、T-132、T-133、T-139、T-146、T-147、T-151、T-153、T-154、T-161、T-163、T-164、T-167、T-172、T-173、T-174、T-180、T-181、T-182、T-188、T-189、T-196、T-197、T-198、T-199、T-200、T-201、T-202、T-209、T-215、T-216、T-217、T-218、T-219、T-225、T-226、T-227、T-228、T-232、T-233、T-238、T-239、T-240、T-241、T-242、T-247、T-249、T-250、T-253、T-254、T-255、T-256、T-257、T-258、T-259、T-260、T-261、T-275、T-277、T-278；乙 介面／裝置／文件 T-89、T-90、T-91、T-94、T-97、T-100、T-104、T-109、T-114、T-115、T-116、T-120、T-121、T-122、T-123、T-124、T-126、T-127、T-138、T-142、T-143、T-148、T-149、T-155、T-159、T-160、T-165、T-166、T-170、T-175、T-177、T-178、T-179、T-183、T-184、T-185、T-186、T-190、T-192、T-193、T-194、T-203、T-204、T-205、T-206、T-207、T-208、T-220、T-224、T-229、T-230、T-231、T-234、T-235、T-243、T-244、T-245、T-246、T-251、T-252、T-262、T-263、T-264、T-265、T-266、T-267、T-268、T-276；丙 引擎／回測／研究 T-92、T-102、T-106、T-96、T-95、T-93、T-111、T-112、T-119、T-129、T-134、T-135、T-136、T-137、T-140、T-141、T-144、T-145、T-150、T-152、T-156、T-157、T-158、T-162、T-168、T-169、T-171、T-176、T-187、T-191、T-195、T-210、T-211、T-212、T-213、T-214、T-221、T-222、T-223、T-236、T-237、T-248、T-269、T-270、T-271、T-272、T-273、T-274。
 任務編號：T-01～T-278（只增不減，任務不得刪列；新增任務時一併更新）。任務狀態、依賴、負責人、租約、阻塞只以本檔為準（[D-078](DECISION_LOG.md)）；改任務後執行 `python3 tools/status.py --push`，統計不得手填。T-05、T-68 併入，T-49 依 D-043 取消；T-73、T-74 為 D-048 新增，T-75 依 D-051，T-76 依 D-052，T-77 依 D-055 拆出，T-78～T-82 依 D-057 准入條件新增，T-87～T-129 依 Owner 2026-12-28 深佇列裁示新增（D-111）。管理欄位定義見 [GOVERNANCE](GOVERNANCE.md) 6.1。問題與決策登錄：[#77](https://github.com/Wen-2027/LOTTO_STUDIO/issues/77)。
 
@@ -62,28 +62,28 @@
 | T-63 | M8 | P4 | D0 | 117 年起開獎日程 | L-A02 | WAIT | 依賴：無。條件：官方公告發布 | `data/schedule.py` | 出處與測試 | 否 |
 | T-90 | M7 | P1 | D0 | 360px 模擬量測並修正：我的購號、長回測、這台裝置（不算實機） | L-A06 | WAIT | 依賴：無。條件：無資料畫面已量並修（PR 356）；需開獎資料的長回測與表格於 Owner 手機清單補看（`deploy/owner_run.md`，併 T-35） | `ui/` | 瀏覽器量測；PR、L-A07 核證 | 否 |
 | T-138 | M7 | P1 | D0 | 360px 模擬量測選號頁收合列與常顯註記（不算實機；T-120 未驗） | L-A06 | WAIT | 依賴：無。條件：資料收合列、常顯註記需開獎資料才出現，於 Owner 手機清單補看（`deploy/owner_run.md`，併 T-35） | `ui/` | PR、L-A07 核證 | 否 |
-| T-253 | M7 | P0 | D0 | `data_cli status` 單次讀日誌、一致快照 | L-A02 | LEASED | 依賴：無。 | `scripts/data_cli.py`、`data/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
-| T-254 | M7 | P0 | D0 | 更新流程請求次數盤點、`run_update` 純判定拆分 | L-A02 | LEASED | 依賴：無。 | `data/`、`deploy/nas/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
-| T-255 | M7 | P2 | D1 | 部署呼叫鏈盤點、共同參數單一來源 | L-A08 | LEASED | 依賴：無。 | `deploy/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
-| T-256 | M7 | P1 | D0 | `bundle._parse`、`snapshot.create` 驗證拆分（不改封包格式） | L-A08 | LEASED | 依賴：無。 | `data/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
-| T-257 | M7 | P1 | D1 | 重複、複雜度、匯入環基準量測工具（stdlib） | L-A04 | LEASED | 依賴：無。 | `tools/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
-| T-258 | M7 | P1 | D1 | PR 範本防再犯欄位、發布 head／CI 斷言、裁示讀法 | L-A04 | LEASED | 依賴：無。 | `.github/`、`AGENTS.md`、`tools/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
-| T-259 | M7 | P2 | D1 | `check_repo.check_tasks` 拆純規則與統計 | L-A04 | LEASED | 依賴：無。 | `tools/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
-| T-262 | M7 | P1 | D0 | 回測頁與研究頁重複段共用 | L-A06 | LEASED | 依賴：無。 | `ui/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
-| T-263 | M7 | P2 | D0 | 批次對獎與單期對獎重複段共用 | L-A06 | LEASED | 依賴：無。 | `ui/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
+| T-253 | M7 | P0 | D0 | `data_cli status` 單次讀日誌、一致快照 | L-A02 | READY | 依賴：無。 | `scripts/data_cli.py`、`data/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
+| T-254 | M7 | P0 | D0 | 更新流程請求次數盤點、`run_update` 純判定拆分 | L-A02 | READY | 依賴：無。 | `data/`、`deploy/nas/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
+| T-255 | M7 | P2 | D1 | 部署呼叫鏈盤點、共同參數單一來源 | L-A08 | READY | 依賴：無。 | `deploy/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
+| T-256 | M7 | P1 | D0 | `bundle._parse`、`snapshot.create` 驗證拆分（不改封包格式） | L-A08 | READY | 依賴：無。 | `data/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
+| T-257 | M7 | P1 | D1 | 重複、複雜度、匯入環基準量測工具（stdlib） | L-A04 | READY | 依賴：無。 | `tools/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
+| T-258 | M7 | P1 | D1 | PR 範本防再犯欄位、發布 head／CI 斷言、裁示讀法 | L-A04 | READY | 依賴：無。 | `.github/`、`AGENTS.md`、`tools/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
+| T-259 | M7 | P2 | D1 | `check_repo.check_tasks` 拆純規則與統計 | L-A04 | READY | 依賴：無。 | `tools/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
+| T-262 | M7 | P1 | D0 | 回測頁與研究頁重複段共用 | L-A06 | READY | 依賴：無。 | `ui/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
+| T-263 | M7 | P2 | D0 | 批次對獎與單期對獎重複段共用 | L-A06 | READY | 依賴：無。 | `ui/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
 | T-264 | M7 | P1 | D1 | 裝置儲存與雲端讀取的接收流程共用（秘密隔離不合併） | L-A06 | READY | 依賴：無。 | `ui/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
-| T-265 | M7 | P2 | D0 | 資料健康 `_verdicts`、`_overview` 拆分 | L-A06 | LEASED | 依賴：無。 | `ui/health_view.py`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
-| T-266 | M7 | P2 | D0 | 排除下期 `section`、`solve` 拆分 | L-A06 | LEASED | 依賴：無。 | `ui/next_exclusion.py`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
-| T-267 | M7 | P2 | D0 | 購號紀錄 `_validate` 拆分 | L-A06 | LEASED | 依賴：無。 | `ui/records.py`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
-| T-268 | M7 | P1 | D0 | 平板橫向操作列與結果連結（1024×768 連結 21px） | L-A06 | LEASED | 依賴：無。 | `ui/app.py`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
+| T-265 | M7 | P2 | D0 | 資料健康 `_verdicts`、`_overview` 拆分 | L-A06 | READY | 依賴：無。 | `ui/health_view.py`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
+| T-266 | M7 | P2 | D0 | 排除下期 `section`、`solve` 拆分 | L-A06 | READY | 依賴：無。 | `ui/next_exclusion.py`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
+| T-267 | M7 | P2 | D0 | 購號紀錄 `_validate` 拆分 | L-A06 | READY | 依賴：無。 | `ui/records.py`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
+| T-268 | M7 | P1 | D0 | 平板橫向操作列與結果連結（1024×768 連結 21px） | L-A06 | READY | 依賴：無。 | `ui/app.py`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
 | T-271 | M7 | P2 | D0 | `check_indicators` 驗證、計算、呈現拆分 | L-A03 | READY | 依賴：無。 | `scripts/indicator_check.py`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
 | T-272 | M7 | P2 | D0 | `parse_request` 驗證拆分（不影響研究進度相容） | L-A05 | WAIT | 依賴：無。條件：併入下一次本來就要改 `domain/` 的工作（任何改動都會讓已下載的研究進度檔被拒收，PR 384 稽核實測） | `domain/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
 | T-273 | M7 | P2 | D0 | `extra_statistics`、`tally_from` 拆分 | L-A03 | READY | 依賴：無。 | `stats/`、`scripts/`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
 | T-274 | M7 | P2 | D0 | `real_data_checks.judge` 拆分（保留獨立重算） | L-A05 | READY | 依賴：無。 | `scripts/real_data_checks.py`、`tests/` | 前後量測、PR、L-A07 核證 | 否 |
 | T-275 | M7 | P1 | D1 | `GOVERNANCE` 第 5 節補防再犯條款（併 `next` 前送 L-A00 ACK，D-021） | L-A01 | READY | 依賴：無。 | `GOVERNANCE.md` | L-A00 ACK、L-A07 核證 | 否 |
-| T-276 | M7 | P2 | D0 | 介面延遲匯入耦合：量測、只分離無介面依賴的共用常數與純函式 | L-A06 | READY | 依賴：無。 | `ui/`、`tests/` | 前後冷啟動匯入數、L-A07 核證 | 否 |
-| T-277 | M7 | P2 | D0 | `blobstore`／`publish` 型別耦合（不改封包、密文、憑證） | L-A08 | READY | 依賴：無。 | `data/`、`tests/` | 前後匯入圖、L-A07 核證 | 否 |
-| T-278 | M7 | P2 | D0 | 死碼與依賴候選清查（動態匯入、CLI、排程、回退；證據不足不刪） | L-A04 | READY | 依賴：無。 | `requirements*`、`tools/`、`tests/` | 逐項證據、L-A07 核證 | 否 |
+| T-276 | M7 | P2 | D0 | 介面延遲匯入耦合：量測、只分離無介面依賴的共用常數與純函式 | L-A06 | LEASED | 依賴：無。 | `ui/`、`tests/` | 前後冷啟動匯入數、L-A07 核證 | 否 |
+| T-277 | M7 | P2 | D0 | `blobstore`／`publish` 型別耦合（不改封包、密文、憑證） | L-A08 | LEASED | 依賴：無。 | `data/`、`tests/` | 前後匯入圖、L-A07 核證 | 否 |
+| T-278 | M7 | P2 | D0 | 死碼與依賴候選清查（動態匯入、CLI、排程、回退；證據不足不刪） | L-A04 | LEASED | 依賴：無。 | `requirements*`、`tools/`、`tests/` | 逐項證據、L-A07 核證 | 否 |
 ## 候選清單（不阻礙正式版，不佔任務號；[D-056](DECISION_LOG.md)）
 - 正式版後改善，不阻塞 v1.0（其中自動對獎已併入 T-83，D-098）（[裁示](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8087183790)）：自動核獎通知（App 內提示併入 T-86）；預算與金額統計（雲端版不做，D-104；非阻塞未來候選）。
 - 已併入 T-83（D-098、D-099），原紀錄：全歷史滾動回測與策略規則淘汰；先由 L-A03 研究樣本外評估、隨機基準、過度擬合防護與客觀淘汰準則；不得以歷史命中差異宣稱提高中獎率。
@@ -91,29 +91,19 @@
 由 [`tools/status.py`](tools/status.py) 依 GitHub 上的 `CLAIM`／`RELEASE`、鎖、開啟中 PR、CI 與稽核留言產生（[D-083](DECISION_LOG.md)）；未列者無有效租約。`WAIT`、`BLOCKED` 任務的租約只做不受阻的提前子工作，完成不等於父任務 `DONE`。`MERGE_READY`＝已可併入，不計待審。
 
 <!-- 以下由 tools/status.py 產生，不手改 -->
-產生時的 `next`：`32d51e00034ce57b3fad43ae51a47f5a4f487839`。
+產生時的 `next`：`dfb519b293fb6774f1d5f11c7f3969628b0a0783`。
 
 | ID | 代次 | 租約到期（UTC） | 施工者 |
 |---|---|---|---|
 | T-08 | g72 | 2026-12-31T16:23Z | L-A04（代 L-A01） |
-| T-253 | g2 | 2026-12-31T16:23Z | L-A04（代 L-A02） |
-| T-254 | g2 | 2026-12-31T16:24Z | L-A04（代 L-A02） |
-| T-255 | g2 | 2026-12-31T16:24Z | L-A04（代 L-A08） |
-| T-256 | g2 | 2026-12-31T16:24Z | L-A04（代 L-A08） |
-| T-257 | g2 | 2026-12-31T16:24Z | L-A04（代 L-A04） |
-| T-258 | g2 | 2026-12-31T16:24Z | L-A04（代 L-A04） |
-| T-259 | g2 | 2026-12-31T16:24Z | L-A04（代 L-A04） |
-| T-262 | g2 | 2026-12-31T16:24Z | L-A04（代 L-A06） |
-| T-263 | g2 | 2026-12-31T16:24Z | L-A04（代 L-A06） |
-| T-265 | g2 | 2026-12-31T16:24Z | L-A04（代 L-A06） |
-| T-266 | g2 | 2026-12-31T16:24Z | L-A04（代 L-A06） |
-| T-267 | g2 | 2026-12-31T16:24Z | L-A04（代 L-A06） |
-| T-268 | g2 | 2026-12-31T16:24Z | L-A04（代 L-A06） |
+| T-276 | g1 | 2026-12-31T17:10Z | L-A04（代 L-A06） |
+| T-277 | g1 | 2026-12-31T17:01Z | L-A04（代 L-A08） |
+| T-278 | g1 | 2026-12-31T17:01Z | L-A04（代 L-A04） |
 
 | 待審與待整合 | 任務 | 稽核分級 | 狀態 | 送審（UTC） | 退修 |
 |---|---|---|---|---|---|
 
-狀態欄由本工具改寫（原值→現值）：T-253 READY→LEASED、T-254 READY→LEASED、T-255 READY→LEASED、T-256 READY→LEASED、T-257 READY→LEASED、T-258 READY→LEASED、T-259 READY→LEASED、T-262 READY→LEASED、T-263 READY→LEASED、T-265 READY→LEASED、T-266 READY→LEASED、T-267 READY→LEASED、T-268 READY→LEASED。
+狀態欄由本工具改寫（原值→現值）：T-276 READY→LEASED、T-277 READY→LEASED、T-278 READY→LEASED。
 READY 但 `next` 已有併入紀錄（待核對 DONE 或剩餘工作，不計可領）：無。
 <!-- 產生結束 -->
 ## 已完成（保留證據，不重做）
