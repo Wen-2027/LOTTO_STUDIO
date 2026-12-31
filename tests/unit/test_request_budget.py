@@ -3,6 +3,7 @@ deploy/nas/README.md stay true. STATIC (D-089): the sources are parsed, nothing 
 from __future__ import annotations
 
 import ast
+import re
 import unittest
 from pathlib import Path
 
@@ -71,6 +72,22 @@ class RequestBudgetTest(unittest.TestCase):
         self.assertEqual(answers(branch.body), ["6"])
         self.assertEqual(answers(branch.orelse), ["3"])
         self.assertNotIn("3", answers([n for n in body if n is not branch]))
+
+
+class EvidenceBlockTest(unittest.TestCase):
+    def test_it_prints_the_logs_the_code_writes_and_only_reads(self) -> None:
+        """T-286. Static: the NAS was not asked."""
+        readme = (ROOT / "deploy/nas/README.md").read_text("utf-8")
+        block = re.search(r"### 一次收集定時執行的證據\n.*?```powershell\n(.*?)```", readme, re.S)[1]
+        tree = ast.parse((ROOT / "src/lotto_studio/data/daily.py").read_text("utf-8"))
+        daily_log = next(n.value.value for n in tree.body if isinstance(n, ast.Assign)
+                         and ast.unparse(n.targets[0]) == "LOG_FILE")
+        self.assertIn(f"$exec cat /data/{daily_log};", block)
+        self.assertIn('"update_log.jsonl"',
+                      (ROOT / "src/lotto_studio/data/update.py").read_text("utf-8"))
+        self.assertIn("$exec tail -n 4 /data/update_log.jsonl;", block)
+        self.assertEqual(sorted(set(re.findall(r"\$(?:exec|cli) ([\w-]+)", block))),
+                         ["cat", "status", "tail", "true"])
 
 
 if __name__ == "__main__":
