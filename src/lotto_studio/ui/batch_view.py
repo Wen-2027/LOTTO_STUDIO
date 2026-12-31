@@ -128,10 +128,8 @@ def _body(game: str, data: local_data.LocalData) -> None:
     for note in data.notes:
         st.caption(note)
 
-    rows = records_view.records()
-    mine = [r for r in rows if r["game"] == game]
+    mine, others = records_view.of_game(game)
     if not mine:
-        st.info(f"目前沒有可對的{GAME_NAMES[game]}紀錄。請在策略選號頁「存入我的紀錄」，或在下方匯入。")
         return
     with st.grid(2, min_column_width=200, gap="xsmall"):
         span = period_span((f"w_batch_{game}_from", f"w_batch_{game}_to"),
@@ -139,7 +137,6 @@ def _body(game: str, data: local_data.LocalData) -> None:
     if span is None:
         return
     result = compare(game, mine, data.draws[span[0]:span[1]])
-    others = len(rows) - len(mine)
     st.info(f"比對期別 {result.draws[0].period}～{result.draws[-1].period}，共 "
             f"{len(result.draws):,} 期、{len(mine):,} 注"
             + (f"；另有 {others:,} 筆其他彩種紀錄未比對。" if others else "。"))

@@ -14,9 +14,9 @@ import streamlit as st
 from ..domain.models import PassCounts
 from ..engine import count_passes
 from . import local_data
+from .flags import research_enabled
 from .local_data import LocalData
 from .messages import STATUS_NAMES, counting_time_limited, translate
-from .pages import research_enabled
 from .results import suspended_table
 from .texts import BUSY_NOTE, GAME_NAMES, LOADING, condition_label
 

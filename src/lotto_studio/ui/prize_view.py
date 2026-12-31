@@ -62,17 +62,14 @@ def _tier_note(game: str, period: str, reason: str | None) -> None:
 
 def _results(game: str, main: list[int], extra: int | None, period: str) -> None:
     st.subheader("對獎結果")
-    rows = records_view.records()
-    mine = [r for r in rows if r["game"] == game]
+    mine, others = records_view.of_game(game)
     if not mine:
-        st.info(f"目前沒有可對的{GAME_NAMES[game]}紀錄。請在策略選號頁「存入我的紀錄」，或在下方匯入。")
         return
     if problem := draw_problem(game, main, extra):
         st.info(problem)
         return
     hits, bonus = match(game, mine, main, extra)
     bonus_column = "含特別號" if game == "L" else "第二區命中"
-    others = len(rows) - len(mine)
     drawn = " ".join(f"{x:02d}" for x in main)
     st.caption(f"以{USER_INPUT}的號碼比對：{drawn}，{EXTRA_NAMES[game]} {extra:02d}。"
                f"共 {len(mine)} 注" + (f"；另有 {others} 筆其他彩種紀錄未比對。" if others else "。"))

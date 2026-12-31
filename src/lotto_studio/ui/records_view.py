@@ -23,6 +23,15 @@ def add(new: list[Record]) -> int:
     return len(kept)
 
 
+def of_game(game: str) -> tuple[list[Record], int]:
+    """The records of one game and how many are of the other; says so when there are none."""
+    rows = records()
+    mine = [r for r in rows if r["game"] == game]
+    if not mine:
+        st.info(f"目前沒有可對的{GAME_NAMES[game]}紀錄。請在策略選號頁「存入我的紀錄」，或在下方匯入。")
+    return mine, len(rows) - len(mine)
+
+
 def import_file(name: str, data: bytes) -> None:
     """Add what the file holds and the session does not (records.not_held); keep the report."""
     valid, errors = parse_upload(name, data)

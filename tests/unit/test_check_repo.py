@@ -5,6 +5,7 @@ them are preserved, not run, under the pending register.
 """
 from __future__ import annotations
 
+import ast
 import re
 import shutil
 import sys
@@ -201,6 +202,23 @@ class LockTest(unittest.TestCase):
         for entry, line in zip(self.entries, self.lines):
             with self.subTest(line=line):
                 self.assertRegex(entry[len(line):], r"^( +--hash=sha256:[0-9a-f]{64})+ *$")
+
+    def test_every_imported_package_is_a_direct_requirement(self) -> None:
+        """T-284. Static. A package that is only listed as indirect may go with an update of
+        what brought it in. The names of the five packages are also their import names."""
+        text = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+        direct = set(re.findall(r"^([A-Za-z0-9._-]+)==", text.split("# 間接相依")[0], re.M))
+        shipped = [p for folder in ("src", "scripts", "deploy", "tools")
+                   for p in sorted((ROOT / folder).rglob("*.py"))] + [ROOT / "streamlit_app.py"]
+        own = {p.stem for p in shipped} | {"lotto_studio"}
+        imported = set()
+        for path in shipped:
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                names = ([a.name for a in node.names] if isinstance(node, ast.Import)
+                         else [node.module] if isinstance(node, ast.ImportFrom)
+                         and not node.level else [])
+                imported |= {name.partition(".")[0] for name in names}
+        self.assertEqual(imported - own - sys.stdlib_module_names, direct)
 
     def test_lock_covers_installed_dependency_closure(self) -> None:
         try:

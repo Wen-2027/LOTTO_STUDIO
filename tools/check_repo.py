@@ -20,6 +20,7 @@ import json
 import re
 import subprocess
 import sys
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -250,25 +251,58 @@ def cells(line: str) -> list[str]:
     return [cell.strip() for cell in line.strip().strip("|").split("|")]
 
 
-def check_tasks(text: str) -> tuple[list[str], str]:
-    """(errors, the counts line) of the task record: open tasks, finished ones, leases."""
+@dataclass
+class Record:
+    """What the lines of the task record say; `errors` is what a line shows by itself."""
+    errors: list[str] = field(default_factory=list)
+    state: dict[str, str] = field(default_factory=dict)
+    depends: dict[str, list[str]] = field(default_factory=dict)
+    leases: list[str] = field(default_factory=list)
+    pulls: list[tuple[str, list[str]]] = field(default_factory=list)  # (state, tasks), status.py
+    conditional: set[str] = field(default_factory=set)  # these wait for something not a task
+
+    def add(self, task: str, value: str) -> None:
+        if task in self.state:
+            self.errors.append(f"{task}: listed more than once")
+        self.state[task] = value
+
+
+def row_errors(task: str, row: list[str]) -> list[str]:
+    """What one open row of 11 cells says wrong by itself."""
     errors: list[str] = []
-    state: dict[str, str] = {}
-    depends: dict[str, list[str]] = {}
-    leases: list[str] = []
-    pulls: list[tuple[str, list[str]]] = []  # (state, tasks) of the rows of tools/status.py
-    conditional: set[str] = set()  # these wait for something that is not a task
+    if row[6] not in STATES or row[6] == "DONE":  # finished ones have their own table
+        errors.append(f"{task}: state {row[6]!r} not allowed here")
+    if not re.search(r"L-A\d\d|Owner", row[5]):
+        errors.append(f"{task}: nobody is responsible")
+    if not DEPENDS.match(row[7]):
+        errors.append(f"{task}: does not start with 依賴：T-…。 or 依賴：無。")
+    if row[6] == "BLOCKED":
+        said = {name: re.search(rf"{name}：([^。；]*)", row[7]) for name in BLOCKED_FIELDS}
+        errors += [f"{task}: BLOCKED without {name}" for name, words in said.items()
+                   if not words or words[1].strip() in NOTHING]
+    return errors
 
-    def add(task: str, value: str) -> None:
-        if task in state:
-            errors.append(f"{task}: listed more than once")
-        state[task] = value
 
+def read_open(record: Record, task: str, row: list[str]) -> None:
+    if len(row) != 11:
+        record.errors.append(f"{task}: {len(row)} columns instead of 11")
+        return
+    record.add(task, row[6])
+    record.errors += row_errors(task, row)
+    found = DEPENDS.match(row[7])
+    record.depends[task] = TASK.findall(found[1]) if found else []
+    if row[6] == "WAIT" and "條件：" in row[7]:
+        record.conditional.add(task)
+
+
+def read_record(text: str) -> Record:
+    """The tables of the record, line by line: open tasks, finished ones, leases, PRs."""
+    record = Record()
     section = ""
     for line in FENCE.sub("", text).splitlines():
         typed = None if line.startswith(STATS) else TYPED_COUNT.search(line)
         if typed:
-            errors.append(f"typed task count: {typed[0]}")
+            record.errors.append(f"typed task count: {typed[0]}")
         if line.startswith("#"):
             section = line
         elif not line.startswith("|"):
@@ -277,44 +311,36 @@ def check_tasks(text: str) -> tuple[list[str], str]:
             row = cells(line)
             if len(row) == 2 and (row[0] == RETIRED or re.match(r"M\d", row[0])):
                 for task in TASK.findall(row[1]):
-                    add(task, RETIRED if row[0] == RETIRED else "DONE")
+                    record.add(task, RETIRED if row[0] == RETIRED else "DONE")
         elif "施工中" in section and line.startswith("| PR "):
             row = cells(line)
-            pulls.append((row[3], TASK.findall(row[1])))
+            record.pulls.append((row[3], TASK.findall(row[1])))
         elif TASK.match(cells(line)[0]):
             row = cells(line)
             task = TASK.match(row[0])[0]
             if "施工中" in section:
-                leases.append(task)
-                continue
-            if len(row) != 11:
-                errors.append(f"{task}: {len(row)} columns instead of 11")
-                continue
-            add(task, row[6])
-            if row[6] not in STATES or row[6] == "DONE":  # finished ones have their own table
-                errors.append(f"{task}: state {row[6]!r} not allowed here")
-            if not re.search(r"L-A\d\d|Owner", row[5]):
-                errors.append(f"{task}: nobody is responsible")
-            found = DEPENDS.match(row[7])
-            if not found:
-                errors.append(f"{task}: does not start with 依賴：T-…。 or 依賴：無。")
-            depends[task] = TASK.findall(found[1]) if found else []
-            if row[6] == "BLOCKED":
-                said = {name: re.search(rf"{name}：([^。；]*)", row[7]) for name in BLOCKED_FIELDS}
-                errors += [f"{task}: BLOCKED without {name}" for name, words in said.items()
-                           if not words or words[1].strip() in NOTHING]
-            if row[6] == "WAIT" and "條件：" in row[7]:
-                conditional.add(task)
+                record.leases.append(task)
+            else:
+                read_open(record, task, row)
+    return record
 
+
+def dependency_errors(state: dict[str, str], depends: dict[str, list[str]],
+                      conditional: set[str]) -> list[str]:
+    errors: list[str] = []
     for task, needed in depends.items():
-        for other in needed:
-            if state.get(other, RETIRED) == RETIRED:
-                errors.append(f"{task}: depends on {other}, which is not an active task")
+        errors += [f"{task}: depends on {other}, which is not an active task"
+                   for other in needed if state.get(other, RETIRED) == RETIRED]
         unmet = [other for other in needed if state.get(other) != "DONE"]
         if state[task] in ("LEASED", "REWORK", "REVIEW", "READY") and unmet:
             errors.append(f"{task}: {state[task]} but {unmet[0]} is not DONE")
         if state[task] == "WAIT" and not unmet and task not in conditional:
             errors.append(f"{task}: WAIT for nothing: READY, or name the 條件：")
+    return errors
+
+
+def circle_errors(depends: dict[str, list[str]]) -> list[str]:
+    errors: list[str] = []
     for task in depends:  # a circle never opens
         reached, queue = set(), list(depends[task])
         while queue:
@@ -324,7 +350,12 @@ def check_tasks(text: str) -> tuple[list[str], str]:
                 queue += depends.get(other, [])
         if task in reached:
             errors.append(f"{task}: depends on itself")
+    return errors
 
+
+def lease_errors(state: dict[str, str], depends: dict[str, list[str]],
+                 leases: list[str]) -> list[str]:
+    errors: list[str] = []
     if len(set(leases)) != len(leases):  # no fixed number of lines since D-107
         errors.append("leases: one task twice")
     errors += [f"{task}: leased but not open" for task in leases if task not in depends]
@@ -332,6 +363,12 @@ def check_tasks(text: str) -> tuple[list[str], str]:
                if value == "LEASED" and task not in leases]
     errors += [f"{task}: REVIEW holds no lease" for task in leases
                if state.get(task) == "REVIEW"]
+    return errors
+
+
+def number_errors(text: str, state: dict[str, str]) -> list[str]:
+    """Every number up to the 任務編號 line is listed, and none beyond it."""
+    errors: list[str] = []
     numbers = {int(task[2:]) for task in state}
     last = [int(n) for n in LAST_TASK.findall(text)]
     if len(last) != 1:
@@ -339,13 +376,28 @@ def check_tasks(text: str) -> tuple[list[str], str]:
     wanted = set(range(1, last[0] + 1)) if last else set()
     errors += [f"T-{n:02d}: missing" for n in sorted(wanted - numbers)]
     errors += [f"T-{n:02d}: beyond the 任務編號 line" for n in sorted(numbers - wanted)]
+    return errors
 
-    count = {name: list(state.values()).count(name) for name in (*STATES, RETIRED)}
+
+def count_line(text: str, record: Record) -> str:
+    """The statistics line that the record should carry."""
+    count = {name: list(record.state.values()).count(name) for name in (*STATES, RETIRED)}
     valid = sum(count[name] for name in STATES)
     rate = f"{count['DONE'] / valid:.1%}" if valid else "—"
     stats = (STATS + "、".join(f"{name} {count[name]}" for name in STATES)
              + f"；有效 {valid}（另{RETIRED} {count[RETIRED]}）；完成率 {rate}，不代表產品可用程度。")
-    stats += claimable(text, state, depends, leases, pulls)
+    return stats + claimable(text, record.state, record.depends, record.leases, record.pulls)
+
+
+def check_tasks(text: str) -> tuple[list[str], str]:
+    """(errors, the counts line) of the task record: open tasks, finished ones, leases."""
+    record = read_record(text)
+    errors = (record.errors
+              + dependency_errors(record.state, record.depends, record.conditional)
+              + circle_errors(record.depends)
+              + lease_errors(record.state, record.depends, record.leases)
+              + number_errors(text, record.state))
+    stats = count_line(text, record)
     written = [line for line in text.splitlines() if line.startswith(STATS)]
     if written != [stats]:
         errors.append("counts do not match the tasks: run python3 tools/check_repo.py --write")

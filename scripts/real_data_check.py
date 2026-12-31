@@ -123,7 +123,6 @@ REASONS = frozenset({"no_data", "no_raw", "no_archive", "insufficient_history", 
                      "time_limit", "no_result", "not_run", "files_rejected"})
 CODE = re.compile(r"[a-z][a-z0-9_]{0,39}")
 ERROR_NAME = re.compile(r"[A-Za-z_]{1,60}")
-HEX = re.compile(r"[0-9a-f]{64}")
 MARK = "@@RESULT "
 # all that is copied and hashed: these folders and the *.jsonl records beside them
 TREES = ("raw", "observations", "canonical", "quarantine", "daily")

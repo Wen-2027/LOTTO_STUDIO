@@ -366,6 +366,29 @@ def ask_agency(fetcher: Fetcher, year: int) -> tuple[str | None, bytes]:
     return parse_year_link(raw, year), raw
 
 
+def _ordered_years(wanted: list[int] | None, available: dict[int, str]) -> list[int]:
+    """The years of one run, newest first; ValueError if one has no authorised link."""
+    wanted = sorted(wanted or available, reverse=True)  # newest first
+    absent = [y for y in wanted if y not in available]
+    if absent:
+        raise ValueError(f"index offers no authorised link for years {absent}")
+    return wanted
+
+
+def _refresh_years(latest: int, behind: set[int], failed: dict[str, str]) -> set[int]:
+    """Stored years to fetch again: the latest, and those behind that did not fail to import."""
+    return {latest} | (behind - {int(y) for y in failed})
+
+
+def _still_failed(failed: dict[str, str], items: list[dict[str, str]],
+                  failures: list[dict[str, str]]) -> dict[str, str]:
+    """``year -> sha256`` to remember: earlier ones not in this run, and this run's."""
+    done = {item["year"] for item in items}
+    kept = {year: sha for year, sha in failed.items() if year not in done}
+    kept |= {f["year"]: f["sha256"] for f in failures}
+    return kept
+
+
 def run_update(
     fetcher: Fetcher, data_dir: Path, wanted: list[int] | None,
     plan: dict[str, GamePlan] | None,
@@ -410,15 +433,12 @@ def run_update(
             refusal = exc if isinstance(exc, FetchError) else None
             problem = "failed"
     try:  # whatever fails from here on, a refusal by the agency is still recorded
-        wanted = sorted(wanted or available, reverse=True)  # newest first
-        absent = [y for y in wanted if y not in available]
-        if absent:
-            raise ValueError(f"index offers no authorised link for years {absent}")
+        wanted = _ordered_years(wanted, available)
         latest = max(available)
         failed_file = data_dir / "import_failures.json"
         failed = _failed_years(failed_file)
         behind = years_with_gaps(data_dir, latest) | _unfinished_year(data_dir, latest)
-        refresh = {latest} | (behind - {int(y) for y in failed})
+        refresh = _refresh_years(latest, behind, failed)
         missed: list[dict[str, str]] = []
         with request_hold(data_dir):
             items = download_years(fetcher, {str(y): available[y] for y in wanted}, data_dir,
@@ -442,9 +462,7 @@ def run_update(
         return summary
     result = _import_archives(data_dir, items, plan)
     summary["import"] = result
-    done = {item["year"] for item in items}
-    kept = {year: sha for year, sha in failed.items() if year not in done}
-    kept |= {f["year"]: f["sha256"] for f in result["failures"]}
+    kept = _still_failed(failed, items, result["failures"])
     write_atomic(failed_file, json.dumps(kept).encode("utf-8"))
     summary["health"] = _health(data_dir, plan)
     return summary

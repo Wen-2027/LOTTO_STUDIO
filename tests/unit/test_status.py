@@ -48,6 +48,17 @@ def git(*arguments: str) -> str:
                           encoding="utf-8").stdout
 
 
+# Pull request 382 (into main), as GitHub returned it: its head, the next commit it was made
+# from, the opening line of its body, and the line of its audit section.
+RELEASED = "e5341c3b27f082f784ca38fec3a33b74c1758085"
+SNAPSHOT = "38907cef1e325fcc6b911df75a2381740d551f6b"
+OPENING = ("第六批發布：`next` 固定快照 `38907ce`（本分支 head 樹與其相同）→ `main`，"
+           "前批 `506baab` 之後的差額（T-236～T-252）：")
+AUDITED = ("L-A07 發布稽核 PASS（受審 head `e5341c3b27f082f784ca38fec3a33b74c1758085`；"
+           "CI `repo-gate` success；"
+           "https://github.com/Wen-2027/LOTTO_STUDIO/pull/382#issuecomment-8210505044）。")
+
+
 class RulingsTest(unittest.TestCase):
     def test_no_comment_means_nothing_to_answer(self) -> None:
         self.assertEqual(status.unanswered([]), [])
@@ -271,6 +282,24 @@ class ReleasePullTest(unittest.TestCase):
         self.assertIn('ours(pull, ("next", "main"))', inspect.getsource(status.pulls))
         self.assertIn("if not ours(pull):", inspect.getsource(status.merge))
         self.assertEqual(inspect.signature(status.ours).parameters["bases"].default, ("next",))
+
+    def test_a_release_body_needs_this_head_and_its_ci_result(self) -> None:
+        gap, passed = status.release_gap, ["success"]
+        self.assertEqual(gap("main", AUDITED, RELEASED, passed), "")
+        wanted = f"受審 head `{RELEASED}`；CI `repo-gate` success"
+        for body in (OPENING, "", None):  # the snapshot named is not the audited head
+            self.assertEqual(gap("main", body, RELEASED, passed), wanted)
+        # written for another head, or for another CI result than GitHub holds
+        self.assertTrue(gap("main", AUDITED, SNAPSHOT, passed))
+        for checks in ([], [None], ["failure"]):
+            self.assertTrue(gap("main", AUDITED, RELEASED, checks))
+        self.assertEqual(gap("next", OPENING, RELEASED, passed), "")  # only a release
+
+    def test_a_release_without_the_line_is_not_shown_as_mergeable(self) -> None:
+        self.assertEqual(status.state(status.CORE, ["success"], "PASS", True, False), "REVIEW")
+        source = inspect.getsource(status.pull_row)
+        self.assertIn('release_gap(pull["base"]["ref"], single["body"], head, checks)', source)
+        self.assertIn('single["mergeable"], not missing)', source)
 
 
 class MergeReadyTest(unittest.TestCase):

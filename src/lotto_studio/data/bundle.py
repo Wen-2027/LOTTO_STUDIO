@@ -265,7 +265,8 @@ def _signed(plain: bytes, public: bytes) -> bytes:
     return body
 
 
-def _parse(plain: bytes, floor: datetime, latest: datetime, daily: bool = True) -> Bundle:
+def _manifest(plain: bytes, daily: bool) -> tuple[dict, int]:
+    """(the manifest, where the first member starts)."""
     size = int.from_bytes(plain[:4], "big")
     offset = 4 + size
     if len(plain) < 4 or size > MAX_MANIFEST or offset > len(plain):
@@ -280,22 +281,28 @@ def _parse(plain: bytes, floor: datetime, latest: datetime, daily: bool = True) 
             "created_at", "code_sha", "members", "sources", "sources_skipped", "run",
             *(["daily_skipped"] if daily else [])}:
         raise BundleError("unexpected manifest fields")
-    created = _check_stamp(manifest["created_at"], manifest["code_sha"])
-    if created > latest:
-        raise FutureBundle("bundle is dated ahead of the current time")
-    if created < floor:
-        raise StaleBundle("bundle is older than not_before")
-    records, names = manifest["sources"], {f.name for f in fields(SourceFact)}
+    return manifest, offset
+
+
+def _sources(records: object, skipped: object) -> tuple[SourceFact, ...]:
+    names = {f.name for f in fields(SourceFact)}
     if not (isinstance(records, list)
             and all(isinstance(r, dict) and set(r) == names for r in records)):
         raise BundleError("bad source records")
     sources = tuple(SourceFact(**r) for r in records)
-    _check_sources(sources, manifest["sources_skipped"])
+    _check_sources(sources, skipped)
+    return sources
+
+
+def _run(record: object) -> runs.RunState:
     try:
-        run = runs.from_json(manifest["run"])
+        return runs.from_json(record)
     except ValueError:
         raise BundleError("bad run record") from None
-    entries = manifest["members"]
+
+
+def _listed(entries: object, daily: bool) -> list[str]:
+    """The names of the member list, once its shape, names and order hold."""
     if not (isinstance(entries, list) and all(
             isinstance(e, dict) and set(e) == {"name", "size", "sha256"} for e in entries)):
         raise BundleError("unexpected member list")
@@ -303,7 +310,12 @@ def _parse(plain: bytes, floor: datetime, latest: datetime, daily: bool = True) 
     # every required name, and nothing twice, unknown or out of order
     if listed != [n for n in known if n in MEMBERS or n in listed]:
         raise BundleError("unknown, missing or reordered member")
+    return listed
 
+
+def _members(entries: object, plain: bytes, offset: int, daily: bool) -> dict[str, bytes]:
+    """The files the manifest lists, which must be all of ``plain`` from ``offset`` on."""
+    listed = _listed(entries, daily)
     members: dict[str, bytes] = {}
     for name, entry in zip(listed, entries):
         length = entry["size"]
@@ -316,6 +328,19 @@ def _parse(plain: bytes, floor: datetime, latest: datetime, daily: bool = True) 
         offset += length
     if offset != len(plain):
         raise BundleError("unexpected data after the last member")
+    return members
+
+
+def _parse(plain: bytes, floor: datetime, latest: datetime, daily: bool = True) -> Bundle:
+    manifest, offset = _manifest(plain, daily)
+    created = _check_stamp(manifest["created_at"], manifest["code_sha"])
+    if created > latest:
+        raise FutureBundle("bundle is dated ahead of the current time")
+    if created < floor:
+        raise StaleBundle("bundle is older than not_before")
+    sources = _sources(manifest["sources"], manifest["sources_skipped"])
+    run = _run(manifest["run"])
+    members = _members(manifest["members"], plain, offset, daily)
     return Bundle(manifest["created_at"], manifest["code_sha"], members, sources,
                   manifest["sources_skipped"], run,
                   _check_skipped(manifest["daily_skipped"], members) if daily else {})

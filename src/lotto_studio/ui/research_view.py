@@ -28,8 +28,8 @@ from ..domain.models import Draw
 from ..engine.context import S07_MIN_PERIODS
 from . import compare_view, local_data
 from .attribution import attribution_line
-from .main_stats_view import data_problem
-from .pages import RESEARCH_FLAG as FLAG, RESEARCH_PAGE as PAGE, research_enabled as enabled  # noqa: F401
+from .flags import RESEARCH_FLAG as FLAG, RESEARCH_PAGE as PAGE, research_enabled as enabled  # noqa: F401
+from .main_stats_view import no_figures
 from .texts import (CONDITIONS, GAME_NAMES, NO_DATA, NOT_ENABLED, PROGRESS_DOWNLOAD_HINT,
                     segment_name)
 from .widgets import capped_input, corroborated_warning, init
@@ -323,12 +323,7 @@ def render() -> None:
     game = st.radio("彩種", list(GAMES), format_func=GAME_NAMES.__getitem__, horizontal=True,
                     key=init("w_research_game", next(iter(GAMES))))
     data = local_data.current(game, every_segment=True)  # the ratings read them all
-    if data is None or data.problem:
-        if data is not None:
-            data_problem(data)
-        return
-    if not data.draws:
-        st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
+    if data is None or no_figures(data):
         return
     st.caption(f"最新{segment_name(data.corroborated_boundaries)} {len(data.draws):,} 期"
                f"（期別 {data.first_period}～{data.last_period}），資料截止 {data.last_date}。")

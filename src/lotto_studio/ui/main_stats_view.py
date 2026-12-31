@@ -33,6 +33,17 @@ def data_problem(data: local_data.LocalData | local_data.Health) -> None:
     st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
 
 
+def no_figures(data: local_data.LocalData) -> bool:
+    """True, and why is said, when a loaded game has no draws to work on."""
+    if data.problem:
+        data_problem(data)
+    elif not data.draws:
+        st.info(f"{NOT_ENABLED}（{NO_DATA}）。")
+    else:
+        return False
+    return True
+
+
 def _window(data: local_data.LocalData, game: str) -> Sequence[Draw] | None:
     """The chosen part of the segment: newest periods, everything, or from-to."""
     left, right = st.columns(2, gap="medium")
