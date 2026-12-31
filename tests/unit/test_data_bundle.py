@@ -136,6 +136,31 @@ class SignatureTest(unittest.TestCase):
             bundle.parse_key(text)
 
 
+class ContentCheckTest(unittest.TestCase):
+    """What the content checks say about the body of a bundle produced here, cut or altered;
+    the signature in front of it is SignatureTest's matter."""
+
+    def said(self, body: bytes, floor: str, daily: bool = True) -> str:
+        with self.assertRaises(bundle.BundleError) as refused:
+            bundle._parse(body, *bundle._window(floor, None), daily=daily)
+        return str(refused.exception)
+
+    def test_each_refusal_names_the_part_that_failed(self) -> None:
+        floor, blob = made()
+        body = opened_by_a_browser(blob)[bundle.SIGNATURE_BYTES:]
+        first_member = 4 + int.from_bytes(body[:4], "big")
+        for length in range(len(body)):
+            with self.subTest(length=length):
+                self.assertEqual(self.said(body[:length], floor),
+                                 "bad manifest length" if length < first_member
+                                 else "member does not match the manifest")
+        self.assertEqual(self.said(body[:-1] + bytes([body[-1] ^ 1]), floor),
+                         "member does not match the manifest")
+        self.assertEqual(self.said(body + body[-1:], floor),
+                         "unexpected data after the last member")
+        self.assertEqual(self.said(body, floor, daily=False), "unexpected manifest fields")
+
+
 class VersionThreeTest(unittest.TestCase):
     def test_a_version_4_bundle_cannot_pass_as_unsigned(self) -> None:
         floor, blob = made()
