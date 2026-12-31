@@ -59,11 +59,12 @@ from lotto_studio.data.snapshot import (  # noqa: E402
 from lotto_studio.data.store import now_utc, write_atomic  # noqa: E402
 import owner_report  # noqa: E402
 from nas_run import (  # noqa: E402
-    CODE_DIRS, CODE_FILES, code_digest, data_requirements, hands_off)
+    CODE_DIRS, CODE_FILES, MARK, RELEASE, code_digest, data_requirements, hands_off)
 
-RELEASE = re.compile(r"[0-9]{8}T[0-9]{6}Z(-[0-9]{2})?")
 LOGIN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*")
-SHARE = re.compile(r"/volume[0-9]+/[A-Za-z0-9_-]+")
+SHARE = re.compile(r"/volume[0-9]+/[A-Za-z0-9_-]+")  # goes into a shell command
+DEFAULT_SHARE = "/volume1/LOTTO_STUDIO"
+TOKEN = re.compile(r"[A-Za-z0-9_]{20,255}")
 FETCH_TIMEOUT = 1800
 # No quotation marks: this is also the forced command of the backup key.
 SEND = ("cd {share}/data/releases && r=$(ls -d 2???????T??????Z* | LC_ALL=C sort | tail -n 1)"
@@ -97,6 +98,19 @@ def share(path: Path) -> Path:
     if not path.is_dir():
         raise Stop(f"找不到資料夾 {path}。")
     return path
+
+
+def checked_share(path: str) -> None:
+    if not SHARE.fullmatch(path):
+        raise Stop("--share 的格式是 /volumeN/共用資料夾。")
+
+
+def key_form(text: str) -> bool:
+    """Whether the typed bundle key is 32 bytes written in base64."""
+    try:
+        return len(base64.b64decode(text, validate=True)) == 32
+    except ValueError:
+        return False
 
 
 def copy_listed(source: Path, target: Path) -> None:
@@ -210,8 +224,7 @@ def damage(kept: Path) -> list[str]:
 
 
 def backup(login: str, port: int, share: str, key: Path | None, to: Path) -> None:
-    if not SHARE.fullmatch(share):
-        raise Stop("--share 的格式是 /volumeN/共用資料夾。")
+    checked_share(share)
     to.mkdir(parents=True, exist_ok=True)
     line: dict[str, object] = {"at": now_utc(), "ok": False}
     try:
@@ -258,8 +271,7 @@ def key_works(login: str, port: int, key: Path) -> bool:
 
 
 def backup_key(login: str, port: int, share: str, key: Path) -> None:
-    if not SHARE.fullmatch(share):
-        raise Stop("--share 的格式是 /volumeN/共用資料夾。")
+    checked_share(share)
     if not key.exists():
         key.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "lotto-backup",
@@ -356,12 +368,9 @@ def check_store(repo: str, save: Path | None) -> int:
     print("以下三項貼上時不會顯示（用滑鼠右鍵貼上，再按 Enter）。", flush=True)
     write, read, key = (typed(getpass.getpass, f"{name}：").strip()
                         for name in ("寫入權杖", "讀取權杖", "金鑰"))
-    if not all(re.fullmatch(r"[A-Za-z0-9_]{20,255}", token) for token in (write, read)):
+    if not all(TOKEN.fullmatch(token) for token in (write, read)):
         raise Stop("權杖格式不符：請重跑並重新貼上。")
-    try:
-        key_good = len(base64.b64decode(key, validate=True)) == 32
-    except ValueError:
-        key_good = False
+    key_good = key_form(key)
     about = fetched(read, f"/repos/{repo}")
     known = isinstance(about, dict)
     about = about if known else {}
@@ -523,11 +532,7 @@ class Run:
         if not self.read:
             return
         self.key = typed(getpass.getpass, "金鑰：").strip()
-        try:
-            good = len(base64.b64decode(self.key, validate=True)) == 32
-        except ValueError:
-            good = False
-        if not good or not re.fullmatch(r"[A-Za-z0-9_]{20,255}", self.read):
+        if not key_form(self.key) or not TOKEN.fullmatch(self.read):
             raise Stop("權杖或金鑰格式不符，請重貼。")
         about = fetched(self.read, f"/repos/{self.repo}")
         if not isinstance(about, dict) or about.get("private") is not True:
@@ -562,8 +567,8 @@ class Run:
                 if line == "LS-SENT":
                     self.steps.update(send="ok", upgrade="unknown")
                     write_atomic(self.base / "owner.json", json.dumps(self.found).encode())
-                elif line.startswith("LS-RESULT "):
-                    result = json.loads(line.partition(" ")[2])
+                elif line.startswith(MARK):
+                    result = json.loads(line[len(MARK):])
                 else:
                     print(f"  NAS｜{line}", flush=True)
         if self.steps["send"] != "ok":
@@ -662,8 +667,7 @@ def run(sha: str, digest: str, base: Path, share: str, drill: bool, enable: bool
         kept: Path) -> int:
     if hands_off(datetime.now(timezone.utc)):
         raise Stop("現在是保留時段（台北 19:15～20:15、00:15～04:30），沒有開始，請稍後重貼。")
-    if not SHARE.fullmatch(share):
-        raise Stop("--share 的格式是 /volumeN/共用資料夾。")
+    checked_share(share)
     it = Run(sha, digest, base, share, drill)
     try:
         it.start()
@@ -694,7 +698,7 @@ def main(argv: list[str]) -> int:
         one.add_argument(name, required=True)
     for name in ("--drill", "--publish-on"):
         one.add_argument(name, action="store_true")
-    one.add_argument("--share", default="/volume1/LOTTO_STUDIO")
+    one.add_argument("--share", default=DEFAULT_SHARE)
     one.add_argument("--work", type=Path, default=ROOT.parent)
     one.add_argument("--kept", type=Path, default=Path("C:/LOTTO_BACKUP"))
     chk.add_argument("--repo", required=True)
@@ -706,7 +710,7 @@ def main(argv: list[str]) -> int:
     for command in (bak, new):
         command.add_argument("--ssh", required=True)
         command.add_argument("--port", type=int, default=22)
-        command.add_argument("--share", default="/volume1/LOTTO_STUDIO")
+        command.add_argument("--share", default=DEFAULT_SHARE)
         command.add_argument("--key", type=Path, required=command is new)
     bak.add_argument("--to", type=Path, required=True)
     args = parser.parse_args(argv)
