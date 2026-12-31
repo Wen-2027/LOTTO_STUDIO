@@ -109,14 +109,10 @@ def _taipei(utc: str) -> str:
     return f"{moment:%Y-%m-%d %H:%M}"
 
 
-def _verdicts(reports: Mapping[str, local_data.Health]) -> list[tuple[str, str]]:
-    """(st function, text), the most basic trouble first; "normal" only if there is none."""
-    good = {game: h for game, h in reports.items() if not h.problem}
-    any_one, out = next(iter(good.values())), []
-    out += [("error", f"{GAME_NAMES[game]}未載入：{h.problem}")
-            for game, h in reports.items() if h.problem]
-    if any_one.unconfirmed:
-        out.append(("error", local_data.unconfirmed_text(any_one.unconfirmed)))
+def _nas_verdicts(any_one: local_data.Health,
+                  good: Mapping[str, local_data.Health]) -> list[tuple[str, str]]:
+    """The NAS update that should have arrived, and how its last attempt ended."""
+    out = []
     if any(h.run_missing for h in good.values()):
         out.append(("error", (
             "同步過期：未收到 NAS 應有的更新結果。NAS 沒有執行更新，或加密資料包沒有同步成功。"
@@ -128,27 +124,54 @@ def _verdicts(reports: Mapping[str, local_data.Health]) -> list[tuple[str, str]]
                  if any(h.daily_draw for h in good.values()) else "")
         out.append(("error", f"年度檔{ATTEMPT_TEXT[any_one.attempt]}"
                              f"（{_taipei(any_one.attempt_at)}）。{daily}"))
+    return out
+
+
+def _file_verdicts(game: str, h: local_data.Health) -> list[tuple[str, str]]:
+    """Trouble with what one game holds: refused or differing rows, missing periods."""
+    out = []
+    if h.quarantined_periods or h.integrity_errors or "BLOCKED" in h.status:
+        out.append(("error", f"驗證失敗：{GAME_NAMES[game]}有期別被隔離或未通過檢查，"
+                             "列於下方明細。"))
+    if h.daily_skipped:
+        out.append(("error", f"每日來源未採用：{GAME_NAMES[game]}的每日資料檔"
+                             f"{DAILY_SKIPPED_TEXT[h.daily_skipped]}，已略過；"
+                             "年度檔資料照常使用。"))
+    if h.daily_mismatch:
+        out.append(("error", f"來源不符：{GAME_NAMES[game]}的每日來源與年度檔有 "
+                             f"{len(h.daily_mismatch):,} 期不同"
+                             f"（{'、'.join(map(_plain, h.daily_mismatch[-3:]))}）。"
+                             "每日來源的那幾列已隔離、不進統計與回測；年度檔資料照常使用。"))
+    if h.missing is None or h.missing:
+        out.append(("error", f"驗證失敗：{GAME_NAMES[game]}有缺期，或無法判定有無缺期，"
+                             "列於下方明細。"))
+    return out
+
+
+def _normal_text(any_one: local_data.Health, good: Mapping[str, local_data.Health]) -> str:
+    text = "資料正常：應入庫的期別都已入庫，" + (
+        "最近一次更新沒有錯誤。" if any_one.attempt else "尚無自動更新紀錄。")
+    if any("GAP_UNVERIFIED" in h.status for h in good.values()):
+        text += "部分期間是否完整未經官方核實，見下方明細。"
+    return text
+
+
+def _verdicts(reports: Mapping[str, local_data.Health]) -> list[tuple[str, str]]:
+    """(st function, text), the most basic trouble first; "normal" only if there is none."""
+    good = {game: h for game, h in reports.items() if not h.problem}
+    any_one, out = next(iter(good.values())), []
+    out += [("error", f"{GAME_NAMES[game]}未載入：{h.problem}")
+            for game, h in reports.items() if h.problem]
+    if any_one.unconfirmed:
+        out.append(("error", local_data.unconfirmed_text(any_one.unconfirmed)))
+    out += _nas_verdicts(any_one, good)
     for code in any_one.run_problems:
         name, meaning = RUN_PROBLEM_TEXT[code]
         out.append(("error", f"{name}（{_taipei(any_one.attempt_at)}）：{meaning}"))
     if any_one.daily_halted:
         out.append(("error", DAILY_HALTED_TEXT[any_one.daily_halted]))
     for game, h in good.items():
-        if h.quarantined_periods or h.integrity_errors or "BLOCKED" in h.status:
-            out.append(("error", f"驗證失敗：{GAME_NAMES[game]}有期別被隔離或未通過檢查，"
-                                 "列於下方明細。"))
-        if h.daily_skipped:
-            out.append(("error", f"每日來源未採用：{GAME_NAMES[game]}的每日資料檔"
-                                 f"{DAILY_SKIPPED_TEXT[h.daily_skipped]}，已略過；"
-                                 "年度檔資料照常使用。"))
-        if h.daily_mismatch:
-            out.append(("error", f"來源不符：{GAME_NAMES[game]}的每日來源與年度檔有 "
-                                 f"{len(h.daily_mismatch):,} 期不同"
-                                 f"（{'、'.join(map(_plain, h.daily_mismatch[-3:]))}）。"
-                                 "每日來源的那幾列已隔離、不進統計與回測；年度檔資料照常使用。"))
-        if h.missing is None or h.missing:
-            out.append(("error", f"驗證失敗：{GAME_NAMES[game]}有缺期，或無法判定有無缺期，"
-                                 "列於下方明細。"))
+        out += _file_verdicts(game, h)
         if h.overdue:
             days = "、".join(h.overdue[-3:]) + ("等" if len(h.overdue) > 3 else "")
             why = ("最近一次下載成功，但其中沒有這些期別。"
@@ -158,11 +181,46 @@ def _verdicts(reports: Mapping[str, local_data.Health]) -> list[tuple[str, str]]
                         f"（開獎日 {days}）。{why}"))
     if out:
         return out
-    text = "資料正常：應入庫的期別都已入庫，" + (
-        "最近一次更新沒有錯誤。" if any_one.attempt else "尚無自動更新紀錄。")
-    if any("GAP_UNVERIFIED" in h.status for h in good.values()):
-        text += "部分期間是否完整未經官方核實，見下方明細。"
-    return [("success", text)]
+    return [("success", _normal_text(any_one, good))]
+
+
+def _number(value: int | None) -> str:
+    return "缺" if value is None else f"{value:02d}"
+
+
+def _draw_rows(good: Mapping[str, local_data.Health]) -> dict:
+    """The rows of the latest draws: name -> what it says for a game's report."""
+    rows = {
+        "最新期別": lambda h: _plain(h.latest_draw.get("period", "無")),
+        "開獎日期": lambda h: _plain(h.latest_draw.get("date", "無")),
+        "開獎號碼": lambda h: " ".join(map(_number, h.latest_draw.get("main", ()))) or "無",
+        "特別號／第二區": lambda h: _number(h.latest_draw.get("extra")),
+        "資料是否過期": lambda h: f"過期 {len(h.overdue):,} 期" if h.overdue else "未過期",
+        "累計入庫期數": lambda h: f"{h.rows:,}",
+        "成功入庫時間（以來源檔取得時間計）": lambda h: _taipei(h.stored_at),
+        "下次預定更新": lambda h: _taipei(h.next_update),
+    }
+    if any(h.daily_draw for h in good.values()):
+        rows |= {
+            "每日來源最新期別（待年度檔核對）": lambda h: _plain(h.daily_draw.get("period", "無")),
+            "每日來源開獎日期": lambda h: _plain(h.daily_draw.get("date", "無")),
+            "每日來源號碼": lambda h: " ".join(map(_number, h.daily_draw.get("main", ()))) or "無",
+            "每日來源特別號／第二區": lambda h: (
+                _number(h.daily_draw["extra"]) if h.daily_draw else "無"),
+            "每日來源是否納入統計與回測": lambda h: "無" if not h.daily_draw else (
+                "已納入：與年度檔資料連續" if h.daily_used else "未納入：與年度檔資料不連續"),
+            "每日來源待核對累計期數（逐期見明細）": lambda h: f"{len(h.daily_draws):,}",
+        }
+    return rows
+
+
+def _cloud_facts(one: local_data.Health, missing: bool) -> list[tuple[str, str]]:
+    """What only the cloud copy knows about its sync."""
+    if not local_data.remote():
+        return []
+    return [("雲端：最近同步時間（資料包建立）", _taipei(one.packed_at)),
+            ("雲端：同步是否過期", "過期" if missing else "未過期"),
+            ("雲端：讀取狀態" + ("" if deploy_data.configured() else "（瀏覽器回報）"), "失敗，沿用最後有效資料" if one.unconfirmed else "成功")]
 
 
 def _overview(reports: Mapping[str, local_data.Health]) -> None:
@@ -177,30 +235,7 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
     if verdicts[0][0] != "success":
         st.caption("下列為最後有效資料；沒有取得的期別不補、不推測。")
 
-    def number(value: int | None) -> str:
-        return "缺" if value is None else f"{value:02d}"
-
-    rows = {
-        "最新期別": lambda h: _plain(h.latest_draw.get("period", "無")),
-        "開獎日期": lambda h: _plain(h.latest_draw.get("date", "無")),
-        "開獎號碼": lambda h: " ".join(map(number, h.latest_draw.get("main", ()))) or "無",
-        "特別號／第二區": lambda h: number(h.latest_draw.get("extra")),
-        "資料是否過期": lambda h: f"過期 {len(h.overdue):,} 期" if h.overdue else "未過期",
-        "累計入庫期數": lambda h: f"{h.rows:,}",
-        "成功入庫時間（以來源檔取得時間計）": lambda h: _taipei(h.stored_at),
-        "下次預定更新": lambda h: _taipei(h.next_update),
-    }
-    if any(h.daily_draw for h in good.values()):
-        rows |= {
-            "每日來源最新期別（待年度檔核對）": lambda h: _plain(h.daily_draw.get("period", "無")),
-            "每日來源開獎日期": lambda h: _plain(h.daily_draw.get("date", "無")),
-            "每日來源號碼": lambda h: " ".join(map(number, h.daily_draw.get("main", ()))) or "無",
-            "每日來源特別號／第二區": lambda h: (
-                number(h.daily_draw["extra"]) if h.daily_draw else "無"),
-            "每日來源是否納入統計與回測": lambda h: "無" if not h.daily_draw else (
-                "已納入：與年度檔資料連續" if h.daily_used else "未納入：與年度檔資料不連續"),
-            "每日來源待核對累計期數（逐期見明細）": lambda h: f"{len(h.daily_draws):,}",
-        }
+    rows = _draw_rows(good)
     left, right = st.columns(2, gap="medium")
     left.table([{"項目": name} | {GAME_NAMES[game]: value(h) for game, h in good.items()}
                 for name, value in rows.items()], hide_index=True)
@@ -210,10 +245,7 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
              ("NAS：年度檔嘗試結果", _attempt_result(one)),
              ("NAS：年度檔最近成功下載", _taipei(one.download_at)),
              ("NAS：年度檔最近全部通過驗證", _taipei(one.success_at))]
-    if local_data.remote():
-        facts += [("雲端：最近同步時間（資料包建立）", _taipei(one.packed_at)),
-                  ("雲端：同步是否過期", "過期" if missing else "未過期"),
-                  ("雲端：讀取狀態" + ("" if deploy_data.configured() else "（瀏覽器回報）"), "失敗，沿用最後有效資料" if one.unconfirmed else "成功")]
+    facts += _cloud_facts(one, missing)
     right.table([{"更新狀態": name, "內容": value} for name, value in facts], hide_index=True)
     st.caption("時間為台灣時間。號碼取自未隔離的最新一期；缺期與來源標示見下方明細。"
                "下載成功不代表有新期別：是否入庫以最新期別為準。"
@@ -298,12 +330,9 @@ def _waiting(health: local_data.Health) -> None:
         return "是" if any(s["first_period"] <= period <= s["last_period"]
                           for s in health.segments) else "否"
 
-    def two(value: int | None) -> str:
-        return "缺" if value is None else f"{value:02d}"
-
     st.markdown(f"**每日來源已保存、待年度檔核對：{len(health.daily_draws):,} 期**")
     st.table([{"期別（開獎日期）": f"{_plain(d['period'])}（{_plain(d['date'])}）",
-               "號碼｜特別號／第二區": " ".join(map(two, d["main"])) + "｜" + two(d["extra"]),
+               "號碼｜特別號／第二區": " ".join(map(_number, d["main"])) + "｜" + _number(d["extra"]),
                "納入統計與回測": used(d["period"])} for d in health.daily_draws],
              hide_index=True)
 
