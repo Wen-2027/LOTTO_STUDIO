@@ -158,6 +158,32 @@ def _why(response: Response) -> str:
     return said + (f"：{translate(first[0])}" if first else "")
 
 
+def _fitting(request: Mapping[str, Any], plan: Plan, hand: set[int], include: set[int],
+             sets: Mapping[exclusion.Rule, set[int]]
+             ) -> tuple[dict[exclusion.Rule, str], list[exclusion.Rule]]:
+    """(released with why, rules worth a try): what is settled before anything is run."""
+    if hand & include:  # the engine refuses the request itself; nothing is added to it
+        return dict.fromkeys(sets, CONFLICT), []
+    got = combine(request["game"], request["m"], [(r, set(v)) for r, v in plan.sets], hand=hand,
+                  disjoint=request["h4_disjoint"], include=include)
+    released = dict.fromkeys(got.relaxed, NO_ROOM if got.feasible else HAND_ONLY)
+    return released, [rule for rule in got.applied if sets[rule] - hand]
+
+
+def _record(game: str, plan: Plan, released: Mapping[exclusion.Rule, str], hand: set[int],
+            include: set[int], sets: Mapping[exclusion.Rule, set[int]], used: set[int],
+            response: Response) -> Record:
+    # a released rule whose numbers the others leave out anyway is in effect
+    return Record(
+        plan, tuple((rule, released[rule]) for rule, _ in plan.sets
+                    if rule in released and not sets[rule] <= used),
+        tuple(sorted(used - hand)),
+        tuple(sorted(include & set().union(*(set(v) for r, v in plan.sets
+                                             if r not in released)))),
+        GAMES[game].n - len(used),
+        tuple(dict.fromkeys(entry.condition for entry in response.relaxation_log)))
+
+
 def solve(request: dict[str, Any], plan: Plan,
           run: Callable[[dict[str, Any]], Response] = generate,
           clock: Callable[[], float] = time.monotonic) -> tuple[Response, Record]:
@@ -165,19 +191,10 @@ def solve(request: dict[str, Any], plan: Plan,
     game = request["game"]
     hand, include = set(request.get("exclude", ())), set(request.get("include", ()))
     sets = {rule: set(values) - include for rule, values in plan.sets}
-    released: dict[exclusion.Rule, str] = {}
-    kept: list[exclusion.Rule] = []
+    released, kept = _fitting(request, plan, hand, include, sets)
 
     def union(rules: Collection[exclusion.Rule]) -> set[int]:
         return hand.union(*(sets[rule] for rule in rules))
-
-    if hand & include:  # the engine refuses the request itself; nothing is added to it
-        released = dict.fromkeys(sets, CONFLICT)
-    else:
-        got = combine(game, request["m"], [(r, set(v)) for r, v in plan.sets], hand=hand,
-                      disjoint=request["h4_disjoint"], include=include)
-        released = dict.fromkeys(got.relaxed, NO_ROOM if got.feasible else HAND_ONLY)
-        kept = [rule for rule in got.applied if sets[rule] - hand]
 
     total_ms = request.get("time_limit_ms", DEFAULT_TIME_LIMIT_MS)  # for the whole click
     trials_s = min(TRIAL_BUDGET_S, total_ms / 1000 * TRIAL_SHARE)
@@ -212,16 +229,7 @@ def solve(request: dict[str, Any], plan: Plan,
         response = run(final)
         spent += response.diagnostics.nodes
     response.diagnostics.nodes = spent  # of every run of this click
-    # a released rule whose numbers the others leave out anyway is in effect
-    record = Record(
-        plan, tuple((rule, released[rule]) for rule, _ in plan.sets
-                    if rule in released and not sets[rule] <= used),
-        tuple(sorted(used - hand)),
-        tuple(sorted(include & set().union(*(set(v) for r, v in plan.sets
-                                             if r not in released)))),
-        GAMES[game].n - len(used),
-        tuple(dict.fromkeys(entry.condition for entry in response.relaxation_log)))
-    return response, record
+    return response, _record(game, plan, released, hand, include, sets, used, response)
 
 
 def _listed(numbers: Sequence[int]) -> str:
@@ -272,14 +280,69 @@ def of_result(record: Record) -> None:
     st.caption(f"{included}各條件單獨通過的組合數、通過組合比例與回測**不含研究排除**。")
 
 
-def section(request: Mapping[str, Any]) -> Plan | None:
-    """The switch and the rules; the plan to generate with, else None."""
-    code = request["game"]
+def _availability(code: str) -> tuple[local_data.LocalData | None,
+                                      local_data.Health | None, str]:
+    """(data, its health, why the next draw's sets cannot be worked out or "")."""
     data = local_data.current(code, every_segment=True)  # the ratings read them all
     loaded = data if data is not None and not data.problem else None
     health = None if loaded is None else local_data.current_health(code)
     newer, overdue, drawn = _freshness(loaded, health)
-    reason = unavailable(data, newer, drawn, overdue)
+    return data, health, unavailable(data, newer, drawn, overdue)
+
+
+def _ratings(code: str, data: local_data.LocalData,
+             on: bool) -> Mapping[exclusion.Rule, Rated] | None:
+    parts = (*data.earlier, data.draws)
+    if on:
+        with st.spinner("計算各規則歷史評級……"):
+            return ratings_of(code, parts)
+    # nothing is worked out for a switch that was never turned on
+    return held_ratings(code, parts)
+
+
+def _rated_note(said: Any, data: local_data.LocalData | None,
+                health: local_data.Health | None,
+                ratings: Mapping[exclusion.Rule, Rated] | None, date: str) -> None:
+    said.caption(statement(ratings, date))
+    if ratings is not None and health is not None:  # joins of the earlier segments
+        corroborated_warning("評級所用的較早區段", [
+            year for year in health.corroborated_boundaries
+            if year not in data.corroborated_boundaries])
+
+
+def _menu(rules: Mapping[str, exclusion.Rule], ratings: Mapping[exclusion.Rule, Rated] | None,
+          date: str, picked: str, disabled: bool) -> tuple[list[str], list[str]]:
+    """The rules to pick from: (chosen now, chosen earlier and retired since)."""
+    fallen = [] if ratings is None else [
+        name for name, rule in rules.items() if ratings[rule][0] == exclusion.RETIRED]
+    dropped = [name for name in st.session_state.get(picked, []) if name in fallen]
+    chosen = st.multiselect(
+        "排除規則（後為歷史評級、樣本與資料日期）",
+        [name for name in rules if name not in fallen],
+        format_func=lambda name: (name if ratings is None
+                                  else label(name, ratings[rules[name]], date)),
+        key=init(picked, []), disabled=disabled, placeholder="不選")
+    if fallen:
+        st.caption(f"「{exclusion.RETIRED}」不可套用（{len(fallen)} 條）：{'；'.join(fallen)}")
+    return chosen, dropped
+
+
+def _plan_note(plan: Plan | None, data: local_data.LocalData) -> None:
+    if plan is None:
+        st.caption("未選規則：本次不套用研究排除。")
+        return
+    st.caption(f"只用本段歷史（期別 {data.first_period}～{data.last_period}）推算下一期。"
+               "產生號碼時，衝突或無解先逐條放寬研究排除；"
+               f"研究試算最多 {TRIAL_BUDGET_S:g} 秒，與原設定合用同一次時間上限。"
+               "通過組合比例與回測不含研究排除。")
+    corroborated_warning("本段歷史", data.corroborated_boundaries)
+    _rule_lines(plan, lambda _, values: "" if values else _NOTHING)
+
+
+def section(request: Mapping[str, Any]) -> Plan | None:
+    """The switch and the rules; the plan to generate with, else None."""
+    code = request["game"]
+    data, health, reason = _availability(code)
     rules = {describe(rule): rule for rule in exclusion.registered(code)}
     switch, picked = f"w_research_next_{code}", f"w_research_rules_{code}"
     with st.expander("研究排除（下一期｜探索性軟限制）", key="research_next_box"):
@@ -288,42 +351,15 @@ def section(request: Mapping[str, Any]) -> Plan | None:
                        disabled=bool(reason))
         ratings = None
         if not reason:
-            parts = (*data.earlier, data.draws)
-            if on:
-                with st.spinner("計算各規則歷史評級……"):
-                    ratings = ratings_of(code, parts)
-            else:  # nothing is worked out for a switch that was never turned on
-                ratings = held_ratings(code, parts)
+            ratings = _ratings(code, data, on)
         date = "" if ratings is None else data.last_date
-        said.caption(statement(ratings, date))
-        if ratings is not None and health is not None:  # joins of the earlier segments
-            corroborated_warning("評級所用的較早區段", [
-                year for year in health.corroborated_boundaries
-                if year not in data.corroborated_boundaries])
-        fallen = [] if ratings is None else [
-            name for name, rule in rules.items() if ratings[rule][0] == exclusion.RETIRED]
-        dropped = [name for name in st.session_state.get(picked, []) if name in fallen]
-        chosen = st.multiselect(
-            "排除規則（後為歷史評級、樣本與資料日期）",
-            [name for name in rules if name not in fallen],
-            format_func=lambda name: (name if ratings is None
-                                      else label(name, ratings[rules[name]], date)),
-            key=init(picked, []), disabled=bool(reason) or not on, placeholder="不選")
-        if fallen:
-            st.caption(f"「{exclusion.RETIRED}」不可套用（{len(fallen)} 條）：{'；'.join(fallen)}")
+        _rated_note(said, data, health, ratings, date)
+        chosen, dropped = _menu(rules, ratings, date, picked, bool(reason) or not on)
         plan = None
         if not reason and on:
             plan = plan_of(code, request["m"], [rules[name] for name in chosen], data.draws,
                            ratings, data.last_period, data.last_date)
-            if plan is None:
-                st.caption("未選規則：本次不套用研究排除。")
-            else:
-                st.caption(f"只用本段歷史（期別 {data.first_period}～{data.last_period}）推算下一期。"
-                           "產生號碼時，衝突或無解先逐條放寬研究排除；"
-                           f"研究試算最多 {TRIAL_BUDGET_S:g} 秒，與原設定合用同一次時間上限。"
-                           "通過組合比例與回測不含研究排除。")
-                corroborated_warning("本段歷史", data.corroborated_boundaries)
-                _rule_lines(plan, lambda _, values: "" if values else _NOTHING)
+            _plan_note(plan, data)
     # outside the fold: a switch left on is never ignored in silence
     if reason and st.session_state.get(switch):
         st.warning(f"研究排除本次未套用：{reason}")
