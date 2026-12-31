@@ -96,12 +96,22 @@ class OwnerScriptTest(unittest.TestCase):
         header_only(self.folder)
         base = ["--data-dir", str(self.folder)]
         for tool, extra in ((expectation_check, []), (research_check, []),
-                            (backtest_full, ["--self-check", "1"])):
+                            (backtest_full, ["--self-check", "1"]), (long_run_check, []),
+                            (rating_timing, [])):
             with self.subTest(tool=tool.__name__):
                 code, said = call(tool, *base, *extra)
                 self.assertEqual(code, 3, said)
                 self.assertEqual(said.count("沒有已驗證的連續區段") + said.count("沒有資料檔"), 2,
                                  said)
+
+    def test_the_timing_tools_read_through_the_shared_reader(self) -> None:
+        """T-270: source only; a file with rows needs real draws."""
+        for name in ("long_run_check", "rating_timing"):
+            with self.subTest(tool=name):
+                source = (ROOT / "scripts" / f"{name}.py").read_text("utf-8")
+                self.assertEqual(source.count("found, _ = game_data(args.data_dir, game)"), 1)
+                for own in ("read_bytes(", "segments(path)", "draws_{game}.csv"):
+                    self.assertNotIn(own, source)
 
     def test_a_game_without_data_is_never_a_full_pass(self) -> None:
         for bad, stopped, finished, without, want in (
