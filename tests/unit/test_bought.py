@@ -199,6 +199,14 @@ class SourceTest(unittest.TestCase):
             self.assertNotIn("attribution_line(",
                              Path(module.__file__).read_text("utf-8"), module.__name__)
 
+    def test_both_prize_checks_take_the_records_from_one_place(self) -> None:
+        """Static (T-263): the batch check needs real draws to get this far."""
+        for module, function in ((prize_view, "_results"), (batch_view, "_body")):
+            code = statements(module, function)
+            self.assertIn("mine, others = records_view.of_game(game)", code, module.__name__)
+            self.assertIn("if not mine:\n    return", code, module.__name__)
+            self.assertNotIn("目前沒有可對的", Path(module.__file__).read_text("utf-8"))
+
     def test_shown_draws_are_attributed_once_with_their_notes(self) -> None:
         """T-178: a page that shows draws needs real ones."""
         code = statements(bought_view, "_game")
