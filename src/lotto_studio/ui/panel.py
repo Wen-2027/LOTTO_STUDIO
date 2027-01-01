@@ -24,7 +24,7 @@ from .profile import build_profile
 from .texts import (CONDITIONS, CUSTOM_WINDOW, GAME_NAMES, LAYER_NAMES, LOADING, LOADING_NOTICE,
                     MANUAL_NAMES, MODE_NAMES, NEEDS_HISTORY, NEEDS_PREVIOUS, NOT_ENABLED,
                     PARAM_NAMES, PRESET_NAMES, SCOPE_NAMES, USER_INPUT, condition_label,
-                    ratio_name, segment_name)
+                    older_segments_notice, ratio_name, segment_name)
 from .widgets import capped_input, corroborated_warning, init, window_input
 
 CARD_WIDTH, FIELD_WIDTH = 270, 120  # pixels below which the grids drop a column
@@ -104,6 +104,9 @@ def _data_status(data: local_data.LocalData | None, health: local_data.Health | 
             st.warning("資料檔另有較新但未通過驗證的期別，未納入。")
         if data.stale:
             st.warning("資料最新一期距今超過 7 天。")
+    if health is not None and len(health.segments) > 1:  # T-291: never folded
+        st.warning(older_segments_notice(len(data.history),
+                                         [s["rows"] for s in health.segments[:-1]]))
     if data.notes:  # SPEC 8.2: the joined boundaries and source notes are never folded
         st.caption("｜".join(data.notes))
 
