@@ -122,6 +122,7 @@
 | D-115 | L-A00（2026-12-29 台北，直接留言 Issue）（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8186432412)） | **D2 開出序採甲**：SPEC 第 8 節正式整理資料第一區存大小序（不稱開出序）；既有原始檔照原樣私人留存；不新增欄位或旁檔、不刪原始檔、不推測開出序；不因此改資料包、雜湊或 NAS。D3 憲章第 4 條仍待 Owner 本人明示，D-089／D-090 更嚴規定已生效 | ACTIVE |
 | D-116 | L-A00（2026-12-29、12-30，直接留言 Issue）（[平行作業](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8187260950)、[差額巡檢](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8208627182)）＋Owner 12-30 工程對話指令讀取並執行（[照錄](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8208936947)） | 依既有深佇列平行施工、專人解卡、送審即續領；不加管理層、心跳或制度；不要求 Owner 重做已完成驗收；每線≥5、合計≥10 READY，不足則據實回報；BLOCKED 具名責任、解除條件與下次查核日 | ACTIVE |
 | D-117 | L-A00（2027-01-01 台北，直接留言 Issue）（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8268335080)） | **D-021 ACK**：`GOVERNANCE` 第 5 節防再犯條款（條文如 [回報](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8257984844)），不新增第二閘、不逼歷史債重跑、不為此新增冗餘測試，反例無法合規重現記 NV；第七批已發布程式接受（非新版實機驗收），發布清單缺的資料權利依據與秘密掃描結果以既有實證補明，未核標 NV | ACTIVE |
+| D-118 | L-A00（2027-01-01，直接留言 Issue）（[原文](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8274062238)） | **T-291 跨年分段採 A**：維持 SPEC 8.2／8.3；未核實缺口兩側不拼接，日更待核列不填段間缺口；選號、畫面統計與回測沿最新合格連續段，樣本不足依規則停用條件並明示；分段獨立計算與全快照報告各依既定口徑，全庫期數不當有效樣本。暫不採 B／C；T-291 不重開，含真資料多段與手機畫面 NV | ACTIVE |
 
 D-007 取代初始化指令中「支援 Windows、NAS」作為必要部署目標的要求。
 ## D-025 裁示原文（逐字）
