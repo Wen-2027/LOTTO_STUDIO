@@ -21,7 +21,7 @@ STEPS = {"check": "前置", "send": "傳送", "upgrade": "升級", "drill": "演
 RESULTS = {"ok": "通過", "skip": "略過", "fail": "失敗", "off": "未啟用"}
 SERVICE = ("stopped", "unknown")  # only told when going back failed as well
 RUNS = ("ok", "partial", "denied", "rate_limited", "wait_requested", "failed", "unreadable")
-PROBLEMS = ("never_ran", "publish_failed", "stale_L", "stale_P",
+PROBLEMS = ("never_ran", "publish_failed", "publish_unknown", "stale_L", "stale_P",
             *(f"last_run_{word}" for word in RUNS),
             # the lookup of the new year's link: data/update.py NEW_YEAR_PROBLEMS
             "new_year_failed", "new_year_unlisted",
