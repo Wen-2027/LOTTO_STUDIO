@@ -338,6 +338,17 @@ class EvidenceShellTest(unittest.TestCase):
 
 
 class OwnerRunTest(unittest.TestCase):
+    def test_the_desktop_step_names_only_what_the_app_shows(self) -> None:
+        """T-35. Static: every quoted label of step B2 is in the UI sources."""
+        text = (ROOT / "deploy/owner_run.md").read_text("utf-8")
+        step = text.split("## B2. ")[1].split("\n## ")[0]
+        ui = "".join(p.read_text("utf-8") for p in (ROOT / "src/lotto_studio/ui").glob("*.py"))
+        labels = set(re.findall("「([^」]+)」", step)) - {"相符／正常／描述"}
+        self.assertGreater(len(labels), 15)
+        for label in sorted(labels):
+            with self.subTest(label=label):
+                self.assertIn(label, ui)
+
     def test_the_hash_comparison_names_what_both_sides_print(self) -> None:
         """T-35 (L-A00 8282715678). Static: PowerShell is not run here."""
         text = (ROOT / "deploy/owner_run.md").read_text("utf-8")
