@@ -356,7 +356,8 @@ class OwnerRunTest(unittest.TestCase):
         self.assertIn('_whole("資料檔 SHA-256', health)
         self.assertIn('"observations_sha256": files', (ROOT / "scripts/data_cli.py").read_text("utf-8"))
         for needed in ("「資料檔 SHA-256」", "`observations_sha256`", "'^[0-9a-fA-F]{64}$'",
-                       "{ 'NV' }", "不證明每日暫存相同或發布是最新"):
+                       "{ 'NV' }", "elseif ($app -eq $nas) { '相符' } else { '不符' }",
+                       "不證明每日暫存相同或發布是最新"):
             with self.subTest(needed=needed):
                 self.assertIn(needed, text)
 
