@@ -10,6 +10,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -28,8 +29,10 @@ for extra in ("src", "scripts", "deploy/nas"):
 
 import data_cli  # noqa: E402
 import nas_run  # noqa: E402
+import owner_report  # noqa: E402
 
-from lotto_studio.data import daily, draws, lock, routine, snapshot, store  # noqa: E402
+from lotto_studio.data import (  # noqa: E402
+    daily, draws, githubstore, lock, routine, snapshot, store)
 
 
 def quiet(*argv: str) -> int:
@@ -173,6 +176,156 @@ class SnapshotStateTest(unittest.TestCase):
                 self.assertLogs(snapshot.__name__, "WARNING"):
             taken = self.create()
         self.assertEqual((self.restored(taken) / daily.STOP_FILE).read_bytes(), b"")
+
+
+class PublishStateTest(unittest.TestCase):
+    """T-292: `status` on an empty directory; nothing shows a send unless the state says so."""
+
+    def problems(self, data: str, repo: str) -> list[str]:
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"LOTTO_STUDIO_BUNDLE_REPO": repo}), \
+                contextlib.redirect_stdout(out):
+            data_cli.main(["--data-dir", data, "status"])
+        found = json.loads(out.getvalue())["problems"]
+        return [p for p in found if p.startswith("publish_")]
+
+    def test_no_state_is_unknown_only_where_publishing_is_on(self) -> None:
+        for repo in ("", "  ", githubstore.CODE_REPO):
+            with self.subTest(repo=repo), tempfile.TemporaryDirectory() as tmp:
+                wanted = ["publish_unknown"] if nas_run._publishes(
+                    {"LOTTO_STUDIO_BUNDLE_REPO": repo}) else []
+                self.assertEqual(self.problems(tmp, repo), wanted)
+
+    def test_a_state_that_cannot_be_read_is_unknown_and_a_failure_stays_one(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / data_cli.PUBLISH_STATE
+            state.touch()  # nothing to parse
+            self.assertEqual(self.problems(tmp, githubstore.CODE_REPO), ["publish_unknown"])
+            self.assertEqual(self.problems(tmp, ""), [])
+            state.unlink()
+            state.mkdir()  # cannot be read
+            self.assertEqual(self.problems(tmp, githubstore.CODE_REPO), ["publish_unknown"])
+            state.rmdir()
+            state.write_bytes(b'{"ok": false}')  # what publish_cmd writes on a failure
+            self.assertEqual(self.problems(tmp, githubstore.CODE_REPO), ["publish_failed"])
+
+    def test_the_report_of_the_pc_can_name_it(self) -> None:
+        self.assertIn("publish_unknown", owner_report.PROBLEMS)
+
+
+@unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX shell")
+class EvidenceShellTest(unittest.TestCase):
+    """T-292: the NAS part of README's evidence block, run by this machine's shell. `sudo`
+    is a stand-in that only returns an exit code or runs a real command on real files of
+    this repository; no output of the NAS is made up. PowerShell and DSM are not run."""
+
+    # what follows `sudo /usr/local/bin/docker exec <container>`
+    STAND_IN = """sudo() {
+      if [ "$1" = /usr/syno/bin/synoschedtask ]; then return "$DSM"; fi
+      shift 3
+      case "$1" in
+        true) return "$TRUE" ;;
+        printenv) printenv "$2" ;;
+        cat) cat "$DATA${2#/data}" ;;
+        tail) tail -n "$3" "$DATA${4#/data}" ;;
+        date) date -u -r "$DATA${4#/data}" ;;
+        *) if [ -n "$STATUS" ]; then return "$STATUS"; fi
+           "$PY" -I -B "$CLI" --data-dir "$EMPTY" status ;;
+      esac
+    }
+    """
+    FILES = ("update_log.jsonl", "daily_log.jsonl", "publish_state.json")
+
+    @staticmethod
+    def program() -> str:
+        """The text PowerShell would hand to ssh."""
+        readme = (ROOT / "deploy/nas/README.md").read_text("utf-8")
+        block = re.search(r"### 一次收集定時執行的證據\n.*?```powershell\n(.*?)```", readme, re.S)[1]
+        values: dict[str, str] = {}
+
+        def expand(text: str) -> str:
+            return re.sub(r"`\$|\$(\w+)", lambda m: values[m[1]] if m[1] else "$", text)
+
+        for name, text in re.findall(r"^ +\$(exec|cli|dsm) = [\"'](.*)[\"']$", block, re.M):
+            values[name] = expand(text)
+        nas = re.search(r"^ +\$nas = (.*?)\n +try \{", block, re.M | re.S)[1]
+        return " ".join(expand(part) for part in re.findall(r'"([^"]*)"', nas))
+
+    def run_it(self, shell: str, present: tuple[str, ...] = FILES, empty: str = "",
+               **codes: str) -> subprocess.CompletedProcess:
+        with tempfile.TemporaryDirectory() as tmp:
+            data, bare = Path(tmp) / "data", Path(tmp) / "bare"
+            data.mkdir()
+            bare.mkdir()
+            for name in present:  # any real text: only whether it can be read matters here
+                (data / name).symlink_to(ROOT / "README.md")
+            if empty:
+                (data / empty).unlink()
+                (data / empty).touch()
+            env = os.environ | {
+                "DATA": str(data), "EMPTY": str(bare), "PY": sys.executable,
+                "CLI": str(ROOT / "scripts/data_cli.py"), "TRUE": "0", "DSM": "0",
+                "STATUS": "", "LOTTO_STUDIO_BUNDLE_REPO": githubstore.CODE_REPO} | codes
+            return subprocess.run([shell, "-c", self.STAND_IN + self.program()], env=env,
+                                  capture_output=True, text=True, timeout=300)
+
+    def test_complete_only_when_every_required_section_was_read(self) -> None:
+        shells = [s for s in ("sh", "bash") if shutil.which(s)]
+        for shell in shells:
+            with self.subTest(shell=shell, case="all read, status warns"):
+                done = self.run_it(shell)  # the real status of an empty directory exits 1
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn("exit=1", done.stdout)
+                self.assertNotIn("INCOMPLETE", done.stdout)
+            for case, arguments, section in (
+                    ("status refused", {"STATUS": "2"}, "status"),
+                    ("status printed nothing", {"STATUS": "1"}, "status"),
+                    ("no update log", {"present": self.FILES[1:]}, "update_log"),
+                    ("empty update log", {"empty": "update_log.jsonl"}, "update_log"),
+                    ("no daily log", {"present": self.FILES[::2]}, "daily_log"),
+                    ("no publish state", {"present": self.FILES[:2]}, "publish_state")):
+                with self.subTest(shell=shell, case=case):
+                    done = self.run_it(shell, **arguments)
+                    self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+                    self.assertIn(f"INCOMPLETE {section}", done.stdout)
+                    self.assertIn("== end", done.stdout)  # the other sections still ran
+            with self.subTest(shell=shell, case="container refused"):
+                done = self.run_it(shell, TRUE="1")
+                self.assertEqual((done.returncode, done.stdout), (3, ""))
+
+    def test_publishing_off_and_the_optional_section(self) -> None:
+        done = self.run_it("sh", present=self.FILES[:2], LOTTO_STUDIO_BUNDLE_REPO="")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("publishing=off", done.stdout)
+        self.assertIn("dsm=NV none", done.stdout)
+        done = self.run_it("sh", DSM="1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("dsm=NV error exit=1", done.stdout)
+        self.assertNotIn("dsm=NV none", done.stdout)
+
+    def test_windows_never_says_ok_with_a_section_missing(self) -> None:
+        """Static: PowerShell is not run here, so the order of the lines is what is held."""
+        readme = (ROOT / "deploy/nas/README.md").read_text("utf-8")
+        ok = readme.index('"COLLECT-OK ')
+        for guard in ('$miss += $f; "INCOMPLETE $f"', 'if ($LASTEXITCODE) { $miss += ',
+                      'if ($miss) { throw '):
+            with self.subTest(guard=guard):
+                self.assertIn(guard, readme[:ok])
+
+    def test_windows_powershell_can_pass_it_on(self) -> None:
+        self.assertNotIn('"', self.program())  # 5.1 drops them from a native argument
+
+
+class OwnerRunTest(unittest.TestCase):
+    def test_only_a_summary_is_asked_and_absence_proves_nothing(self) -> None:
+        """T-292. Static: the owner's one entry, and its step for the NAS records."""
+        text = (ROOT / "deploy/owner_run.md").read_text("utf-8")
+        step = text.split("\n## B. ")[1].split("\n## C. ")[0]
+        for gone in ("全部輸出", "輸出全文", "沒有＝NAS 沒取到"):
+            self.assertNotIn(gone, text)
+        for kept in ("去識別彙總", "不貼原始輸出", "不能**判「NAS 沒取到」",
+                     "沒有 `publish_failed` 不代表已發布"):
+            self.assertIn(kept, step)
 
 
 class ComposeTest(unittest.TestCase):
