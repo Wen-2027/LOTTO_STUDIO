@@ -1,6 +1,6 @@
 # CHECKPOINT｜唯一交接入口
 
-更新：2027-01-01 UTC。**現行 `main`＝`610c17a`**（第九批，程式指紋 `ff88b296d3c1`，APP 程式與第八批相同；[PR 399](https://github.com/Wen-2027/LOTTO_STUDIO/pull/399) L-A07 發布稽核 PASS；`owner_run` 修正版已在 `main`）。**入庫期數 4,159／回測期數 200**（兩款各最近 100 期，已核基準；並列：[全快照回測 4,159 期、20,795 注期執行完成](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8186590405)，12-29 快照，統計原因待核、不作預測證明，T-102）**／部署狀態**：NAS `19951fd`（[Owner 回報 ONE-KEY-OK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8112849070)、[L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8117654422)；不升級，APP 確認為新版前不得升級）；APP 私人、瀏覽器直讀（D-081）；雲端只確認到第三批畫面（我的購號、整組機率），第四～八批未確認（「資料健康」應顯示 `ff88b296d3c1`）（回報格式 D-065）。階段：**M6 雲端接線與 NAS 實機**，功能補齊依 D-102。
+更新：2027-01-01 UTC。**現行 `main`＝`c3af8d8`**（第十批，程式指紋 `ff88b296d3c1`，APP 程式與第八批相同；[PR 402](https://github.com/Wen-2027/LOTTO_STUDIO/pull/402) L-A07 發布稽核 PASS；`owner_run` 修正版已在 `main`）。**入庫期數 4,159／回測期數 200**（兩款各最近 100 期，已核基準；並列：[全快照回測 4,159 期、20,795 注期執行完成](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8186590405)，12-29 快照，統計原因待核、不作預測證明，T-102）**／部署狀態**：NAS `19951fd`（[Owner 回報 ONE-KEY-OK](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8112849070)、[L-A07 PASS](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8117654422)；不升級，APP 確認為新版前不得升級）；APP 私人、瀏覽器直讀（D-081）；雲端只確認到第三批畫面（我的購號、整組機率），第四～八批未確認（「資料健康」應顯示 `ff88b296d3c1`）（回報格式 D-065）。階段：**M6 雲端接線與 NAS 實機**，功能補齊依 D-102。
 **待驗**：
 - 新期定時自動取得與入庫（T-31：01-02 00:30 台北首個排程、01-06 年度檔）。
 - 手機 [FAIL](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8182618540)（需輸入憑證、字偏小；超寬[複驗 FAIL](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8116281416)）；字級與版面修正已發布、手機未複驗（T-35、T-86）。
@@ -73,10 +73,11 @@
 由 [`tools/status.py`](tools/status.py) 依 GitHub 上的 `CLAIM`／`RELEASE`、鎖、開啟中 PR、CI 與稽核留言產生（[D-083](DECISION_LOG.md)）；未列者無有效租約。`WAIT`、`BLOCKED` 任務的租約只做不受阻的提前子工作，完成不等於父任務 `DONE`。`MERGE_READY`＝已可併入，不計待審。
 
 <!-- 以下由 tools/status.py 產生，不手改 -->
-產生時的 `next`：`2a33bccae3428be95b0dd8d740cf0371b7fb3f11`。
+產生時的 `next`：`e7719073bd2f21d9a1f4c67aa36977cdcd6fa630`。
 
 | ID | 代次 | 租約到期（UTC） | 施工者 |
 |---|---|---|---|
+| T-08 | g76 | 2027-01-01T12:12Z | L-A04（代 L-A04） |
 
 | 待審與待整合 | 任務 | 稽核分級 | 狀態 | 送審（UTC） | 退修 |
 |---|---|---|---|---|---|
