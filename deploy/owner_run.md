@@ -43,7 +43,7 @@ T-95 只差彙總全文：當時的視窗還在就複製貼回；不在了就算
 | 項 | 看哪裡 | 回傳 |
 |---|---|---|
 | 1 收集 | 最後一行 | `COLLECT-OK`；或「停止」加結束碼與 `INCOMPLETE` 的段名 |
-| 2 定時讀取 | `== daily_target`（收集結果已挑出；`daily_target=NV` 或沒有這一段就填 NV） | 12-29、01-01 各自每個 `started` 列一行：`at`（UTC）／下一列的 `status` 字或「無結果列」（下一列又是 `started` 也算）／`stored`：含 `L`、不含 `L`（欄位存在，含空的 `[]`）或**無欄位** |
+| 2 定時讀取 | `== daily_target`（收集結果已挑出；`daily_target=none`＝讀到了但兩天都沒有列，填「無列」；`daily_target=NV` 或沒有這一段就填 NV） | 12-29、01-01 各自每個 `started` 列一行：`at`（UTC）／下一列的 `status` 字或「無結果列」（下一列又是 `started` 也算）／`stored`：含 `L`、不含 `L`（欄位存在，含空的 `[]`）或**無欄位** |
 | 3 待核日期 | `== status`：`games`→`L`→`awaiting_yearly` | `2026-12-29`、`2027-01-01` 各填有／沒有 |
 | 4 缺期 | 同上 `overdue` 與 `checked` | 兩個日期各填在 `overdue` 有／沒有；`checked` 的起訖日期 |
 | 5 問題代碼 | 同上 `problems` 與 `exit=` | 代碼照抄（如 `daily_mismatch_L`、`daily_skipped_L_…`、`publish_failed`、`stale_L`）；沒有寫「無」 |

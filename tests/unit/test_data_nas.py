@@ -220,7 +220,8 @@ class EvidenceShellTest(unittest.TestCase):
     this repository; no output of the NAS is made up. PowerShell and DSM are not run."""
 
     # what follows `sudo /usr/local/bin/docker exec <container>`
-    STAND_IN = """sudo() {
+    STAND_IN = """grep() { if [ -n "$GREP" ]; then return "$GREP"; fi; command grep "$@"; }
+    sudo() {
       if [ "$1" = /usr/syno/bin/synoschedtask ]; then return "$DSM"; fi
       shift 3
       case "$1" in
@@ -265,7 +266,7 @@ class EvidenceShellTest(unittest.TestCase):
             env = os.environ | {
                 "DATA": str(data), "EMPTY": str(bare), "PY": sys.executable,
                 "CLI": str(ROOT / "scripts/data_cli.py"), "TRUE": "0", "DSM": "0",
-                "STATUS": "", "LOTTO_STUDIO_BUNDLE_REPO": githubstore.CODE_REPO} | codes
+                "STATUS": "", "GREP": "", "LOTTO_STUDIO_BUNDLE_REPO": githubstore.CODE_REPO} | codes
             return subprocess.run([shell, "-c", self.STAND_IN + self.program()], env=env,
                                   capture_output=True, text=True, timeout=300)
 
@@ -307,6 +308,8 @@ class EvidenceShellTest(unittest.TestCase):
         self.assertTrue(hits)
         for n in hits:
             self.assertIn(f"{real[n]}\n{real[n + 1]}\n", out)
+        broken = self.run_it("sh", GREP="2")  # grep itself failing is not "no such row"
+        self.assertEqual(picked(broken), "daily_target=NV\n")
 
     def test_publishing_off_and_the_optional_section(self) -> None:
         done = self.run_it("sh", present=self.FILES[:2], LOTTO_STUDIO_BUNDLE_REPO="")
