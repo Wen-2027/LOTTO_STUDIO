@@ -252,13 +252,13 @@ class EvidenceShellTest(unittest.TestCase):
         return " ".join(expand(part) for part in re.findall(r'"([^"]*)"', nas))
 
     def run_it(self, shell: str, present: tuple[str, ...] = FILES, empty: str = "",
-               **codes: str) -> subprocess.CompletedProcess:
+               source: Path = ROOT / "README.md", **codes: str) -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as tmp:
             data, bare = Path(tmp) / "data", Path(tmp) / "bare"
             data.mkdir()
             bare.mkdir()
             for name in present:  # any real text: only whether it can be read matters here
-                (data / name).symlink_to(ROOT / "README.md")
+                (data / name).symlink_to(source if name == "daily_log.jsonl" else ROOT / "README.md")
             if empty:
                 (data / empty).unlink()
                 (data / empty).touch()
@@ -292,6 +292,21 @@ class EvidenceShellTest(unittest.TestCase):
             with self.subTest(shell=shell, case="container refused"):
                 done = self.run_it(shell, TRUE="1")
                 self.assertEqual((done.returncode, done.stdout), (3, ""))
+
+    def test_the_rows_of_the_target_days_are_picked_from_the_same_read(self) -> None:
+        """T-295: the filter only; the files stand for the log with real text of this
+        repository. A log that cannot be read is NV, not "no such row"."""
+        def picked(done: subprocess.CompletedProcess) -> str:
+            return done.stdout.split("== daily_target\n")[1].split("== publish\n")[0]
+
+        self.assertEqual(picked(self.run_it("sh")), "daily_target=none\n")
+        self.assertEqual(picked(self.run_it("sh", present=self.FILES[::2])), "daily_target=NV\n")
+        real = (ROOT / "deploy/nas/README.md").read_text("utf-8").split("\n")
+        hits = [n for n, line in enumerate(real) if re.search("for.*(2026-12-29|2027-01-01)", line)]
+        out = picked(self.run_it("sh", source=ROOT / "deploy/nas/README.md"))
+        self.assertTrue(hits)
+        for n in hits:
+            self.assertIn(f"{real[n]}\n{real[n + 1]}\n", out)
 
     def test_publishing_off_and_the_optional_section(self) -> None:
         done = self.run_it("sh", present=self.FILES[:2], LOTTO_STUDIO_BUNDLE_REPO="")

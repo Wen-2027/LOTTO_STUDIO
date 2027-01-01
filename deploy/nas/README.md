@@ -471,6 +471,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
         "case `$rc:`$out in [01]:*problems*) ;; *) bad=4; echo INCOMPLETE status exit=`$rc;; esac;"
         "echo == update_log; out=`$($exec tail -n 4 /data/update_log.jsonl); rc=`$?; chk update_log;"
         "echo == daily_log; out=`$($exec cat /data/daily_log.jsonl); rc=`$?; chk daily_log;"
+        "echo == daily_target; case `$rc in 0) printf '%s\n' `$out | grep -A1 -E 'for.*(2026-12-29|2027-01-01)' || echo daily_target=none;; *) echo daily_target=NV;; esac;"
         "echo == publish; out=`$($exec printenv LOTTO_STUDIO_BUNDLE_REPO); rc=`$?;"
         "case `$rc:`$out in 0:) echo publishing=off;;"
         "0:*) out=`$($exec cat /data/publish_state.json); rc=`$?; chk publish_state;"
@@ -506,7 +507,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 - `== publish`：先看容器裡發布是否啟用（`LOTTO_STUDIO_BUNDLE_REPO` 非空，不顯示其值）。未啟用印 `publishing=off`；啟用時須讀到 `publish_state.json` 與其修改時間（UTC；最後一次實際傳送成功或失敗的時間，沒有變動的發布不改它）。讀不到＝沒有發布成功的證明。
 - `== dsm` 為可選段，不影響完整與否：`dsm=NV none`＝查詢成功但沒有名為 `LOTTO_STUDIO_monitor` 的任務；`dsm=NV error exit=<碼>`＝查詢失敗或被拒，不是「沒有任務」。兩者都改在 DSM「任務排程表」查看。`synoschedtask` 不是官方文件記載的指令。
 
-各段依序為：電腦備份排程與兩份日誌（各最後 20 行）、NAS 監看輸出與結束碼、最近四次更新紀錄（含期數與最新日期，不含號碼）、每日來源紀錄全檔（沒有號碼欄）、發布狀態與時間、DSM 監看任務的指令碼與上次執行時間、結果。遠端命令各段以本機替身指令驗過結束碼；PowerShell 5.1、`ssh`、NAS 的 shell 與容器內 `date -r`、`printenv` **未實測**。
+各段依序為：電腦備份排程與兩份日誌（各最後 20 行）、NAS 監看輸出與結束碼、最近四次更新紀錄（含期數與最新日期，不含號碼）、每日來源紀錄全檔（沒有號碼欄）與其中 `for` 含 `2026-12-29`／`2027-01-01` 的列及下一列（`== daily_target`；`daily_target=none`＝讀到了但沒有這種列，`daily_target=NV`＝紀錄讀不到）、發布狀態與時間、DSM 監看任務的指令碼與上次執行時間、結果。遠端命令各段以本機替身指令驗過結束碼；PowerShell 5.1、`ssh`、NAS 的 shell 與容器內 `date -r`、`printenv` **未實測**。
 
 `== daily_log` 這一段是 2026-12-31 才加的（T-286），路徑與寫法只照程式核對（`19951fd` 相同），**未在 NAS 實測**。該檔只往後追加；要認 12-29 那幾次讀取，看 `for` 含 `2026-12-29` 的 `started` 列，其下一列若不是另一筆 `started`，就是該次結果（`at` 是 UTC，`12-29T16:30` 左右＝台北 12-30 00:30）。
 
