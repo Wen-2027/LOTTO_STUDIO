@@ -219,8 +219,11 @@ RULES: Rules = {
         "waiting = quality.compare(rows, observations)[0].sort_values('period')",
         "if not runs or runs[-1]['last_period'] != observations['period'].max():\n"
         "    return observations, waiting",
+        # T-290: an older unconfirmed row (a gap in the yearly data) is not tried first
+        "later = waiting[waiting['period'] > last[0]]",
+        "for current in zip(later['period'], later['draw_date']):\n    ...",
         "if not quality.follows(last, current, CALENDARS[game]):\n    break",
-        "quality.union(observations, waiting.head(take))"]),
+        "quality.union(observations, later.head(take))"]),
 }
 
 
@@ -242,7 +245,8 @@ class SourceTest(unittest.TestCase):
                 ("        check_wording(raw)\n", "        pass\n"),
                 ("refused = not isinstance(exc, FetchError) or", "refused ="),
                 ("tries < len(READ_HOURS)", "tries <= len(READ_HOURS)"),
-                ("            break\n        last, take", "            pass\n        last, take")):
+                ("            break\n        last, take", "            pass\n        last, take"),
+                ('waiting[waiting["period"] > last[0]]', "waiting")):
             with self.subTest(new=new):
                 self.assertIn(old, DAILY)
                 self.assertTrue(broken(DAILY.replace(old, new), RULES))
