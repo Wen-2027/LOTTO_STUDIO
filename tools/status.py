@@ -95,7 +95,8 @@ PASSED = r"通過(?:\*\*)?(?=[。；]|（(?![*_~`]*(?:待|未|請|尚))|[ \t]*$)
 QUOTE = re.compile(r"(?: {0,3}> ?)*")
 ITEM = re.compile(r"(?: *(?:[-+*]|\d{1,9}[.)]) +)+")
 FENCE = re.compile(r" *(?:(`{3,})[^`]*|(~{3,}).*)")
-MARK = re.compile(r"\\.|(`+)|<!--")
+MARK = re.compile(r"\\.|(`+)|<!--|<[pP][rR][eE](?![\w-])")
+ENDS = {"<!--": re.compile("-->"), "<pre": re.compile(r"(?i)</pre\s*>")}
 LISTED = (
     ("資料權利依據", re.compile(r"(?m)^- (?:\*\*)?資料權利依據(?:\*\*)?：" + VALUE)),
     ("秘密掃描：通過", re.compile(r"(?m)^- (?:\*\*)?秘密掃描：" + PASSED)),
@@ -138,11 +139,11 @@ def verdicts(comments: Sequence[dict[str, Any]], head: str, owner: str) -> tuple
 
 def visible(body: str | None) -> str:
     """What the page of `body` shows as text, line by line: no HTML comment and no code block
-    (fenced or indented), an unclosed one up to the end. Inline code stays. Where Markdown is
+    (fenced, indented or <pre>), an unclosed one up to the end. Inline code stays. Where Markdown is
     not followed to the letter a line is dropped, which only asks for it to be written plainly."""
     out: list[str] = []
     fence, depth, inside = "", 0, 0  # the open fence, its quote depth and list column
-    item, going, comment = 0, False, False  # list column, a paragraph runs on, in a comment
+    item, going, hidden = 0, False, ""  # list column, a paragraph runs on, the open tag
     for line in re.split(r"\r\n?|\n", body or ""):
         if fence:  # the quote it opened in is taken off; a ">" beyond that is part of the code
             quoted = re.match(rf"(?: {{0,3}}> ?){{{depth}}}", line)  # None: the quote ended
@@ -158,7 +159,7 @@ def visible(body: str | None) -> str:
         text, kept = line[len(quoted):], ""
         rest = text.expandtabs(4)
         indent = len(rest) - len(rest.lstrip())
-        if not comment:
+        if not hidden:
             if not going and indent >= item + 4:  # indented code
                 out.append("")
                 continue
@@ -176,19 +177,19 @@ def visible(body: str | None) -> str:
                 continue
         at = 0
         while at < len(text):
-            if comment:
-                end = text.find("-->", at)
-                if end < 0:
+            if hidden:
+                end = ENDS[hidden].search(text, at)
+                if not end:
                     break
-                at, comment = end + 3, False
+                at, hidden = end.end(), ""
                 continue
             mark = MARK.search(text, at)
             if not mark:
                 kept += text[at:]
                 break
             stop = mark.end()
-            if mark[0] == "<!--":
-                kept, comment = kept + text[at:mark.start()], True
+            if mark[0].lower() in ENDS:
+                kept, hidden = kept + text[at:mark.start()], mark[0].lower()
             else:
                 closing = mark[1] and re.compile(rf"(?<!`){mark[1]}(?!`)").search(text, stop)
                 stop = closing.end() if closing else stop

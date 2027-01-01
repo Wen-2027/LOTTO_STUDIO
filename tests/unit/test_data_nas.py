@@ -303,6 +303,15 @@ class EvidenceShellTest(unittest.TestCase):
         self.assertIn("dsm=NV error exit=1", done.stdout)
         self.assertNotIn("dsm=NV none", done.stdout)
 
+    def test_windows_never_says_ok_with_a_section_missing(self) -> None:
+        """Static: PowerShell is not run here, so the order of the lines is what is held."""
+        readme = (ROOT / "deploy/nas/README.md").read_text("utf-8")
+        ok = readme.index('"COLLECT-OK ')
+        for guard in ('$miss += $f; "INCOMPLETE $f"', 'if ($LASTEXITCODE) { $miss += ',
+                      'if ($miss) { throw '):
+            with self.subTest(guard=guard):
+                self.assertIn(guard, readme[:ok])
+
     def test_windows_powershell_can_pass_it_on(self) -> None:
         self.assertNotIn('"', self.program())  # 5.1 drops them from a native argument
 

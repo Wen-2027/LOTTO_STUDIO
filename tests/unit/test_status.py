@@ -371,8 +371,10 @@ class VisibleListTest(unittest.TestCase):
                   f"~~~text\n{LINE396}\n~~~", f"````\n```\n{LINE396}\n````",
                   f"> ```\n> {LINE396}\n> ```", f"- ```\n  {LINE396}\n  ```",
                   f"- ```\n  > {LINE396}\n  ```", f"- - ```\n    {LINE396}\n    ```",
-                  f"\n    {LINE396}", f"\n\t{LINE396}")
-        unclosed = (f"<!--\n{LINE396}", f"```\n{LINE396}", f"~~~\n{LINE396}")  # to the end
+                  f"\n    {LINE396}", f"\n\t{LINE396}", f"<pre>{LINE396}</pre>",
+                  f"<PRE>\n{LINE396}\n</PRE >")
+        unclosed = (f"<!--\n{LINE396}", f"```\n{LINE396}", f"~~~\n{LINE396}",
+                    f"<pre>\n{LINE396}")  # to the end
         for bodies, lacking in ((closed, []), (unclosed, every)):
             for hidden in bodies:
                 with self.subTest(hidden=hidden[:12]):
@@ -386,7 +388,7 @@ class VisibleListTest(unittest.TestCase):
                 self.assertEqual(self.gaps(BODY396.replace(items, hidden))[1], every)
 
     def test_code_and_comment_marks_that_hide_nothing_are_left_alone(self) -> None:
-        for before in ("`<!--`", "``` `<!--` ```", "<!-- ``` -->", "```\n<!--\n```",
+        for before in ("`<!--`", "`<pre>`", "<pre>```</pre>", "``` `<!--` ```", "<!-- ``` -->", "```\n<!--\n```",
                        "- ```\n  <!--\n"):  # the last one ends with its list item
             with self.subTest(before=before):
                 self.assertEqual(self.gaps(f"{before}\n{BODY396}"), ("", []))
