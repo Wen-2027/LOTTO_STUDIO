@@ -453,7 +453,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 `cli snapshot` 會印出 `sums_sha256`；另外記下它，驗證時加 `--expect <值>` 才能發現清單連同檔案一起被改。首次更新時，Owner 已交付的年度不會重新下載，只抓索引、`robots.txt` 與當年度檔。跨年後平台索引尚未列出新年度時，另向國庫署查一次該年度連結；既有年度照常更新（含此修正的版本：手動指定 `--years` 的更新也查）。查詢失敗，或元旦過 31 天仍查不到時，`cli status` 列 `new_year_failed`、`new_year_unlisted`，資料健康頁也顯示；31 天內尚未列出只在紀錄的 `new_year` 註明。平台索引取得失敗時（來源拒絕或要求暫緩除外，仍整次停止）改用先前存下的連結清單，`cli status` 列 `index_failed`、資料健康頁也顯示；沒有存過清單時整次失敗。
 
 ## 每日監看
-`status` 在最近一次更新不是 `ok`、或有逾期超過一天的期別時回結束碼 1，不對外發送任何訊息。更新服務沒在執行時指令同樣失敗。以 DSM「任務排程表」用 root 每天 08:00 執行上表的 `cli status`（完整前綴，不加 `sudo`；程式只在容器內執行）；2026-12-25 實機建立並執行過一次，結束碼如實為 1。不使用電子郵件通知（Owner 取消，D-073）：請由 DSM 的執行結果或自行執行 `cli status` 查看。`docker exec` 本身失敗也回 1，要看輸出才能分辨。輸出的 `observations_sha256` 與資料健康頁的「資料檔 SHA-256」相同，即表示頁面的期別與號碼和 NAS 一致。
+`status` 在最近一次更新不是 `ok`、或有逾期超過一天的期別時回結束碼 1，不對外發送任何訊息。更新服務沒在執行時指令同樣失敗。發布啟用而 `publish_state.json` 缺少或讀不了時列 `publish_unknown`（含此修正的版本；`19951fd` 把它當作已送出，**沒有 `publish_failed` 不代表已發布**）。以 DSM「任務排程表」用 root 每天 08:00 執行上表的 `cli status`（完整前綴，不加 `sudo`；程式只在容器內執行）；2026-12-25 實機建立並執行過一次，結束碼如實為 1。不使用電子郵件通知（Owner 取消，D-073）：請由 DSM 的執行結果或自行執行 `cli status` 查看。`docker exec` 本身失敗也回 1，要看輸出才能分辨。輸出的 `observations_sha256` 與資料健康頁的「資料檔 SHA-256」相同，即表示頁面的期別與號碼和 NAS 一致。
 
 ### 一次收集定時執行的證據
 唯讀：不更新、不備份、不改設定。在電腦的 PowerShell 執行，避開 19:15～20:15；備份排程跑完後再做。NAS 部分會詢問 SSH 與 `sudo` 密碼。
@@ -464,22 +464,49 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
     $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $to = 'C:\LOTTO_BACKUP'; $name = 'LOTTO_STUDIO_backup'
     $exec = 'sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1'
     $cli = "$exec /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data"
-    $dsm = "sudo /usr/syno/bin/synoschedtask --get | sed -n '/LOTTO_STUDIO_monitor/,/Status/p' | head -n 15"
-    $nas = "$exec true || exit 3; echo == status; $cli status; echo exit=`$?; echo == update_log; $exec tail -n 4 /data/update_log.jsonl; echo == daily_log; $exec cat /data/daily_log.jsonl; echo == dsm; $dsm; echo == end"
+    $nas = @(
+        "set -f; IFS=; bad=0; $exec true || exit 3;"
+        "chk() { printf '%s\n' `$out; case `$rc:`$out in 0:?*) ;; *) bad=4; echo INCOMPLETE `$1 exit=`$rc;; esac; };"
+        "echo == status; out=`$($cli status); rc=`$?; printf '%s\n' `$out; echo exit=`$rc;"
+        "case `$rc:`$out in [01]:*problems*) ;; *) bad=4; echo INCOMPLETE status exit=`$rc;; esac;"
+        "echo == update_log; out=`$($exec tail -n 4 /data/update_log.jsonl); rc=`$?; chk update_log;"
+        "echo == daily_log; out=`$($exec cat /data/daily_log.jsonl); rc=`$?; chk daily_log;"
+        "echo == publish; out=`$($exec printenv LOTTO_STUDIO_BUNDLE_REPO); rc=`$?;"
+        "case `$rc:`$out in 0:) echo publishing=off;;"
+        "0:*) out=`$($exec cat /data/publish_state.json); rc=`$?; chk publish_state;"
+        "out=`$($exec date -u -r /data/publish_state.json); rc=`$?; chk publish_time;;"
+        "*) bad=4; echo INCOMPLETE publish exit=`$rc;; esac;"
+        "echo == dsm; out=`$(sudo /usr/syno/bin/synoschedtask --get); rc=`$?;"
+        "if [ `$rc = 0 ]; then out=`$(printf '%s\n' `$out | sed -n '/LOTTO_STUDIO_monitor/,/Status/p' | head -n 15);"
+        "case `$out in ?*) printf '%s\n' `$out;; *) echo dsm=NV none;; esac;"
+        "else echo dsm=NV error exit=`$rc; fi;"
+        "echo == end; exit `$bad"
+    ) -join ' '
     try {
         if ("$me $port" -match '<') { throw '尚有 <…> 沒有換成實際值' }
+        $miss = @()
         '== windows'
         Get-ScheduledTask $name -ErrorAction Stop | Get-ScheduledTaskInfo -ErrorAction Stop | Format-List LastRunTime, LastTaskResult, NextRunTime | Out-Host
-        Get-Content "$to\backup_task.log" -Encoding UTF8 -Tail 20
-        Get-Content "$to\backup_log.jsonl" -Encoding UTF8 -Tail 20
+        foreach ($f in 'backup_task.log', 'backup_log.jsonl') {
+            $lines = Get-Content "$to\$f" -Encoding UTF8 -Tail 20
+            if ($lines) { $lines } else { $miss += $f; "INCOMPLETE $f" }
+        }
         ssh -t -p $port $me $nas
-        if ($LASTEXITCODE) { throw "NAS 部分沒有完成（結束碼 $LASTEXITCODE）" }
+        if ($LASTEXITCODE) { $miss += "NAS 結束碼 $LASTEXITCODE" }
+        if ($miss) { throw "收集不完整（$($miss -join '、')）" }
         "COLLECT-OK 已收集，尚未判定 $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)) UTC"
     } catch { "停止：$_" }
 }
 ```
 
-`COLLECT-OK` 只表示收集完成，不是驗收通過；把全部輸出回傳到對話，不貼到 GitHub（備份日誌的失敗行可能含 NAS 位址）。`sudo` 或容器失敗時停在結束碼 3；`== status` 之下須有含 `problems` 的 JSON 才算監看輸出。各段依序為：電腦備份排程與兩份日誌（各最後 20 行）、NAS 監看輸出與結束碼（來源落後時為 1）、最近四次更新紀錄（含期數與最新日期，不含號碼）、每日來源紀錄全檔（沒有號碼欄）、DSM 監看任務的指令碼與上次執行時間、結果。`synoschedtask` 不是官方文件記載的指令；DSM 任務名稱不是 `LOTTO_STUDIO_monitor` 時 `== dsm` 之後也是空白；空白時，改在 DSM「任務排程表」查看該任務的上次執行結果。
+`COLLECT-OK` 只表示必要段落都讀到，不是驗收通過。**全部原始輸出留在自己的電腦，不貼到對話或 GitHub**（含號碼以外的位址、路徑等）；只回傳 [實機指令包 B](../owner_run.md) 的去識別彙總。
+
+- 不完整時不印 `COLLECT-OK`，改印「停止：」。結束碼 3＝第一個容器指令就失敗（`sudo`、Docker 或容器）；4＝有必要段落讀不到、空白或指令失敗，輸出中有 `INCOMPLETE <段名> exit=<碼>`，其他段照常印；255＝SSH 本身失敗。電腦的兩份日誌空白印 `INCOMPLETE <檔名>`，不存在則直接停止。
+- `== status` 的 `exit=1` 是健康告警（例如來源落後），仍算讀到；須同時有含 `problems` 的 JSON，其他結束碼或沒有 JSON＝不完整。
+- `== publish`：先看容器裡發布是否啟用（`LOTTO_STUDIO_BUNDLE_REPO` 非空，不顯示其值）。未啟用印 `publishing=off`；啟用時須讀到 `publish_state.json` 與其修改時間（UTC；最後一次實際傳送成功或失敗的時間，沒有變動的發布不改它）。讀不到＝沒有發布成功的證明。
+- `== dsm` 為可選段，不影響完整與否：`dsm=NV none`＝查詢成功但沒有名為 `LOTTO_STUDIO_monitor` 的任務；`dsm=NV error exit=<碼>`＝查詢失敗或被拒，不是「沒有任務」。兩者都改在 DSM「任務排程表」查看。`synoschedtask` 不是官方文件記載的指令。
+
+各段依序為：電腦備份排程與兩份日誌（各最後 20 行）、NAS 監看輸出與結束碼、最近四次更新紀錄（含期數與最新日期，不含號碼）、每日來源紀錄全檔（沒有號碼欄）、發布狀態與時間、DSM 監看任務的指令碼與上次執行時間、結果。遠端命令各段以本機替身指令驗過結束碼；PowerShell 5.1、`ssh`、NAS 的 shell 與容器內 `date -r`、`printenv` **未實測**。
 
 `== daily_log` 這一段是 2026-12-31 才加的（T-286），路徑與寫法只照程式核對（`19951fd` 相同），**未在 NAS 實測**。該檔只往後追加；要認 12-29 那幾次讀取，看 `for` 含 `2026-12-29` 的 `started` 列，其下一列若不是另一筆 `started`，就是該次結果（`at` 是 UTC，`12-29T16:30` 左右＝台北 12-30 00:30）。
 
