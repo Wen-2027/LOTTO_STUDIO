@@ -35,7 +35,7 @@ jobs:
           # A pull request that changes only documents from the list below (T-164): the code is
           # the base's, already tested. Any other file, Markdown or not, runs the tests.
           unread='CONSTITUTION\.md|AGENT_ASSIGNMENT\.md|ARCHITECTURE\.md|deploy/acceptance\.md'
-          unread+='|\.github/pull_request_template\.md|\.github/ISSUE_TEMPLATE/task\.md'
+          unread+='|\.github/ISSUE_TEMPLATE/task\.md'
           unread+='|\.claude/agents/l-a01-docs\.md'
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             changed=$(git diff --name-only --no-renames "$BASE...HEAD")
