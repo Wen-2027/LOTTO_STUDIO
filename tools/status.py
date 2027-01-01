@@ -85,10 +85,14 @@ FULL, WAITED = 3, timedelta(minutes=60)  # then a second auditor is called
 RELEASE = "受審 head `{}`；CI `repo-gate` {}"  # the one wording of that line
 # The items of the release list written by hand, each on its own line of the body. A request
 # to the auditor, a pending note or NV in place of a value is no result (PR 376, 382, 389).
-VALUE = r"[ \t]*(?!請|待|未|NV)[^\s（]"  # something written that is not a placeholder
+# written, not a placeholder, and not asked as a question
+VALUE = r"[ \t]*(?!請|待|未|尚|NV|TBD)(?![^。；\n]*[？?])[^\s（]"
+# the scan result is the word itself: followed by a stop, an explanation or nothing
+PASSED = r"通過(?:\*\*)?(?=[。；]|（(?!待|未|請|尚)|[ \t]*$)"
+HIDDEN = re.compile(r"(?s)<!--.*?(?:-->|\Z)")  # what the page does not show
 LISTED = (
     ("資料權利依據", re.compile(r"(?m)^- (?:\*\*)?資料權利依據(?:\*\*)?：" + VALUE)),
-    ("秘密掃描：通過", re.compile(r"(?m)^- (?:\*\*)?秘密掃描：通過")),
+    ("秘密掃描：通過", re.compile(r"(?m)^- (?:\*\*)?秘密掃描：" + PASSED)),
     ("前版 `main` SHA", re.compile(r"(?m)^- 前版 `main`：[ \t]*`[0-9a-f]{40}`")),
     ("回復方式", re.compile(r"回復方式：" + VALUE)),
 )
@@ -139,7 +143,8 @@ def list_gap(base: str, body: str | None) -> list[str]:
     """The hand-written items of the release list the body of a release still lacks."""
     if base != "main":
         return []
-    return [name for name, written in LISTED if not written.search(body or "")]
+    shown = HIDDEN.sub("", body or "")
+    return [name for name, written in LISTED if not written.search(shown)]
 
 
 def state(level: str, checks: Sequence[str | None], word: str,

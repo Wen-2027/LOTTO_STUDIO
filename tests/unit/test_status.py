@@ -329,9 +329,14 @@ class ReleasePullTest(unittest.TestCase):
                 ("資料權利依據", (scan, back)), ("秘密掃描：通過", (rights, back)),
                 ("前版 `main` SHA", (rights, scan, "- " + how)), ("回復方式", (rights, scan, sha)),
                 ("資料權利依據", ("- 資料權利依據：" + request, scan, back)),
-                ("回復方式", (rights, scan, f"{sha}；回復方式：{request}"))):
+                ("回復方式", (rights, scan, f"{sha}；回復方式：{request}")),
+                # L-A00 8268811774: each of these was accepted
+                ("秘密掃描：通過", (rights, "- 秘密掃描：通過？待核", back)),
+                ("資料權利依據", ("- 資料權利依據：？", scan, back))):
             with self.subTest(lacking=name, body=without[0][:20]):
                 self.assertEqual(status.list_gap("main", "\n".join(without)), [name])
+        for hidden in (f"<!--\n{complete}\n-->", f"<!--\n{complete}"):  # not shown on the page
+            self.assertEqual(status.list_gap("main", hidden), every)
 
 
 class MergeReadyTest(unittest.TestCase):
