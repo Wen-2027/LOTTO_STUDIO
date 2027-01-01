@@ -30,7 +30,8 @@ the way to write a title is in GOVERNANCE section 3.
 A release into main carries its head and that head's CI result in its body (GOVERNANCE,
 G-REL): the line is made here from what GitHub holds and printed while the body lacks it;
 until then the pull request is not shown as MERGE_READY. The rest of the release list is
-written by hand, but each of its items must be there with a result (list_gap).
+written by hand, but each of its items must be there with a result (list_gap). Both checks
+read only what the page shows as text (visible).
 
 Verdicts: a PASS counts only from the owner's account, posted through the Claude app, with
 "head <SHA>" on its first line. THIS DOES NOT TELL THE AUDITOR FROM THE BUILDER: every
@@ -85,11 +86,16 @@ FULL, WAITED = 3, timedelta(minutes=60)  # then a second auditor is called
 RELEASE = "受審 head `{}`；CI `repo-gate` {}"  # the one wording of that line
 # The items of the release list written by hand, each on its own line of the body. A request
 # to the auditor, a pending note or NV in place of a value is no result (PR 376, 382, 389).
-# written, not a placeholder, and not asked as a question
-VALUE = r"[ \t]*(?!請|待|未|尚|NV|TBD)(?![^。；\n]*[？?])[^\s（]"
+# written, not a placeholder, and not asked as a question; emphasis around a word changes nothing
+VALUE = r"[ \t]*[*_~`]*(?!請|待|未|尚|NV|TBD)(?![^。；\n]*[？?])[^\s（*_~`]"
 # the scan result is the word itself: followed by a stop, an explanation or nothing
-PASSED = r"通過(?:\*\*)?(?=[。；]|（(?!待|未|請|尚)|[ \t]*$)"
-HIDDEN = re.compile(r"(?s)<!--.*?(?:-->|\Z)")  # what the page does not show
+PASSED = r"通過(?:\*\*)?(?=[。；]|（(?![*_~`]*(?:待|未|請|尚))|[ \t]*$)"
+# Markdown: a quote's ">", a list item's marker, the opening of a fenced code block, and what
+# decides how the rest of a line is read (an escaped character, a code span, a comment)
+QUOTE = re.compile(r"(?: {0,3}> ?)*")
+ITEM = re.compile(r"(?: *(?:[-+*]|\d{1,9}[.)]) +)+")
+FENCE = re.compile(r" *(?:(`{3,})[^`]*|(~{3,}).*)")
+MARK = re.compile(r"\\.|(`+)|<!--")
 LISTED = (
     ("資料權利依據", re.compile(r"(?m)^- (?:\*\*)?資料權利依據(?:\*\*)?：" + VALUE)),
     ("秘密掃描：通過", re.compile(r"(?m)^- (?:\*\*)?秘密掃描：" + PASSED)),
@@ -130,21 +136,84 @@ def verdicts(comments: Sequence[dict[str, Any]], head: str, owner: str) -> tuple
     return word, back
 
 
+def visible(body: str | None) -> str:
+    """What the page of `body` shows as text, line by line: no HTML comment and no code block
+    (fenced or indented), an unclosed one up to the end. Inline code stays. Where Markdown is
+    not followed to the letter a line is dropped, which only asks for it to be written plainly."""
+    out: list[str] = []
+    fence, depth, inside = "", 0, 0  # the open fence, its quote depth and list column
+    item, going, comment = 0, False, False  # list column, a paragraph runs on, in a comment
+    for line in re.split(r"\r\n?|\n", body or ""):
+        if fence:  # the quote it opened in is taken off; a ">" beyond that is part of the code
+            quoted = re.match(rf"(?: {{0,3}}> ?){{{depth}}}", line)  # None: the quote ended
+            rest = line[quoted.end():].expandtabs(4) if quoted else ""
+            word, indent = rest.strip(), len(rest) - len(rest.lstrip())
+            if quoted and (not word or indent >= inside):  # else its list item ended
+                if indent <= inside + 3 and word.startswith(fence) and not word.strip(fence[0]):
+                    fence = ""
+                out.append("")
+                continue
+            fence = ""
+        quoted = QUOTE.match(line)[0]
+        text, kept = line[len(quoted):], ""
+        rest = text.expandtabs(4)
+        indent = len(rest) - len(rest.lstrip())
+        if not comment:
+            if not going and indent >= item + 4:  # indented code
+                out.append("")
+                continue
+            marker = ITEM.match(rest)
+            if marker:
+                item = len(marker[0])
+            elif rest.strip() and not indent and not going:
+                item = 0
+            opened = FENCE.fullmatch(rest[len(marker[0]) if marker else 0:])
+            if opened and (marker or indent <= item + 3):
+                fence, depth = opened[1] or opened[2], quoted.count(">")
+                inside = item if marker or indent >= item else 0
+                going = False
+                out.append("")
+                continue
+        at = 0
+        while at < len(text):
+            if comment:
+                end = text.find("-->", at)
+                if end < 0:
+                    break
+                at, comment = end + 3, False
+                continue
+            mark = MARK.search(text, at)
+            if not mark:
+                kept += text[at:]
+                break
+            stop = mark.end()
+            if mark[0] == "<!--":
+                kept, comment = kept + text[at:mark.start()], True
+            else:
+                closing = mark[1] and re.compile(rf"(?<!`){mark[1]}(?!`)").search(text, stop)
+                stop = closing.end() if closing else stop
+                kept += text[at:stop]
+            at = stop
+        going = bool(kept.strip()) and not kept.lstrip().startswith("#")
+        out.append(quoted + kept)
+    return "\n".join(out)
+
+
 def release_gap(base: str, body: str | None, head: str, checks: Sequence[str | None]) -> str:
     """The line the body of a release into main still lacks; empty if none."""
     if base != "main":
         return ""
     result = "尚無結果" if not checks or None in checks else "、".join(sorted(set(checks)))
     line = RELEASE.format(head, result)
-    return "" if line in (body or "") else line
+    return "" if line in visible(body) else line
 
 
 def list_gap(base: str, body: str | None) -> list[str]:
     """The hand-written items of the release list the body of a release still lacks."""
     if base != "main":
         return []
-    shown = HIDDEN.sub("", body or "")
-    return [name for name, written in LISTED if not written.search(shown)]
+    text = visible(body)
+    return [name for name, written in LISTED if not written.search(text)]
 
 
 def state(level: str, checks: Sequence[str | None], word: str,

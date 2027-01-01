@@ -339,6 +339,70 @@ class ReleasePullTest(unittest.TestCase):
             self.assertEqual(status.list_gap("main", hidden), every)
 
 
+# Pull request 396 (into main), as GitHub returned it: its head and, from its body, the line
+# tools/status.py printed and the hand-written release list.
+HEAD396 = "07c738c26d6b0ecbcc7cbb729f805b4913a60e47"
+LINE396 = f"受審 head `{HEAD396}`；CI `repo-gate` success"
+RIGHTS396 = ("- 資料權利依據：不變；`main` 到本 head 的出貨程式差異（`daily.py`、`panel.py`、`texts.py`）"
+             "沒有新的資料來源、對外請求或傳輸目的地，相依未變。")
+SCAN396 = ("- 秘密掃描：通過（逐行套 `tools/check_repo.py` 秘密樣式與私有位址樣式，新增 157 行 0 項；"
+           "無新增檔案）。GitHub 警示清單 API 本通道不可讀（NV）。")
+BACK396 = ("- 前版 `main`：`20cee98878eaacf4d3b5e1d50b92b8da17538575`；"
+           "回復方式：以 revert 合併提交回復（不改寫歷史），或停用 APP。")
+BODY396 = "\n".join(("## 發布清單", LINE396, RIGHTS396, SCAN396, BACK396, "## 未驗項"))
+
+
+class VisibleListTest(unittest.TestCase):
+    """L-A00 8274062238: both release checks read only what the page shows as text."""
+
+    def gaps(self, body: str) -> tuple[str, list[str]]:
+        return (status.release_gap("main", body, HEAD396, ["success"]),
+                status.list_gap("main", body))
+
+    def test_the_real_list_passes_however_its_lines_end(self) -> None:
+        for end in ("\n", "\r\n"):
+            self.assertEqual(self.gaps(BODY396.replace("\n", end)), ("", []))
+        bare = SCAN396[:SCAN396.index("（")]  # the scan line cut after its result
+        self.assertEqual(self.gaps(BODY396.replace(SCAN396, bare).replace("\n", "\r\n")), ("", []))
+
+    def test_the_head_line_counts_only_where_the_page_shows_it(self) -> None:
+        every = [name for name, _ in status.LISTED]
+        closed = (f"<!--{LINE396}-->", f"<!--\n{LINE396}\n-->", f"```\n{LINE396}\n```",
+                  f"~~~text\n{LINE396}\n~~~", f"````\n```\n{LINE396}\n````",
+                  f"> ```\n> {LINE396}\n> ```", f"- ```\n  {LINE396}\n  ```",
+                  f"- ```\n  > {LINE396}\n  ```", f"- - ```\n    {LINE396}\n    ```",
+                  f"\n    {LINE396}", f"\n\t{LINE396}")
+        unclosed = (f"<!--\n{LINE396}", f"```\n{LINE396}", f"~~~\n{LINE396}")  # to the end
+        for bodies, lacking in ((closed, []), (unclosed, every)):
+            for hidden in bodies:
+                with self.subTest(hidden=hidden[:12]):
+                    self.assertEqual(self.gaps(BODY396.replace(LINE396, hidden)),
+                                     (LINE396, lacking))
+
+    def test_the_hand_written_items_in_a_code_block_are_not_a_list(self) -> None:
+        items, every = "\n".join((RIGHTS396, SCAN396, BACK396)), [n for n, _ in status.LISTED]
+        for hidden in (f"```\n{items}\n```", f"~~~\n{items}", f"<!--\n{items}"):
+            with self.subTest(hidden=hidden[:4]):
+                self.assertEqual(self.gaps(BODY396.replace(items, hidden))[1], every)
+
+    def test_code_and_comment_marks_that_hide_nothing_are_left_alone(self) -> None:
+        for before in ("`<!--`", "``` `<!--` ```", "<!-- ``` -->", "```\n<!--\n```",
+                       "- ```\n  <!--\n"):  # the last one ends with its list item
+            with self.subTest(before=before):
+                self.assertEqual(self.gaps(f"{before}\n{BODY396}"), ("", []))
+        indented = BODY396.replace("；回復方式", "；\n    回復方式")  # the item runs on
+        self.assertEqual(self.gaps(indented), ("", []))
+
+    def test_emphasis_does_not_make_a_placeholder_a_result(self) -> None:
+        value = RIGHTS396.split("：", 1)[1]
+        for asked in ("**請**覆核", "**請覆核**", "*待*核", "`NV`"):
+            with self.subTest(asked=asked):
+                self.assertEqual(self.gaps(BODY396.replace(value, asked))[1], ["資料權利依據"])
+        scan = BODY396.replace("通過（逐行套", "通過（**請**覆核：逐行套")
+        self.assertEqual(self.gaps(scan)[1], ["秘密掃描：通過"])
+        self.assertEqual(self.gaps(BODY396.replace(value, f"**{value}**"))[1], [])
+
+
 class MergeReadyTest(unittest.TestCase):
     """A passed audit is not enough: the head also needs a green check and no conflict."""
 
