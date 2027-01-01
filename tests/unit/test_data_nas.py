@@ -338,6 +338,28 @@ class EvidenceShellTest(unittest.TestCase):
 
 
 class OwnerRunTest(unittest.TestCase):
+    def test_the_desktop_step_names_only_what_the_app_shows(self) -> None:
+        """T-35. Static: every quoted label of step B2 is in the UI sources."""
+        text = (ROOT / "deploy/owner_run.md").read_text("utf-8")
+        step = text.split("## B2. ")[1].split("\n## ")[0]
+        ui = "".join(p.read_text("utf-8") for p in (ROOT / "src/lotto_studio/ui").glob("*.py"))
+        labels = set(re.findall("「([^」]+)」", step)) - {"相符／正常／描述"}
+        self.assertGreater(len(labels), 15)
+        for label in sorted(labels):
+            with self.subTest(label=label):
+                self.assertIn(label, ui)
+
+    def test_the_hash_comparison_names_what_both_sides_print(self) -> None:
+        """T-35 (L-A00 8282715678). Static: PowerShell is not run here."""
+        text = (ROOT / "deploy/owner_run.md").read_text("utf-8")
+        health = (ROOT / "src/lotto_studio/ui/health_view.py").read_text("utf-8")
+        self.assertIn('_whole("資料檔 SHA-256', health)
+        self.assertIn('"observations_sha256": files', (ROOT / "scripts/data_cli.py").read_text("utf-8"))
+        for needed in ("「資料檔 SHA-256」", "`observations_sha256`", "'^[0-9a-fA-F]{64}$'",
+                       "{ 'NV' }", "不證明每日暫存相同或發布是最新"):
+            with self.subTest(needed=needed):
+                self.assertIn(needed, text)
+
     def test_only_a_summary_is_asked_and_absence_proves_nothing(self) -> None:
         """T-292. Static: the owner's one entry, and its step for the NAS records."""
         text = (ROOT / "deploy/owner_run.md").read_text("utf-8")
