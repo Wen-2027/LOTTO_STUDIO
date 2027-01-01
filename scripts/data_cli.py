@@ -330,9 +330,11 @@ def status_cmd(args: argparse.Namespace) -> int:
     try:  # plain JSON: status must work without the packages publishing needs
         sent = json.loads((args.data_dir / PUBLISH_STATE).read_text("utf-8"))["ok"]
     except (OSError, ValueError, KeyError, TypeError):
-        sent = True
+        sent = None
     if sent is False:
         problems.append("publish_failed")
+    elif sent is not True and os.environ.get("LOTTO_STUDIO_BUNDLE_REPO", "").strip():
+        problems.append("publish_unknown")  # on (as nas_run._publishes), nothing shows a send
     # A draw that became due within the last day may simply not be published yet.
     problems += [f"stale_{game}" for game, result in games.items() if result["late"]]
     for game in games:
