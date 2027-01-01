@@ -4,14 +4,16 @@ Files exist only in temporary directories.
 """
 from __future__ import annotations
 
+import ast
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import test_ui_local_data as fixtures
 from test_bought import statements
 from test_ui_stats_page import PageBase
-from lotto_studio.ui import health_view, local_data
-from lotto_studio.ui.texts import NOT_ENABLED
+from lotto_studio.ui import health_view, local_data, panel
+from lotto_studio.ui.texts import NOT_ENABLED, older_segments_notice
 
 
 class HealthLoaderTest(fixtures.Base):
@@ -45,6 +47,27 @@ class DailyListingTest(unittest.TestCase):
         rows = "\n".join(statements(health_view, "_draw_rows"))
         self.assertIn("len(h.daily_draws)", rows)
         self.assertIn("rows = _draw_rows(good)", statements(health_view, "_overview"))
+
+
+class OlderSegmentsTest(unittest.TestCase):
+    """T-291. The wording is run on counts; where the selection page says it is static only:
+    the page with several segments needs real draws (D-089), unverified."""
+
+    def test_it_says_how_many_are_used_and_left_out(self) -> None:
+        said = older_segments_notice(5, (2_000, 191))
+        self.assertIn("最新一段連續區段的 5 期", said)
+        self.assertIn("較早的 2 段共 2,191 期未納入", said)
+
+    def test_the_selection_page_says_it_outside_the_fold(self) -> None:
+        tree = ast.parse(Path(panel.__file__).read_text("utf-8"))
+        function, = (n for n in tree.body
+                     if isinstance(n, ast.FunctionDef) and n.name == "_data_status")
+        # a statement of the function itself, so not inside the expander
+        notice, = (s for s in map(ast.unparse, function.body) if "older_segments_notice(" in s)
+        self.assertTrue(notice.startswith(
+            "if health is not None and len(health.segments) > 1:\n    st.warning("), notice)
+        self.assertIn("older_segments_notice(len(data.history), "
+                      "[s['rows'] for s in health.segments[:-1]])", notice)
 
 
 class HealthPageTest(PageBase):
