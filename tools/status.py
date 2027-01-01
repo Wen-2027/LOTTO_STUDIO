@@ -29,7 +29,8 @@ the way to write a title is in GOVERNANCE section 3.
 
 A release into main carries its head and that head's CI result in its body (GOVERNANCE,
 G-REL): the line is made here from what GitHub holds and printed while the body lacks it;
-until then the pull request is not shown as MERGE_READY.
+until then the pull request is not shown as MERGE_READY. The rest of the release list is
+written by hand, but each of its items must be there with a result (list_gap).
 
 Verdicts: a PASS counts only from the owner's account, posted through the Claude app, with
 "head <SHA>" on its first line. THIS DOES NOT TELL THE AUDITOR FROM THE BUILDER: every
@@ -82,6 +83,15 @@ MADE_ON = re.compile(r"(?m)^產生時的 `next`：`([0-9a-f]{40})`。$")
 PART = re.compile(r"(原因|解除|方案|下一步|條件)：[^。]*(?:。|$)")
 FULL, WAITED = 3, timedelta(minutes=60)  # then a second auditor is called
 RELEASE = "受審 head `{}`；CI `repo-gate` {}"  # the one wording of that line
+# The items of the release list written by hand, each on its own line of the body. A request
+# to the auditor, a pending note or NV in place of a value is no result (PR 376, 382, 389).
+VALUE = r"[ \t]*(?!請|待|未|NV)[^\s（]"  # something written that is not a placeholder
+LISTED = (
+    ("資料權利依據", re.compile(r"(?m)^- (?:\*\*)?資料權利依據(?:\*\*)?：" + VALUE)),
+    ("秘密掃描：通過", re.compile(r"(?m)^- (?:\*\*)?秘密掃描：通過")),
+    ("前版 `main` SHA", re.compile(r"(?m)^- 前版 `main`：[ \t]*`[0-9a-f]{40}`")),
+    ("回復方式", re.compile(r"回復方式：" + VALUE)),
+)
 
 
 def risk(paths: Iterable[str]) -> str:
@@ -123,6 +133,13 @@ def release_gap(base: str, body: str | None, head: str, checks: Sequence[str | N
     result = "尚無結果" if not checks or None in checks else "、".join(sorted(set(checks)))
     line = RELEASE.format(head, result)
     return "" if line in (body or "") else line
+
+
+def list_gap(base: str, body: str | None) -> list[str]:
+    """The hand-written items of the release list the body of a release still lacks."""
+    if base != "main":
+        return []
+    return [name for name, written in LISTED if not written.search(body or "")]
 
 
 def state(level: str, checks: Sequence[str | None], word: str,
@@ -335,8 +352,11 @@ def pull_row(repo: str, pull: dict[str, Any]) -> list[str]:
     missing = release_gap(pull["base"]["ref"], single["body"], head, checks)
     if missing:
         print(f"PR {number} 發布清單缺本 head 的受審 head 與 CI 結果，請貼進 PR 本文：{missing}")
+    lacking = list_gap(pull["base"]["ref"], single["body"])
+    if lacking:
+        print(f"PR {number} 發布清單缺欄或沒有結果（格式見 PR 範本）：{'、'.join(lacking)}")
     return [f"PR {number}", tasks, level,
-            state(level, checks, word, single["mergeable"], not missing),
+            state(level, checks, word, single["mergeable"], not (missing or lacking)),
             max(pull["created_at"], commit), str(back)]
 
 

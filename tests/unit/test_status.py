@@ -274,6 +274,15 @@ class TextTest(unittest.TestCase):
         self.assertEqual(status.replaced(new, ""), status.replaced(text, ""))
         self.assertEqual(status.replaced(new, status.table([], [], head)), new)
 
+# Lines really written: the release list of PR 382, and the scan line added to PR 389 later
+# (issuecomment 8268410041).
+ASKED_SCAN = "- 秘密掃描：請 L-A07 依差異覆核；未新增資料或金鑰類檔案。"
+ASKED = "\n".join((
+    "- 資料權利依據：不變（不新增資料、來源或傳輸目的地）。",
+    ASKED_SCAN,
+    "- 前版 `main`：`506baab0d783ada38b81b4d2523dd6774c1d056f`；回復方式：還原 PR 回到該版，或停用 APP。"))
+SCANNED = "- **秘密掃描：通過**。同一範圍全部新增行（1705 行）套 `tools/check_repo.py` 的秘密樣式與私有位址樣式，0 項"
+
 
 class ReleasePullTest(unittest.TestCase):
     """Static: a release into main is listed, but `--merge` still takes next only."""
@@ -299,7 +308,30 @@ class ReleasePullTest(unittest.TestCase):
         self.assertEqual(status.state(status.CORE, ["success"], "PASS", True, False), "REVIEW")
         source = inspect.getsource(status.pull_row)
         self.assertIn('release_gap(pull["base"]["ref"], single["body"], head, checks)', source)
-        self.assertIn('single["mergeable"], not missing)', source)
+        self.assertIn('single["mergeable"], not (missing or lacking))', source)
+        self.assertIn('list_gap(pull["base"]["ref"], single["body"])', source)
+
+    def test_every_hand_written_item_of_the_release_list_needs_a_result(self) -> None:
+        template = (status.ROOT / ".github" / "pull_request_template.md").read_text("utf-8")
+        every = [name for name, _ in status.LISTED]
+        self.assertEqual(status.list_gap("main", template), every)  # unfilled
+        self.assertEqual(status.list_gap("main", None), every)
+        self.assertEqual(status.list_gap("next", None), [])  # only a release
+        # the lines PR 376 and 382 really carried: a request is not a scan result
+        self.assertEqual(status.list_gap("main", ASKED), ["秘密掃描：通過"])
+        # the same list with the line PR 389 was completed with afterwards
+        complete = ASKED.replace(ASKED_SCAN, SCANNED)
+        self.assertEqual(status.list_gap("main", complete), [])
+        rights, scan, back = complete.split("\n")
+        sha, how = back.split("；")
+        request = ASKED_SCAN.split("：", 1)[1]  # the request really written, in other places
+        for name, without in (
+                ("資料權利依據", (scan, back)), ("秘密掃描：通過", (rights, back)),
+                ("前版 `main` SHA", (rights, scan, "- " + how)), ("回復方式", (rights, scan, sha)),
+                ("資料權利依據", ("- 資料權利依據：" + request, scan, back)),
+                ("回復方式", (rights, scan, f"{sha}；回復方式：{request}"))):
+            with self.subTest(lacking=name, body=without[0][:20]):
+                self.assertEqual(status.list_gap("main", "\n".join(without)), [name])
 
 
 class MergeReadyTest(unittest.TestCase):
