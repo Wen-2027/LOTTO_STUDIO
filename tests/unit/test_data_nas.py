@@ -220,7 +220,8 @@ class EvidenceShellTest(unittest.TestCase):
     this repository; no output of the NAS is made up. PowerShell and DSM are not run."""
 
     # what follows `sudo /usr/local/bin/docker exec <container>`
-    STAND_IN = """sudo() {
+    STAND_IN = """grep() { if [ -n "$GREP" ]; then return "$GREP"; fi; command grep "$@"; }
+    sudo() {
       if [ "$1" = /usr/syno/bin/synoschedtask ]; then return "$DSM"; fi
       shift 3
       case "$1" in
@@ -252,20 +253,20 @@ class EvidenceShellTest(unittest.TestCase):
         return " ".join(expand(part) for part in re.findall(r'"([^"]*)"', nas))
 
     def run_it(self, shell: str, present: tuple[str, ...] = FILES, empty: str = "",
-               **codes: str) -> subprocess.CompletedProcess:
+               source: Path = ROOT / "README.md", **codes: str) -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as tmp:
             data, bare = Path(tmp) / "data", Path(tmp) / "bare"
             data.mkdir()
             bare.mkdir()
             for name in present:  # any real text: only whether it can be read matters here
-                (data / name).symlink_to(ROOT / "README.md")
+                (data / name).symlink_to(source if name == "daily_log.jsonl" else ROOT / "README.md")
             if empty:
                 (data / empty).unlink()
                 (data / empty).touch()
             env = os.environ | {
                 "DATA": str(data), "EMPTY": str(bare), "PY": sys.executable,
                 "CLI": str(ROOT / "scripts/data_cli.py"), "TRUE": "0", "DSM": "0",
-                "STATUS": "", "LOTTO_STUDIO_BUNDLE_REPO": githubstore.CODE_REPO} | codes
+                "STATUS": "", "GREP": "", "LOTTO_STUDIO_BUNDLE_REPO": githubstore.CODE_REPO} | codes
             return subprocess.run([shell, "-c", self.STAND_IN + self.program()], env=env,
                                   capture_output=True, text=True, timeout=300)
 
@@ -292,6 +293,26 @@ class EvidenceShellTest(unittest.TestCase):
             with self.subTest(shell=shell, case="container refused"):
                 done = self.run_it(shell, TRUE="1")
                 self.assertEqual((done.returncode, done.stdout), (3, ""))
+
+    def test_the_rows_of_the_target_days_are_picked_from_the_same_read(self) -> None:
+        """T-295: the filter only; the files stand for the log with real text of this
+        repository. A log that cannot be read is NV, not "no such row"."""
+        def picked(done: subprocess.CompletedProcess) -> str:
+            return done.stdout.split("== daily_target\n")[1].split("== publish\n")[0]
+
+        self.assertEqual(picked(self.run_it("sh")), "daily_target=none\n")
+        self.assertEqual(picked(self.run_it("sh", present=self.FILES[::2])), "daily_target=NV\n")
+        real = (ROOT / "deploy/nas/README.md").read_text("utf-8").split("\n")
+        hits = [n for n, line in enumerate(real) if re.search("for.*(2026-12-29|2027-01-01)", line)]
+        out = picked(self.run_it("sh", source=ROOT / "deploy/nas/README.md"))
+        self.assertTrue(hits)
+        for n in hits:
+            # the shell drops trailing empty lines; a log has one record a line, none empty
+            self.assertIn(f"{real[n]}\n{real[n + 1]}".rstrip("\n") + "\n", out)
+        empty = self.run_it("sh", empty="daily_log.jsonl")  # nothing to search is not "none"
+        self.assertEqual(picked(empty), "daily_target=NV\n")
+        broken = self.run_it("sh", GREP="2")  # grep itself failing is not "no such row"
+        self.assertEqual(picked(broken), "daily_target=NV\n")
 
     def test_publishing_off_and_the_optional_section(self) -> None:
         done = self.run_it("sh", present=self.FILES[:2], LOTTO_STUDIO_BUNDLE_REPO="")
