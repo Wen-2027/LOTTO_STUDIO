@@ -26,6 +26,7 @@ sys.path.append(str(ROOT / "scripts"))
 import all_checks  # noqa: E402
 import backtest_full  # noqa: E402
 import expectation_check  # noqa: E402
+import indicator_check  # noqa: E402
 import long_run_check  # noqa: E402
 import rating_timing  # noqa: E402
 import real_data_checks  # noqa: E402
@@ -99,7 +100,7 @@ class OwnerScriptTest(unittest.TestCase):
         base = ["--data-dir", str(self.folder)]
         for tool, extra in ((expectation_check, []), (research_check, []),
                             (backtest_full, ["--self-check", "1"]), (long_run_check, []),
-                            (rating_timing, [])):
+                            (rating_timing, []), (indicator_check, [])):
             with self.subTest(tool=tool.__name__):
                 code, said = call(tool, *base, *extra)
                 self.assertEqual(code, 3, said)

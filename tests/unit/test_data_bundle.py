@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import base64
 import hmac
+import json
 import os
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from dataclasses import fields
 from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -23,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from lotto_studio.data import (blobstore, bundle, draws, publish, quality,  # noqa: E402
-                               daily, runs)
+                               daily, provenance, runs)
 
 # as deploy/nas/README.md makes a key; a new one each run, kept nowhere
 KEY_TEXT = base64.b64encode(os.urandom(32)).decode()
@@ -81,6 +83,27 @@ class BundleTest(unittest.TestCase):
             with self.subTest(length=length):
                 self.refused(blob[:length], floor)
         self.refused(blob + blob[-1:], floor)
+
+    def test_the_names_the_nas_in_service_writes(self) -> None:
+        """T-288. The NAS runs 19951fd and is not upgraded with the app. With nothing to say
+        it writes these names; change them here only together with a way to read its bundles."""
+        _, blob = made()
+        self.assertEqual(blob[:9], b"LSBUNDLE\x04")
+        plain = opened_by_a_browser(blob)[bundle.SIGNATURE_BYTES:]
+        manifest = json.loads(plain[4:4 + int.from_bytes(plain[:4], "big")])
+        self.assertEqual(sorted(manifest), [
+            "code_sha", "created_at", "daily_skipped", "members", "run", "sources",
+            "sources_skipped"])
+        self.assertEqual(sorted(manifest["run"]), [
+            "attempt", "attempt_at", "changes", "download_at", "success_at"])
+        self.assertEqual([sorted(entry) + [entry["name"]] for entry in manifest["members"]], [
+            ["name", "sha256", "size", f"observations/draws_{game}.csv"] for game in "LP"])
+        self.assertEqual(bundle.DAILY, ("daily/draws_L.csv", "daily/draws_P.csv"))
+        self.assertEqual([f.name for f in fields(provenance.SourceFact)],
+                         ["source_id", "url", "sha256", "time"])
+        self.assertEqual(draws.CANONICAL, (
+            "game", "period", "draw_date", "m1", "m2", "m3", "m4", "m5", "m6", "extra",
+            "source_id", "retrieved_at", "content_sha256"))
 
     def test_reader_refuses_a_bundle_older_than_its_floor(self) -> None:
         _, blob = made()

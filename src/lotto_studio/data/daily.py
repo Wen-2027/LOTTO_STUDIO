@@ -413,8 +413,10 @@ def extend(observations: pd.DataFrame, rows: pd.DataFrame) -> tuple[pd.DataFrame
     if not runs or runs[-1]["last_period"] != observations["period"].max():
         return observations, waiting
     last, take = (runs[-1]["last_period"], runs[-1]["last_date"]), 0
-    for current in zip(waiting["period"], waiting["draw_date"]):
+    # an older row left over from a gap in the yearly data must not hold the newer ones back
+    later = waiting[waiting["period"] > last[0]]
+    for current in zip(later["period"], later["draw_date"]):
         if not quality.follows(last, current, CALENDARS[game]):
             break
         last, take = current, take + 1
-    return quality.union(observations, waiting.head(take)), waiting
+    return quality.union(observations, later.head(take)), waiting

@@ -49,6 +49,13 @@ def segment_name(years: Sequence[int]) -> str:
     """A segment with such a boundary is not called verified."""
     return "連續區段（含非官方核實的跨年接合）" if years else "已驗證連續區段"
 
+
+def older_segments_notice(used: int, older: Sequence[int]) -> str:
+    """What selection leaves out when the history is in several segments (SPEC 8)."""
+    return (f"選號條件與通過比例只使用最新一段連續區段的 {used:,} 期；另有較早的 {len(older):,} 段"
+            f"共 {sum(older):,} 期未納入：段與段之間的連續性未能確認（缺期、隔離期別或跨年邊界），"
+            "不同區段不合併。各段期別見「資料健康」頁。")
+
 GAME_NAMES = {"L": "大樂透", "P": "威力彩"}
 MODE_NAMES = {"auto_relax": "自動放寬", "strict": "嚴格"}
 LAYER_NAMES = {"simple": "簡單", "advanced": "進階"}

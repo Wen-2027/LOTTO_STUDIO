@@ -16,6 +16,8 @@
 - 增刪程式時：`python3 tools/debt_baseline.py` 改前、改後差額（只回報，不擋閘）：
 ## 發布清單（只有併入 `main` 的 PR 填）
 - 受審 head 與 CI 結果：貼 `python3 tools/status.py` 印出的那一行，不手打；head 一變就重貼：
-- 資料權利依據、秘密掃描結果、前版 `main` SHA 與回復方式：
+- 資料權利依據：
+- 秘密掃描：（實際核過才寫「通過」並寫做法與範圍；未核寫 NV，`status.py` 不放行）
+- 前版 `main`：（40 碼 SHA 加反引號）；回復方式：
 ## 未驗項
 ## 稽核（L-A07 填：受審 SHA／判定）
