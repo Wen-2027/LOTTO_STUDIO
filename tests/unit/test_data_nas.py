@@ -338,6 +338,17 @@ class EvidenceShellTest(unittest.TestCase):
 
 
 class OwnerRunTest(unittest.TestCase):
+    def test_the_hash_comparison_names_what_both_sides_print(self) -> None:
+        """T-35 (L-A00 8282715678). Static: PowerShell is not run here."""
+        text = (ROOT / "deploy/owner_run.md").read_text("utf-8")
+        health = (ROOT / "src/lotto_studio/ui/health_view.py").read_text("utf-8")
+        self.assertIn('_whole("資料檔 SHA-256', health)
+        self.assertIn('"observations_sha256": files', (ROOT / "scripts/data_cli.py").read_text("utf-8"))
+        for needed in ("「資料檔 SHA-256」", "`observations_sha256`", "'^[0-9a-fA-F]{64}$'",
+                       "{ 'NV' }", "不證明每日暫存相同或發布是最新"):
+            with self.subTest(needed=needed):
+                self.assertIn(needed, text)
+
     def test_only_a_summary_is_asked_and_absence_proves_nothing(self) -> None:
         """T-292. Static: the owner's one entry, and its step for the NAS records."""
         text = (ROOT / "deploy/owner_run.md").read_text("utf-8")
