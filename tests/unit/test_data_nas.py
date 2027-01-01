@@ -307,7 +307,8 @@ class EvidenceShellTest(unittest.TestCase):
         out = picked(self.run_it("sh", source=ROOT / "deploy/nas/README.md"))
         self.assertTrue(hits)
         for n in hits:
-            self.assertIn(f"{real[n]}\n{real[n + 1]}\n", out)
+            # the shell drops trailing empty lines; a log has one record a line, none empty
+            self.assertIn(f"{real[n]}\n{real[n + 1]}".rstrip("\n") + "\n", out)
         empty = self.run_it("sh", empty="daily_log.jsonl")  # nothing to search is not "none"
         self.assertEqual(picked(empty), "daily_target=NV\n")
         broken = self.run_it("sh", GREP="2")  # grep itself failing is not "no such row"
