@@ -84,12 +84,13 @@ PART = re.compile(r"(原因|解除|方案|下一步|條件)：[^。]*(?:。|$)")
 FULL, WAITED = 3, timedelta(minutes=60)  # then a second auditor is called
 RELEASE = "受審 head `{}`；CI `repo-gate` {}"  # the one wording of that line
 # The items of the release list written by hand, each on its own line of the body. A request
-# to the auditor, or NV, in place of a scan result is no result (PR 376, 382, 389).
+# to the auditor, a pending note or NV in place of a value is no result (PR 376, 382, 389).
+VALUE = r"[ \t]*(?!請|待|未|NV)[^\s（]"  # something written that is not a placeholder
 LISTED = (
-    ("資料權利依據", re.compile(r"(?m)^- (?:\*\*)?資料權利依據(?:\*\*)?：[ \t]*[^\s（]")),
+    ("資料權利依據", re.compile(r"(?m)^- (?:\*\*)?資料權利依據(?:\*\*)?：" + VALUE)),
     ("秘密掃描：通過", re.compile(r"(?m)^- (?:\*\*)?秘密掃描：通過")),
     ("前版 `main` SHA", re.compile(r"(?m)^- 前版 `main`：[ \t]*`[0-9a-f]{40}`")),
-    ("回復方式", re.compile(r"回復方式：[ \t]*[^\s（]")),
+    ("回復方式", re.compile(r"回復方式：" + VALUE)),
 )
 
 

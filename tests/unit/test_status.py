@@ -320,7 +320,18 @@ class ReleasePullTest(unittest.TestCase):
         # the lines PR 376 and 382 really carried: a request is not a scan result
         self.assertEqual(status.list_gap("main", ASKED), ["秘密掃描：通過"])
         # the same list with the line PR 389 was completed with afterwards
-        self.assertEqual(status.list_gap("main", ASKED.replace(ASKED_SCAN, SCANNED)), [])
+        complete = ASKED.replace(ASKED_SCAN, SCANNED)
+        self.assertEqual(status.list_gap("main", complete), [])
+        rights, scan, back = complete.split("\n")
+        sha, how = back.split("；")
+        request = ASKED_SCAN.split("：", 1)[1]  # the request really written, in other places
+        for name, without in (
+                ("資料權利依據", (scan, back)), ("秘密掃描：通過", (rights, back)),
+                ("前版 `main` SHA", (rights, scan, "- " + how)), ("回復方式", (rights, scan, sha)),
+                ("資料權利依據", ("- 資料權利依據：" + request, scan, back)),
+                ("回復方式", (rights, scan, f"{sha}；回復方式：{request}"))):
+            with self.subTest(lacking=name, body=without[0][:20]):
+                self.assertEqual(status.list_gap("main", "\n".join(without)), [name])
 
 
 class MergeReadyTest(unittest.TestCase):
