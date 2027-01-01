@@ -308,6 +308,8 @@ class EvidenceShellTest(unittest.TestCase):
         self.assertTrue(hits)
         for n in hits:
             self.assertIn(f"{real[n]}\n{real[n + 1]}\n", out)
+        empty = self.run_it("sh", empty="daily_log.jsonl")  # nothing to search is not "none"
+        self.assertEqual(picked(empty), "daily_target=NV\n")
         broken = self.run_it("sh", GREP="2")  # grep itself failing is not "no such row"
         self.assertEqual(picked(broken), "daily_target=NV\n")
 
