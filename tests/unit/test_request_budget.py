@@ -82,12 +82,18 @@ class EvidenceBlockTest(unittest.TestCase):
         tree = ast.parse((ROOT / "src/lotto_studio/data/daily.py").read_text("utf-8"))
         daily_log = next(n.value.value for n in tree.body if isinstance(n, ast.Assign)
                          and ast.unparse(n.targets[0]) == "LOG_FILE")
-        self.assertIn(f"$exec cat /data/{daily_log};", block)
+        self.assertIn(f"$exec cat /data/{daily_log})", block)
         self.assertIn('"update_log.jsonl"',
                       (ROOT / "src/lotto_studio/data/update.py").read_text("utf-8"))
-        self.assertIn("$exec tail -n 4 /data/update_log.jsonl;", block)
+        self.assertIn("$exec tail -n 4 /data/update_log.jsonl)", block)
         self.assertEqual(sorted(set(re.findall(r"\$(?:exec|cli) ([\w-]+)", block))),
-                         ["cat", "status", "tail", "true"])
+                         ["cat", "date", "printenv", "status", "tail", "true"])
+        for command, allowed in (  # both only read; neither prints a setting or a secret
+                ("date", r"-u -r /data/publish_state\.json\)"),
+                ("printenv", r"LOTTO_STUDIO_BUNDLE_REPO\)")):
+            self.assertEqual(len(re.findall(rf"\$exec {command} ", block)),
+                             len(re.findall(rf"\$exec {command} {allowed}", block)))
+        self.assertNotRegex(block, r"[\w$] > ")  # nothing is written on the NAS
 
 
 if __name__ == "__main__":
