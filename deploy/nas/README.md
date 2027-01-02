@@ -46,7 +46,7 @@
 - **依序**：前置與核對 → 傳送 → 升級（`$more = @('--drill')` 時加做一次退回再裝回）→ 重新發布 → 收集狀態 → 取回、解開並與 NAS 比對 SHA-256（解開的檔案隨即刪除）→ 報告。已完成的自動略過，可重貼。發布未啟用時不傳送；收到啟用通知才用 `$more = @('--publish-on')`，另依畫面輸入登入與 `sudo` 密碼、庫名、寫入權杖、金鑰，再登入一次。
 - **失敗**：任一步失敗就停止。升級或驗證失敗時，NAS 自動回到執行前的版本並驗證；連回復也失敗時停止更新服務（不更新、不發布，資料不動），畫面與報告的「服務」寫明 `stopped`（或 `unknown`＝無法確認），此時不要重貼，直接回報。連線中斷時 NAS 端會自行做完，之後重貼即可。
 - **報告**：存檔、複製到剪貼簿，並開啟已填好的 GitHub 新 Issue；看過後**按一次送出**，程式不會自動送出。**該 Issue 任何人都看得到。**報告只由固定欄位組成（步驟、結果、結束碼、版本、期數、最新期別日期、兩檔 SHA-256、時間、官方來源的主機名稱與 HTTP 狀態碼），不含密碼、位址、帳號、路徑、庫名、號碼與其他容器或任務的名稱（`容器` 一行只有原有者消失、異動與新增的數量）。其餘畫面文字只供自己看，不要貼到 GitHub。
-- **定時執行的證據**：`更新` 是 NAS 最近四次更新（失敗時另列主機與 HTTP 狀態碼）、`每日` 是每日頁最近一次讀取，其後的 `L`、`P` 是由該頁入庫的筆數、最新期別日期與讀取時間（對照「每日來源」的讀取時點可看出是否由排程入庫）、`監看` 是 DSM 任務 `LOTTO_STUDIO_monitor` 的上次執行與結束碼（`no_answer`＝查詢指令失敗、`no_task`＝找不到任務、`bad_format`＝該值的格式無法解讀）、`監看指令` 是該任務的指令與「日常指令」的 `cli status` 完整前綴是否相符、`監看重跑` 是同一條指令當場再執行一次的結束碼（輸出沒有 `problems` 時記為失敗）、`備份工作` 與 `備份` 是電腦排程與備份紀錄；`每日` 的 `-` 表示還沒有；其他的 `-` 表示讀不到，請到 DSM「任務排程表」或「工作排程器」查看；時間末尾有 `Z` 的是 UTC，沒有的是當地時間。來源落後時監看的結束碼如實為 1。欄位齊全不等於驗收通過。
+- **定時執行的證據**：`更新` 是 NAS 最近四次更新（失敗時另列主機與 HTTP 狀態碼）、`每日` 是每日頁最近一次讀取，其後的 `L`、`P` 是由該頁入庫的筆數、最新期別日期與讀取時間（對照「每日來源」的讀取時點可看出是否由排程入庫）、`監看` 是 DSM 任務 `LOTTO_STUDIO_monitor` 的上次執行與結束碼（`no_answer`＝查詢指令失敗、`no_task`＝找不到任務、`bad_format`＝該值的格式無法解讀）、`監看指令` 是該任務的指令與「日常指令」的 `cli status` 完整前綴是否相符、`監看重跑` 是同一條指令當場再執行一次的結束碼（輸出沒有 `problems` 時記為失敗）、`備份工作` 與 `備份` 是電腦排程與備份紀錄（`更新` 只有四次，重試會把較早的定時紀錄擠掉：要查指定日期，用「[一次收集定時執行的證據](#一次收集定時執行的證據)」）；`每日` 的 `-` 表示還沒有；其他的 `-` 表示讀不到，請到 DSM「任務排程表」或「工作排程器」查看；時間末尾有 `Z` 的是 UTC，沒有的是當地時間。來源落後時監看的結束碼如實為 1。欄位齊全不等於驗收通過。
 
 ## 安裝（Owner 操作）
 `<SHA>`、`<摘要>` 由 L-A04 隨稽核通過的版本提供。全程以 SSH／SCP 進行，不使用 SMB。密碼只在畫面提示時輸入，不要貼到對話或 GitHub。
@@ -472,16 +472,37 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 & {
     $ErrorActionPreference = 'Stop'
     $me = '<帳號>@<NAS 位址>'; $port = '<SSH 埠>'; $to = 'C:\LOTTO_BACKUP'; $name = 'LOTTO_STUDIO_backup'
+    $days = '2026-12-29:2026-12-30 2027-01-01:2027-01-02'
     $exec = 'sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1'
     $cli = "$exec /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data"
     $nas = @(
-        "set -f; IFS=; bad=0; $exec true || exit 3;"
+        "set -f; IFS=; bad=0;"
+        "sudo true || { echo INCOMPLETE sudo NV=denied; exit 3; };"
+        "$exec true || { echo INCOMPLETE container NV=error; exit 3; };"
         "chk() { printf '%s\n' `$out; case `$rc:`$out in 0:?*) ;; *) bad=4; echo INCOMPLETE `$1 exit=`$rc;; esac; };"
         "echo == status; out=`$($cli status); rc=`$?; printf '%s\n' `$out; echo exit=`$rc;"
         "case `$rc:`$out in [01]:*problems*) ;; *) bad=4; echo INCOMPLETE status exit=`$rc;; esac;"
-        "echo == update_log; out=`$($exec tail -n 30 /data/update_log.jsonl); rc=`$?; chk update_log;"
-        "echo == daily_log; out=`$($exec cat /data/daily_log.jsonl); rc=`$?; chk daily_log;"
-        "echo == daily_target; case `$rc:`$out in 0:?*) hit=`$(printf '%s\n' `$out | grep -A1 -E 'for.*(2026-12-29|2027-01-01)'); case `$? in 0) printf '%s\n' `$hit;; 1) echo daily_target=none;; *) echo daily_target=NV;; esac;; *) echo daily_target=NV;; esac;"
+        "pick() { echo == `$1; out=`$($exec cat /data/`$1.jsonl 2>&1); rc=`$?; why=;"
+        "case `$rc:`$out in 0:) why=empty;; 0:*) ;; *ermission?denied*) why=denied;; *) why=error;; esac;"
+        "case `$why in ?*) bad=4; echo INCOMPLETE `$1 exit=`$rc NV=`$why; return;; esac;"
+        "rows=`$(printf '%s\n' `$out | sed"
+        "-e '/^{.at.: .[0-9T:+.Z-]*., .status.: .[a-z_]*.[,}].*}`$/!s/.*/unreadable/'"
+        "-e 's/^{.at.: .\([0-9T:+.Z-]*\)., .status.: .\([a-z_]*\)./\1 \2|/'"
+        "-e 's/|.*.stored.: \[\(\(.[LP].[, ]*\)*\)\].*/ stored=\1/' -e 's/|.*.stored.:.*/ stored=?/'"
+        "-e 's/|.*.for.: {\(\(.[LP].: .[0-9-]*.[, ]*\)*\)}.*/ for=\1/' -e 's/|.*.for.:.*/ for=?/'"
+        "-e 's/|.*HTTP \([0-9][0-9][0-9]\).*/ HTTP=\1/'"
+        "-e 's/|.*//' -e 's/[^ 0-9A-Za-z_:,=?+.-]//g');"
+        "new=`$(printf '%s\n' `$rows | sed -n '/^2/p' | tail -n 1 | sed 's/ .*//');"
+        "case `$new in '') bad=4; echo INCOMPLETE `$1 exit=0 NV=unreadable; return;; esac;"
+        "echo newest=`$new;"
+        "case `$rows in *unreadable*) echo unreadable_rows=`$(printf '%s\n' `$rows | grep -c unreadable);; esac;"
+        "for d in $days; do a=`${d%:*}; b=`${d#*:};"
+        "hit=`$(printf '%s\n' `$rows | grep `$2 -E -e '^('`$a'T(1[6-9]|2)|'`$b'T(0|1[0-5]))| for=.*'`$a);"
+        "case `$? in [01]) ;; *) bad=4; echo INCOMPLETE `$1 target=`$a NV=error; continue;; esac;"
+        "case `$hit in ?*) echo target=`$a; printf '%s\n' `$hit | sed '/^--/d' | sed -n -e 1,12p -e '13s/.*/truncated/p';;"
+        "*) if [ `$(printf %s `$new | tr -dc 0-9 | cut -c1-10) -lt `$(printf %s `$a | tr -dc 0-9)16 ];"
+        "then echo target=`$a NV=stale; else echo target=`$a none; fi;; esac; done; };"
+        "pick update_log; pick daily_log -A1;"
         "echo == publish; out=`$($exec printenv LOTTO_STUDIO_BUNDLE_REPO); rc=`$?;"
         "case `$rc:`$out in 0:) echo publishing=off;;"
         "0:*) out=`$($exec cat /data/publish_state.json); rc=`$?; chk publish_state;"
@@ -512,14 +533,21 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 
 `COLLECT-OK` 只表示必要段落都讀到，不是驗收通過。**全部原始輸出留在自己的電腦，不貼到對話或 GitHub**（含號碼以外的位址、路徑等）；只回傳 [實機指令包 B](../owner_run.md) 的去識別彙總。
 
-- 不完整時不印 `COLLECT-OK`，改印「停止：」。結束碼 3＝第一個容器指令就失敗（`sudo`、Docker 或容器）；4＝有必要段落讀不到、空白或指令失敗，輸出中有 `INCOMPLETE <段名> exit=<碼>`，其他段照常印；255＝SSH 本身失敗。電腦的兩份日誌空白印 `INCOMPLETE <檔名>`，不存在則直接停止。
+- 不完整時不印 `COLLECT-OK`，改印「停止：」。結束碼 3＝還沒讀任何紀錄就停：`INCOMPLETE sudo NV=denied`（`sudo` 不允許）或 `INCOMPLETE container NV=error`（Docker 或容器指令失敗）；4＝有必要段落讀不到、空白或指令失敗，輸出中有 `INCOMPLETE <段名> exit=<碼>`（兩份紀錄另加 `NV=`），其他段照常印；255＝SSH 本身失敗。電腦的兩份日誌空白印 `INCOMPLETE <檔名>`，不存在則直接停止。
 - `== status` 的 `exit=1` 是健康告警（例如來源落後），仍算讀到；須同時有含 `problems` 的 JSON，其他結束碼或沒有 JSON＝不完整。
+- `== update_log`、`== daily_log`：兩份紀錄整份在 NAS 端讀一次、挑列，只印 `at`、`status`，以及有才印的 `for`、`stored`、`HTTP=<碼>`；紀錄裡其他文字（主機名稱、錯誤訊息、期數、雜湊）不印；`for=?`、`stored=?` 表示有這個欄位但認不出寫法，視為 NV。`newest=` 是最新一筆的 `at`；`unreadable_rows=` 是認不出的列數。
+- 目標日由區塊第二行的 `$days` 指定（每組「當天:隔天」）。`target=<日期>` 下是 `at` 落在當天 16:00Z～隔天 15:59Z（台北隔天整天）的列；`daily_log` 另收 `for` 含該日的較晚讀取，並帶下一列。每個目標日最多 12 列，超過印 `truncated`。
+- 沒有列時分四種，不互相代替：
+  - `target=<日期> none`（沒有事件）：紀錄讀得到、最新一筆不早於時窗起點，但沒有目標列。有 `unreadable_rows=` 時不能下此結論；也不能單憑這行判定排程沒跑。
+  - `target=<日期> NV=stale`（資料過舊）：最新一筆早於時窗起點。可能是時間未到、那段時間沒有寫紀錄（含沒有到期期別），或排程停了，這裡分不出。
+  - `NV=denied`（沒有權限）：`sudo` 或紀錄檔不准讀。
+  - `NV=error`、`NV=empty`、`NV=unreadable`（執行或讀取失敗）：指令失敗（含檔案不存在，看 `exit=`）、檔案空白、沒有一列認得出。
 - `== publish`：先看容器裡發布是否啟用（`LOTTO_STUDIO_BUNDLE_REPO` 非空，不顯示其值）。未啟用印 `publishing=off`；啟用時須讀到 `publish_state.json` 與其修改時間（UTC；最後一次實際傳送成功或失敗的時間，沒有變動的發布不改它）。讀不到＝沒有發布成功的證明。
 - `== dsm` 為可選段，不影響完整與否：`dsm=NV none`＝查詢成功但沒有名為 `LOTTO_STUDIO_monitor` 的任務；`dsm=NV error exit=<碼>`＝查詢失敗或被拒，不是「沒有任務」。兩者都改在 DSM「任務排程表」查看。`synoschedtask` 不是官方文件記載的指令。
 
-各段依序為：電腦備份排程與兩份日誌（各最後 20 行）、NAS 監看輸出與結束碼、最近三十次更新紀錄（含期數與最新日期，不含號碼；缺期期間每天寫一筆，只取四筆時較早的定時紀錄幾天內就看不到）、每日來源紀錄全檔（沒有號碼欄）與其中 `for` 含 `2026-12-29`／`2027-01-01` 的列及下一列（`== daily_target`；`daily_target=none`＝紀錄讀到且非空、但沒有這種列，`daily_target=NV`＝紀錄讀不到、空白或挑選指令失敗）、發布狀態與時間、DSM 監看任務的指令碼與上次執行時間、結果。遠端命令各段以本機替身指令驗過結束碼；PowerShell 5.1、`ssh`、NAS 的 shell 與容器內 `date -r`、`printenv` **未實測**。
+各段依序為：電腦備份排程與兩份日誌（各最後 20 行）、NAS 監看輸出與結束碼、更新紀錄與每日來源紀錄中目標日的列（見上）、發布狀態與時間、DSM 監看任務的指令碼與上次執行時間、結果。遠端命令各段以本機替身指令驗過結束碼與判讀；PowerShell 5.1、`ssh`、NAS 的 shell、`sed`、`grep` 與容器內 `date -r`、`printenv` **未實測**。
 
-`== daily_log` 這一段是 2026-12-31 才加的（T-286），路徑與寫法只照程式核對（`19951fd` 相同），**未在 NAS 實測**。該檔只往後追加；要認 12-29 那幾次讀取，看 `for` 含 `2026-12-29` 的 `started` 列，其下一列若不是另一筆 `started`，就是該次結果（`at` 是 UTC，`12-29T16:30` 左右＝台北 12-30 00:30）。
+兩份紀錄的挑列寫法只照程式核對（`19951fd` 的欄位相同），**未在 NAS 實測**；`for`、`stored`、`HTTP=` 三欄也沒有用真實的每日紀錄或伺服器拒絕紀錄試過。兩份紀錄只往後追加。要認 12-29 那幾次讀取，看 `target=2026-12-29` 下的 `started` 列，其下一列若不是另一筆 `started`，就是該次結果（`at` 是 UTC，`12-29T16:30` 左右＝台北 12-30 00:30）。
 
 ## 發布加密資料包到私人庫（D-063）
 

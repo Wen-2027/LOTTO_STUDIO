@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date, datetime, timedelta
 from importlib import metadata
 from pathlib import Path
 from unittest import mock
@@ -213,22 +214,38 @@ class PublishStateTest(unittest.TestCase):
         self.assertIn("publish_unknown", owner_report.PROBLEMS)
 
 
+def refuse_updates(data: Path, times: int) -> list[str]:
+    """Real records: `update` started while the directory is locked, as often as asked. The
+    log's lines; their times are the clock of this machine."""
+    with lock.data_lock(data):
+        for _ in range(times):
+            quiet("--data-dir", str(data), "--lock-timeout", "0", "update")
+    return (data / "update_log.jsonl").read_text("utf-8").splitlines()
+
+
+def window(day: date) -> str:
+    """A target of README's $days."""
+    return f"{day}:{day + timedelta(days=1)}"
+
+
 @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX shell")
 class EvidenceShellTest(unittest.TestCase):
-    """T-292: the NAS part of README's evidence block, run by this machine's shell. `sudo`
-    is a stand-in that only returns an exit code or runs a real command on real files of
-    this repository; no output of the NAS is made up. PowerShell and DSM are not run."""
+    """T-292, T-31: the NAS part of README's evidence block, run by this machine's shell. `sudo`
+    is a stand-in that only returns an exit code or runs a real command on real files; the
+    log records are those of real refusals. No output of the NAS is made up. No real record
+    with `for`, `stored` or an HTTP status exists here: those are not run. PowerShell and DSM
+    are not run."""
 
-    # what follows `sudo /usr/local/bin/docker exec <container>`
+    # what follows `sudo`, mostly `/usr/local/bin/docker exec <container>`
     STAND_IN = """grep() { if [ -n "$GREP" ]; then return "$GREP"; fi; command grep "$@"; }
     sudo() {
+      if [ "$1" = true ]; then return "$SUDO"; fi
       if [ "$1" = /usr/syno/bin/synoschedtask ]; then return "$DSM"; fi
       shift 3
       case "$1" in
         true) return "$TRUE" ;;
         printenv) printenv "$2" ;;
         cat) cat "$DATA${2#/data}" ;;
-        tail) tail -n "$3" "$DATA${4#/data}" ;;
         date) date -u -r "$DATA${4#/data}" ;;
         *) if [ -n "$STATUS" ]; then return "$STATUS"; fi
            "$PY" -I -B "$CLI" --data-dir "$EMPTY" status ;;
@@ -236,10 +253,18 @@ class EvidenceShellTest(unittest.TestCase):
     }
     """
     FILES = ("update_log.jsonl", "daily_log.jsonl", "publish_state.json")
+    LOGS = FILES[:2]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.lines = refuse_updates(Path(temp.name), 13)
+        cls.real = Path(temp.name) / "update_log.jsonl"
 
     @staticmethod
-    def program() -> str:
-        """The text PowerShell would hand to ssh."""
+    def program(days: str = "") -> str:
+        """The text PowerShell would hand to ssh; ``days`` instead of README's targets."""
         readme = (ROOT / "deploy/nas/README.md").read_text("utf-8")
         block = re.search(r"### 一次收集定時執行的證據\n.*?```powershell\n(.*?)```", readme, re.S)[1]
         values: dict[str, str] = {}
@@ -247,28 +272,43 @@ class EvidenceShellTest(unittest.TestCase):
         def expand(text: str) -> str:
             return re.sub(r"`\$|\$(\w+)", lambda m: values[m[1]] if m[1] else "$", text)
 
-        for name, text in re.findall(r"^ +\$(exec|cli|dsm) = [\"'](.*)[\"']$", block, re.M):
+        for name, text in re.findall(r"^ +\$(exec|cli|days|dsm) = [\"'](.*)[\"']$", block, re.M):
             values[name] = expand(text)
+        if days:
+            values["days"] = days
         nas = re.search(r"^ +\$nas = (.*?)\n +try \{", block, re.M | re.S)[1]
         return " ".join(expand(part) for part in re.findall(r'"([^"]*)"', nas))
 
     def run_it(self, shell: str, present: tuple[str, ...] = FILES, empty: str = "",
-               source: Path = ROOT / "README.md", **codes: str) -> subprocess.CompletedProcess:
+               logs: Path | None = None, days: str = "",
+               **codes: str) -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as tmp:
             data, bare = Path(tmp) / "data", Path(tmp) / "bare"
             data.mkdir()
             bare.mkdir()
-            for name in present:  # any real text: only whether it can be read matters here
-                (data / name).symlink_to(source if name == "daily_log.jsonl" else ROOT / "README.md")
+            for name in present:  # publish_state: only whether it can be read matters here
+                (data / name).symlink_to(
+                    (logs or self.real) if name in self.LOGS else ROOT / "README.md")
             if empty:
                 (data / empty).unlink()
                 (data / empty).touch()
             env = os.environ | {
-                "DATA": str(data), "EMPTY": str(bare), "PY": sys.executable,
-                "CLI": str(ROOT / "scripts/data_cli.py"), "TRUE": "0", "DSM": "0",
+                "DATA": str(data), "EMPTY": str(bare), "PY": sys.executable, "LC_ALL": "C",
+                "CLI": str(ROOT / "scripts/data_cli.py"), "SUDO": "0", "TRUE": "0", "DSM": "0",
                 "STATUS": "", "GREP": "", "LOTTO_STUDIO_BUNDLE_REPO": githubstore.CODE_REPO} | codes
-            return subprocess.run([shell, "-c", self.STAND_IN + self.program()], env=env,
+            return subprocess.run([shell, "-c", self.STAND_IN + self.program(days)], env=env,
                                   capture_output=True, text=True, timeout=300)
+
+    @staticmethod
+    def section(done: subprocess.CompletedProcess, name: str) -> list[str]:
+        return done.stdout.split(f"== {name}\n")[1].split("\n== ")[0].splitlines()
+
+    def recorded(self) -> tuple[date, list[str]]:
+        """The event day whose window (from 16:00 UTC) holds the real records, and what
+        may be printed of them."""
+        times = [json.loads(line)["at"] for line in self.lines]
+        day = (datetime.strptime(times[0], "%Y-%m-%dT%H:%M:%SZ") - timedelta(hours=16)).date()
+        return day, [f"{at} failed" for at in times]
 
     def test_complete_only_when_every_required_section_was_read(self) -> None:
         shells = [s for s in ("sh", "bash") if shutil.which(s)]
@@ -278,41 +318,65 @@ class EvidenceShellTest(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
                 self.assertIn("exit=1", done.stdout)
                 self.assertNotIn("INCOMPLETE", done.stdout)
-            for case, arguments, section in (
-                    ("status refused", {"STATUS": "2"}, "status"),
-                    ("status printed nothing", {"STATUS": "1"}, "status"),
-                    ("no update log", {"present": self.FILES[1:]}, "update_log"),
-                    ("empty update log", {"empty": "update_log.jsonl"}, "update_log"),
-                    ("no daily log", {"present": self.FILES[::2]}, "daily_log"),
-                    ("no publish state", {"present": self.FILES[:2]}, "publish_state")):
+            for case, arguments, told in (
+                    ("status refused", {"STATUS": "2"}, "status exit=2"),
+                    ("status printed nothing", {"STATUS": "1"}, "status exit=1"),
+                    ("no update log", {"present": self.FILES[1:]}, "update_log exit=1 NV=error"),
+                    ("empty update log", {"empty": "update_log.jsonl"},
+                     "update_log exit=0 NV=empty"),
+                    ("no daily log", {"present": self.FILES[::2]}, "daily_log exit=1 NV=error"),
+                    ("no record in the file", {"logs": ROOT / "README.md"},
+                     "update_log exit=0 NV=unreadable"),
+                    ("not a file", {"logs": ROOT}, "update_log exit=1 NV=error"),
+                    ("the selection fails", {"GREP": "2"}, "update_log target=2026-12-29 NV=error"),
+                    ("no publish state", {"present": self.FILES[:2]}, "publish_state exit=1")):
                 with self.subTest(shell=shell, case=case):
                     done = self.run_it(shell, **arguments)
                     self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
-                    self.assertIn(f"INCOMPLETE {section}", done.stdout)
+                    self.assertIn(f"INCOMPLETE {told}\n", done.stdout)
+                    if "GREP" in arguments:  # a failed selection is not "no event"
+                        self.assertNotRegex(done.stdout, r"target=\S+ none")
                     self.assertIn("== end", done.stdout)  # the other sections still ran
-            with self.subTest(shell=shell, case="container refused"):
-                done = self.run_it(shell, TRUE="1")
-                self.assertEqual((done.returncode, done.stdout), (3, ""))
+            for case, codes, told in (
+                    ("sudo refused", {"SUDO": "1"}, "INCOMPLETE sudo NV=denied\n"),
+                    ("container refused", {"TRUE": "1"}, "INCOMPLETE container NV=error\n")):
+                with self.subTest(shell=shell, case=case):
+                    done = self.run_it(shell, **codes)
+                    self.assertEqual((done.returncode, done.stdout), (3, told))
 
-    def test_the_rows_of_the_target_days_are_picked_from_the_same_read(self) -> None:
-        """T-295: the filter only; the files stand for the log with real text of this
-        repository. A log that cannot be read is NV, not "no such row"."""
-        def picked(done: subprocess.CompletedProcess) -> str:
-            return done.stdout.split("== daily_target\n")[1].split("== publish\n")[0]
+    def test_the_target_days_by_the_time_of_the_event_and_only_the_listed_fields(self) -> None:
+        """A day with records, one the log has passed without any, one it has not reached.
+        The printed section is compared whole: nothing of `detail` is in it."""
+        day, rows = self.recorded()
+        before, after = day - timedelta(days=2), day + timedelta(days=2)
+        done = self.run_it("sh", days=f"{window(before)} {window(day)} {window(after)}")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        newest = rows[-1].split()[0]
+        for name in ("update_log", "daily_log"):  # the same real records stand for both
+            with self.subTest(name=name):
+                self.assertEqual(self.section(done, name), [
+                    f"newest={newest}", f"target={before} none", f"target={day}",
+                    *rows[:12], "truncated", f"target={after} NV=stale"])
+        self.assertNotIn("holder", done.stdout)
 
-        self.assertEqual(picked(self.run_it("sh")), "daily_target=none\n")
-        self.assertEqual(picked(self.run_it("sh", present=self.FILES[::2])), "daily_target=NV\n")
-        real = (ROOT / "deploy/nas/README.md").read_text("utf-8").split("\n")
-        hits = [n for n, line in enumerate(real) if re.search("for.*(2026-12-29|2027-01-01)", line)]
-        out = picked(self.run_it("sh", source=ROOT / "deploy/nas/README.md"))
-        self.assertTrue(hits)
-        for n in hits:
-            # the shell drops trailing empty lines; a log has one record a line, none empty
-            self.assertIn(f"{real[n]}\n{real[n + 1]}".rstrip("\n") + "\n", out)
-        empty = self.run_it("sh", empty="daily_log.jsonl")  # nothing to search is not "none"
-        self.assertEqual(picked(empty), "daily_target=NV\n")
-        broken = self.run_it("sh", GREP="2")  # grep itself failing is not "no such row"
-        self.assertEqual(picked(broken), "daily_target=NV\n")
+    def test_a_cut_line_is_counted(self) -> None:
+        """A real log with its last write cut off."""
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "update_log.jsonl"
+            log.write_bytes(self.real.read_bytes()[:-10].split(b"\n", 11)[-1])  # the last two
+            day, rows = self.recorded()
+            done = self.run_it("sh", logs=log, days=window(day))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.section(done, "update_log"), [
+            f"newest={rows[-2].split()[0]}", "unreadable_rows=1", f"target={day}", rows[-2]])
+
+    @unittest.skipUnless(os.path.exists("/proc/sys/vm/drop_caches"), "needs Linux")
+    def test_a_log_that_may_not_be_read_is_denied(self) -> None:
+        """A write-only file of the kernel: nobody may read it, root included."""
+        done = self.run_it("sh", logs=Path("/proc/sys/vm/drop_caches"))
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        for name in ("update_log", "daily_log"):
+            self.assertIn(f"INCOMPLETE {name} exit=1 NV=denied\n", done.stdout)
 
     def test_publishing_off_and_the_optional_section(self) -> None:
         done = self.run_it("sh", present=self.FILES[:2], LOTTO_STUDIO_BUNDLE_REPO="")

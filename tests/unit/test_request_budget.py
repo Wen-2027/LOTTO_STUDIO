@@ -82,12 +82,26 @@ class EvidenceBlockTest(unittest.TestCase):
         tree = ast.parse((ROOT / "src/lotto_studio/data/daily.py").read_text("utf-8"))
         daily_log = next(n.value.value for n in tree.body if isinstance(n, ast.Assign)
                          and ast.unparse(n.targets[0]) == "LOG_FILE")
-        self.assertIn(f"$exec cat /data/{daily_log})", block)
         self.assertIn('"update_log.jsonl"',
                       (ROOT / "src/lotto_studio/data/update.py").read_text("utf-8"))
-        self.assertIn("$exec tail -n 30 /data/update_log.jsonl)", block)
+        # one read of each log, filtered there: no line of them is printed as it is
+        self.assertIn("$exec cat /data/`$1.jsonl 2>&1)", block)
+        self.assertEqual(re.findall(r"pick (\w+)[^;(]*;", block),
+                         [Path(name).stem for name in ("update_log.jsonl", daily_log)])
         self.assertEqual(sorted(set(re.findall(r"\$(?:exec|cli) ([\w-]+)", block))),
-                         ["cat", "date", "printenv", "status", "tail", "true"])
+                         ["cat", "date", "printenv", "status", "true"])
+        # the fields the filter takes are the ones the two writers give, in that order
+        for name, function_name in (("daily.py", "log"), ("update.py", "log_run")):
+            made = next(n for n in ast.walk(function(f"src/lotto_studio/data/{name}",
+                                                     function_name)) if isinstance(n, ast.Dict))
+            self.assertEqual([key.value for key in made.keys[:2]], ["at", "status"])
+        written = calls(function("src/lotto_studio/data/daily.py", "run"), "log")
+        extra = {k.arg for call in written for k in call.keywords if k.arg}
+        extra |= {key.value for call in written for k in call.keywords
+                  if k.arg is None and isinstance(k.value, ast.Dict) for key in k.value.keys}
+        self.assertLessEqual({"for", "stored"}, extra)
+        for field in ("for", "stored"):
+            self.assertIn(f"s/|.*.{field}.:.*/ {field}=?/", block)  # not known is not absent
         for command, allowed in (  # both only read; neither prints a setting or a secret
                 ("date", r"-u -r /data/publish_state\.json\)"),
                 ("printenv", r"LOTTO_STUDIO_BUNDLE_REPO\)")):
