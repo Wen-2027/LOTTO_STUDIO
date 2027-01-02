@@ -140,7 +140,8 @@ class AppTestCase(unittest.TestCase):
         rules = media_rules(PHONE_BAR)
         for rule in ("padding-bottom: 16px;", "display: contents;", "order: 1; flex: 1 1 0;",
                      "order: 2; flex: 0 0 100%;", "min-height: 44px; min-width: 44px;",
-                     "max-height: 47px; overflow-y: auto;"):  # T-35: a long summary scrolls
+                     "max-height: 47px; overflow-y: auto;",
+                     ':is([data-testid="stMarkdownContainer"], p) { margin-bottom: 0; }'):  # T-35: a long summary scrolls
             self.assertIn(rule, rules)
 
     def test_phone_on_its_side_gets_the_low_bar(self) -> None:

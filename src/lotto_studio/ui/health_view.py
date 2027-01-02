@@ -149,7 +149,9 @@ def _file_verdicts(game: str, h: local_data.Health) -> list[tuple[str, str]]:
 
 
 def _normal_text(any_one: local_data.Health, good: Mapping[str, local_data.Health]) -> str:
-    text = "資料正常：應入庫的期別都已入庫，" + (
+    have = ("應取得的期別都已取得（部分是每日待核，年度檔未核對），"
+            if any(h.daily_included for h in good.values()) else "應入庫的期別都已入庫，")
+    text = "資料正常：" + have + (
         "最近一次更新沒有錯誤。" if any_one.attempt else "尚無自動更新紀錄。")
     if any("GAP_UNVERIFIED" in h.status for h in good.values()):
         text += "部分期間是否完整未經官方核實，見下方明細。"
@@ -218,7 +220,8 @@ def _draw_rows(good: Mapping[str, local_data.Health]) -> dict:
         "年度檔最新開獎日期": lambda h: _plain(h.yearly_draw.get("date", "無")),
         YEARLY_ROWS: _yearly_rows,
         "可計算期數": _usable_rows,
-        "成功入庫時間（以來源檔取得時間計）": lambda h: _taipei(h.stored_at),
+        "成功入庫時間（以來源檔取得時間計）": lambda h: _taipei(h.stored_at)
+        + ("（最新可計算期，屬每日待核）" if h.daily_included else ""),
         "下次預定更新": lambda h: _taipei(h.next_update),
     }
     if any(h.daily_draw for h in good.values()):

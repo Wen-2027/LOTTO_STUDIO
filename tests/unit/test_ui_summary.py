@@ -87,6 +87,8 @@ class OneDefinitionTest(unittest.TestCase):
                      "USABLE_LATEST: lambda h: _plain(h.latest_draw",
                      "YEARLY_LATEST: lambda h: _plain(h.yearly_draw"):
             self.assertIn(said, overview)
+        self.assertIn("'年度檔最新開獎日期': lambda h: _plain(h.yearly_draw", overview)
+        self.assertIn("含每日待核", "\n".join(statements(health_view, "_usable_rows")))
         detail = "\n".join(statements(health_view, "_summary"))
         self.assertIn("('未隔離期別數', _usable_rows(health))", detail)
         self.assertIn("(YEARLY_ROWS, _yearly_rows(health))", detail)
