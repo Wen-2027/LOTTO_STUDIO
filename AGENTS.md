@@ -22,4 +22,5 @@
 python3 tools/check_repo.py
 python3 tools/run_tests.py
 python3 tools/status.py --claim T-NN L-AXX "範圍"  # 取租約：先核任務列，發出後回讀
+python3 tools/status.py --submit T-NN PR號  # 送審登記：在施工分支執行，提交、遠端與 PR head 一致才釋放
 ```
