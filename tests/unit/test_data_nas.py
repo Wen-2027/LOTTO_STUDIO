@@ -436,6 +436,9 @@ class OwnerRunTest(unittest.TestCase):
             with self.subTest(said=said):
                 self.assertIn(said, part)
         self.assertLess(b2.index("在這台裝置記住設定與紀錄"), b2.index("按一次「產生號碼」"))
+        # L-A00 8297755336: the phone warning comes before the step that opens the APP
+        self.assertLess(phone.index("本節整節改天做，不要開新分頁"), phone.index("登入私人 APP"))
+        self.assertIn("**先看 C 開頭那一段**", top)
 
     def test_long_run_progress_is_held_by_one_session_only(self) -> None:
         """T-35. Static: a run needs draws. B2 step 5 and the guard on open tabs rest on it."""

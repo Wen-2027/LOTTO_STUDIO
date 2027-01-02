@@ -16,6 +16,10 @@ long_run_check 只用隨機對照跑 2 期分 2 批、rating_timing 不量 S13�
 research_check 沿用第一次的結果；indicator_check 與 rating_timing 需重算該彩種。
 這項核對遇到讀寫錯誤時記「無法判定」，只印錯誤種類，不印路徑，仍照常總結。
 
+只需要這一項時加 --missing-game-only：不跑上列七項工具，也不核對兩彩種皆缺，只做上一段的
+核對（research_check 沒有第一次的結果可沿用，會對留下的彩種重算；不含 S13）。兩個彩種的
+資料檔不齊時記「沒有資料」，結束碼 3。不存進度，中斷後再執行是從頭做。
+
 彙總只含各工具本來就只印彙總的那些行（通過與否、期數、批數、耗時、記憶體峰值），不含期別、日期或
 號碼；子程序的錯誤訊息一律不轉印。請把「核對彙總」起的全部文字貼回。
 結束碼：0 全部通過；1 有不符；2 有工具無法執行；3 沒有資料，或任一彩種沒有資料（未全部
@@ -142,18 +146,21 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="一次跑完各本機核對工具並彙總。")
     parser.add_argument("--data-dir", type=Path, required=True,
                         help="data_cli.py 的資料目錄（只讀）")
+    parser.add_argument("--missing-game-only", action="store_true",
+                        help="只核對缺彩種的處理，不跑其他工具")
     args = parser.parse_args(argv)
+    tools = () if args.missing_game_only else TOOLS
     data_dir = args.data_dir.resolve()
     print(f"核對彙總（程式指紋 {code_digest()[:12]}）", flush=True)
     codes, partial, folder = [], False, None
-    planned = len(TOOLS) + 1  # the last one: missing_game
+    planned = len(tools) + 1  # the last one: missing_game
     try:
         # a failed removal must not end in a traceback naming paths; it is told below
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
             folder = Path(temporary)
             # the second run of research_check reuses what the first one worked out
             unlisted = {"research_check": ("--state", str(folder / "research.json"))}
-            for number, (name, extra, keep) in enumerate(TOOLS, 1):
+            for number, (name, extra, keep) in enumerate(tools, 1):
                 print(f"[{number}/{planned}] 執行 {name}……", file=sys.stderr, flush=True)
                 code, some = run_tool(name, extra, keep, data_dir, unlisted.get(name, ()))
                 codes.append(code)
@@ -165,6 +172,8 @@ def main(argv: list[str] | None = None) -> int:
                 codes.append(missing_game_or_unknown(data_dir, folder, unlisted))
             else:
                 print("缺彩種處理：未核對（兩個彩種都有資料時才核對）", flush=True)
+                if not tools:  # nothing else ran: an empty list of results must not pass
+                    codes.append(3)
     except KeyboardInterrupt:
         print(f"中斷：只完成 {len(codes)}/{planned} 項，不是通過", flush=True)
         return 1 if 1 in codes else 4

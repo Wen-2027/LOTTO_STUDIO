@@ -10,6 +10,7 @@ import ast
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -35,6 +36,15 @@ import research_check  # noqa: E402
 from lotto_studio.backtest import features  # noqa: E402
 from lotto_studio.data import draws  # noqa: E402
 from lotto_studio.ui import local_data  # noqa: E402
+
+
+# the command of deploy/owner_run.md for the fixed version, which has no --missing-game-only: it
+# uses only TOOLS, GAMES and main; there the scripts folder is C:\ls3\app\scripts
+FIXED_VERSION = (
+    "import sys, pathlib; sys.path.append(r'{scripts}'); import all_checks as a; "
+    "d = pathlib.Path(sys.argv[-1], 'observations'); "
+    "ok = all((d / f'draws_{{g}}.csv').is_file() for g in a.GAMES); a.TOOLS = (); "
+    "sys.exit(a.main() if ok else print('缺彩種處理：未核對（資料目錄缺任一彩種的資料檔）') or 3)")
 
 
 def call(tool, *argv: str) -> tuple[int, str]:
@@ -168,6 +178,58 @@ class OwnerScriptTest(unittest.TestCase):
             code = all_checks.missing_game_or_unknown(self.folder, self.folder / "work", {})
         said = out.getvalue()
         self.assertEqual((code, said), (4, "缺彩種處理：無法判定（FileNotFoundError）\n"))
+
+    def test_the_missing_game_entry_alone_never_passes_without_both_files(self) -> None:
+        """An empty folder, then one header-only file: no tool of TOOLS and no copy is run."""
+        for files in (0, 1):
+            with self.subTest(files=files):
+                if files:
+                    header_only(self.folder)
+                    (self.folder / "observations" / "draws_P.csv").unlink()
+                with mock.patch.object(all_checks, "execute", side_effect=AssertionError):
+                    code, said = call(all_checks, "--data-dir", str(self.folder),
+                                      "--missing-game-only")
+                self.assertEqual(code, 3, said)
+                self.assertIn("缺彩種處理：未核對", said)
+                self.assertIn("總結：1 項，通過 0 項；沒有資料", said)
+
+    def test_the_missing_game_entry_alone_runs_only_the_one_game_tools(self) -> None:
+        """Both files header only, so no draw is needed: every tool then names the kept game as
+        missing too (FAIL). The real tools run; the temporary copy is gone afterwards."""
+        header_only(self.folder)
+        with tempfile.TemporaryDirectory() as scratch:
+            with mock.patch.object(tempfile, "tempdir", scratch), \
+                    mock.patch.object(all_checks, "run_tool", side_effect=AssertionError):
+                code, said = call(all_checks, "--data-dir", str(self.folder),
+                                  "--missing-game-only")
+            self.assertEqual(os.listdir(scratch), [])
+        self.assertEqual(code, 1, said)
+        for name, _ in all_checks.ONE_GAME:
+            self.assertRegex(said, rf"缺彩種 {name}: FAIL（結束碼 3")
+        self.assertIn("總結：1 項，通過 0 項；有不符", said)
+        self.assertNotIn(str(self.folder), said)
+
+    def test_the_command_for_the_fixed_version(self) -> None:
+        # the line the owner copies is the line run below, with the fixed version's folder
+        written = (ROOT / "deploy" / "owner_run.md").read_text("utf-8")
+        self.assertIn(FIXED_VERSION.format(scripts=r"C:\ls3\app\scripts"), written)
+        def run() -> tuple[int, str]:
+            done = subprocess.run(
+                [sys.executable, "-X", "utf8", "-I", "-B", "-c",
+                 FIXED_VERSION.format(scripts=ROOT / "scripts"),
+                 "--data-dir", str(self.folder)], capture_output=True)
+            return done.returncode, done.stdout.decode("utf-8")
+
+        code, said = run()
+        self.assertEqual(code, 3, said)
+        self.assertTrue(said.startswith("缺彩種處理：未核對"), said)
+        header_only(self.folder)
+        code, said = run()
+        self.assertEqual(code, 1, said)
+        for name, _ in all_checks.ONE_GAME:
+            self.assertIn(f"缺彩種 {name}: ", said)
+            self.assertNotRegex(said, rf"(?m)^{name}[ \w.-]*：")  # no part of TOOLS
+        self.assertIn("總結：1 項", said)
 
     def test_the_direct_sums_are_the_two_figures_of_the_product(self) -> None:
         for game in ("L", "P"):
