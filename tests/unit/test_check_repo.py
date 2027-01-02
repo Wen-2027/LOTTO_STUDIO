@@ -6,8 +6,11 @@ them are preserved, not run, under the pending register.
 from __future__ import annotations
 
 import ast
+import contextlib
+import io
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -146,6 +149,47 @@ class GeneratedBlockTest(unittest.TestCase):
     def test_an_unknown_base_is_a_problem_not_a_pass(self) -> None:
         self.assertIn("cannot be compared", check_repo.block_problem(ROOT, "0" * 40))
         self.assertEqual(check_repo.block_problem(ROOT, "HEAD"), "")
+
+    def test_the_command_ci_runs_fails_and_passes(self) -> None:
+        for base, code in (("0" * 40, 1), ("HEAD", 0)):
+            with self.subTest(base=base):
+                done = subprocess.run([sys.executable, str(ROOT / "tools" / "check_repo.py"),
+                                       "--block", base], capture_output=True, timeout=120)
+                self.assertEqual(done.returncode, code)
+
+    def test_the_hook_refuses_an_old_block_and_allows_the_one_being_merged(self) -> None:
+        """A copy of this repository and a real status commit of next (2e4498c)."""
+        old = "2e4498cdac729eaa6c4934673016aa9dc07a1bcb"
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*command: str, where: str = tmp) -> str:
+                return subprocess.run(("git", "-C", where, *command), check=True, timeout=120,
+                                      capture_output=True, encoding="utf-8").stdout
+            git("clone", "-q", "--shared", str(ROOT), tmp, where=str(ROOT))
+            git("checkout", "-q", "-b", "claude/t08-copy")
+            git("update-ref", "refs/remotes/origin/next", "HEAD")
+            git("remote", "set-url", "origin", ".")  # a passing hook may not reach the network
+            (Path(tmp) / "CHECKPOINT.md").write_text(git("show", f"{old}:CHECKPOINT.md"), "utf-8")
+            git("add", "CHECKPOINT.md")
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(check_repo.check_lease(Path(tmp)), 1)
+            self.assertIn("was changed on this branch", printed.getvalue())
+            (Path(tmp) / ".git" / "MERGE_HEAD").write_text(old + "\n", "utf-8")
+            self.assertEqual(check_repo.block_problem(Path(tmp), "origin/next", staged=True), "")
+
+    def test_counts_and_claims_changed_on_two_sides_merge_cleanly(self) -> None:
+        first, second = check_repo.check_tasks(self.text)[1].split("\n\n")
+        self.assertIn(f"{first}\n\n{second}\n", self.text)
+        ours = first.replace("DONE ", "DONE 1", 1)
+        theirs = second.replace("READY ", "READY 1", 1)
+        for gap, code in (("\n\n", 0), ("\n", 1)):  # adjacent lines would still conflict
+            with self.subTest(gap=gap), tempfile.TemporaryDirectory() as tmp:
+                base = self.text.replace(f"{first}\n\n{second}", first + gap + second)
+                for name, text in (("base", base), ("ours", base.replace(first, ours)),
+                                   ("theirs", base.replace(second, theirs))):
+                    (Path(tmp) / name).write_text(text, "utf-8")
+                done = subprocess.run(["git", "merge-file", "-p", "ours", "base", "theirs"],
+                                      cwd=tmp, capture_output=True, timeout=120)
+                self.assertEqual(done.returncode, code)
 
 
 class CiWorkflowTest(unittest.TestCase):
