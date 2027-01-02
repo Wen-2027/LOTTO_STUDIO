@@ -405,6 +405,8 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
     yearly = resolved.clean  # the daily rows that continue it are not yet confirmed (SPEC 8.5)
     if waiting is not None:
         yearly = yearly[~yearly["period"].isin(waiting["period"])]
+    included = len(resolved.clean) - len(yearly)
+    latest = _latest(observations, resolved.clean)
     sources = observations["source_id"].astype("string").fillna("").value_counts()
     years = {int(p[:-6]) for p in observations["period"].astype("string").fillna("")
              if len(p) == 9 and p.isascii() and p.isdigit()}
@@ -437,14 +439,15 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
         downloaded=any(not quality.SOURCES[str(k)].claimed_origin for k in linked),
         files=files, index_file=index_file, manifest_skipped=skipped,
         calendar_version=str(report["calendar_version"]), notes=tuple(report["notes"]),
-        digest=hashlib.sha256(content).hexdigest(), **_latest(observations, resolved.clean),
+        digest=hashlib.sha256(content).hexdigest(), **latest,
         daily_draw={} if newest is None else _draw(newest),
         daily_draws=() if waiting is None else tuple(map(_draw, waiting.to_dict("records"))),
         daily_mismatch=tuple(map(str, wrong)), daily_skipped=daily_skipped,
         daily_used=newest is not None and newest["period"] in set(observations["period"]),
         daily_halted=run.daily_halted,
-        daily_included=len(resolved.clean) - len(yearly),
-        yearly_draw=_latest(observations, yearly).get("latest_draw", {}),
+        daily_included=included,
+        # yearly only filters the clean rows: with none filtered out it is the same rows
+        yearly_draw=(_latest(observations, yearly) if included else latest).get("latest_draw", {}),
         **_update_facts(resolved.clean["draw_date"],
                         () if waiting is None else waiting["draw_date"], game, run))
 

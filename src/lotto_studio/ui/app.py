@@ -94,7 +94,15 @@ TOUCH_STYLE = """<style>
     > [data-testid="stElementContainer"] { order: 1; flex: 1 1 0; min-width: 0; }
   [data-testid="stBottom"] [data-testid="stVerticalBlock"]
     [data-testid="stHorizontalBlock"] [data-testid="stVerticalBlock"]
-    > [data-testid="stElementContainer"]:first-child { order: 2; flex: 0 0 100%; }
+    > [data-testid="stElementContainer"]:first-child { order: 2; flex: 0 0 100%;
+    /* T-35: a long summary grew the bar over a quarter of a phone. Two and a half lines
+       show, the cut one telling there is more; the rest is read by scrolling inside */
+    max-height: 47px; overflow-y: auto; overscroll-behavior: contain; }
+  /* the text's own bottom margin would scroll as 16px of blank */
+  [data-testid="stBottom"] [data-testid="stVerticalBlock"]
+    [data-testid="stHorizontalBlock"] [data-testid="stVerticalBlock"]
+    > [data-testid="stElementContainer"]:first-child
+    :is([data-testid="stMarkdownContainer"], p) { margin-bottom: 0; }
 }
 @media (max-width: 900px), (pointer: coarse) and (orientation: portrait) {
   [data-testid="stColumn"] { flex: 1 1 100% !important; min-width: 100% !important; }
