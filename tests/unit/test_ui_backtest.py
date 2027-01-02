@@ -54,6 +54,17 @@ class BacktestPageTest(PageBase):
         self.assertEqual([ast.unparse(s) for s in body],
                          [ast.unparse(ast.parse(line)) for line in wanted])
 
+    def test_a_kept_result_is_judged_against_all_compared_by_now(self) -> None:
+        """T-83: 0.05 over 5 checks is 0.01; with two more settings tried it is 0.05/15."""
+        self.assertEqual([backtest_view.verdict(0.004, 5, k) for k in (1, 2, 3)],
+                         ["是", "是", "否"])
+        self.assertEqual(backtest_view.verdict(0.01, 5, 1), "否")  # strictly below, as compare
+        shown = inspect.getsource(backtest_view._show)  # static: showing needs judged periods
+        self.assertIn('max(compared(), outcome["configurations"])', shown)
+        self.assertIn('verdict(c["p_value"], len(checks), configurations)', shown)
+        for stored in ("significant", "tests_counted"):  # what the first showing was held to
+            self.assertNotIn(stored, shown)
+
     def test_mode_relax_order_and_switches_are_said(self) -> None:
         """Settings dicts only (T-220): what a run goes by, absent keys as the engine reads them."""
         rows = backtest_view._rule_rows
