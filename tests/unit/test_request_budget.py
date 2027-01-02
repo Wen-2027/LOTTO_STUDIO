@@ -85,7 +85,7 @@ class EvidenceBlockTest(unittest.TestCase):
         self.assertIn(f"$exec cat /data/{daily_log})", block)
         self.assertIn('"update_log.jsonl"',
                       (ROOT / "src/lotto_studio/data/update.py").read_text("utf-8"))
-        self.assertIn("$exec tail -n 4 /data/update_log.jsonl)", block)
+        self.assertIn("$exec tail -n 30 /data/update_log.jsonl)", block)
         self.assertEqual(sorted(set(re.findall(r"\$(?:exec|cli) ([\w-]+)", block))),
                          ["cat", "date", "printenv", "status", "tail", "true"])
         for command, allowed in (  # both only read; neither prints a setting or a secret
