@@ -428,7 +428,7 @@ class StepAsideTest(unittest.TestCase):
 class WideStepAsideTest(unittest.TestCase):
     """A search over as many rows as the default conditions leave also steps aside (T-50).
 
-    Shipped constants, real locks and a real clock; no history and no previous draw.
+    Shipped row limit, real locks and a real clock; no history and no previous draw.
     """
 
     # a span of 41 or more: 4,223,364 rows, eight disjoint tickets asked; searched until
@@ -464,7 +464,11 @@ class WideStepAsideTest(unittest.TestCase):
         self.assertEqual(first[0].diagnostics.feasible_count, 4_223_364)
 
     def test_stepping_aside_changes_nothing_in_the_response(self) -> None:
-        # ends by its node limit, several times STEP_ASIDE_AFTER_S after it began
+        # ends by its node limit. Only here the wait is shortened: how long the search takes
+        # depends on the machine, and on a fast one it ended before the shipped 3 seconds
+        soon = mock.patch.object(api, "STEP_ASIDE_AFTER_S", 0.2)
+        soon.start()
+        self.addCleanup(soon.stop)
         payload = {**self.WIDE, "node_limit": 25_000, "time_limit_ms": 120_000}
         self.assertTrue(api._ASIDE_SLOT.acquire(blocking=False))
         try:                                 # the one place beside is taken: lock kept
