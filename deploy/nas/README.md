@@ -482,8 +482,9 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
         "chk() { printf '%s\n' `$out; case `$rc:`$out in 0:?*) ;; *) bad=4; echo INCOMPLETE `$1 exit=`$rc;; esac; };"
         "echo == status; out=`$($cli status); rc=`$?; printf '%s\n' `$out; echo exit=`$rc;"
         "case `$rc:`$out in [01]:*problems*) ;; *) bad=4; echo INCOMPLETE status exit=`$rc;; esac;"
-        "pick() { echo == `$1; out=`$($exec cat /data/`$1.jsonl 2>&1); rc=`$?; why=;"
-        "case `$rc:`$out in 0:) why=empty;; 0:*) ;; *ermission?denied*) why=denied;; *) why=error;; esac;"
+        "pick() { echo == `$1; out=`$($exec cat /data/`$1.jsonl 2>/dev/null); rc=`$?; why=;"
+        "case `$rc:`$out in 0:) why=empty;; 0:*) ;; *) why=error;"
+        "case `$($exec cat /data/`$1.jsonl 2>&1 >/dev/null) in *ermission?denied*) why=denied;; esac;; esac;"
         "case `$why in ?*) bad=4; echo INCOMPLETE `$1 exit=`$rc NV=`$why; return;; esac;"
         "rows=`$(printf '%s\n' `$out | sed"
         "-e '/^{.at.: .[0-9T:+.Z-]*., .status.: .[a-z_]*.[,}].*}`$/!s/.*/unreadable/'"
@@ -535,7 +536,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 
 - 不完整時不印 `COLLECT-OK`，改印「停止：」。結束碼 3＝還沒讀任何紀錄就停：`INCOMPLETE sudo NV=denied`（`sudo` 不允許）或 `INCOMPLETE container NV=error`（Docker 或容器指令失敗）；4＝有必要段落讀不到、空白或指令失敗，輸出中有 `INCOMPLETE <段名> exit=<碼>`（兩份紀錄另加 `NV=`），其他段照常印；255＝SSH 本身失敗。電腦的兩份日誌空白印 `INCOMPLETE <檔名>`，不存在則直接停止。
 - `== status` 的 `exit=1` 是健康告警（例如來源落後），仍算讀到；須同時有含 `problems` 的 JSON，其他結束碼或沒有 JSON＝不完整。
-- `== update_log`、`== daily_log`：兩份紀錄整份在 NAS 端讀一次、挑列，只印 `at`、`status`，以及有才印的 `for`、`stored`、`HTTP=<碼>`；紀錄裡其他文字（主機名稱、錯誤訊息、期數、雜湊）不印；`for=?`、`stored=?` 表示有這個欄位但認不出寫法，視為 NV。`newest=` 是最新一筆的 `at`；`unreadable_rows=` 是認不出的列數。
+- `== update_log`、`== daily_log`：兩份紀錄整份在 NAS 端讀一次（失敗時再讀一次，只為判斷原因）、挑列，只印 `at`、`status`，以及有才印的 `for`、`stored`、`HTTP=<碼>`；紀錄裡其他文字（主機名稱、錯誤訊息、期數、雜湊）不印；`for=?`、`stored=?` 表示有這個欄位但認不出寫法，視為 NV。`newest=` 是最新一筆的 `at`；`unreadable_rows=` 是認不出的列數。
 - 目標日由區塊第二行的 `$days` 指定（每組「當天:隔天」）。`target=<日期>` 下是 `at` 落在當天 16:00Z～隔天 15:59Z（台北隔天整天）的列；`daily_log` 另收 `for` 含該日的較晚讀取，並帶下一列。每個目標日最多 12 列，超過印 `truncated`。
 - 沒有列時分四種，不互相代替：
   - `target=<日期> none`（沒有事件）：紀錄讀得到、最新一筆不早於時窗起點，但沒有目標列。有 `unreadable_rows=` 時不能下此結論；也不能單憑這行判定排程沒跑。

@@ -85,7 +85,7 @@ class EvidenceBlockTest(unittest.TestCase):
         self.assertIn('"update_log.jsonl"',
                       (ROOT / "src/lotto_studio/data/update.py").read_text("utf-8"))
         # one read of each log, filtered there: no line of them is printed as it is
-        self.assertIn("$exec cat /data/`$1.jsonl 2>&1)", block)
+        self.assertIn("$exec cat /data/`$1.jsonl 2>/dev/null)", block)
         self.assertEqual(re.findall(r"pick (\w+)[^;(]*;", block),
                          [Path(name).stem for name in ("update_log.jsonl", daily_log)])
         self.assertEqual(sorted(set(re.findall(r"\$(?:exec|cli) ([\w-]+)", block))),

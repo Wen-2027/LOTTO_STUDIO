@@ -245,7 +245,7 @@ class EvidenceShellTest(unittest.TestCase):
       case "$1" in
         true) return "$TRUE" ;;
         printenv) printenv "$2" ;;
-        cat) cat "$DATA${2#/data}" ;;
+        cat) if [ -n "$WARN" ]; then ls "$DATA/none" >&2; fi; cat "$DATA${2#/data}" ;;
         date) date -u -r "$DATA${4#/data}" ;;
         *) if [ -n "$STATUS" ]; then return "$STATUS"; fi
            "$PY" -I -B "$CLI" --data-dir "$EMPTY" status ;;
@@ -295,6 +295,7 @@ class EvidenceShellTest(unittest.TestCase):
             env = os.environ | {
                 "DATA": str(data), "EMPTY": str(bare), "PY": sys.executable, "LC_ALL": "C",
                 "CLI": str(ROOT / "scripts/data_cli.py"), "SUDO": "0", "TRUE": "0", "DSM": "0",
+                "WARN": "",
                 "STATUS": "", "GREP": "", "LOTTO_STUDIO_BUNDLE_REPO": githubstore.CODE_REPO} | codes
             return subprocess.run([shell, "-c", self.STAND_IN + self.program(days)], env=env,
                                   capture_output=True, text=True, timeout=300)
@@ -358,6 +359,14 @@ class EvidenceShellTest(unittest.TestCase):
                     f"newest={newest}", f"target={before} none", f"target={day}",
                     *rows[:12], "truncated", f"target={after} NV=stale"])
         self.assertNotIn("holder", done.stdout)
+
+    def test_what_a_good_read_says_on_the_side_is_no_row(self) -> None:
+        """PR 430 audit, P3: a real complaint of `ls`, while the log itself is read."""
+        day, rows = self.recorded()
+        done = self.run_it("sh", days=window(day), WARN="1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertNotIn("unreadable_rows", done.stdout)
+        self.assertIn(rows[0], self.section(done, "update_log"))
 
     def test_a_cut_line_is_counted(self) -> None:
         """A real log with its last write cut off."""
