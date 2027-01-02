@@ -330,6 +330,32 @@ class ScriptTest(unittest.TestCase):
         self.assertLessEqual(set(used), set(ids))
 
 
+class StorageFactsTest(unittest.TestCase):
+    """T-35, static: a browser runs none of this here."""
+
+    SOURCE = ScriptTest.SOURCE
+
+    def test_write_read_back_persistence_and_mark_have_a_line_each(self) -> None:
+        for name, label in (("wrote", "寫入"), ("readback", "讀回"), ("persisted", "持久儲存"),
+                            ("mark", "登出標記")):
+            self.assertIn(f'id="{name}" role="status"></p>', remote._HTML)
+            self.assertIn(f'write("#{name}", ', self.SOURCE)
+            self.assertIn(f"`{label}：${{", self.SOURCE)
+
+    def test_a_refused_or_unknown_persistence_is_no_failed_save(self) -> None:
+        save = self.SOURCE[self.SOURCE.index("async function save()"):
+                           self.SOURCE.index("async function logout()")]
+        after = save[save.index('kv.delete("out");'):save.index("} catch (error) {\n    const code")]
+        self.assertIn('persistence("persist").then(', after)
+        self.assertNotIn("await persistence", after)
+        self.assertNotIn("未保存", after)
+        self.assertIn('kv.getKey("auth")', after)  # the read back loads no stored value
+        words = self.SOURCE[self.SOURCE.index("const PERSIST"):self.SOURCE.index("const others")]
+        for answer in ("true: ", "false: ", "null: "):
+            self.assertIn(answer, words)
+        self.assertNotIn("保存失敗", words)
+
+
 class GuidanceTest(unittest.TestCase):
     """What the component tells the owner."""
 
