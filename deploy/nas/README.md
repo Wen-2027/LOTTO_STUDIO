@@ -239,7 +239,17 @@
 ### 備料（選用，未部署）：`19951fd` → `f7217f9`
 **選用；沒有 L-A04 的明確要求，不要貼下列任何區塊。** NAS 現行版本是 `19951fd`，那次升級已完成，不需重做；不升級也照常運作。L-A04 要求時，還須先有 L-A07 對 `f7217f9` 的 NAS 傳輸前重核（升級會自動重送資料包，D-068 第 9 點要求傳輸前先完成 L-A07 核證）。區塊 1 的 `$check` 要換成該重核留言網址，否則不會執行。先前備料的 `68e930d` 作廢：它沒有 T-146（不寫出未加密的部署檔），也沒有「損壞的原始檔不再卡住快照」的修正。
 
-**未改指向 `main` `506baab`（T-242，2026-12-30 比對）**：相對 `f7217f9`，NAS 上會執行的差異只有 `data/snapshot.py`（快照收手填與停讀檔）、`data/due.py`、`data/update.py`（舊年度回查；新年度連結問題回報；`data.gov.tw` 清單取得失敗時改用已存清單）、`data/runs.py` 與 `data_cli.py status`、`owner_report.py`（新問題代碼）；`requirements.txt`、compose、`nas_run.py`、`install.py`、每日來源與發布程式相同。`369db43` 到 `506baab` 這些部分沒有差異。這些修正不改每日列的保存，也解不了 cdn 503；大樂透 115 年期數不足時舊版也會重抓該年度檔。**不重新固定版本**；若 NAS 紀錄顯示失敗在 `data.gov.tw` 清單（不是 cdn），才需要重新備料。屆時新版會傳 `problems` 欄位，須先確認雲端 APP 是最新版（見「升級」的發布順序）。
+**未改指向 `main` `a090793`（T-31，2027-01-02 讀碼比對，NAS 未實測）**：`f7217f9` 到 `a090793`，`compose.yml` 相同；`requirements.txt` 只移動一段順序，NAS 取用的套件清單相同，`deps` 不重裝。停在 `19951fd` 或升到 `f7217f9` 都缺下列各項：
+
+- 年度檔：`data.gov.tw` 清單取得失敗時改用已存清單並列 `index_failed`（拒絕、429、`Retry-After` 除外；舊版該次年度更新中止）。
+- 監看與回報：新年度連結查詢失敗或逾 31 天未列，`status` 列 `new_year_*`（舊版只記在 `update_log.jsonl`）；啟用發布而發布紀錄缺少或讀不了時列 `publish_unknown`；手動 `--years` 也查新年度；清單與新年度的問題代碼隨資料包傳給 APP。
+- 缺期：年底缺期超過 35 天仍列在 `due`／`status`（舊版在 116 年度檔匯入後不再列）。大樂透 115 年期數不足時，舊版仍會重抓該年度檔。
+- 快照收手填的 `schedule_exceptions.json` 與 `daily_stop.json`。
+- 其餘（`status`／`due` 每檔只讀一次、`nas_run.py`、`install.py`、快照、更新、資料包與發布程式重整）讀碼判斷行為不變。`daily.py` 的跨年續接修正（T-290）只由 APP 執行，不必升級 NAS。
+
+對每期下載與入庫：每日頁的讀取規則與寫入內容三版相同（跨年首期按 1 月 1 日起算期號，讀碼預期照常）；cdn `robots.txt` 503 時三版的年度更新都整輪停止。**只有 `19951fd` 另有跨年風險**：116 年連結已列出、但該檔回 404、410 或不是可用 ZIP 時，它先抓 116 年就整輪停止，115 年檔（12 月缺期）也抓不到；`f7217f9` 已修正。
+
+**現在不重新固定版本**：上列差異不改每日列與發布，也解不了 503。L-A04 決定升級時，若原因是清單（不是 cdn）失敗或要 NAS 列出上述代碼，須改固定當時的 `main`（摘要與雜湊重算；`f7217f9` 尚無傳輸前重核紀錄，沒有可沿用的稽核）；只為 116 年單檔失敗，`f7217f9` 即可。升級前先確認雲端 APP 是最新版（見「升級」的發布順序）。
 
 **NAS 上實際改變的行為**（依 `19951fd`、`68e930d`、`f7217f9` 三版差異，只列 NAS 上會執行的部分）：
 
@@ -469,7 +479,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
         "chk() { printf '%s\n' `$out; case `$rc:`$out in 0:?*) ;; *) bad=4; echo INCOMPLETE `$1 exit=`$rc;; esac; };"
         "echo == status; out=`$($cli status); rc=`$?; printf '%s\n' `$out; echo exit=`$rc;"
         "case `$rc:`$out in [01]:*problems*) ;; *) bad=4; echo INCOMPLETE status exit=`$rc;; esac;"
-        "echo == update_log; out=`$($exec tail -n 4 /data/update_log.jsonl); rc=`$?; chk update_log;"
+        "echo == update_log; out=`$($exec tail -n 30 /data/update_log.jsonl); rc=`$?; chk update_log;"
         "echo == daily_log; out=`$($exec cat /data/daily_log.jsonl); rc=`$?; chk daily_log;"
         "echo == daily_target; case `$rc:`$out in 0:?*) hit=`$(printf '%s\n' `$out | grep -A1 -E 'for.*(2026-12-29|2027-01-01)'); case `$? in 0) printf '%s\n' `$hit;; 1) echo daily_target=none;; *) echo daily_target=NV;; esac;; *) echo daily_target=NV;; esac;"
         "echo == publish; out=`$($exec printenv LOTTO_STUDIO_BUNDLE_REPO); rc=`$?;"
@@ -507,7 +517,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 - `== publish`：先看容器裡發布是否啟用（`LOTTO_STUDIO_BUNDLE_REPO` 非空，不顯示其值）。未啟用印 `publishing=off`；啟用時須讀到 `publish_state.json` 與其修改時間（UTC；最後一次實際傳送成功或失敗的時間，沒有變動的發布不改它）。讀不到＝沒有發布成功的證明。
 - `== dsm` 為可選段，不影響完整與否：`dsm=NV none`＝查詢成功但沒有名為 `LOTTO_STUDIO_monitor` 的任務；`dsm=NV error exit=<碼>`＝查詢失敗或被拒，不是「沒有任務」。兩者都改在 DSM「任務排程表」查看。`synoschedtask` 不是官方文件記載的指令。
 
-各段依序為：電腦備份排程與兩份日誌（各最後 20 行）、NAS 監看輸出與結束碼、最近四次更新紀錄（含期數與最新日期，不含號碼）、每日來源紀錄全檔（沒有號碼欄）與其中 `for` 含 `2026-12-29`／`2027-01-01` 的列及下一列（`== daily_target`；`daily_target=none`＝紀錄讀到且非空、但沒有這種列，`daily_target=NV`＝紀錄讀不到、空白或挑選指令失敗）、發布狀態與時間、DSM 監看任務的指令碼與上次執行時間、結果。遠端命令各段以本機替身指令驗過結束碼；PowerShell 5.1、`ssh`、NAS 的 shell 與容器內 `date -r`、`printenv` **未實測**。
+各段依序為：電腦備份排程與兩份日誌（各最後 20 行）、NAS 監看輸出與結束碼、最近三十次更新紀錄（含期數與最新日期，不含號碼；缺期期間每天寫一筆，只取四筆時較早的定時紀錄幾天內就看不到）、每日來源紀錄全檔（沒有號碼欄）與其中 `for` 含 `2026-12-29`／`2027-01-01` 的列及下一列（`== daily_target`；`daily_target=none`＝紀錄讀到且非空、但沒有這種列，`daily_target=NV`＝紀錄讀不到、空白或挑選指令失敗）、發布狀態與時間、DSM 監看任務的指令碼與上次執行時間、結果。遠端命令各段以本機替身指令驗過結束碼；PowerShell 5.1、`ssh`、NAS 的 shell 與容器內 `date -r`、`printenv` **未實測**。
 
 `== daily_log` 這一段是 2026-12-31 才加的（T-286），路徑與寫法只照程式核對（`19951fd` 相同），**未在 NAS 實測**。該檔只往後追加；要認 12-29 那幾次讀取，看 `for` 含 `2026-12-29` 的 `started` 列，其下一列若不是另一筆 `started`，就是該次結果（`at` 是 UTC，`12-29T16:30` 左右＝台北 12-30 00:30）。
 
