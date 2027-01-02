@@ -132,6 +132,60 @@ class ClaimTest(unittest.TestCase):
         self.assertEqual(order, sorted(order))
 
 
+class SubmitTest(unittest.TestCase):
+    """L-A00 8307514544: handed in is written only of what the pull request really shows."""
+    # pull request 426 as GitHub returned it, the fields that are read
+    pull = {"state": "open", "head": {"ref": "claude/t83-limits",
+                                      "sha": "23806ba4f53d3f32395d2c5d7acf70b583f0d33f"}}
+    head, branch = pull["head"]["sha"], pull["head"]["ref"]
+    # the commit before it, pushed while the hook had refused the work; what git said then
+    early = "2c30f08202f34e24fba9ec3210a3cd023456091c"
+    left = " M DECISION_LOG.md\n M tests/unit/test_engine_solving.py"
+
+    def test_committed_pushed_and_shown_or_not_handed_in(self) -> None:
+        def problem(changes: str = "", branch: str = self.branch, head: str = self.head,
+                    remote: str = self.head) -> str:
+            return status.submit_problem(changes, branch, head, remote, self.pull)
+
+        self.assertEqual(problem(), "")
+        self.assertIn("not committed", problem(self.left, head=self.early, remote=self.early))
+        self.assertIn("push first", problem(remote=self.early))
+        self.assertIn("push first", problem(remote=""))  # the branch is not on GitHub
+        self.assertIn("not open for this branch", problem(branch="claude/t31-evidence"))
+        self.assertIn("does not show", problem(head=self.early, remote=self.early))
+        closed = self.pull | {"state": "closed"}
+        self.assertIn("not open", status.submit_problem("", self.branch, self.head, self.head, closed))
+
+    def test_all_is_read_before_the_comment_and_again_after_it(self) -> None:
+        """Static: nothing here may post."""
+        source = (ROOT / "tools" / "status.py").read_text("utf-8")
+        body = source.split("\ndef submit(")[1].split("\ndef ")[0]
+        order = [body.index(step) for step in (
+            "submit_problem(", "lease_problem(", "if problem or why:", '"-f"', "if not check_repo")]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(status.submit("", "T-83", "Validation Failed"), 2)  # no number: no PR
+
+    # the real comments 8306674649 and 8307718771, first lines only
+    claimed = {"id": 8306674649, "created_at": "2027-01-02T12:19:57Z", "author_association": "OWNER",
+               "body": ("[L-A04][CLAIM] L-A04（代 L-A02） T-31 gen=41 "
+                        "base=21854673f605cfcd7f0de50ce8af734c9e0e6dd0 until=2027-01-02T14:18Z"
+                        "（NAS 唯讀取證差額與 PR 261 備料差額盤點（L-A00 8306345108；不觸發、不升級））")}
+    answered = {"id": 8307718771, "created_at": "2027-01-02T13:17:09Z", "author_association": "OWNER",
+                "body": ("[L-A04][ACK] 補 8307501117、8307514544、8307524110：分線已確認。"
+                         "會話「L-A04｜樂透工程總管」負責 T-31（含 owner_report 有界取證）、T-50／T-83"
+                         "（含 PR 426 退修、D-119 回復註記）、g41／g45 RELEASE 補登；其回報 CLAIM "
+                         "T-31 g41（至 14:18Z）、T-83 g45（至 14:19Z），現有 PR 426、428"
+                         "（本會話未逐一核證）。本會話負責 T-35（g63）、T-08／CHECKPOINT。")}
+
+    def test_an_answer_that_mentions_a_release_ends_no_lease(self) -> None:
+        now, locks = status.datetime(2027, 1, 2, 13, 30), {"claude/lock-T-31-g41"}
+        why, held = check_repo.lease_problem("T-31", [self.claimed, self.answered], locks, now)
+        self.assertEqual((why, held), ("", self.claimed["body"]))
+        said = self.answered | {"body": self.answered["body"].replace("[ACK]", "[RELEASE]")}
+        self.assertIn("released", check_repo.lease_problem(
+            "T-31", [self.claimed, said], locks, now)[0])
+
+
 class RulingsTest(unittest.TestCase):
     def test_no_comment_means_nothing_to_answer(self) -> None:
         self.assertEqual(status.unanswered([]), [])
