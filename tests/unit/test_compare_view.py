@@ -36,6 +36,11 @@ class CompareViewTests(unittest.TestCase):
         [row] = compare_view.rows({"shape": walk}, {"shape": {}}, compare_view.PERIODS)
         self.assertEqual((row["判定期數"], row["注期數"], row["p 值"]), (0, 0, "—"))
         self.assertEqual(row["要求期數"], compare_view.PERIODS)  # in the downloaded table
+        self.assertEqual(compare_view.judged_now([row], 3), [row])  # nothing to judge
+        waiting = {**row, compare_view.VERDICT: (0.004, 5)}  # kept while more is compared
+        for configurations, word in ((1, "是"), (3, "否")):
+            [now] = compare_view.judged_now([waiting], configurations)
+            self.assertEqual(now, {**row, compare_view.VERDICT: word})
         self.assertIsNone(compare_view.span({"shape": walk}))
 
     def test_without_history_nothing_can_be_run(self) -> None:
