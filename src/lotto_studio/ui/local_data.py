@@ -111,6 +111,8 @@ class Health:
     daily_draw: dict[str, Any] = field(default_factory=dict)  # newest one no yearly file has
     daily_draws: tuple[dict[str, Any], ...] = ()  # every one of them, oldest first
     daily_used: bool = False      # it continues the yearly data, so it is calculated with
+    daily_included: int = 0       # periods of `rows` that only the daily page has
+    yearly_draw: dict[str, Any] = field(default_factory=dict)  # latest_draw without those
     daily_mismatch: tuple[str, ...] = ()  # periods of daily rows the yearly file contradicts
     daily_skipped: str = ""       # why the daily file is not used (data.daily.check_rows)
     daily_halted: str = ""        # why the daily page is not read (data.daily.halted)
@@ -400,6 +402,9 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
     observations, resolved, report, waiting = _assess(content, game, daily_rows)
     wrong = () if daily_rows is None else quality.compare(daily_rows, observations)[1]["period"]
     newest = None if waiting is None or waiting.empty else waiting.iloc[-1]
+    yearly = resolved.clean  # the daily rows that continue it are not yet confirmed (SPEC 8.5)
+    if waiting is not None:
+        yearly = yearly[~yearly["period"].isin(waiting["period"])]
     sources = observations["source_id"].astype("string").fillna("").value_counts()
     years = {int(p[:-6]) for p in observations["period"].astype("string").fillna("")
              if len(p) == 9 and p.isascii() and p.isdigit()}
@@ -438,6 +443,8 @@ def _read_health(content: bytes, facts: Callable[[], tuple[Any, bool]], game: st
         daily_mismatch=tuple(map(str, wrong)), daily_skipped=daily_skipped,
         daily_used=newest is not None and newest["period"] in set(observations["period"]),
         daily_halted=run.daily_halted,
+        daily_included=len(resolved.clean) - len(yearly),
+        yearly_draw=_latest(observations, yearly).get("latest_draw", {}),
         **_update_facts(resolved.clean["draw_date"],
                         () if waiting is None else waiting["draw_date"], game, run))
 
