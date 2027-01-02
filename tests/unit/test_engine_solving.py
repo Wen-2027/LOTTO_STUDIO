@@ -428,7 +428,7 @@ class StepAsideTest(unittest.TestCase):
 class WideStepAsideTest(unittest.TestCase):
     """A search over as many rows as the default conditions leave also steps aside (T-50).
 
-    Shipped row limit, real locks and a real clock; no history and no previous draw.
+    Shipped constants, real locks and a real clock; no history and no previous draw.
     """
 
     # a span of 41 or more: 4,223,364 rows, eight disjoint tickets asked; searched until
@@ -463,18 +463,26 @@ class WideStepAsideTest(unittest.TestCase):
         self.assertTrue(still_searching)
         self.assertEqual(first[0].diagnostics.feasible_count, 4_223_364)
 
-    def test_stepping_aside_changes_nothing_in_the_response(self) -> None:
-        # ends by its node limit. Only here the wait is shortened: how long the search takes
-        # depends on the machine, and on a fast one it ended before the shipped 3 seconds
-        soon = mock.patch.object(api, "STEP_ASIDE_AFTER_S", 0.2)
-        soon.start()
-        self.addCleanup(soon.stop)
-        payload = {**self.WIDE, "node_limit": 25_000, "time_limit_ms": 120_000}
+    def held_alone(self) -> tuple[dict, Response]:
+        """The wide search with the lock kept, over enough real work to outlast the wait.
+
+        How many nodes that takes depends on the machine, so the node limit doubles until
+        the search itself has run three times the shipped delay.
+        """
         self.assertTrue(api._ASIDE_SLOT.acquire(blocking=False))
         try:                                 # the one place beside is taken: lock kept
-            held = generate(payload)
+            for nodes in (50_000, 100_000, 200_000, 400_000):
+                payload = {**self.WIDE, "node_limit": nodes, "time_limit_ms": 120_000}
+                began = time.monotonic()
+                held = generate(payload)
+                if time.monotonic() - began >= 3 * api.STEP_ASIDE_AFTER_S:
+                    return payload, held
         finally:
             api._ASIDE_SLOT.release()
+        self.fail("no node limit tried keeps the search past the delay on this machine")
+
+    def test_stepping_aside_changes_nothing_in_the_response(self) -> None:
+        payload, held = self.held_alone()    # ends by its node limit
         seen: list[Response] = []
         stepped = False
         worker = threading.Thread(target=lambda: seen.append(generate(payload)))
