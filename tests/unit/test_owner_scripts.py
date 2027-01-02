@@ -42,7 +42,9 @@ from lotto_studio.ui import local_data  # noqa: E402
 # uses only TOOLS, GAMES and main, and checks its own temporary folder, which the fixed
 # version only warns about; there the scripts folder is C:\ls3\app\scripts
 FIXED_VERSION = (
-    "import sys, pathlib, tempfile, os; sys.path.append(r'{scripts}'); import all_checks as a; "
+    "import sys, pathlib, tempfile, os; "
+    "sys.excepthook = lambda kind, *_: print('暫存檢查：中途出錯（' + kind.__name__ + '），以上不是通過'); "
+    "sys.path.append(r'{scripts}'); import all_checks as a; "
     "d = pathlib.Path(sys.argv[-1], 'observations'); "
     "all((d / f'draws_{{g}}.csv').is_file() for g in a.GAMES) "
     "or sys.exit(print('缺彩種處理：未核對（資料目錄缺任一彩種的資料檔）') or 3); "
@@ -247,7 +249,7 @@ class OwnerScriptTest(unittest.TestCase):
         header_only(self.folder)
         before = (f"import sys, tempfile; sys.path.append(r'{ROOT / 'scripts'}'); import all_checks; "
                   "all_checks.missing_game_or_unknown = lambda *_: 0; "
-                  "tempfile.TemporaryDirectory.cleanup = lambda self: self._finalizer.detach(); ")
+                  "import shutil; shutil.rmtree = lambda *_, **__: None; ")
         with tempfile.TemporaryDirectory() as scratch:
             code, said = self._line(scratch, before)
             mine, = Path(scratch).iterdir()
@@ -266,8 +268,7 @@ class OwnerScriptTest(unittest.TestCase):
                 stub = {"side_effect": answer} if answer is KeyboardInterrupt \
                     else {"return_value": answer}
                 with mock.patch.object(tempfile, "tempdir", scratch), \
-                        mock.patch.object(tempfile.TemporaryDirectory, "cleanup",
-                                          lambda made: made._finalizer.detach()), \
+                        mock.patch.object(all_checks.shutil, "rmtree"), \
                         mock.patch.object(all_checks, "missing_game_or_unknown", **stub):
                     got, said = call(all_checks, "--data-dir", str(self.folder),
                                      "--missing-game-only")
@@ -277,6 +278,18 @@ class OwnerScriptTest(unittest.TestCase):
                 self.assertTrue(mine.name.startswith("lotto-check-"), mine.name)
                 self.assertNotRegex(said, r"總結：[^\n]*；通過")
                 self.assertNotIn(scratch, said)
+
+    def test_an_unexpected_error_in_the_command_names_no_path(self) -> None:
+        header_only(self.folder)
+        before = (f"import sys; sys.path.append(r'{ROOT / 'scripts'}'); import all_checks; "
+                  "all_checks.main = lambda: open('/no/such/place'); ")
+        with tempfile.TemporaryDirectory() as scratch:
+            code, said = self._line(scratch, before)
+        self.assertEqual(code, 1, said)
+        self.assertTrue(said.rstrip().endswith("暫存檢查：中途出錯（FileNotFoundError），以上不是通過"), said)
+        self.assertNotIn("/no/such", said)
+        # the removal that may raise on 3.12 must not come back
+        self.assertNotIn("TemporaryDirectory(", (ROOT / "scripts" / "all_checks.py").read_text("utf-8"))
 
     def test_a_folder_that_cannot_be_looked_at_is_not_taken_as_removed(self) -> None:
         self.assertEqual(all_checks.leftover(self.folder / "gone"), "")

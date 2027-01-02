@@ -160,12 +160,12 @@ C:\ls3\app\.venv\Scripts\python -I -B C:\ls3\app\scripts\backtest_full.py --data
 $data = (Read-Host '貼上 12-29 全歷史回測用的資料目錄後按 Enter').Trim('"')
 ```
 ```powershell
-C:\ls3\app\.venv\Scripts\python -I -B -c "import sys, pathlib, tempfile, os; sys.path.append(r'C:\ls3\app\scripts'); import all_checks as a; d = pathlib.Path(sys.argv[-1], 'observations'); all((d / f'draws_{g}.csv').is_file() for g in a.GAMES) or sys.exit(print('缺彩種處理：未核對（資料目錄缺任一彩種的資料檔）') or 3); p = pathlib.Path(tempfile.mkdtemp(prefix='lotto-f-')); tempfile.tempdir = str(p); print('本次暫存資料夾：' + p.name, flush=True); a.TOOLS = (); rc = a.main(); left = os.listdir(p); left or p.rmdir(); print('暫存檢查：未清除，以上不是通過' if left else '暫存檢查：已清除'); sys.exit(rc or (4 if left else 0))" --data-dir $data
+C:\ls3\app\.venv\Scripts\python -I -B -c "import sys, pathlib, tempfile, os; sys.excepthook = lambda kind, *_: print('暫存檢查：中途出錯（' + kind.__name__ + '），以上不是通過'); sys.path.append(r'C:\ls3\app\scripts'); import all_checks as a; d = pathlib.Path(sys.argv[-1], 'observations'); all((d / f'draws_{g}.csv').is_file() for g in a.GAMES) or sys.exit(print('缺彩種處理：未核對（資料目錄缺任一彩種的資料檔）') or 3); p = pathlib.Path(tempfile.mkdtemp(prefix='lotto-f-')); tempfile.tempdir = str(p); print('本次暫存資料夾：' + p.name, flush=True); a.TOOLS = (); rc = a.main(); left = os.listdir(p); left or p.rmdir(); print('暫存檢查：未清除，以上不是通過' if left else '暫存檢查：已清除'); sys.exit(rc or (4 if left else 0))" --data-dir $data
 ```
 
-**開跑後先記下第一行的「本次暫存資料夾」名稱。** 回傳：從那一行到「暫存檢查」的全部文字；沒跑起來就回傳「未核對」那一行。不貼指令列；出現 `Traceback` 只回報「出現 Traceback」。
+**開跑後先記下第一行的「本次暫存資料夾」名稱。** 回傳：從那一行到「暫存檢查」的全部文字；沒跑起來就回傳「未核對」那一行。不貼指令列；若仍出現 `Traceback`，只回報「出現 Traceback」（不貼內容，含路徑）。
 - **通過要三項都有**：七行「缺彩種 …: PASS（結束碼 3…）」（3 是預期值）、「總結：1 項，通過 1 項；通過」、最後一行「暫存檢查：已清除」。通過過就不用再跑。
-- 少任一項就**不是通過**。出現「暫存資料夾未能刪除」或「暫存檢查：未清除」時，即使總結寫通過也不算。FAIL、「無法判定」原樣回傳，不改指令重試。
+- 少任一項就**不是通過**。出現「暫存資料夾未能刪除」、「暫存檢查：未清除」或「中途出錯」時，即使總結寫通過也不算。FAIL、「無法判定」原樣回傳，不改指令重試。
 - 「未核對」：`$data` 指錯或缺資料檔，改正後再執行。
 - **清暫存只能刪一個**：`%TEMP%` 下名稱與本次印出的**完全相同**的那個資料夾。沒記下名稱、找不到、或不確定是不是它：**不要刪**，回報即可。不依名稱開頭或內容猜，不批次清空暫存。
 - 中止按 Ctrl+C（顯示「中斷…不是通過」），下次從頭跑。直接關視窗或斷電：沒有「暫存檢查」行，記未通過，清理依上一條。

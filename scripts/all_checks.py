@@ -169,31 +169,32 @@ def main(argv: list[str] | None = None) -> int:
     codes, partial, folder, left = [], False, None, ""
     planned = len(tools) + 1  # the last one: missing_game
     try:
-        # a failed removal must not end in a traceback naming paths; it is told below
-        with tempfile.TemporaryDirectory(prefix="lotto-check-",
-                                         ignore_cleanup_errors=True) as temporary:
-            folder = Path(temporary)
-            # the second run of research_check reuses what the first one worked out
-            unlisted = {"research_check": ("--state", str(folder / "research.json"))}
-            for number, (name, extra, keep) in enumerate(tools, 1):
-                print(f"[{number}/{planned}] 執行 {name}……", file=sys.stderr, flush=True)
-                code, some = run_tool(name, extra, keep, data_dir, unlisted.get(name, ()))
-                codes.append(code)
-                partial = partial or some
-            both = all((data_dir / "observations" / f"draws_{game}.csv").is_file()
-                       for game in GAMES)
-            if both and not partial and 3 not in codes:
-                print(f"[{planned}/{planned}] 缺彩種處理……", file=sys.stderr, flush=True)
-                codes.append(missing_game_or_unknown(data_dir, folder, unlisted))
-            else:
-                print("缺彩種處理：未核對（兩個彩種都有資料時才核對）", flush=True)
-                if not tools:  # nothing else ran: an empty list of results must not pass
-                    codes.append(3)
+        # Not TemporaryDirectory: on Python 3.12 its cleanup raises PermissionError (a locked
+        # file on Windows) even with ignore_cleanup_errors, in a traceback naming paths.
+        folder = Path(tempfile.mkdtemp(prefix="lotto-check-"))
+        # the second run of research_check reuses what the first one worked out
+        unlisted = {"research_check": ("--state", str(folder / "research.json"))}
+        for number, (name, extra, keep) in enumerate(tools, 1):
+            print(f"[{number}/{planned}] 執行 {name}……", file=sys.stderr, flush=True)
+            code, some = run_tool(name, extra, keep, data_dir, unlisted.get(name, ()))
+            codes.append(code)
+            partial = partial or some
+        both = all((data_dir / "observations" / f"draws_{game}.csv").is_file()
+                   for game in GAMES)
+        if both and not partial and 3 not in codes:
+            print(f"[{planned}/{planned}] 缺彩種處理……", file=sys.stderr, flush=True)
+            codes.append(missing_game_or_unknown(data_dir, folder, unlisted))
+        else:
+            print("缺彩種處理：未核對（兩個彩種都有資料時才核對）", flush=True)
+            if not tools:  # nothing else ran: an empty list of results must not pass
+                codes.append(3)
     except KeyboardInterrupt:
         print(f"中斷：只完成 {len(codes)}/{planned} 項，不是通過", flush=True)
         return 1 if 1 in codes else 4
     finally:
-        left = leftover(folder) if folder is not None else ""
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)  # only the folder of this run; never raises
+            left = leftover(folder)
         if left:  # the name only: the path would name the account
             print(f"{left}：系統暫存資料夾下的 {folder.name}，其中可能有資料檔副本。"
                   "只處理名稱完全相同的這一個；無法確認就不要刪", flush=True)
