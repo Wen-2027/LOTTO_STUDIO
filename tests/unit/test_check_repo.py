@@ -6,8 +6,11 @@ them are preserved, not run, under the pending register.
 from __future__ import annotations
 
 import ast
+import contextlib
+import io
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -130,6 +133,80 @@ class PendingChecksTest(unittest.TestCase):
             self.assertEqual(check_repo.check_pending(root), [])
 
 
+class GeneratedBlockTest(unittest.TestCase):
+    """L-A00 8295388183, on the real CHECKPOINT.md and altered copies of it (D-089)."""
+    text = (ROOT / "CHECKPOINT.md").read_text(encoding="utf-8")
+
+    def test_a_change_inside_the_block_is_seen_and_one_outside_is_not(self) -> None:
+        found = check_repo.GENERATED.search(self.text)
+        self.assertIsNotNone(found)
+        shorter = "\n".join(found[0].split("\n")[:2] + found[0].split("\n")[3:])
+        self.assertTrue(check_repo.block_changed(self.text, self.text.replace(found[0], shorter)))
+        self.assertTrue(check_repo.block_changed(self.text, self.text.replace(found[0], "")))
+        outside = self.text.replace(found[0], "").split("\n", 1)[1]
+        self.assertFalse(check_repo.block_changed(self.text, outside + found[0]))
+
+    def test_an_unknown_base_is_a_problem_not_a_pass(self) -> None:
+        self.assertIn("cannot be compared", check_repo.block_problem(ROOT, "0" * 40))
+        self.assertEqual(check_repo.block_problem(ROOT, "HEAD"), "")
+
+    def test_the_command_ci_runs_fails_and_passes(self) -> None:
+        for base, code in (("0" * 40, 1), ("HEAD", 0)):
+            with self.subTest(base=base):
+                done = subprocess.run([sys.executable, str(ROOT / "tools" / "check_repo.py"),
+                                       "--block", base], capture_output=True, timeout=120)
+                self.assertEqual(done.returncode, code)
+
+    def test_the_hook_refuses_an_old_block_and_allows_the_one_being_merged(self) -> None:
+        """A copy of this repository and a real status commit of next (2e4498c)."""
+        old = "2e4498cdac729eaa6c4934673016aa9dc07a1bcb"
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*command: str, where: str = tmp) -> str:
+                return subprocess.run(("git", "-C", where, *command), check=True, timeout=120,
+                                      capture_output=True, encoding="utf-8").stdout
+            git("clone", "-q", "--shared", str(ROOT), tmp, where=str(ROOT))
+            git("checkout", "-q", "-b", "claude/t08-copy")
+            git("update-ref", "refs/remotes/origin/next", "HEAD")
+            git("remote", "set-url", "origin", ".")  # a passing hook may not reach the network
+            (Path(tmp) / "CHECKPOINT.md").write_text(git("show", f"{old}:CHECKPOINT.md"), "utf-8")
+            git("add", "CHECKPOINT.md")
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(check_repo.check_lease(Path(tmp)), 1)
+            self.assertIn("was changed on this branch", printed.getvalue())
+            (Path(tmp) / ".git" / "MERGE_HEAD").write_text(old + "\n", "utf-8")
+            self.assertEqual(check_repo.block_problem(Path(tmp), "origin/next", staged=True), "")
+
+    def test_a_new_task_on_a_branch_merges_with_a_status_push(self) -> None:
+        """A branch that adds a task edits the work lines below; pull request 401's kind."""
+        second = check_repo.check_tasks(self.text)[1].split("\n\n")[1]
+        ours = self.text.replace("\n施工線", "\n施工線 ", 1)
+        theirs = self.text.replace(second, second.replace("READY ", "READY 1", 1))
+        for base, code in ((self.text, 0), (self.text.replace(f"{second}\n\n", f"{second}\n"), 1)):
+            with self.subTest(expected=code), tempfile.TemporaryDirectory() as tmp:
+                sides = [t if code == 0 else t.replace("\n\n施工線", "\n施工線")
+                         for t in (ours, base, theirs)]
+                for name, text in zip(("ours", "base", "theirs"), sides):
+                    (Path(tmp) / name).write_text(text, "utf-8")
+                done = subprocess.run(["git", "merge-file", "-p", "ours", "base", "theirs"],
+                                      cwd=tmp, capture_output=True, timeout=120)
+                self.assertEqual(done.returncode, code)
+
+    def test_counts_and_claims_changed_on_two_sides_merge_cleanly(self) -> None:
+        first, second = check_repo.check_tasks(self.text)[1].split("\n\n")
+        self.assertIn(f"\n{first}\n\n{second}\n\n施工線", self.text)
+        ours = first.replace("DONE ", "DONE 1", 1)
+        theirs = second.replace("READY ", "READY 1", 1)
+        for gap, code in (("\n\n", 0), ("\n", 1)):  # adjacent lines would still conflict
+            with self.subTest(gap=gap), tempfile.TemporaryDirectory() as tmp:
+                base = self.text.replace(f"{first}\n\n{second}", first + gap + second)
+                for name, text in (("base", base), ("ours", base.replace(first, ours)),
+                                   ("theirs", base.replace(second, theirs))):
+                    (Path(tmp) / name).write_text(text, "utf-8")
+                done = subprocess.run(["git", "merge-file", "-p", "ours", "base", "theirs"],
+                                      cwd=tmp, capture_output=True, timeout=120)
+                self.assertEqual(done.returncode, code)
+
+
 class CiWorkflowTest(unittest.TestCase):
     text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
@@ -157,6 +234,11 @@ class CiWorkflowTest(unittest.TestCase):
                      "ref: ${{ github.event.pull_request.head.sha || github.sha }}"):
             with self.subTest(line=line):
                 self.assertRegex(step.group(0), r"(?m)^ +" + re.escape(line) + "$")
+
+    def test_a_pull_request_into_next_is_checked_for_the_generated_block(self) -> None:
+        self.assertIn("if: github.event_name == 'pull_request' && github.base_ref == 'next'",
+                      self.text)
+        self.assertIn('run: python3 tools/check_repo.py --block "$BASE"', self.text)
 
     def test_install_verifies_hashes(self) -> None:
         installs = re.findall(r"(?m)^.*\bpip install\b.*$", self.text)
