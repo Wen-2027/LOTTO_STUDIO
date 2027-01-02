@@ -130,6 +130,24 @@ class PendingChecksTest(unittest.TestCase):
             self.assertEqual(check_repo.check_pending(root), [])
 
 
+class GeneratedBlockTest(unittest.TestCase):
+    """L-A00 8295388183, on the real CHECKPOINT.md and altered copies of it (D-089)."""
+    text = (ROOT / "CHECKPOINT.md").read_text(encoding="utf-8")
+
+    def test_a_change_inside_the_block_is_seen_and_one_outside_is_not(self) -> None:
+        found = check_repo.GENERATED.search(self.text)
+        self.assertIsNotNone(found)
+        shorter = "\n".join(found[0].split("\n")[:2] + found[0].split("\n")[3:])
+        self.assertTrue(check_repo.block_changed(self.text, self.text.replace(found[0], shorter)))
+        self.assertTrue(check_repo.block_changed(self.text, self.text.replace(found[0], "")))
+        outside = self.text.replace(found[0], "").split("\n", 1)[1]
+        self.assertFalse(check_repo.block_changed(self.text, outside + found[0]))
+
+    def test_an_unknown_base_is_a_problem_not_a_pass(self) -> None:
+        self.assertIn("cannot be compared", check_repo.block_problem(ROOT, "0" * 40))
+        self.assertEqual(check_repo.block_problem(ROOT, "HEAD"), "")
+
+
 class CiWorkflowTest(unittest.TestCase):
     text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
@@ -157,6 +175,11 @@ class CiWorkflowTest(unittest.TestCase):
                      "ref: ${{ github.event.pull_request.head.sha || github.sha }}"):
             with self.subTest(line=line):
                 self.assertRegex(step.group(0), r"(?m)^ +" + re.escape(line) + "$")
+
+    def test_a_pull_request_into_next_is_checked_for_the_generated_block(self) -> None:
+        self.assertIn("if: github.event_name == 'pull_request' && github.base_ref == 'next'",
+                      self.text)
+        self.assertIn('run: python3 tools/check_repo.py --block "$BASE"', self.text)
 
     def test_install_verifies_hashes(self) -> None:
         installs = re.findall(r"(?m)^.*\bpip install\b.*$", self.text)

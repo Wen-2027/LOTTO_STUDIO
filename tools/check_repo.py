@@ -11,6 +11,7 @@ After changing a task: python3 tools/check_repo.py --write
 
 Before writing files, and once per clone so that git itself refuses a commit without a lease:
 python3 tools/check_repo.py --lease [T-NN] ; python3 tools/check_repo.py --install-hook
+python3 tools/check_repo.py --block BASE  (a pull request into next leaves the generated block alone)
 """
 from __future__ import annotations
 
@@ -488,6 +489,38 @@ def lease_problem(task: str, comments: list[dict[str, object]], locks: set[str],
     return "", line
 
 
+def block_changed(before: str, after: str) -> bool:
+    """Whether the block tools/status.py writes in CHECKPOINT.md differs between two texts."""
+    old, new = GENERATED.search(before), GENERATED.search(after)
+    return (old[0] if old else None) != (new[0] if new else None)
+
+
+def block_problem(root: Path, base: str, staged: bool = False) -> str:
+    """Why this branch may not carry its CHECKPOINT.md, or "" (L-A00 8295388183).
+
+    A feature branch that commits the lease table collides with the next status push
+    (pull requests 401 and 404). In CI the head is compared with its merge base with `base`.
+    Before a commit (`staged`) the index may also hold the block of HEAD, of a merge in
+    progress or of `base`. An unreadable side is a problem, not a pass."""
+    def run(*command: str) -> str:
+        return subprocess.run(("git", *command), cwd=root, check=True, capture_output=True,
+                              timeout=60, encoding="utf-8").stdout
+    try:
+        if staged:
+            now, sides = run("show", ":CHECKPOINT.md"), ["HEAD", base]
+            if (root / run("rev-parse", "--git-path", "MERGE_HEAD").strip()).exists():
+                sides.append("MERGE_HEAD")
+        else:
+            now = run("show", "HEAD:CHECKPOINT.md")
+            sides = [run("merge-base", base, "HEAD").strip()]
+        if all(block_changed(run("show", f"{side}:CHECKPOINT.md"), now) for side in sides):
+            return ("CHECKPOINT.md: the block tools/status.py writes was changed on this branch; "
+                    "take it from next (only `status.py --push` writes it)")
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return f"CHECKPOINT.md: the generated block cannot be compared ({type(error).__name__})"
+    return ""
+
+
 def check_lease(root: Path, task: str = "") -> int:
     """For the working copy: 0 only if its task is leased now. Needs gh and the network."""
     def run(*command: str) -> str:
@@ -497,6 +530,10 @@ def check_lease(root: Path, task: str = "") -> int:
     try:
         branch = run("git", "rev-parse", "--abbrev-ref", "HEAD").strip()
         found = TASK_BRANCH.match(branch)
+        block = block_problem(root, "origin/next", staged=True) if found else ""
+        if block:
+            print(block)
+            return 1
         task = task or (f"T-{found[1]}" if found else "")
         if not TASK.fullmatch(task):
             print(f"lease: {branch} names no task (claude/tNN-…)")
@@ -702,6 +739,10 @@ def main() -> int:
     root = Path(__file__).resolve().parent.parent
     if sys.argv[1:2] == ["--lease"]:
         return check_lease(root, *sys.argv[2:3])
+    if sys.argv[1:2] == ["--block"] and len(sys.argv) == 3:
+        problem = block_problem(root, sys.argv[2])
+        print(problem or "generated block: unchanged")
+        return 1 if problem else 0
     if sys.argv[1:] == ["--install-hook"]:
         return install_hook(root)
     if sys.argv[1:] == ["--write"]:
