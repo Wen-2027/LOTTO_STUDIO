@@ -396,7 +396,7 @@ def _not_run(cards: Mapping[str, Mapping[str, Any]], gaps: Mapping[str, str]) ->
     return f"{short}本次不執行：{'、'.join(gaps)}" if gaps else ""
 
 
-SUMMARY_NUMBERS = 10  # the bar is fixed over the page; the controls hold the whole list
+SUMMARY_NUMBERS = 10  # the summary stays short; the controls hold the whole list
 
 
 def _listed(numbers: Sequence[int]) -> str:
@@ -404,8 +404,13 @@ def _listed(numbers: Sequence[int]) -> str:
     return text if len(numbers) <= SUMMARY_NUMBERS else f"{text}…等 {len(numbers)} 個"
 
 
+def missing_note(request: Mapping[str, Any], gaps: Mapping[str, str]) -> str:
+    """What missing data keeps from running, said next to the button; "" when nothing."""
+    return _not_run(all_cards(GAMES[request["game"]]), gaps)
+
+
 def summary(request: Mapping[str, Any], gaps: Mapping[str, str]) -> str:
-    """The settings in effect, next to the button. Those kept on the settings page are
+    """The settings in effect, on the page; the button's bar links to them. Those kept on the settings page are
     named here too, so none acts unseen. `gaps` is the engine's answer (data_gaps)."""
     game = GAMES[request["game"]]
     cards = all_cards(game)

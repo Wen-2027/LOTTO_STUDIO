@@ -98,6 +98,12 @@ let busy = false, again = false, epoch = 0, timer = 0;
 let failed = {code: "", at: 0}, sent = {id: "", at: 0}, reread = "";
 let stopped = "";  // after a logout, how it went: nothing is read or sent until a new set-up
 const LOGOUTS = ["logout", "kept", "unmarked"];
+// T-35: what is known of the kept set-up, one line each. The database's write, a read over a new
+// connection, the browser's answer about persistent storage and the log-out mark are separate
+// facts: a refused or unknown persistence is no failed save.
+let report = null;  // of a save on this page: {back: read over a new connection, persisted}
+const PERSIST = {true: "已准。", null: "未知（瀏覽器沒有回報）。",
+  false: "未准（不影響保存結果；瀏覽器仍可能在空間不足時清除網站資料）。"};
 const others = "BroadcastChannel" in globalThis ? new BroadcastChannel("lotto-remote") : null;
 
 const find = id => page.parentElement.querySelector(id);
@@ -111,9 +117,32 @@ function say(text, state, step = "") {
   write("#next", step && `下一步：${step}`);
   if (box.dataset.state === state) return;
   box.dataset.state = state;
-  find("#ready").open = state === "bad";  // in good order one line is enough
+  // in good order one line is enough, except right after a save
+  find("#ready").open = state === "bad" || Boolean(report);
 }
 const send = message => page.setTriggerValue("message", message);
+
+// true, false, or null where the browser does not say; "persist" asks it not to evict the data
+async function persistence(method) {
+  try {
+    const answer = await navigator.storage?.[method]?.();
+    return typeof answer === "boolean" ? answer : null;
+  } catch { return null; }
+}
+function facts(wrote = "", back = "", persisted = "", mark = "") {
+  write("#wrote", wrote && `寫入：${wrote}`);
+  write("#readback", back && `讀回：${back}`);
+  write("#persisted", persisted && `持久儲存：${persisted}`);
+  write("#mark", mark && `登出標記：${mark}`);
+}
+async function describe() {  // only where the set-up was just found: so no log-out mark
+  const mine = epoch, now = report ? report.persisted : await persistence("persisted");
+  if (mine !== epoch) return;
+  facts(report && "瀏覽器回報完成。",
+    !report ? "本次讀到先前保存的設定。" : report.back ? "保存後另開連線讀到設定。"
+      : "保存後另開連線沒有讀到，尚未確認；請重新整理頁面查看。",
+    PERSIST[now], "無。");
+}
 
 function gone(code) {
   const [title, step] = page.data.next[code], fresh = code === "setup" || code === "logout";
@@ -122,6 +151,9 @@ function gone(code) {
     && !["token", "denied", "missing", "key", "kept", "unmarked"].includes(code);
   if (LOGOUTS.includes(code)) find("#ready").hidden = fresh;  // not cleared: log out again
   if (fresh) find("#unproven").hidden = true;
+  if (code === "setup" || LOGOUTS.includes(code))
+    facts("", "", "", {kept: "已記下，重新整理後不會自動載入。",
+      unmarked: "未能記下。"}[code]);
   if (page.data.held || page.data.gone !== code) send({gone: code});
 }
 
@@ -133,6 +165,7 @@ async function read(force) {
   find("#ready").hidden = !auth;
   find("#unproven").hidden = !auth?.unproven;
   if (!auth) throw new Stop("setup");
+  describe();
   if (page.data.floor > (await get("floor") || "")) await keep("floor", page.data.floor);
   let cache = await get("cache"), late = 0;
   const now = Date.now(), age = cache ? now - cache.at : NaN;  // a clock set back: negative
@@ -230,7 +263,14 @@ async function save() {
     stopped = "";
     failed = {code: "", at: 0};
     tell("");
-    navigator.storage?.persist?.();  // asks the browser not to evict it; may be refused
+    let back = false;  // the write is done either way: a failed read only leaves it unconfirmed
+    try { back = await store("readonly", kv => kv.getKey("auth")) === "auth"; } catch {}
+    if (mine !== epoch) return;
+    const saved = report = {back, persisted: null};
+    persistence("persist").then(answer => {  // not awaited: a browser may ask the user first
+      saved.persisted = answer;
+      if (report === saved) describe();
+    });
     sync();
   } catch (error) {
     const code = error instanceof Stop ? error.code : "browser";
@@ -244,6 +284,7 @@ async function save() {
 async function logout() {
   epoch += 1;
   stopped = "logout";
+  report = null;
   send({gone: "logout"});  // first: the server forgets even if the browser cannot
   sent = {id: "", at: 0};
   let code = "logout", marked = true;
@@ -258,6 +299,7 @@ async function logout() {
 }
 if (others) others.onmessage = event => {
   epoch += 1;
+  report = null;
   stopped = LOGOUTS.includes(event.data) ? event.data : "logout";
   if (page) gone(stopped);
 };
