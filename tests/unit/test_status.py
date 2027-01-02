@@ -59,6 +59,44 @@ AUDITED = ("L-A07 發布稽核 PASS（受審 head `e5341c3b27f082f784ca38fec3a33
            "https://github.com/Wen-2027/LOTTO_STUDIO/pull/382#issuecomment-8210505044）。")
 
 
+class ClaimTest(unittest.TestCase):
+    """L-A00 8297755336, on the real task record and two real CLAIM lines of issue #37."""
+    record = (ROOT / "CHECKPOINT.md").read_text("utf-8")
+    # comment 8295515186 as GitHub holds it, and 8295520104 which corrected it
+    broken = ("[L-A04][CLAIM] L-A04（代 L-A08） T-08 gen=80 "
+              "base=aa180ad27515cac033db2b50ce09c77a123e4486 until=")
+    fixed = ("[L-A04][CLAIM] L-A04（代 L-A08） T-08 gen=80 "
+             "base=7c247868a4bf404d391318a8eb6927ba1ded6701 until=2027-01-02T03:14Z（丙）")
+
+    def test_only_an_open_row_of_the_task_record_may_be_claimed(self) -> None:
+        self.assertEqual(status.claim_refusal(self.record, "T-08"), "")  # WAIT: work ahead
+        self.assertEqual(status.claim_refusal(self.record, "T-31"), "")  # BLOCKED likewise
+        self.assertEqual(status.claim_refusal(self.record, "T-01"), "T-01: DONE")
+        without = "\n".join(line for line in self.record.split("\n")
+                            if not line.startswith("| T-08 |"))
+        self.assertIn("no row", status.claim_refusal(without, "T-08"))
+
+    def test_the_line_read_back_must_be_the_one_meant(self) -> None:
+        now = status.datetime(2027, 1, 2, 1, 15)
+        first, second = "aa180ad27515cac033db2b50ce09c77a123e4486", self.fixed.split("base=")[1][:40]
+        self.assertEqual(status.readback_problem(self.broken, "T-08", 80, first, now), "no end")
+        self.assertEqual(status.readback_problem(self.fixed, "T-08", 80, second, now), "")
+        for wrong, said in ((("T-296", 80, second, now), "task"), (("T-08", 81, second, now), "task"),
+                            (("T-08", 80, first, now), "base"),
+                            (("T-08", 80, second, status.datetime(2027, 1, 2, 4, 0)), "end"),
+                            (("T-08", 80, second, status.datetime(2027, 1, 1, 23, 0)), "end")):
+            with self.subTest(wrong=wrong):
+                self.assertIn(said, status.readback_problem(self.fixed, *wrong))
+
+    def test_the_row_is_checked_before_the_lock_and_the_comment_is_read_back(self) -> None:
+        """Static: nothing here may push or post."""
+        source = (ROOT / "tools" / "status.py").read_text("utf-8")
+        body = source.split("\ndef claim(")[1].split("\ndef ")[0]
+        order = [body.index(step) for step in (
+            "claim_refusal(", "if refusal:", '"push"', "/comments\",\n", "readback_problem(")]
+        self.assertEqual(order, sorted(order))
+
+
 class RulingsTest(unittest.TestCase):
     def test_no_comment_means_nothing_to_answer(self) -> None:
         self.assertEqual(status.unanswered([]), [])
