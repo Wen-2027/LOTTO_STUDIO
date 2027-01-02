@@ -164,6 +164,17 @@ def count_runs(entries: Sequence[tuple[str, dict[str, Any], Backtest]]) -> int:
     return len(runs)
 
 
+def compared() -> int:
+    """How many distinct runs this session has compared by now."""
+    return len(st.session_state.get("backtest_runs", ()))
+
+
+def verdict(p_value: float, checks: int, configurations: int) -> str:
+    """Judged when shown, against all compared by then: a result kept on the page while more
+    settings are tried would otherwise stay at its first, wider level (SPEC 8)."""
+    return "是" if p_value < ALPHA / (checks * configurations) else "否"
+
+
 def _strategy(name: str, settings: dict[str, Any]) -> Strategy:
     if name == "engine":
         return EngineStrategy(settings)
@@ -255,6 +266,7 @@ def _show(name: str, outcome: dict[str, Any]) -> None:
         st.error("判定期間內沒有產生任何號碼，無法比較。")
         return
     game, settings = data["game"], data["settings"]
+    checks, configurations = data["checks"], max(compared(), outcome["configurations"])
     st.info(f"判定 {data['judged_periods']:,} 期（期別 {data['judged_from']}～{data['judged_to']}），"
             f"之前有 {data['warmup_periods']:,} 期可作歷史；每期只讀取該期之前的資料。")
     st.table([{"項目": k, "值": v} for k, v in (
@@ -267,8 +279,8 @@ def _show(name: str, outcome: dict[str, Any]) -> None:
         ("總注期數", f"{data['tickets']:,}"),
         ("沒有號碼的期數", f"{data['periods_without_tickets']:,}"),
         ("比較基準", BASELINE_NAME),
-        ("顯著水準", f"{data['alpha']} 除以檢定數 {data['tests_counted']}"
-                     f"（本工作階段已比較 {outcome['configurations']} 組設定）"),
+        ("顯著水準", f"{data['alpha']} 除以檢定數 {len(checks) * configurations}"
+                     f"（本工作階段至今已比較 {configurations} 組設定）"),
     )], hide_index=True)
     st.markdown("**歷史雜湊 history_hash**")  # a table would push it off a phone's screen
     st.code(data["history_hash"], language=None, wrap_lines=True)
@@ -276,14 +288,14 @@ def _show(name: str, outcome: dict[str, Any]) -> None:
         _conditions_table(settings)
 
     st.markdown(f"**與{BASELINE_NAME}對照**")
-    level = data["alpha"] / data["tests_counted"]
+    level = data["alpha"] / (len(checks) * configurations)
     st.table([{
         "項目": _check_name(game, c["name"]),
         "實際": f"{c['observed']:,}",
         "隨機期望": f"{c['expected']:.2f}",
         "p 值": f"{c['p_value']:.4f}（{'二項精確' if c['method'] == 'binomial' else '組合精確'}）",
-        "超出隨機範圍": "是" if c["significant"] else "否",
-    } for c in data["checks"]], hide_index=True)
+        "超出隨機範圍": verdict(c["p_value"], len(checks), configurations),
+    } for c in checks], hide_index=True)
     st.caption(f"p 值低於 {level:.5f} 才標示「是」。出現「是」表示應檢查實作或資料，"
                "不代表策略有效。")
     firsts = [m[2] for c in data["checks"] if (m := _TIER_CHECK.fullmatch(c["name"]))]

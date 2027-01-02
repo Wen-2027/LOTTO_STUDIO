@@ -124,6 +124,7 @@ TYPED_COUNT = re.compile(
 NOTHING: frozenset[str] = frozenset({"", "—", "-", "－", "無", "待定", "未定", "暫無", "TBD", "N/A"})
 MAX_LEASE = timedelta(hours=2)
 LEASE_CLAIM = re.compile(r"\[L-A[0-9]{2}\]\[CLAIM\] [^\n]*?(?<![0-9A-Za-z])(T-[0-9]{2,}) gen=([0-9]+)\b")
+ACK_LINE = re.compile(r"\[L-A[0-9]{2}\]\[ACK\]")  # an answer to a ruling may mention a release
 LEASE_UNTIL = re.compile(r"until=(\d{4}-\d\d-\d\dT\d\d:\d\dZ)")
 TASK_BRANCH = re.compile(r"claude/t(\d{2,})-")
 HOOK = "#!/bin/sh\nexec python3 tools/check_repo.py --lease\n"
@@ -452,8 +453,8 @@ def lease_problem(task: str, comments: list[dict[str, object]], locks: set[str],
                   now: datetime) -> tuple[str, str]:
     """(why `task` may not be worked on now, the CLAIM line that holds it): one is empty.
 
-    A CLAIM must be exact; any first line that names the task and says it is released ends
-    it, and the generation held until then cannot be claimed again.
+    A CLAIM must be exact; any first line but an ACK that names the task and says it is
+    released ends it, and the generation held until then cannot be claimed again.
     Only the owner's account counts: anyone can comment on a public repository."""
     named = re.compile(rf"(?<![0-9A-Za-z]){task}(?![0-9])(?: ?(?:gen=|g)([0-9]+))?", re.IGNORECASE)
     released: set[int] = set()
@@ -464,6 +465,8 @@ def lease_problem(task: str, comments: list[dict[str, object]], locks: set[str],
         if comment.get("author_association") != "OWNER":
             continue
         claim = LEASE_CLAIM.match(line)
+        if ACK_LINE.match(line) and "[RELEASE]" not in line.upper():
+            continue
         if "RELEASE" in line.upper() or "釋放" in line:
             generations = [found[1] for found in named.finditer(line)]
             released |= {int(g) for g in generations if g}

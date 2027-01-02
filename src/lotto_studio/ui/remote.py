@@ -139,6 +139,10 @@ _HTML = f"""
       <summary>管理</summary>
       <button id="again" type="button">重新讀取</button>
       <button id="out" type="button">登出並清除此裝置</button>
+      <p class="hint" id="wrote" role="status"></p>
+      <p class="hint" id="readback" role="status"></p>
+      <p class="hint" id="persisted" role="status"></p>
+      <p class="hint" id="mark" role="status"></p>
     </details>
   </div>
   <div id="setup" hidden>
