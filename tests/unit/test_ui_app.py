@@ -138,7 +138,8 @@ class AppTestCase(unittest.TestCase):
         """T-35: heights and overlap need a browser; this keeps the rules: nothing in the bar
         is cut or scrolls by itself, and blank room is left for the platform's controls."""
         rules = media_rules(PHONE_BAR)
-        for rule in ("padding-bottom: 48px;", "min-height: 44px; min-width: 44px;"):
+        for rule in ("padding-bottom: 48px;", "min-height: 44px; min-width: 44px;",
+                     '[data-testid="stMarkdownContainer"] { margin-bottom: 0; }'):
             self.assertIn(rule, rules)
         for word in ("max-height", "overflow", "display: none"):
             self.assertNotIn(word, rules)

@@ -102,7 +102,7 @@ const LOGOUTS = ["logout", "kept", "unmarked"];
 // connection, the browser's answer about persistent storage and the log-out mark are separate
 // facts: a refused or unknown persistence is no failed save.
 let report = null;  // of a save on this page: {back: read over a new connection, persisted}
-const PERSIST = {true: "已准。", null: "未知（瀏覽器沒有回報）。",
+const PERSIST = {true: "已准。", undefined: "查詢中。", null: "未知（瀏覽器沒有回報）。",
   false: "未准（不影響保存結果；瀏覽器仍可能在空間不足時清除網站資料）。"};
 const others = "BroadcastChannel" in globalThis ? new BroadcastChannel("lotto-remote") : null;
 
@@ -266,7 +266,7 @@ async function save() {
     let back = false;  // the write is done either way: a failed read only leaves it unconfirmed
     try { back = await store("readonly", kv => kv.getKey("auth")) === "auth"; } catch {}
     if (mine !== epoch) return;
-    const saved = report = {back, persisted: null};
+    const saved = report = {back, persisted: undefined};  // not answered yet
     persistence("persist").then(answer => {  // not awaited: a browser may ask the user first
       saved.persisted = answer;
       if (report === saved) describe();

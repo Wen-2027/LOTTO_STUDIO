@@ -81,6 +81,8 @@ TOUCH_STYLE = """<style>
      blank room is left under the bar's content; those controls stay as they are */
   [data-testid="stBottomBlockContainer"] { padding-top: 8px; padding-bottom: 48px; }
   [data-testid="stBottom"] p { font-size: 0.875rem; line-height: 1.35; margin-bottom: 0; }
+  /* its -1rem would let the last line hang into the room left for the platform */
+  [data-testid="stBottom"] [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
   [data-testid="stBottom"] [data-testid="stElementContainer"]:has(button) {
     width: 104px !important; flex: 0 0 104px !important; }
   [data-testid="stBottom"] a { display: inline-flex; align-items: center;
