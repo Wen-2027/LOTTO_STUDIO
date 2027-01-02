@@ -179,6 +179,13 @@ class SnapshotStateTest(unittest.TestCase):
         self.assertEqual((self.restored(taken) / daily.STOP_FILE).read_bytes(), b"")
 
 
+def real_failure(data: str) -> None:
+    """A real failed publish: no repository is set, so nothing leaves this machine."""
+    with mock.patch.dict(os.environ, {"LOTTO_STUDIO_BUNDLE_REPO": ""}), \
+            contextlib.redirect_stderr(io.StringIO()):
+        assert data_cli.main(["--data-dir", data, "publish", "--github"]) == 1
+
+
 class PublishStateTest(unittest.TestCase):
     """T-292: `status` on an empty directory; nothing shows a send unless the state says so."""
 
@@ -207,7 +214,7 @@ class PublishStateTest(unittest.TestCase):
             state.mkdir()  # cannot be read
             self.assertEqual(self.problems(tmp, githubstore.CODE_REPO), ["publish_unknown"])
             state.rmdir()
-            state.write_bytes(b'{"ok": false}')  # what publish_cmd writes on a failure
+            real_failure(tmp)
             self.assertEqual(self.problems(tmp, githubstore.CODE_REPO), ["publish_failed"])
 
     def test_the_report_of_the_pc_can_name_it(self) -> None:
@@ -366,8 +373,8 @@ class EvidenceShellTest(unittest.TestCase):
         day, rows = self.recorded()
         for shell in (s for s in ("sh", "bash") if shutil.which(s)):
             with self.subTest(shell=shell), tempfile.TemporaryDirectory() as tmp:
-                state = Path(tmp) / "state"
-                state.write_bytes(b'{"ok": false}')  # what publish_cmd writes on a failure
+                real_failure(tmp)
+                state = Path(tmp) / data_cli.PUBLISH_STATE
                 done = self.run_it(shell, days=window(day), state=state)
                 sent = datetime.fromtimestamp(int(state.stat().st_mtime), timezone.utc)
                 status = json.loads(self.section(done, "status")[0])
@@ -441,6 +448,11 @@ class EvidenceShellTest(unittest.TestCase):
                       'if ($miss) { throw '):
             with self.subTest(guard=guard):
                 self.assertIn(guard, readme[:ok])
+
+    def test_a_second_password_prompt_names_no_account(self) -> None:
+        """Static: sudo may ask again inside the part to send back (PR 436 audit)."""
+        program = self.program()
+        self.assertLess(program.index("export SUDO_PROMPT=sudo:;"), program.index("sudo true"))
 
     def test_windows_powershell_can_pass_it_on(self) -> None:
         self.assertNotIn('"', self.program())  # 5.1 drops them from a native argument

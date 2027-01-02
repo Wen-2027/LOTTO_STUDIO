@@ -466,7 +466,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
 `status` 在最近一次更新不是 `ok`、或有逾期超過一天的期別時回結束碼 1，不對外發送任何訊息。更新服務沒在執行時指令同樣失敗。發布啟用而 `publish_state.json` 缺少或讀不了時列 `publish_unknown`（含此修正的版本；`19951fd` 把它當作已送出，**沒有 `publish_failed` 不代表已發布**）。以 DSM「任務排程表」用 root 每天 08:00 執行上表的 `cli status`（完整前綴，不加 `sudo`；程式只在容器內執行）；2026-12-25 實機建立並執行過一次，結束碼如實為 1。不使用電子郵件通知（Owner 取消，D-073）：請由 DSM 的執行結果或自行執行 `cli status` 查看。`docker exec` 本身失敗也回 1，要看輸出才能分辨。輸出的 `observations_sha256` 與資料健康頁的「資料檔 SHA-256」相同，即表示頁面的期別與號碼和 NAS 一致。
 
 ### 一次收集定時執行的證據
-唯讀：不更新、不備份、不改設定。在電腦的 PowerShell 執行，避開 19:15～20:15；備份排程跑完後再做。NAS 部分會詢問 SSH 與 `sudo` 密碼。
+唯讀：不更新、不備份、不改設定。在電腦的 PowerShell 執行，避開 19:15～20:15；備份排程跑完後再做。NAS 部分會詢問 SSH 密碼與 `sudo` 密碼（提示字是 `sudo:`，不帶帳號；輸入時不顯示）。
 
 ```powershell
 & {
@@ -477,7 +477,7 @@ sudo /usr/local/bin/docker exec lotto-studio-nas_updater_1 /deps/venv/bin/python
     $cli = "$exec /deps/venv/bin/python -I -B /app/scripts/data_cli.py --data-dir /data"
     $nas = @(
         "set -f; IFS=; bad=0; lost=; inc() { bad=4; echo INCOMPLETE `$1; lost=`$lost' '`$1';'; };"
-        "sudo true || { echo INCOMPLETE sudo NV=denied; exit 3; };"
+        "export SUDO_PROMPT=sudo:; sudo true || { echo INCOMPLETE sudo NV=denied; exit 3; };"
         "$exec true || { echo INCOMPLETE container NV=error; exit 3; };"
         "chk() { printf '%s\n' `$out; case `$rc:`$out in 0:?*) ;; *) inc `$1' exit='`$rc;; esac; };"
         "echo == status; out=`$($cli status); rc=`$?; printf '%s\n' `$out; echo exit=`$rc; st=`$out; src=`$rc;"
