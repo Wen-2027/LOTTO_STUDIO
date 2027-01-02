@@ -22,6 +22,7 @@ from .widgets import capped_input, init
 
 PRESETS = ("default", "shape", "random")  # the named presets of the selection page
 MOST_PERIODS, PERIODS = 30, 5  # the engine takes seconds per period and preset
+VERDICT = "超出隨機範圍"  # (p value, number of checks) in `rows`, a word once it is shown
 TIME_BUDGET_S = 300  # checked after every preset has judged a period
 
 
@@ -58,7 +59,7 @@ def rows(results: Mapping[str, Backtest], settings: Mapping[str, dict[str, Any]]
          requested: int) -> list[dict[str, Any]]:
     """One row per preset: its first-zone hits against its exact random baseline. A preset
     that made no ticket keeps its row, with nothing to compare. Every row says how many
-    periods were asked for and judged."""
+    periods were asked for and judged; its verdict is left to `judged_now`."""
     judged = [(name, result) for name, result in results.items()
               if any(p.tickets for p in result.periods)]
     configurations = backtest_view.count_runs(
@@ -67,7 +68,7 @@ def rows(results: Mapping[str, Backtest], settings: Mapping[str, dict[str, Any]]
     for name, result in results.items():
         row = {"策略": PRESET_NAMES[name], "要求期數": requested, "判定期數": len(result.periods),
                "沒有號碼": len(result.periods), "注期數": 0, "第一區命中總數": "—",
-               "隨機期望": "—", "p 值": "—", "超出隨機範圍": "—",
+               "隨機期望": "—", "p 值": "—", VERDICT: "—",
                # from the walk itself: a preset may have no ticket because of the limit
                "達時間上限期別": "、".join(result.time_limited_periods),
                "精修達上限期別": "、".join(result.refine_limited_periods)}
@@ -79,9 +80,16 @@ def rows(results: Mapping[str, Backtest], settings: Mapping[str, dict[str, Any]]
                         "注期數": report["tickets"], "第一區命中總數": str(hits["observed"]),
                         "隨機期望": f"{hits['expected']:.2f}",
                         "p 值": f"{hits['p_value']:.4f}",
-                        "超出隨機範圍": "是" if hits["significant"] else "否"})
+                        VERDICT: (hits["p_value"], len(report["checks"]))})
         out.append(row)
     return out
+
+
+def judged_now(table: list[dict[str, Any]], configurations: int) -> list[dict[str, Any]]:
+    """The rows with their verdicts against `configurations` settings."""
+    return [row if isinstance(row[VERDICT], str) else
+            {**row, VERDICT: backtest_view.verdict(*row[VERDICT], configurations)}
+            for row in table]
 
 
 def span(results: Mapping[str, Backtest]) -> tuple[str, str] | None:
@@ -98,7 +106,7 @@ def _show(table: list[dict[str, Any]], judged_span: tuple[str, str] | None,
           count: int) -> None:
     if judged_span:
         st.caption(judged_span[0])
-    st.dataframe(table, hide_index=True, height="content")
+    st.dataframe(judged_now(table, backtest_view.compared()), hide_index=True, height="content")
     if any(row["達時間上限期別"] or row["精修達上限期別"] for row in table):
         st.warning("表中列有期別的策略，該期達到引擎時間或放寬精修上限，結果不保證可重現。")
     if judged_span:
@@ -107,7 +115,7 @@ def _show(table: list[dict[str, Any]], judged_span: tuple[str, str] | None,
     judged = min(row["判定期數"] for row in table)
     if judged < count:
         st.warning(f"達到總時間上限 {TIME_BUDGET_S} 秒，只完成 {count} 期中較早的 {judged} 期。")
-    st.caption("顯著水準已除以檢定數（含本工作階段比較過的其他設定）。「是」表示應檢查實作或資料，"
+    st.caption("顯著水準已除以檢定數（含本工作階段至今比較過的其他設定）。「是」表示應檢查實作或資料，"
                "不代表策略有效。")
 
 
