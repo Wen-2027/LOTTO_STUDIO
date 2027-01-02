@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from importlib import metadata
 from pathlib import Path
 from unittest import mock
@@ -179,6 +179,13 @@ class SnapshotStateTest(unittest.TestCase):
         self.assertEqual((self.restored(taken) / daily.STOP_FILE).read_bytes(), b"")
 
 
+def real_failure(data: str) -> None:
+    """A real failed publish: no repository is set, so nothing leaves this machine."""
+    with mock.patch.dict(os.environ, {"LOTTO_STUDIO_BUNDLE_REPO": ""}), \
+            contextlib.redirect_stderr(io.StringIO()):
+        assert data_cli.main(["--data-dir", data, "publish", "--github"]) == 1
+
+
 class PublishStateTest(unittest.TestCase):
     """T-292: `status` on an empty directory; nothing shows a send unless the state says so."""
 
@@ -207,7 +214,7 @@ class PublishStateTest(unittest.TestCase):
             state.mkdir()  # cannot be read
             self.assertEqual(self.problems(tmp, githubstore.CODE_REPO), ["publish_unknown"])
             state.rmdir()
-            state.write_bytes(b'{"ok": false}')  # what publish_cmd writes on a failure
+            real_failure(tmp)
             self.assertEqual(self.problems(tmp, githubstore.CODE_REPO), ["publish_failed"])
 
     def test_the_report_of_the_pc_can_name_it(self) -> None:
@@ -280,7 +287,7 @@ class EvidenceShellTest(unittest.TestCase):
         return " ".join(expand(part) for part in re.findall(r'"([^"]*)"', nas))
 
     def run_it(self, shell: str, present: tuple[str, ...] = FILES, empty: str = "",
-               logs: Path | None = None, days: str = "",
+               logs: Path | None = None, days: str = "", state: Path = ROOT / "README.md",
                **codes: str) -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as tmp:
             data, bare = Path(tmp) / "data", Path(tmp) / "bare"
@@ -288,7 +295,7 @@ class EvidenceShellTest(unittest.TestCase):
             bare.mkdir()
             for name in present:  # publish_state: only whether it can be read matters here
                 (data / name).symlink_to(
-                    (logs or self.real) if name in self.LOGS else ROOT / "README.md")
+                    (logs or self.real) if name in self.LOGS else state)
             if empty:
                 (data / empty).unlink()
                 (data / empty).touch()
@@ -360,6 +367,39 @@ class EvidenceShellTest(unittest.TestCase):
                     *rows[:12], "truncated", f"target={after} NV=stale"])
         self.assertNotIn("holder", done.stdout)
 
+    def test_the_part_to_send_back_holds_only_what_is_listed(self) -> None:
+        """What the Owner pastes: the real status of an empty directory, in short. Compared
+        whole, so nothing else of it (detail, hashes, paths) can be in there."""
+        day, rows = self.recorded()
+        for shell in (s for s in ("sh", "bash") if shutil.which(s)):
+            with self.subTest(shell=shell), tempfile.TemporaryDirectory() as tmp:
+                real_failure(tmp)
+                state = Path(tmp) / data_cli.PUBLISH_STATE
+                done = self.run_it(shell, days=window(day), state=state)
+                sent = datetime.fromtimestamp(int(state.stat().st_mtime), timezone.utc)
+                status = json.loads(self.section(done, "status")[0])
+
+                def told(values: list[str]) -> str:
+                    return f"[{', '.join(values)}]"
+
+                games = [f"{game} " + " ".join(
+                    f"{key}={told(status['games'][game][key])}"
+                    for key in ("checked", "overdue", "awaiting_yearly")) for game in "LP"]
+                self.assertEqual(self.section(done, "share"), [
+                    f"status exit=1 problems={told(status['problems'])}", *games,
+                    f"publish=false at={sent:%a %b %e %H:%M:%S UTC %Y}"])
+                shared = done.stdout.split("== share\n")[1]
+                self.assertEqual(re.findall("^== (.*)$", shared, re.M),
+                                 ["update_log", "daily_log", "end exit=0"])
+                self.assertIn(rows[0], shared)
+
+    def test_the_part_to_send_back_says_what_is_missing(self) -> None:
+        done = self.run_it("sh", present=self.FILES[1:], STATUS="2")
+        self.assertEqual(self.section(done, "share")[:3], ["status exit=2 NV", "L NV", "P NV"])
+        self.assertIn("publish=NV\n", done.stdout)  # a file without the field
+        self.assertTrue(done.stdout.endswith(
+            "== end exit=4 INCOMPLETE: status exit=2; update_log exit=1 NV=error;\n"), done.stdout)
+
     def test_what_a_good_read_says_on_the_side_is_no_row(self) -> None:
         """PR 430 audit, P3: a real complaint of `ls`, while the log itself is read."""
         day, rows = self.recorded()
@@ -374,10 +414,13 @@ class EvidenceShellTest(unittest.TestCase):
             log = Path(tmp) / "update_log.jsonl"
             log.write_bytes(self.real.read_bytes()[:-10].split(b"\n", 11)[-1])  # the last two
             day, rows = self.recorded()
-            done = self.run_it("sh", logs=log, days=window(day))
+            before = day - timedelta(days=2)
+            done = self.run_it("sh", logs=log, days=f"{window(day)} {window(before)}")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(self.section(done, "update_log"), [
-            f"newest={rows[-2].split()[0]}", "unreadable_rows=1", f"target={day}", rows[-2]])
+            f"newest={rows[-2].split()[0]}", "unreadable_rows=1", f"target={day}", rows[-2],
+            # no row to be read for it is not "no event" while one could not be read
+            f"target={before} NV=unreadable"])
 
     @unittest.skipUnless(os.path.exists("/proc/sys/vm/drop_caches"), "needs Linux")
     def test_a_log_that_may_not_be_read_is_denied(self) -> None:
@@ -405,6 +448,11 @@ class EvidenceShellTest(unittest.TestCase):
                       'if ($miss) { throw '):
             with self.subTest(guard=guard):
                 self.assertIn(guard, readme[:ok])
+
+    def test_a_second_password_prompt_names_no_account(self) -> None:
+        """Static: sudo may ask again inside the part to send back (PR 436 audit)."""
+        program = self.program()
+        self.assertLess(program.index("export SUDO_PROMPT=sudo:;"), program.index("sudo true"))
 
     def test_windows_powershell_can_pass_it_on(self) -> None:
         self.assertNotIn('"', self.program())  # 5.1 drops them from a native argument
