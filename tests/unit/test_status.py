@@ -59,6 +59,79 @@ AUDITED = ("L-A07 發布稽核 PASS（受審 head `e5341c3b27f082f784ca38fec3a33
            "https://github.com/Wen-2027/LOTTO_STUDIO/pull/382#issuecomment-8210505044）。")
 
 
+class ClaimTest(unittest.TestCase):
+    """L-A00 8297755336, on the real task record and two real CLAIM lines of issue #37."""
+    record = (ROOT / "CHECKPOINT.md").read_text("utf-8")
+    # comment 8295515186 as GitHub holds it, and 8295520104 which corrected it
+    broken = ("[L-A04][CLAIM] L-A04（代 L-A08） T-08 gen=80 "
+              "base=aa180ad27515cac033db2b50ce09c77a123e4486 until=")
+    fixed = ("[L-A04][CLAIM] L-A04（代 L-A08） T-08 gen=80 "
+             "base=7c247868a4bf404d391318a8eb6927ba1ded6701 until=2027-01-02T03:14Z（丙）")
+
+    def test_only_an_open_row_of_the_task_record_may_be_claimed(self) -> None:
+        self.assertEqual(status.claim_refusal(self.record, "T-08"), "")  # WAIT: work ahead
+        self.assertEqual(status.claim_refusal(self.record, "T-31"), "")  # BLOCKED likewise
+        self.assertEqual(status.claim_refusal(self.record, "T-01"), "T-01: DONE")
+        without = "\n".join(line for line in self.record.split("\n")
+                            if not line.startswith("| T-08 |"))
+        self.assertIn("no row", status.claim_refusal(without, "T-08"))
+
+    def test_the_line_read_back_must_be_the_one_meant(self) -> None:
+        now = status.datetime(2027, 1, 2, 1, 15)
+        first, second = "aa180ad27515cac033db2b50ce09c77a123e4486", self.fixed.split("base=")[1][:40]
+        self.assertEqual(status.readback_problem(self.broken, "T-08", 80, first, now), "no end")
+        self.assertEqual(status.readback_problem(self.fixed, "T-08", 80, second, now), "")
+        for wrong, said in ((("T-296", 80, second, now), "task"), (("T-08", 81, second, now), "task"),
+                            (("T-08", 80, first, now), "base"),
+                            (("T-08", 80, second, status.datetime(2027, 1, 2, 4, 0)), "end"),
+                            (("T-08", 80, second, status.datetime(2027, 1, 1, 23, 0)), "end")):
+            with self.subTest(wrong=wrong):
+                self.assertIn(said, status.readback_problem(self.fixed, *wrong))
+
+    # the real comments 8295520104 and 8295586284 as GitHub holds them, first lines only
+    held = {"id": 8295520104, "created_at": "2027-01-02T01:15:15Z", "author_association": "OWNER",
+            "body": ("[L-A04][CLAIM] L-A04（代 L-A08） T-08 gen=80 "
+                     "base=7c247868a4bf404d391318a8eb6927ba1ded6701 until=2027-01-02T03:14Z"
+                     "（丙：功能分支不得夾帶 status.py 產生區；L-A00 8295388183；父項仍 WAIT；"
+                     "更正上一則寫壞的 CLAIM 8295515186）")}
+    released = {"id": 8295586284, "created_at": "2027-01-02T01:19:03Z", "author_association": "OWNER",
+                "body": ("[L-A04][RELEASE] T-08 gen=80 head=cb43794cbced6f22fecf03bc6525e4db0a39e8ff"
+                         "（已送 L-A07；父項狀態不變）")}
+    lock = {"claude/lock-T-08-g80"}
+
+    def test_the_next_generation_and_no_second_lease(self) -> None:
+        now = status.datetime(2027, 1, 2, 1, 30)
+        terms = status.claim_terms
+        self.assertEqual(terms(self.record, "T-08", "範圍", [self.held], self.lock, now),
+                         ("T-08: already leased; release it first", 81))
+        freed = [self.held, self.released]
+        self.assertEqual(terms(self.record, "T-08", "範圍", freed, self.lock, now), ("", 81))
+        self.assertEqual(terms(self.record, "T-08", "範圍", [], set(), now), ("", 1))
+        self.assertEqual(terms(self.record, "T-05", "範圍", [], set(), now)[0], "T-05: 併入或取消")
+        for note in ("逾時釋放後重領", "G-REL release 清單差額"):  # PR 411 audit, P2
+            with self.subTest(note=note):
+                self.assertIn("RELEASE", terms(self.record, "T-08", note, freed, self.lock, now)[0])
+
+    def test_the_posted_line_must_hold_the_lease(self) -> None:
+        now, line = status.datetime(2027, 1, 2, 1, 30), self.held["body"]
+        base = "7c247868a4bf404d391318a8eb6927ba1ded6701"
+        def problem(comments: list, locks: set) -> str:
+            return status.posted_problem(line, "T-08", 80, base, comments, locks, now)
+        self.assertEqual(problem([self.held], self.lock), "")
+        self.assertIn("released", problem([self.held, self.released], self.lock))
+        self.assertIn("old generation", problem([self.held], self.lock | {"claude/lock-T-08-g81"}))
+        self.assertIn("without its lock", problem([self.held], set()))
+        self.assertIn("no CLAIM", problem([], self.lock))
+
+    def test_the_row_is_checked_before_the_lock_and_the_comment_is_read_back(self) -> None:
+        """Static: nothing here may push or post."""
+        source = (ROOT / "tools" / "status.py").read_text("utf-8")
+        body = source.split("\ndef claim(")[1].split("\ndef ")[0]
+        order = [body.index(step) for step in (
+            "claim_terms(", "if refusal:", '"push"', '"-f"', "posted_problem(", "if problem:")]
+        self.assertEqual(order, sorted(order))
+
+
 class RulingsTest(unittest.TestCase):
     def test_no_comment_means_nothing_to_answer(self) -> None:
         self.assertEqual(status.unanswered([]), [])
