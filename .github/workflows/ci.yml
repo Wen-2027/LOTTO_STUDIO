@@ -25,6 +25,11 @@ jobs:
           python-version: "3.12"
       - run: python3 -m pip install --require-hashes -r requirements.txt
       - run: python3 tools/check_repo.py
+      # L-A00 8295388183: only status.py --push writes the lease table (not for releases to main).
+      - if: github.event_name == 'pull_request' && github.base_ref == 'next'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/check_repo.py --block "$BASE"
       - name: Decide whether the unit tests must run
         id: need
         env:

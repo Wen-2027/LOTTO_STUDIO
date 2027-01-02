@@ -315,7 +315,7 @@ def beyond_status(old: str, new: str) -> str:
     """The first line of `new` that changes more than status; empty if none does."""
     def rest(text: str) -> list[str]:
         text = re.sub(r"(?m)^更新：\d{4}-\d\d-\d\d UTC。", "更新：", replaced(text, ""))
-        return [line for line in text.splitlines() if not line.startswith(check_repo.STATS)]
+        return [line for line in text.splitlines() if not line.startswith((check_repo.STATS, check_repo.CLAIMS))]
 
     def fixed(line: str, moved: bool) -> list[str]:
         """The cells without what may change. A new state may add or drop whole parts."""

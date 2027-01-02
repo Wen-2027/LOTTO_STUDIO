@@ -11,6 +11,7 @@ After changing a task: python3 tools/check_repo.py --write
 
 Before writing files, and once per clone so that git itself refuses a commit without a lease:
 python3 tools/check_repo.py --lease [T-NN] ; python3 tools/check_repo.py --install-hook
+python3 tools/check_repo.py --block BASE  (a pull request into next leaves the generated block alone)
 """
 from __future__ import annotations
 
@@ -105,6 +106,9 @@ DEPENDS = re.compile(r"依賴：((?:T-\d{2,}、?)+|無)。")
 BLOCKED_FIELDS: tuple[str, ...] = ("原因", "解除", "方案", "下一步")
 RETIRED = "併入或取消"
 STATS = "統計（自動產生）："
+# What status.py moves (leases, pull requests) has a line of its own, a blank line away from the
+# task counts that branches change: adjacent lines conflict in a merge (pull request 401).
+CLAIMS = "認領（自動產生）："
 # Two lines of the generated part: what tools/status.py changed, and what it saw in next.
 REWRITTEN = "狀態欄由本工具改寫（原值→現值）："
 LANDED = "READY 但 `next` 已有併入紀錄（待核對 DONE 或剩餘工作，不計可領）："
@@ -300,7 +304,7 @@ def read_record(text: str) -> Record:
     record = Record()
     section = ""
     for line in FENCE.sub("", text).splitlines():
-        typed = None if line.startswith(STATS) else TYPED_COUNT.search(line)
+        typed = None if line.startswith((STATS, CLAIMS)) else TYPED_COUNT.search(line)
         if typed:
             record.errors.append(f"typed task count: {typed[0]}")
         if line.startswith("#"):
@@ -380,13 +384,14 @@ def number_errors(text: str, state: dict[str, str]) -> list[str]:
 
 
 def count_line(text: str, record: Record) -> str:
-    """The statistics line that the record should carry."""
+    """The two statistics lines that the record should carry, a blank line between them."""
     count = {name: list(record.state.values()).count(name) for name in (*STATES, RETIRED)}
     valid = sum(count[name] for name in STATES)
     rate = f"{count['DONE'] / valid:.1%}" if valid else "—"
     stats = (STATS + "、".join(f"{name} {count[name]}" for name in STATES)
              + f"；有效 {valid}（另{RETIRED} {count[RETIRED]}）；完成率 {rate}，不代表產品可用程度。")
-    return stats + claimable(text, record.state, record.depends, record.leases, record.pulls)
+    claims = claimable(text, record.state, record.depends, record.leases, record.pulls)
+    return f"{stats}\n\n{CLAIMS}{claims}"
 
 
 def check_tasks(text: str) -> tuple[list[str], str]:
@@ -398,8 +403,8 @@ def check_tasks(text: str) -> tuple[list[str], str]:
               + lease_errors(record.state, record.depends, record.leases)
               + number_errors(text, record.state))
     stats = count_line(text, record)
-    written = [line for line in text.splitlines() if line.startswith(STATS)]
-    if written != [stats]:
+    written = [line for line in text.splitlines() if line.startswith((STATS, CLAIMS))]
+    if written != stats.split("\n\n") or stats not in text:
         errors.append("counts do not match the tasks: run python3 tools/check_repo.py --write")
     return [f"CHECKPOINT.md: {error}" for error in errors], stats
 
@@ -438,6 +443,7 @@ def claimable(text: str, state: dict[str, str], depends: dict[str, list[str]],
 def write_stats(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     stats = check_tasks(text)[1]
+    text = re.sub(rf"\n+{CLAIMS}[^\n]*", "", text)
     path.write_text(re.sub(rf"(?m)^{STATS}.*$", lambda _: stats, text), encoding="utf-8")
 
 
@@ -488,6 +494,38 @@ def lease_problem(task: str, comments: list[dict[str, object]], locks: set[str],
     return "", line
 
 
+def block_changed(before: str, after: str) -> bool:
+    """Whether the block tools/status.py writes in CHECKPOINT.md differs between two texts."""
+    old, new = GENERATED.search(before), GENERATED.search(after)
+    return (old[0] if old else None) != (new[0] if new else None)
+
+
+def block_problem(root: Path, base: str, staged: bool = False) -> str:
+    """Why this branch may not carry its CHECKPOINT.md, or "" (L-A00 8295388183).
+
+    A feature branch that commits the lease table collides with the next status push
+    (pull requests 401 and 404). In CI the head is compared with its merge base with `base`.
+    Before a commit (`staged`) the index may also hold the block of HEAD, of a merge in
+    progress or of `base`. An unreadable side is a problem, not a pass."""
+    def run(*command: str) -> str:
+        return subprocess.run(("git", *command), cwd=root, check=True, capture_output=True,
+                              timeout=60, encoding="utf-8").stdout
+    try:
+        if staged:
+            now, sides = run("show", ":CHECKPOINT.md"), ["HEAD", base]
+            if (root / run("rev-parse", "--git-path", "MERGE_HEAD").strip()).exists():
+                sides.append("MERGE_HEAD")
+        else:
+            now = run("show", "HEAD:CHECKPOINT.md")
+            sides = [run("merge-base", base, "HEAD").strip()]
+        if all(block_changed(run("show", f"{side}:CHECKPOINT.md"), now) for side in sides):
+            return ("CHECKPOINT.md: the block tools/status.py writes was changed on this branch; "
+                    "take it from next (only `status.py --push` writes it)")
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return f"CHECKPOINT.md: the generated block cannot be compared ({type(error).__name__})"
+    return ""
+
+
 def check_lease(root: Path, task: str = "") -> int:
     """For the working copy: 0 only if its task is leased now. Needs gh and the network."""
     def run(*command: str) -> str:
@@ -497,6 +535,10 @@ def check_lease(root: Path, task: str = "") -> int:
     try:
         branch = run("git", "rev-parse", "--abbrev-ref", "HEAD").strip()
         found = TASK_BRANCH.match(branch)
+        block = block_problem(root, "origin/next", staged=True) if found else ""
+        if block:
+            print(block)
+            return 1
         task = task or (f"T-{found[1]}" if found else "")
         if not TASK.fullmatch(task):
             print(f"lease: {branch} names no task (claude/tNN-…)")
@@ -702,6 +744,10 @@ def main() -> int:
     root = Path(__file__).resolve().parent.parent
     if sys.argv[1:2] == ["--lease"]:
         return check_lease(root, *sys.argv[2:3])
+    if sys.argv[1:2] == ["--block"] and len(sys.argv) == 3:
+        problem = block_problem(root, sys.argv[2])
+        print(problem or "generated block: unchanged")
+        return 1 if problem else 0
     if sys.argv[1:] == ["--install-hook"]:
         return install_hook(root)
     if sys.argv[1:] == ["--write"]:
