@@ -465,7 +465,7 @@ def lease_problem(task: str, comments: list[dict[str, object]], locks: set[str],
         if comment.get("author_association") != "OWNER":
             continue
         claim = LEASE_CLAIM.match(line)
-        if ACK_LINE.match(line):
+        if ACK_LINE.match(line) and "[RELEASE]" not in line.upper():
             continue
         if "RELEASE" in line.upper() or "釋放" in line:
             generations = [found[1] for found in named.finditer(line)]

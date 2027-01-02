@@ -476,8 +476,11 @@ def lease_evidence(repo: str, task: str) -> tuple[list[dict[str, Any]], set[str]
             datetime.now(timezone.utc).replace(tzinfo=None))
 
 
-def submit_problem(changes: str, branch: str, head: str, remote: str, pull: dict[str, Any]) -> str:
+def submit_problem(task: str, changes: str, branch: str, head: str, remote: str,
+                   pull: dict[str, Any]) -> str:
     """Why the work here is not what the pull request offers for audit; "" if it is."""
+    if task not in named(pull["title"], branch) + named("", branch):
+        return f"neither the title nor the branch of that pull request is of {task}"
     if changes:
         return "there are changes that are not committed"
     if remote != head:
@@ -495,7 +498,7 @@ def submit(repo: str, task: str, number: str) -> int:
     try:
         branch, head = run("git", "branch", "--show-current"), run("git", "rev-parse", "HEAD")
         remote = run("git", "ls-remote", "origin", f"refs/heads/{branch}").split("\t")[0]
-        problem = submit_problem(run("git", "status", "--porcelain"), branch, head, remote,
+        problem = submit_problem(task, run("git", "status", "--porcelain"), branch, head, remote,
                                  json.loads(run("gh", "api", f"{repo}/pulls/{number}")))
         why, held = check_repo.lease_problem(task, *lease_evidence(repo, task))
         if problem or why:

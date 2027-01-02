@@ -135,8 +135,9 @@ class ClaimTest(unittest.TestCase):
 class SubmitTest(unittest.TestCase):
     """L-A00 8307514544: handed in is written only of what the pull request really shows."""
     # pull request 426 as GitHub returned it, the fields that are read
-    pull = {"state": "open", "head": {"ref": "claude/t83-limits",
-                                      "sha": "23806ba4f53d3f32395d2c5d7acf70b583f0d33f"}}
+    pull = {"state": "open", "title": "T-50：寬候選集的長搜尋也讓路（上限 700 萬列）",
+            "head": {"ref": "claude/t83-limits",
+                     "sha": "23806ba4f53d3f32395d2c5d7acf70b583f0d33f"}}
     head, branch = pull["head"]["sha"], pull["head"]["ref"]
     # the commit before it, pushed while the hook had refused the work; what git said then
     early = "2c30f08202f34e24fba9ec3210a3cd023456091c"
@@ -144,17 +145,20 @@ class SubmitTest(unittest.TestCase):
 
     def test_committed_pushed_and_shown_or_not_handed_in(self) -> None:
         def problem(changes: str = "", branch: str = self.branch, head: str = self.head,
-                    remote: str = self.head) -> str:
-            return status.submit_problem(changes, branch, head, remote, self.pull)
+                    remote: str = self.head, task: str = "T-83") -> str:
+            return status.submit_problem(task, changes, branch, head, remote, self.pull)
 
-        self.assertEqual(problem(), "")
+        self.assertEqual(problem(), "")                      # the task of the branch
+        self.assertEqual(problem(task="T-50"), "")           # the one the title builds
+        self.assertIn("is of T-31", problem(task="T-31"))    # a slip frees no other lease
         self.assertIn("not committed", problem(self.left, head=self.early, remote=self.early))
         self.assertIn("push first", problem(remote=self.early))
         self.assertIn("push first", problem(remote=""))  # the branch is not on GitHub
-        self.assertIn("not open for this branch", problem(branch="claude/t31-evidence"))
+        self.assertIn("not open for this branch", problem(branch="claude/t83-multiplicity"))
         self.assertIn("does not show", problem(head=self.early, remote=self.early))
         closed = self.pull | {"state": "closed"}
-        self.assertIn("not open", status.submit_problem("", self.branch, self.head, self.head, closed))
+        self.assertIn("not open", status.submit_problem(
+            "T-83", "", self.branch, self.head, self.head, closed))
 
     def test_all_is_read_before_the_comment_and_again_after_it(self) -> None:
         """Static: nothing here may post."""
@@ -181,9 +185,10 @@ class SubmitTest(unittest.TestCase):
         now, locks = status.datetime(2027, 1, 2, 13, 30), {"claude/lock-T-31-g41"}
         why, held = check_repo.lease_problem("T-31", [self.claimed, self.answered], locks, now)
         self.assertEqual((why, held), ("", self.claimed["body"]))
-        said = self.answered | {"body": self.answered["body"].replace("[ACK]", "[RELEASE]")}
-        self.assertIn("released", check_repo.lease_problem(
-            "T-31", [self.claimed, said], locks, now)[0])
+        for tags in ("[RELEASE]", "[ACK][RELEASE]"):  # its tag still ends it
+            said = self.answered | {"body": self.answered["body"].replace("[ACK]", tags)}
+            self.assertIn("released", check_repo.lease_problem(
+                "T-31", [self.claimed, said], locks, now)[0])
 
 
 class RulingsTest(unittest.TestCase):
