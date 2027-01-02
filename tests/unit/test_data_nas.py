@@ -411,22 +411,31 @@ class OwnerRunTest(unittest.TestCase):
                 self.assertEqual(response.status.value, "FEASIBLE")
 
     def test_only_with_saving_off_is_a_changed_setting_kept_out_of_the_browser(self) -> None:
-        """T-35. Why B2 step 2 asks for the switch to be off, and never to switch it off."""
-        import test_ui_app as page
-        from test_ui_device_store import sent, toggle
+        """T-35. Static: the browser's answer is not substituted (PR 408 L-A07 P2). Why B2
+        step 2 asks for the switch to be off, and never to switch it off."""
+        source = (ROOT / "src/lotto_studio/ui/device_store.py").read_text("utf-8")
+        for needed in ('elif state.get(_ON) and (text := _text()) is not None:\n'
+                       '        data = {"op": "write", "value": text}',
+                       'data = {"op": "clear" if state.get(_FORGET) else "idle"}',
+                       "state[_FORGET], state[_LOADED] = True, True"):
+            with self.subTest(needed=needed):
+                self.assertIn(needed, source)
 
-        app = page.start()
-        app.session_state["persist_loaded"] = True  # the browser had nothing stored
-        app.multiselect(key="w_L_tails").set_value([1]).run()
-        self.assertEqual(sent(app)["op"], "idle")
-        page.page(app, "設定")
-        toggle(app).set_value(True).run()
-        page.page(app, "策略選號")
-        app.multiselect(key="w_L_tails").set_value([3]).run()
-        self.assertEqual(sent(app)["op"], "write")  # saving on: a test setting replaces the copy
-        page.page(app, "設定")
-        toggle(app).set_value(False).run()
-        self.assertEqual(sent(app)["op"], "clear")  # switching off deletes it
+    def test_the_protecting_sentences_are_all_there(self) -> None:
+        """T-35. Static (PR 408 L-A07 P3): none of these may be edited away unseen."""
+        text = (ROOT / "deploy/owner_run.md").read_text("utf-8")
+        top = text.split("\n## ")[0]
+        b2 = text.split("## B2. ")[1].split("\n## ")[0]
+        phone = text.split("## C. ")[1].split("\n## ")[0]
+        for part, said in ((top, "**不要重新整理、不要關閉、不要在上面按任何按鈕**"),
+                           (b2, "開著時，下面只在目前的彩種按一次、**不切換彩種**"),
+                           (b2, "**也不要去關它，關掉就把保存的那一份刪了**"),
+                           (b2, "頁面底部摘要沒有「必選」「排除」"),
+                           (b2, "依程式推得（您這台畫面未驗）"), (b2, "只回是或否"),
+                           (phone, "電腦的結果不代替手機")):
+            with self.subTest(said=said):
+                self.assertIn(said, part)
+        self.assertLess(b2.index("在這台裝置記住設定與紀錄"), b2.index("按一次「產生號碼」"))
 
     def test_long_run_progress_is_held_by_one_session_only(self) -> None:
         """T-35. Static: a run needs draws. B2 step 5 and the guard on open tabs rest on it."""
