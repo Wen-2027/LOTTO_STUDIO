@@ -39,13 +39,18 @@ from lotto_studio.ui import local_data  # noqa: E402
 
 
 # the command of deploy/owner_run.md for the fixed version, which has no --missing-game-only: it
-# uses only TOOLS, GAMES and main; there the scripts folder is C:\ls3\app\scripts
+# uses only TOOLS, GAMES and main, and checks its own temporary folder, which the fixed
+# version only warns about; there the scripts folder is C:\ls3\app\scripts
 FIXED_VERSION = (
-    "import sys, pathlib; sys.path.append(r'{scripts}'); import all_checks as a; "
+    "import sys, pathlib, tempfile, os; sys.path.append(r'{scripts}'); import all_checks as a; "
     "d = pathlib.Path(sys.argv[-1], 'observations'); "
-    "ok = all((d / f'draws_{{g}}.csv').is_file() for g in a.GAMES); a.TOOLS = (); "
-    "sys.exit(a.main() if ok else print('缺彩種處理：未核對（資料目錄缺任一彩種的資料檔）') or 3)")
-
+    "all((d / f'draws_{{g}}.csv').is_file() for g in a.GAMES) "
+    "or sys.exit(print('缺彩種處理：未核對（資料目錄缺任一彩種的資料檔）') or 3); "
+    "p = pathlib.Path(tempfile.mkdtemp(prefix='lotto-f-')); tempfile.tempdir = str(p); "
+    "print('本次暫存資料夾：' + p.name, flush=True); a.TOOLS = (); rc = a.main(); "
+    "left = os.listdir(p); left or p.rmdir(); "
+    "print('暫存檢查：未清除，以上不是通過' if left else '暫存檢查：已清除'); "
+    "sys.exit(rc or (4 if left else 0))")
 
 def call(tool, *argv: str) -> tuple[int, str]:
     out, err = io.StringIO(), io.StringIO()
@@ -209,27 +214,80 @@ class OwnerScriptTest(unittest.TestCase):
         self.assertIn("總結：1 項，通過 0 項；有不符", said)
         self.assertNotIn(str(self.folder), said)
 
+    def _line(self, scratch: str, before: str = "") -> tuple[int, str]:
+        """The checklist's line in a new interpreter whose temporary folder is ``scratch``."""
+        done = subprocess.run(
+            [sys.executable, "-X", "utf8", "-I", "-B", "-c",
+             before + FIXED_VERSION.format(scripts=ROOT / "scripts"),
+             "--data-dir", str(self.folder)], capture_output=True,
+            env={**os.environ, "TMPDIR": scratch, "TEMP": scratch, "TMP": scratch})
+        return done.returncode, done.stdout.decode("utf-8")
+
     def test_the_command_for_the_fixed_version(self) -> None:
         # the line the owner copies is the line run below, with the fixed version's folder
         written = (ROOT / "deploy" / "owner_run.md").read_text("utf-8")
         self.assertIn(FIXED_VERSION.format(scripts=r"C:\ls3\app\scripts"), written)
-        def run() -> tuple[int, str]:
-            done = subprocess.run(
-                [sys.executable, "-X", "utf8", "-I", "-B", "-c",
-                 FIXED_VERSION.format(scripts=ROOT / "scripts"),
-                 "--data-dir", str(self.folder)], capture_output=True)
-            return done.returncode, done.stdout.decode("utf-8")
-
-        code, said = run()
-        self.assertEqual(code, 3, said)
-        self.assertTrue(said.startswith("缺彩種處理：未核對"), said)
-        header_only(self.folder)
-        code, said = run()
+        with tempfile.TemporaryDirectory() as scratch:
+            code, said = self._line(scratch)
+            self.assertEqual(code, 3, said)
+            self.assertTrue(said.startswith("缺彩種處理：未核對"), said)
+            header_only(self.folder)
+            code, said = self._line(scratch)
+            self.assertEqual(os.listdir(scratch), [])
         self.assertEqual(code, 1, said)
         for name, _ in all_checks.ONE_GAME:
             self.assertIn(f"缺彩種 {name}: ", said)
             self.assertNotRegex(said, rf"(?m)^{name}[ \w.-]*：")  # no part of TOOLS
-        self.assertIn("總結：1 項", said)
+        self.assertTrue(said.startswith("本次暫存資料夾：lotto-f-"), said)
+        self.assertTrue(said.rstrip().endswith("暫存檢查：已清除"), said)
+
+    def test_the_command_says_when_its_folder_is_left(self) -> None:
+        """The removal is switched off and the one check is made to agree, so that only the
+        folder decides: no draw row is needed."""
+        header_only(self.folder)
+        before = (f"import sys, tempfile; sys.path.append(r'{ROOT / 'scripts'}'); import all_checks; "
+                  "all_checks.missing_game_or_unknown = lambda *_: 0; "
+                  "tempfile.TemporaryDirectory.cleanup = lambda self: self._finalizer.detach(); ")
+        with tempfile.TemporaryDirectory() as scratch:
+            code, said = self._line(scratch, before)
+            mine, = Path(scratch).iterdir()
+            self.assertTrue(any(mine.iterdir()))  # what is left is inside this run's own folder
+        self.assertEqual(code, 4, said)
+        self.assertIn(f"本次暫存資料夾：{mine.name}", said)
+        self.assertIn("暫存資料夾未能刪除", said)
+        self.assertTrue(said.rstrip().endswith("暫存檢查：未清除，以上不是通過"), said)
+        self.assertNotIn(scratch, said)
+
+    def test_a_folder_left_behind_is_never_a_pass(self) -> None:
+        header_only(self.folder)
+        # (what the only check answers, exit code): a disagreement still comes first
+        for answer, code in ((0, 4), (1, 1), (4, 4), (KeyboardInterrupt, 4)):
+            with self.subTest(answer=answer), tempfile.TemporaryDirectory() as scratch:
+                stub = {"side_effect": answer} if answer is KeyboardInterrupt \
+                    else {"return_value": answer}
+                with mock.patch.object(tempfile, "tempdir", scratch), \
+                        mock.patch.object(tempfile.TemporaryDirectory, "cleanup",
+                                          lambda made: made._finalizer.detach()), \
+                        mock.patch.object(all_checks, "missing_game_or_unknown", **stub):
+                    got, said = call(all_checks, "--data-dir", str(self.folder),
+                                     "--missing-game-only")
+                    mine, = Path(scratch).iterdir()
+                self.assertEqual(got, code, said)
+                self.assertIn(f"暫存資料夾未能刪除：系統暫存資料夾下的 {mine.name}", said)
+                self.assertTrue(mine.name.startswith("lotto-check-"), mine.name)
+                self.assertNotRegex(said, r"總結：[^\n]*；通過")
+                self.assertNotIn(scratch, said)
+
+    def test_a_folder_that_cannot_be_looked_at_is_not_taken_as_removed(self) -> None:
+        self.assertEqual(all_checks.leftover(self.folder / "gone"), "")
+        self.assertEqual(all_checks.leftover(self.folder), "暫存資料夾未能刪除")
+        # a name longer than a file system takes, and a path through a file: real errors other
+        # than "no such folder"; Path.exists() answers False for the second one
+        (self.folder / "file").write_bytes(b"")
+        for path in (self.folder / ("x" * 300), self.folder / "file" / "under"):
+            said = all_checks.leftover(path)
+            self.assertTrue(said.startswith("無法確認暫存資料夾是否已刪除（"), said)
+            self.assertNotIn(str(self.folder), said)
 
     def test_the_direct_sums_are_the_two_figures_of_the_product(self) -> None:
         for game in ("L", "P"):

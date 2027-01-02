@@ -153,21 +153,22 @@ C:\ls3\app\.venv\Scripts\python -I -B C:\ls3\app\scripts\backtest_full.py --data
 只把工具印出的彙總貼到對話（不含指令列與路徑）；出現「拒絕執行」就抄下那一行回報，不要改參數。若同樣出現普獎超出範圍，指向對獎、彙總或基準的程式問題；沒有出現**不能**排除引擎票券與開獎資料之間的問題。
 
 ## F. 缺彩種處理（T-144；電腦，只做這一項；不需 NAS）
-用固定版 `C:\ls3\app`，不下載、不重裝、不改任何程式檔；**不要**直接跑 `all_checks.py`（會重跑已完成項目）。只核對「只有一個彩種有資料」時七項工具是否都寫明未全部核對；兩彩種皆缺不重做。做法：把較小的那個資料檔複製到系統暫存資料夾（原資料目錄只讀），結束即刪除。
-`$data` 是 12-29 全歷史回測當時 `--data-dir` 的同一個資料夾：先貼第一行並輸入它，再貼第二行。開始前設成不要自動睡眠；耗時未實測（推估數分鐘到數十分鐘），每項跑完才出一行，中間可能很久沒有新輸出。
+用固定版 `C:\ls3\app`，不下載、不重裝、不改任何程式檔；**不要**直接跑 `all_checks.py`。只核對「只有一個彩種有資料」時七項工具是否都寫明未全部核對；兩彩種皆缺不重做。指令在系統暫存資料夾建立本次專用的 `lotto-f-…` 資料夾放資料檔副本（原資料目錄只讀），結束即刪除並檢查。
+`$data` 同 E 節（12-29 全歷史回測的資料目錄）：先貼第一行並輸入，再貼第二行。設成不要自動睡眠；耗時未實測（推估數分鐘到數十分鐘），中間可能很久沒有新輸出。
 
 ```powershell
 $data = (Read-Host '貼上 12-29 全歷史回測用的資料目錄後按 Enter').Trim('"')
 ```
 ```powershell
-C:\ls3\app\.venv\Scripts\python -I -B -c "import sys, pathlib; sys.path.append(r'C:\ls3\app\scripts'); import all_checks as a; d = pathlib.Path(sys.argv[-1], 'observations'); ok = all((d / f'draws_{g}.csv').is_file() for g in a.GAMES); a.TOOLS = (); sys.exit(a.main() if ok else print('缺彩種處理：未核對（資料目錄缺任一彩種的資料檔）') or 3)" --data-dir $data
+C:\ls3\app\.venv\Scripts\python -I -B -c "import sys, pathlib, tempfile, os; sys.path.append(r'C:\ls3\app\scripts'); import all_checks as a; d = pathlib.Path(sys.argv[-1], 'observations'); all((d / f'draws_{g}.csv').is_file() for g in a.GAMES) or sys.exit(print('缺彩種處理：未核對（資料目錄缺任一彩種的資料檔）') or 3); p = pathlib.Path(tempfile.mkdtemp(prefix='lotto-f-')); tempfile.tempdir = str(p); print('本次暫存資料夾：' + p.name, flush=True); a.TOOLS = (); rc = a.main(); left = os.listdir(p); left or p.rmdir(); print('暫存檢查：未清除，以上不是通過' if left else '暫存檢查：已清除'); sys.exit(rc or (4 if left else 0))" --data-dir $data
 ```
 
-回傳：有「核對彙總」就貼它起的全部文字，否則貼那一行「未核對」；不貼指令列。
-- 通過：七行「缺彩種 …: PASS（結束碼 3…）」且末行「總結：1 項，通過 1 項；通過」（行內的結束碼 3 是預期值）。回傳過通過結果就不用再跑。
-- 「未核對」：`$data` 指錯資料夾或缺資料檔，改正資料夾後再執行。
-- 任何 FAIL 或「無法判定」：原樣回傳，不改指令重試。
-- 要中止按 Ctrl+C（顯示「中斷…不是通過」），下次從頭跑。若直接關視窗或斷電，`%TEMP%` 下可能留有 `tmp` 開頭、內含 `one\observations` 的資料夾（有資料檔副本），請刪除。
+**開跑後先記下第一行的「本次暫存資料夾」名稱。** 回傳：從那一行到「暫存檢查」的全部文字；沒跑起來就回傳「未核對」那一行。不貼指令列；出現 `Traceback` 只回報「出現 Traceback」。
+- **通過要三項都有**：七行「缺彩種 …: PASS（結束碼 3…）」（3 是預期值）、「總結：1 項，通過 1 項；通過」、最後一行「暫存檢查：已清除」。通過過就不用再跑。
+- 少任一項就**不是通過**。出現「暫存資料夾未能刪除」或「暫存檢查：未清除」時，即使總結寫通過也不算。FAIL、「無法判定」原樣回傳，不改指令重試。
+- 「未核對」：`$data` 指錯或缺資料檔，改正後再執行。
+- **清暫存只能刪一個**：`%TEMP%` 下名稱與本次印出的**完全相同**的那個資料夾。沒記下名稱、找不到、或不確定是不是它：**不要刪**，回報即可。不依名稱開頭或內容猜，不批次清空暫存。
+- 中止按 Ctrl+C（顯示「中斷…不是通過」），下次從頭跑。直接關視窗或斷電：沒有「暫存檢查」行，記未通過，清理依上一條。
 
 ## 仍缺、不列入本輪（有空才做，工程端要做時另行通知）
 - 電腦（`C:\ls3\app`，開始前設成不要自動睡眠；`$data` 用 12-29 那個快照資料目錄，不寫到公開處）：研究核對（T-93；中斷後同一行續跑）、條件評級耗時、選號耗時與記憶體（T-50 補充，不判定）。

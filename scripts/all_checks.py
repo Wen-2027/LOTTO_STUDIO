@@ -24,10 +24,13 @@ research_check 沿用第一次的結果；indicator_check 與 rating_timing 需�
 號碼；子程序的錯誤訊息一律不轉印。請把「核對彙總」起的全部文字貼回。
 結束碼：0 全部通過；1 有不符；2 有工具無法執行；3 沒有資料，或任一彩種沒有資料（未全部
 核對，即使該工具本身回 0 也不記通過）；4 有工具未完成或無法判定。
+本次的暫存資料夾（名稱以 lotto-check- 開頭，可能含資料檔副本）未能刪除或無法確認已刪除時，
+印出該資料夾名稱且總結不記通過：各工具結果照列，有不符或無法執行時仍回 1 或 2，否則回 4。
 """
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -142,6 +145,17 @@ def missing_game_or_unknown(data_dir: Path, folder: Path,
         return 4
 
 
+def leftover(folder: Path) -> str:
+    """What to say about this run's temporary folder; "" only if it is known to be gone."""
+    try:
+        os.lstat(folder)  # Path.exists() can answer False when it cannot tell
+    except FileNotFoundError:
+        return ""
+    except OSError as exc:  # its message names paths: the kind only
+        return f"無法確認暫存資料夾是否已刪除（{type(exc).__name__}）"
+    return "暫存資料夾未能刪除"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="一次跑完各本機核對工具並彙總。")
     parser.add_argument("--data-dir", type=Path, required=True,
@@ -152,11 +166,12 @@ def main(argv: list[str] | None = None) -> int:
     tools = () if args.missing_game_only else TOOLS
     data_dir = args.data_dir.resolve()
     print(f"核對彙總（程式指紋 {code_digest()[:12]}）", flush=True)
-    codes, partial, folder = [], False, None
+    codes, partial, folder, left = [], False, None, ""
     planned = len(tools) + 1  # the last one: missing_game
     try:
         # a failed removal must not end in a traceback naming paths; it is told below
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+        with tempfile.TemporaryDirectory(prefix="lotto-check-",
+                                         ignore_cleanup_errors=True) as temporary:
             folder = Path(temporary)
             # the second run of research_check reuses what the first one worked out
             unlisted = {"research_check": ("--state", str(folder / "research.json"))}
@@ -178,12 +193,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"中斷：只完成 {len(codes)}/{planned} 項，不是通過", flush=True)
         return 1 if 1 in codes else 4
     finally:
-        if folder is not None and folder.exists():
-            print("暫存資料夾未能刪除，其中可能有資料檔副本，請清理系統暫存資料夾", flush=True)
-    worst = next((code for code in (1, 2, 4, 3) if code in codes), 0)
+        left = leftover(folder) if folder is not None else ""
+        if left:  # the name only: the path would name the account
+            print(f"{left}：系統暫存資料夾下的 {folder.name}，其中可能有資料檔副本。"
+                  "只處理名稱完全相同的這一個；無法確認就不要刪", flush=True)
+    # a folder that may still hold a copy is never a pass; a disagreement still comes first
+    worst = next((code for code in (1, 2, 4, 3) if code in codes or (left and code == 4)), 0)
     meaning = MEANING[worst]
     if partial or (worst == 3 and codes.count(3) < len(codes)):
         meaning = "未全部核對" if worst == 3 else f"{meaning}；未全部核對"
+    if left:
+        meaning += "；暫存未確認清除"
     print(f"總結：{len(codes)} 項，通過 {codes.count(0)} 項；{meaning}", flush=True)
     return worst
 
