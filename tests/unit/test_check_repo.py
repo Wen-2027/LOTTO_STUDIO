@@ -176,9 +176,24 @@ class GeneratedBlockTest(unittest.TestCase):
             (Path(tmp) / ".git" / "MERGE_HEAD").write_text(old + "\n", "utf-8")
             self.assertEqual(check_repo.block_problem(Path(tmp), "origin/next", staged=True), "")
 
+    def test_a_new_task_on_a_branch_merges_with_a_status_push(self) -> None:
+        """A branch that adds a task edits the work lines below; pull request 401's kind."""
+        second = check_repo.check_tasks(self.text)[1].split("\n\n")[1]
+        ours = self.text.replace("\n施工線", "\n施工線 ", 1)
+        theirs = self.text.replace(second, second.replace("READY ", "READY 1", 1))
+        for base, code in ((self.text, 0), (self.text.replace(f"{second}\n\n", f"{second}\n"), 1)):
+            with self.subTest(expected=code), tempfile.TemporaryDirectory() as tmp:
+                sides = [t if code == 0 else t.replace("\n\n施工線", "\n施工線")
+                         for t in (ours, base, theirs)]
+                for name, text in zip(("ours", "base", "theirs"), sides):
+                    (Path(tmp) / name).write_text(text, "utf-8")
+                done = subprocess.run(["git", "merge-file", "-p", "ours", "base", "theirs"],
+                                      cwd=tmp, capture_output=True, timeout=120)
+                self.assertEqual(done.returncode, code)
+
     def test_counts_and_claims_changed_on_two_sides_merge_cleanly(self) -> None:
         first, second = check_repo.check_tasks(self.text)[1].split("\n\n")
-        self.assertIn(f"{first}\n\n{second}\n", self.text)
+        self.assertIn(f"\n{first}\n\n{second}\n\n施工線", self.text)
         ours = first.replace("DONE ", "DONE 1", 1)
         theirs = second.replace("READY ", "READY 1", 1)
         for gap, code in (("\n\n", 0), ("\n", 1)):  # adjacent lines would still conflict
