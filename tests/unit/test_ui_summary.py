@@ -20,7 +20,7 @@ VIEW = Path(health_view.__file__)
 # what the summary may read of a report; no numbers drawn, data hash, address or error text
 ALLOWED = {
     "problem", "packed_at", "packed_by", "unconfirmed", "run_missing", "attempt", "attempt_at",
-    "run_problems", "daily_halted", "daily_draws", "daily_used", "daily_mismatch",
+    "run_problems", "daily_halted", "daily_draws", "daily_included", "yearly_draw", "daily_mismatch",
     "daily_skipped", "missing", "latest_draw", "rows", "overdue", "status",
     "quarantined_periods", "integrity_errors", "dataset_72921",
 }
@@ -43,7 +43,8 @@ class SummaryTextTest(unittest.TestCase):
         self.assertIn("排程實際執行證據：NV", text)
         self.assertNotIn("成功", text)
         self.assertIn("年度檔最近嘗試：NV｜NV（尚無紀錄）", text)
-        self.assertIn("[大樂透]\n最新正式期別：NV（NV）", text)
+        self.assertIn("[大樂透]\n年度檔最新期別：NV（NV）\n年度檔正式期數：0\n每日待核：0 筆\n", text)
+        self.assertNotIn("含每日待核的最新期別", text)
         self.assertIn("[威力彩]\n未載入（NV）", text)
 
     def test_only_the_expected_format_gets_through(self) -> None:
@@ -60,8 +61,8 @@ class SummaryTextTest(unittest.TestCase):
     def test_it_reads_only_the_named_fields_and_loads_nothing(self) -> None:
         tree = ast.parse(VIEW.read_text("utf-8"))
         parts = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
-                 and node.name in ("update_summary", "_game_summary")}
-        self.assertEqual(len(parts), 2)
+                 and node.name in ("update_summary", "_game_summary", "_period_day")}
+        self.assertEqual(len(parts), 3)
         nodes = [node for part in parts.values() for node in ast.walk(part)]
         read = {n.attr for n in nodes if isinstance(n, ast.Attribute)
                 and isinstance(n.value, ast.Name) and n.value.id in ("health", "one", "h")}

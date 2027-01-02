@@ -287,23 +287,29 @@ def _some(values: Sequence[str]) -> str:
     return f"（{'、'.join(values[-LISTED:])}{cut}）"
 
 
+def _period_day(draw: Mapping[str, object]) -> str:
+    return f"{_only(PERIOD, draw.get('period', ''))}（{_only(DAY, draw.get('date', ''))}）"
+
+
 def _game_summary(health: local_data.Health) -> list[str]:
     if health.problem:  # the reason is not copied
         return [f"未載入（{NV}）"]
     waiting = [_only(DAY, draw.get("date", "")) for draw in health.daily_draws]
-    used = "" if not waiting else ("｜已納入計算" if health.daily_used else "｜未納入計算")
+    used = f"｜其中併入計算 {health.daily_included:,} 筆" if waiting else ""
     gaps = (f"{NV}（期別格式無法判定）" if health.missing is None else
             f"{len(health.missing):,} 筆" + _some(
                 [_missing_text(entry) if GAP.fullmatch(entry) else NV for entry in health.missing]))
-    lines = [
-        f"最新正式期別：{_only(PERIOD, health.latest_draw.get('period', ''))}"
-        f"（{_only(DAY, health.latest_draw.get('date', ''))}）",
-        f"正式期數：{health.rows:,}",
+    lines = [  # the yearly file and the daily page are told apart (SPEC 8.5)
+        f"年度檔最新期別：{_period_day(health.yearly_draw)}",
+        f"年度檔正式期數：{health.rows - health.daily_included:,}",
         f"每日待核：{len(waiting):,} 筆{_some(waiting)}{used}",
-        f"逾期：{len(health.overdue):,} 期{_some([_only(DAY, day) for day in health.overdue])}",
+        f"逾期（兩種來源都沒有）：{len(health.overdue):,} 期"
+        + _some([_only(DAY, day) for day in health.overdue]),
         f"缺期：{gaps}",
         "狀態：" + ("、".join(STATUS_LABEL.get(flag, NV) for flag in health.status) or NV),
     ]
+    if health.daily_included:
+        lines.insert(2, f"含每日待核的最新期別：{_period_day(health.latest_draw)}（年度檔未核對）")
     if health.daily_mismatch:
         lines.append(f"每日來源與年度檔不符：{len(health.daily_mismatch):,} 期（已隔離）")
     if health.daily_skipped:
