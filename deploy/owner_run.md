@@ -62,7 +62,7 @@ T-95 只差彙總全文：當時的視窗還在就複製貼回；不在了就算
 | 4 缺期 | 同上 `overdue` 與 `checked` | 兩個日期各填在 `overdue` 有／沒有；`checked` 的起訖日期 |
 | 5 問題代碼 | 同上 `problems` 與 `exit=` | 代碼照抄（如 `daily_mismatch_L`、`daily_skipped_L_…`、`publish_failed`、`stale_L`）；沒有寫「無」 |
 | 6 發布 | `== publish` | `ok` 是 `true` 或 `false`（不抄 `sent`）、下一行的時間（UTC）；或 `publishing=off`；或 NV |
-| 7 更新排程 | `== update_log`（只有最近四次） | `at` 為 `12-29T16:3x`、`01-01T16:3x` 的列各填有／NV 與其 `status` 字 |
+| 7 更新排程 | `== update_log`（最近三十次） | `at` 為 `12-29T16:3x`、`01-01T16:3x` 的列各填有／NV 與其 `status` 字 |
 | 8 DSM 監看 | `== dsm` | 上次執行時間與結果；或 `dsm=NV …` 那一行 |
 | 9 資料檔比對 | 下面的本機比對（A 第 3 項與 `== status` 的 `observations_sha256`） | `SHA L …`、`SHA P …` 兩行（相符／不符／NV） |
 
