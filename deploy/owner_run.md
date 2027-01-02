@@ -144,6 +144,9 @@ T-95 只差彙總全文：當時的視窗還在就複製貼回；不在了就算
 全歷史回測有兩項大樂透普獎超出隨機範圍，[獨立重算](https://github.com/Wen-2027/LOTTO_STUDIO/issues/1#issuecomment-8208995182)重現 p 值、原因未明。目的：同一批開獎資料改用隨機票券，看對獎、彙總與基準是否同樣偏離。用固定版 `C:\ls3\app`；`$data` 是 12-29 全歷史回測當時 `--data-dir` 的同一個資料夾（不寫到公開處）。用新的進度檔，原 `backtest.json` 不動；隨機票券不跑引擎，耗時未實測；只印彙總。
 
 ```powershell
+$data = (Read-Host '貼上 12-29 全歷史回測用的資料目錄後按 Enter').Trim('"')
+```
+```powershell
 C:\ls3\app\.venv\Scripts\python -I -B C:\ls3\app\scripts\backtest_full.py --data-dir $data --strategy random --state C:\ls3\state\backtest-random.json
 ```
 
@@ -151,8 +154,11 @@ C:\ls3\app\.venv\Scripts\python -I -B C:\ls3\app\scripts\backtest_full.py --data
 
 ## F. 缺彩種處理（T-144；電腦，只做這一項；不需 NAS）
 用固定版 `C:\ls3\app`，不下載、不重裝、不改任何程式檔；**不要**直接跑 `all_checks.py`（會重跑已完成項目）。只核對「只有一個彩種有資料」時七項工具是否都寫明未全部核對；兩彩種皆缺不重做。做法：把較小的那個資料檔複製到系統暫存資料夾（原資料目錄只讀），結束即刪除。
-`$data` 是 12-29 全歷史回測當時 `--data-dir` 的同一個資料夾。開始前設成不要自動睡眠；耗時未實測（推估數分鐘到數十分鐘），每項跑完才出一行，中間可能很久沒有新輸出。
+`$data` 是 12-29 全歷史回測當時 `--data-dir` 的同一個資料夾：先貼第一行並輸入它，再貼第二行。開始前設成不要自動睡眠；耗時未實測（推估數分鐘到數十分鐘），每項跑完才出一行，中間可能很久沒有新輸出。
 
+```powershell
+$data = (Read-Host '貼上 12-29 全歷史回測用的資料目錄後按 Enter').Trim('"')
+```
 ```powershell
 C:\ls3\app\.venv\Scripts\python -I -B -c "import sys, pathlib; sys.path.append(r'C:\ls3\app\scripts'); import all_checks as a; d = pathlib.Path(sys.argv[-1], 'observations'); ok = all((d / f'draws_{g}.csv').is_file() for g in a.GAMES); a.TOOLS = (); sys.exit(a.main() if ok else print('缺彩種處理：未核對（資料目錄缺任一彩種的資料檔）') or 3)" --data-dir $data
 ```
