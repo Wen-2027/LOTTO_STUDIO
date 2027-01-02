@@ -13,7 +13,8 @@ import numpy as np
 from test_engine_support import locked, only
 
 from lotto_studio.domain import DEFAULT_RELAX_ORDER, GAMES, Response, parse_request
-from lotto_studio.engine import DEFAULT_RELAX_SEQUENCE, api, generate, verify_tickets
+from lotto_studio.engine import (DEFAULT_RELAX_SEQUENCE, api, count_passes, generate,
+                                 verify_tickets)
 from lotto_studio.engine.context import build_context
 from lotto_studio.engine.relax import relaxation_steps
 from lotto_studio.engine.sampler import CandidateBuilder, LimitHit, Search, nth_free
@@ -422,6 +423,65 @@ class StepAsideTest(unittest.TestCase):
         second.close()
         self.assertTrue(first.lock(soon()))
         first.close()
+
+
+class WideStepAsideTest(unittest.TestCase):
+    """A search over as many rows as the default conditions leave also steps aside (T-50).
+
+    Shipped constants, real locks and a real clock; no history and no previous draw.
+    """
+
+    # a span of 41 or more: 4,223,364 rows, eight disjoint tickets asked; searched until
+    # a limit stops it
+    WIDE = {"game": "L", "m": 8, "mode": "strict", "seed": 1,
+            "conditions": locked(only(S11={"range": [41, 48]}), "S11")}
+
+    def tearDown(self) -> None:
+        self.assertFalse(api._MEMORY_LOCK.locked())
+        self.assertFalse(api._ASIDE_SLOT.locked())
+
+    def test_every_default_candidate_set_may_step_aside(self) -> None:
+        for game in GAMES:   # without data the history conditions are off: the widest case
+            counted = count_passes({"game": game, "m": 1})
+            self.assertIsNone(counted.error, game)
+            self.assertLessEqual(counted.joint_count, api.STEP_ASIDE_MAX_ROWS, game)
+
+    def test_another_request_is_served_while_a_wide_search_goes_on(self) -> None:
+        first: list[Response] = []
+        worker = threading.Thread(target=lambda: first.append(
+            generate({**self.WIDE, "time_limit_ms": 20_000})))
+        worker.start()
+        try:
+            while worker.is_alive() and not api._MEMORY_LOCK.locked():
+                time.sleep(0.01)
+            # gives up long before the wide search ends unless that one steps aside
+            other = generate({"game": "L", "m": 5, "seed": 1, "time_limit_ms": 12_000})
+            still_searching = worker.is_alive()
+        finally:
+            worker.join()
+        self.assertEqual((other.status.value, len(other.tickets)), ("FEASIBLE", 5))
+        self.assertTrue(still_searching)
+        self.assertEqual(first[0].diagnostics.feasible_count, 4_223_364)
+
+    def test_stepping_aside_changes_nothing_in_the_response(self) -> None:
+        # ends by its node limit, several times STEP_ASIDE_AFTER_S after it began
+        payload = {**self.WIDE, "node_limit": 25_000, "time_limit_ms": 120_000}
+        self.assertTrue(api._ASIDE_SLOT.acquire(blocking=False))
+        try:                                 # the one place beside is taken: lock kept
+            held = generate(payload)
+        finally:
+            api._ASIDE_SLOT.release()
+        seen: list[Response] = []
+        stepped = False
+        worker = threading.Thread(target=lambda: seen.append(generate(payload)))
+        worker.start()
+        while worker.is_alive():
+            stepped = stepped or api._ASIDE_SLOT.locked()
+            time.sleep(0.01)
+        worker.join()
+        self.assertTrue(stepped)
+        self.assertEqual(held.diagnostics.limit_hit, "node_limit")
+        self.assertEqual(seen[0].to_dict(), held.to_dict())
 
 
 class MemoryTest(unittest.TestCase):

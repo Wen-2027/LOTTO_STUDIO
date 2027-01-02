@@ -45,7 +45,7 @@
 | src/lotto_studio/domain/models.py | e494497a3ec2b212505abfe3f55e630cdf3d1eece02bb28965a8bf38f59eaaa6 | T-31（L-A00 8121516002）：請求加 previous_from（daily／none）：不以舊期充當上期。原理由：凍結於 D-089：backtest_walk 等 8 組檢查待驗；T-84：請求新增必選／排除號五欄與驗證 |
 | src/lotto_studio/domain/prizes.py | 2878433ad416004d00aed2af96bcc88407212d858d525aeaf8e39ba0d7663027 | 凍結於 D-089：backtest_walk 等 4 組檢查待驗 |
 | src/lotto_studio/engine/__init__.py | ddd5a6ecfb0af44b7af7f15b4bfa79c9d323afddfea7879231e750d49f56be00 | 凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
-| src/lotto_studio/engine/api.py | c7466cd67f597b4d24f6a2789adee4f5e8c5b74ff1c2c47b533fada94b6492a7 | PR 180 L-A07 P2：set 範圍加覆蓋上界（精確列舉）。原理由：凍結於 D-089：backtest_walk 等 8 組檢查待驗；T-84：必選／排除號、第二區、engine-5、通過數套用 |
+| src/lotto_studio/engine/api.py | 3be9037e0ae355d93fc34f7b56fee0083360cecbb25b6e3b2224ab8ae6500d45 | T-50：讓路上限由 200 萬列改為 700 萬列，使兩彩種預設或更嚴條件的長搜尋也讓出引擎鎖；亂數流、節點預算與搜尋順序不變。工程容器實跑（無開獎資料）：原本同時的請求等鎖逾時，改後 3～5 秒取得；行程峰值記憶體增加約 64～122 MB；雲端未量測，含歷史型條件的分支未驗。原理由：PR 180 L-A07 P2：set 範圍加覆蓋上界（精確列舉）。原理由：凍結於 D-089：backtest_walk 等 8 組檢查待驗；T-84：必選／排除號、第二區、engine-5、通過數套用 |
 | src/lotto_studio/engine/combos.py | 818b53b27b628b2fa765cde2883c171a282c35abf0b907502ce62d17dcc2d2d1 | T-50：iter_blocks 可只產生遮罩（numbers=False），不建號碼欄；遮罩逐列相同（新舊全組合比對）。原理由：凍結於 D-089：engine_concurrency 等 7 組檢查待驗 |
 | src/lotto_studio/engine/context.py | cb637dfad498eb7330160a14c61f28fea95a1fd4ebd2b312f54a58dd19342d88 | 凍結於 D-089：engine_concurrency 等 8 組檢查待驗 |
 | src/lotto_studio/engine/filters.py | da8d6b10e2af5a074fd97cb8a76c1096d3e6d5cbb4db68b89abf0d104aaac35c | T-50：條件式每次只處理 32,768 列、S05 改用 take；結果不變（大樂透、威力彩全組合新舊比對；歷史型條件未實測）。原理由：凍結於 D-089：engine_concurrency 等 8 組檢查待驗 |

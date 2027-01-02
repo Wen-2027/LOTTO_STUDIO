@@ -43,7 +43,12 @@ REFINE_TIME_LIMIT_S = 8.0
 # enough F, goes on without the lock so that waiting requests are served. Its
 # budget, random stream and search order do not change.
 STEP_ASIDE_AFTER_S = 3.0
-STEP_ASIDE_MAX_ROWS = 2_000_000   # 16 MB of candidate rows
+# Covers every request made of default or stricter conditions: 大樂透 defaults without
+# history pass 6,674,396 of C(49,6) (those needing history only take rows away) and
+# C(38,6) is 2,760,681. At most two candidate sets are alive at once: the holder's and
+# the one search beside it, here 56 MB of rows plus the smaller sets that search draws
+# from them. A wider set keeps the lock.
+STEP_ASIDE_MAX_ROWS = 7_000_000
 # While another request holds a lock, the search beside it runs this long, then
 # naps: Python threads share one interpreter, and without the naps a waiting
 # request was served many times slower than alone.
