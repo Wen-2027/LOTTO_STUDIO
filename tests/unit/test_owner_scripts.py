@@ -210,6 +210,9 @@ class OwnerScriptTest(unittest.TestCase):
         self.assertNotIn(str(self.folder), said)
 
     def test_the_command_for_the_fixed_version(self) -> None:
+        # the line the owner copies is the line run below, with the fixed version's folder
+        written = (ROOT / "deploy" / "owner_run.md").read_text("utf-8")
+        self.assertIn(FIXED_VERSION.format(scripts=r"C:\ls3\app\scripts"), written)
         def run() -> tuple[int, str]:
             done = subprocess.run(
                 [sys.executable, "-X", "utf8", "-I", "-B", "-c",
