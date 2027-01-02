@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_ui_local_data as fixtures
+from test_bought import statements
 from test_ui_health import PageBase
 from lotto_studio import version
 from lotto_studio.ui import health_view, local_data
@@ -44,7 +45,7 @@ class SummaryTextTest(unittest.TestCase):
         self.assertNotIn("成功", text)
         self.assertIn("年度檔最近嘗試：NV｜NV（尚無紀錄）", text)
         self.assertIn("[大樂透]\n年度檔最新期別：NV（NV）\n年度檔正式期數：0\n每日待核：0 筆\n", text)
-        self.assertNotIn("含每日待核的最新期別", text)
+        self.assertNotIn("最新可計算期別", text)
         self.assertIn("[威力彩]\n未載入（NV）", text)
 
     def test_only_the_expected_format_gets_through(self) -> None:
@@ -61,8 +62,9 @@ class SummaryTextTest(unittest.TestCase):
     def test_it_reads_only_the_named_fields_and_loads_nothing(self) -> None:
         tree = ast.parse(VIEW.read_text("utf-8"))
         parts = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
-                 and node.name in ("update_summary", "_game_summary", "_period_day")}
-        self.assertEqual(len(parts), 3)
+                 and node.name in ("update_summary", "_game_summary", "_period_day",
+                                   "_yearly_rows", "_usable_rows")}
+        self.assertEqual(len(parts), 5)
         nodes = [node for part in parts.values() for node in ast.walk(part)]
         read = {n.attr for n in nodes if isinstance(n, ast.Attribute)
                 and isinstance(n.value, ast.Name) and n.value.id in ("health", "one", "h")}
@@ -74,6 +76,44 @@ class SummaryTextTest(unittest.TestCase):
         called = {n.attr for n in nodes if isinstance(n, ast.Attribute)
                   and isinstance(n.value, ast.Name) and n.value.id == "local_data"}
         self.assertLessEqual(called, {"Health", "remote"})
+
+
+class OneDefinitionTest(unittest.TestCase):
+    """T-31. STATIC: the figures of a loaded data set need real draws (D-089), unverified."""
+
+    def test_overview_detail_and_summary_share_the_yearly_and_usable_figures(self) -> None:
+        overview = "\n".join(statements(health_view, "_draw_rows"))
+        for said in ("YEARLY_ROWS: _yearly_rows", "'可計算期數': _usable_rows",
+                     "USABLE_LATEST: lambda h: _plain(h.latest_draw",
+                     "YEARLY_LATEST: lambda h: _plain(h.yearly_draw"):
+            self.assertIn(said, overview)
+        self.assertIn("'年度檔最新開獎日期': lambda h: _plain(h.yearly_draw", overview)
+        self.assertIn("含每日待核", "\n".join(statements(health_view, "_usable_rows")))
+        self.assertIn("'（最新可計算期，屬每日待核）' if h.daily_included else ''", overview)
+        normal = "\n".join(statements(health_view, "_normal_text"))
+        self.assertIn("if any((h.daily_draws for h in good.values())) else", normal)
+        detail = "\n".join(statements(health_view, "_summary"))
+        self.assertIn("('未隔離期別數', _usable_rows(health))", detail)
+        self.assertIn("(YEARLY_ROWS, _yearly_rows(health))", detail)
+        summary = "\n".join(statements(health_view, "_game_summary"))
+        for said in ("_yearly_rows(health)", "_usable_rows(health)", "{YEARLY_LATEST}",
+                     "{YEARLY_ROWS}", "{USABLE_LATEST}"):
+            self.assertIn(said, summary)
+        # the formulas are written in one place only
+        source = VIEW.read_text("utf-8")
+        self.assertEqual(source.count("health.rows - health.daily_included"), 1)
+        self.assertNotRegex(source, r"\bh\.rows\b")
+        self.assertNotIn("是否入庫以最新期別為準", source)
+
+    def test_the_latest_draw_is_looked_up_again_only_if_daily_draws_were_left_out(self) -> None:
+        """STATIC: yearly is a filter of the clean rows, so equal length means equal rows."""
+        source = statements(local_data, "_read_health")[0]  # the whole function
+        self.assertEqual(source.count("_latest("), 2)
+        for said in ("yearly = resolved.clean\n", "yearly = yearly[~yearly['period'].isin(",
+                     "included = len(resolved.clean) - len(yearly)",
+                     "latest = _latest(observations, resolved.clean)",
+                     "(_latest(observations, yearly) if included else latest)"):
+            self.assertIn(said, source)
 
 
 class SummaryPageTest(PageBase):
