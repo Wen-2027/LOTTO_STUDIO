@@ -150,7 +150,7 @@ def _file_verdicts(game: str, h: local_data.Health) -> list[tuple[str, str]]:
 
 def _normal_text(any_one: local_data.Health, good: Mapping[str, local_data.Health]) -> str:
     have = ("應取得的期別都已取得（部分是每日待核，年度檔未核對），"
-            if any(h.daily_included for h in good.values()) else "應入庫的期別都已入庫，")
+            if any(h.daily_draws for h in good.values()) else "應入庫的期別都已入庫，")
     text = "資料正常：" + have + (
         "最近一次更新沒有錯誤。" if any_one.attempt else "尚無自動更新紀錄。")
     if any("GAP_UNVERIFIED" in h.status for h in good.values()):
