@@ -8,7 +8,7 @@ from typing import Mapping, Sequence
 import streamlit as st
 
 from ..domain.games import GAMES
-from . import deploy_data, local_data
+from . import copy_button, deploy_data, local_data
 from .attribution import (DATASET_NAME, LICENCE_URL, PROVIDER,  # noqa: F401 (re-exported)
                           VERIFIED_ON, attribution_lines, attribution_title)
 from .main_stats_view import data_problem
@@ -254,6 +254,110 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
                   if any(h.daily_draw for h in good.values()) else ""))
 
 
+# The copyable summary (L-A00 8303189461): made from the two reports the page already holds.
+# Only the fields named here go in, each in a fixed format or NV; no drawn numbers, tables,
+# error texts, data hashes, addresses or paths.
+NV = "NV"
+PERIOD = re.compile(r"[0-9]{9}")
+DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+GAP = re.compile(r"[0-9]{9}|[0-9]{1,3}: whole year")
+LISTED = 10  # the latest entries of a list that are written out
+HALTED_WORDS = {"stopped": "已停止讀取，需人工確認後解除", "unreadable": "紀錄無法讀取，已停止讀取"}
+
+
+def _only(pattern: re.Pattern[str], value: object) -> str:
+    text = str(value)
+    return text if pattern.fullmatch(text) else NV
+
+
+def _when(utc: str) -> str:
+    """A recorded UTC stamp in Taiwan time; NV if there is none or it is not one."""
+    try:
+        return _taipei(utc) if utc else NV
+    except ValueError:
+        return NV
+
+
+def _some(values: Sequence[str]) -> str:
+    """The latest LISTED of ``values`` in brackets; nothing for none."""
+    if not values:
+        return ""
+    cut = f"；只列最後 {LISTED} 筆" if len(values) > LISTED else ""
+    return f"（{'、'.join(values[-LISTED:])}{cut}）"
+
+
+def _period_day(draw: Mapping[str, object]) -> str:
+    return f"{_only(PERIOD, draw.get('period', ''))}（{_only(DAY, draw.get('date', ''))}）"
+
+
+def _game_summary(health: local_data.Health) -> list[str]:
+    if health.problem:  # the reason is not copied
+        return [f"未載入（{NV}）"]
+    waiting = [_only(DAY, draw.get("date", "")) for draw in health.daily_draws]
+    used = f"｜其中併入計算 {health.daily_included:,} 筆" if waiting else ""
+    gaps = (f"{NV}（期別格式無法判定）" if health.missing is None else
+            f"{len(health.missing):,} 筆" + _some(
+                [_missing_text(entry) if GAP.fullmatch(entry) else NV for entry in health.missing]))
+    lines = [  # the yearly file and the daily page are told apart (SPEC 8.5)
+        f"年度檔最新期別：{_period_day(health.yearly_draw)}",
+        f"年度檔正式期數：{health.rows - health.daily_included:,}",
+        f"每日待核：{len(waiting):,} 筆{_some(waiting)}{used}",
+        f"逾期（兩種來源都沒有）：{len(health.overdue):,} 期"
+        + _some([_only(DAY, day) for day in health.overdue]),
+        f"缺期：{gaps}",
+        "狀態：" + ("、".join(STATUS_LABEL.get(flag, NV) for flag in health.status) or NV),
+    ]
+    if health.daily_included:
+        lines.insert(2, f"含每日待核的最新期別：{_period_day(health.latest_draw)}（年度檔未核對）")
+    if health.daily_mismatch:
+        lines.append(f"每日來源與年度檔不符：{len(health.daily_mismatch):,} 期（已隔離）")
+    if health.daily_skipped:
+        lines.append(f"每日資料檔略過：{DAILY_SKIPPED_TEXT.get(health.daily_skipped, NV)}")
+    if health.quarantined_periods or health.integrity_errors:
+        lines.append(f"隔離衝突：{len(health.quarantined_periods):,} 期｜"
+                     f"日期順序異常：{len(health.integrity_errors):,} 期")
+    return lines
+
+
+def update_summary(reports: Mapping[str, local_data.Health], app_version: str) -> str:
+    """Plain lines about both games' update state, for the owner to copy.
+
+    "No overdue sync" is not evidence that the schedule ran: run_missing is False whenever
+    nothing is overdue, and the update log does not tell a scheduled run from a manual one."""
+    lines = [f"LOTTO_STUDIO 更新摘要（台灣時間；缺值或無法判定標 {NV}）",
+             app_version or f"程式版本：{NV}"]
+    good = [h for h in reports.values() if not h.problem]
+    if not good:
+        lines.append(f"兩彩種都未載入：更新與同步狀態 {NV}")
+    else:
+        one = good[0]  # what follows is the same in every report
+        if local_data.remote():
+            packed_by = one.packed_by[:12] if COMMIT.fullmatch(one.packed_by) else NV
+            lines.append(f"資料包建立：{_when(one.packed_at)}｜打包版本：{packed_by}")
+            lines.append("雲端讀取：" + ("失敗，沿用最後有效資料" if one.unconfirmed else "成功")
+                         + ("" if deploy_data.configured() else "（瀏覽器回報）"))
+        else:
+            lines.append("資料來源：本機資料目錄（無資料包）")
+        partial = "" if len(good) == len(reports) else "；只看已載入彩種"
+        lines.append("同步逾期：" + (
+            "有應入庫期別沒有對應的更新紀錄（未執行或未同步，本頁分不出）"
+            if any(h.run_missing for h in good)
+            else f"未發現{partial}（不代表排程已執行，也不代表已取得新期）"))
+        lines.append(f"排程實際執行證據：{NV}（更新紀錄分不出排程或手動）")
+        lines.append(f"年度檔最近嘗試：{_when(one.attempt_at)}｜"
+                     + (_attempt_result(one) if one.attempt else f"{NV}（尚無紀錄）"))
+        if one.daily_halted:
+            lines.append(f"每日來源：{HALTED_WORDS.get(one.daily_halted, NV)}")
+        elif local_data.remote():
+            lines.append("每日來源停止：未回報（舊版 NAS 的資料包看不到）")
+    for game, health in reports.items():
+        lines += [f"[{GAME_NAMES[game]}]", *_game_summary(health)]
+    if any(h.dataset_72921 for h in good):  # SPEC 8.4, without the addresses
+        lines.append(attribution_title())
+    return "\n".join(lines)
+
+
 def _summary(health: local_data.Health) -> None:
     years = health.corroborated_boundaries
     st.markdown("**狀態：" + "、".join(STATUS_LABEL.get(f, f) for f in health.status) + "**")
@@ -373,8 +477,8 @@ def _attribution(health: local_data.Health) -> None:
         st.caption(note)
 
 
-def render() -> None:
-    """Call only when local_data.configured()."""
+def render(app_version: str = "") -> None:
+    """Call only when local_data.configured(). app_version: the line the page already shows."""
     st.caption("資料只取自部署設定的私人來源，讀到後由伺服器驗證簽章與內容；APP 不持有資料包金鑰。" if deploy_data.configured()
                else "瀏覽器讀取並解密資料包，伺服器驗證簽章與內容；解密內容只留在本次連線的記憶體，不落地。" if local_data.remote()
                else "只讀取本機私人資料檔並即時檢查，不寫入、不下載、不上傳。")
@@ -383,6 +487,11 @@ def render() -> None:
     reports = {game: local_data.current_health(game) for game in GAMES}
     if any(h is None for h in reports.values()):
         return
+    st.subheader("更新摘要")
+    summary = update_summary(reports, app_version)
+    copy_button.render(summary, key="copy_update_summary")
+    st.code(summary, language=None, wrap_lines=True, height=240)
+    st.caption("只有版本、狀態、日期、期別與筆數；不含開獎號碼、路徑、網址或金鑰。")
     _overview(reports)
     st.subheader("明細")
     game = st.radio("彩種", list(GAMES), format_func=GAME_NAMES.__getitem__,
