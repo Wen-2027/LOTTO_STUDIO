@@ -21,4 +21,5 @@
 ```bash
 python3 tools/check_repo.py
 python3 tools/run_tests.py
+python3 tools/status.py --claim T-NN L-AXX "範圍"  # 取租約：先核任務列，發出後回讀
 ```
