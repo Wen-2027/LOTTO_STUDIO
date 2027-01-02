@@ -44,9 +44,10 @@ def backtest() -> None:
 def data_health() -> None:
     from .. import version
     st.header("資料健康")
-    st.caption(version.line())  # also without data: which code runs (T-238)
+    running = version.line()
+    st.caption(running)  # also without data: which code runs (T-238)
     if local_data.configured():
         from . import health_view
-        health_view.render()
+        health_view.render(running)
     else:
         st.info(f"{NOT_ENABLED}（{NO_DATA}）。")

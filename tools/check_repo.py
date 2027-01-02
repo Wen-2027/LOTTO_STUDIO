@@ -58,7 +58,8 @@ ALLOWED_SUFFIXES: frozenset[str] = frozenset({".md", ".py", ".yml", ".yaml", ".t
 ALLOWED_FILES: frozenset[str] = frozenset(
     {".gitignore", ".claude/settings.json", "requirements.txt", "packages.txt", "uv.lock",
      "deploy/nas/backup_task.ps1", "src/lotto_studio/ui/remote.js",
-     "src/lotto_studio/ui/passkey_probe.js", "src/lotto_studio/ui/device_store.js"}
+     "src/lotto_studio/ui/passkey_probe.js", "src/lotto_studio/ui/device_store.js",
+     "src/lotto_studio/ui/copy_button.js"}
 )
 REQUIRED_DENY: frozenset[str] = frozenset({"mcp__Gemini", "mcp__Zapier"})
 SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
