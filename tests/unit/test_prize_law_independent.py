@@ -11,7 +11,9 @@ K 獨立同分布，T 期合計 V 的機率母函數為 (a_0 + a_1 z + ... + a_d
 由 B' A = T A' B 逐項比較得 k a_0 b_k = sum_{i=1..d} ((T + 1) i - k) a_i b_{k-i}，全部
 是整數運算，只在最後相除一次。
 
-下面的觀測值是擁有者全歷史回測的彙總（Issue #1 留言 8186590405），不是逐期資料。
+下面的觀測值是擁有者全歷史回測的彙總（Issue #1 留言 8186590405；三段普獎／陸獎見
+8239558413），不是逐期資料。「第一區中 3」分段數＝同段普獎＋陸獎，是事後分解，不取代
+原先固定的檢定。
 """
 from __future__ import annotations
 
@@ -26,7 +28,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from lotto_studio.backtest.baseline import grouped_baseline, period_pmf  # noqa: E402
+from lotto_studio.backtest.baseline import (binomial_two_sided, grouped_baseline,  # noqa: E402
+                                           period_pmf)
 from lotto_studio.domain.prizes import TABLES  # noqa: E402
 
 M = 5  # tickets per period of the run
@@ -150,6 +153,40 @@ class OwnerAggregatesTest(unittest.TestCase):
                     game, Counter({(M, table, True): PERIODS[game]}), [])
                 self.assertAlmostEqual(getattr(theirs, total).p_value(observed) / p, 1.0,
                                        places=9)
+
+
+# (judged periods, 普獎, 陸獎) of the three L tables, oldest first (comment 8239558413)
+BY_TABLE = ((814, 75, 6), (1032, 54, 10), (345, 48, 2))
+
+
+class FirstZoneThreeTest(unittest.TestCase):
+    """中 3 counts first-zone matches only: no special number, prize table or rank enters."""
+
+    def test_the_flagged_directions_do_not_need_the_special_number(self) -> None:
+        rows, total = outcomes("L", M)
+        law = [0] * 3  # at most two of the disjoint tickets can hold three of the six
+        for x, _, ways in rows:
+            law[sum(a == 3 for a in x)] += ways
+        self.assertEqual(sum(law), total)
+        chance = comb(6, 3) * comb(43, 3) / comb(49, 6)
+        judged = [t for t, _, _ in BY_TABLE] + [PERIODS["L"]]
+        seen = [a + b for _, a, b in BY_TABLE]
+        seen.append(sum(seen))
+        self.assertEqual((sum(judged[:3]), seen), (PERIODS["L"], [81, 64, 50, 195]))
+        self.assertEqual([round(M * t * chance, 2) for t in judged],
+                         [71.84, 91.08, 30.45, 193.36])
+        self.assertEqual([round(two_sided(law, t, k), 4) for t, k in zip(judged, seen)],
+                         [0.2869, 0.0024, 0.0008, 0.9236])
+
+    def test_ignoring_the_dependence_between_tickets_changes_no_verdict(self) -> None:
+        """Independent tickets would give Bin(5T, p); the joint law has a smaller variance."""
+        chance = comb(6, 3) * comb(42, 3) / comb(49, 6)
+        law = tier_law("L", L_TABLES[0].tiers[-1], M)
+        for periods, observed, independent in ((1032, 54, 0.00044), (345, 48, 0.00059)):
+            wide = binomial_two_sided(observed, M * periods, chance)
+            self.assertEqual(round(wide, 5), independent)
+            self.assertLess(two_sided(law, periods, observed), wide)
+            self.assertLess(wide, 0.05 / (25 * 2))
 
 
 if __name__ == "__main__":

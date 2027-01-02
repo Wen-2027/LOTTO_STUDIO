@@ -188,15 +188,36 @@ def _number(value: int | None) -> str:
     return "缺" if value is None else f"{value:02d}"
 
 
+# The one meaning of these on the whole page (T-31): the overview, the detail and the summary.
+# "Yearly" is what the yearly files hold; "usable" adds the daily draws that directly continue
+# it and are calculated with, which no yearly file has confirmed (SPEC 8.5).
+YEARLY_LATEST = "年度檔最新期別"
+YEARLY_ROWS = "年度檔正式期數"
+USABLE_LATEST = "最新可計算期別"
+
+
+def _yearly_rows(health: local_data.Health) -> str:
+    return f"{health.rows - health.daily_included:,}"
+
+
+def _usable_rows(health: local_data.Health) -> str:
+    """The total as before, saying how many of it no yearly file has confirmed."""
+    included = health.daily_included
+    return f"{health.rows:,}" + (f"（含每日待核 {included:,} 筆）" if included else "")
+
+
 def _draw_rows(good: Mapping[str, local_data.Health]) -> dict:
     """The rows of the latest draws: name -> what it says for a game's report."""
     rows = {
-        "最新期別": lambda h: _plain(h.latest_draw.get("period", "無")),
+        USABLE_LATEST: lambda h: _plain(h.latest_draw.get("period", "無")),
         "開獎日期": lambda h: _plain(h.latest_draw.get("date", "無")),
         "開獎號碼": lambda h: " ".join(map(_number, h.latest_draw.get("main", ()))) or "無",
         "特別號／第二區": lambda h: _number(h.latest_draw.get("extra")),
         "資料是否過期": lambda h: f"過期 {len(h.overdue):,} 期" if h.overdue else "未過期",
-        "累計入庫期數": lambda h: f"{h.rows:,}",
+        YEARLY_LATEST: lambda h: _plain(h.yearly_draw.get("period", "無")),
+        "年度檔最新開獎日期": lambda h: _plain(h.yearly_draw.get("date", "無")),
+        YEARLY_ROWS: _yearly_rows,
+        "可計算期數": _usable_rows,
         "成功入庫時間（以來源檔取得時間計）": lambda h: _taipei(h.stored_at),
         "下次預定更新": lambda h: _taipei(h.next_update),
     }
@@ -248,7 +269,8 @@ def _overview(reports: Mapping[str, local_data.Health]) -> None:
     facts += _cloud_facts(one, missing)
     right.table([{"更新狀態": name, "內容": value} for name, value in facts], hide_index=True)
     st.caption("時間為台灣時間。號碼取自未隔離的最新一期；缺期與來源標示見下方明細。"
-               "下載成功不代表有新期別：是否入庫以最新期別為準。"
+               f"下載成功不代表有新期別：是否正式入庫以「{YEARLY_LATEST}」為準；"
+               f"「{USABLE_LATEST}」與其號碼可能含年度檔未核對的每日待核期。"
                "下次更新依固定開獎日程推算，是最早嘗試時間，不保證當時已有新資料。"
                + ("每日來源為發行機構中國信託商業銀行的開獎結果頁（lotto.ctbcbank.com）。"
                   if any(h.daily_draw for h in good.values()) else ""))
@@ -300,8 +322,8 @@ def _game_summary(health: local_data.Health) -> list[str]:
             f"{len(health.missing):,} 筆" + _some(
                 [_missing_text(entry) if GAP.fullmatch(entry) else NV for entry in health.missing]))
     lines = [  # the yearly file and the daily page are told apart (SPEC 8.5)
-        f"年度檔最新期別：{_period_day(health.yearly_draw)}",
-        f"年度檔正式期數：{health.rows - health.daily_included:,}",
+        f"{YEARLY_LATEST}：{_period_day(health.yearly_draw)}",
+        f"{YEARLY_ROWS}：{_yearly_rows(health)}",
         f"每日待核：{len(waiting):,} 筆{_some(waiting)}{used}",
         f"逾期（兩種來源都沒有）：{len(health.overdue):,} 期"
         + _some([_only(DAY, day) for day in health.overdue]),
@@ -309,7 +331,8 @@ def _game_summary(health: local_data.Health) -> list[str]:
         "狀態：" + ("、".join(STATUS_LABEL.get(flag, NV) for flag in health.status) or NV),
     ]
     if health.daily_included:
-        lines.insert(2, f"含每日待核的最新期別：{_period_day(health.latest_draw)}（年度檔未核對）")
+        lines.insert(2, f"{USABLE_LATEST}：{_period_day(health.latest_draw)}（年度檔未核對）｜"
+                        f"可計算期數：{_usable_rows(health)}")
     if health.daily_mismatch:
         lines.append(f"每日來源與年度檔不符：{len(health.daily_mismatch):,} 期（已隔離）")
     if health.daily_skipped:
@@ -367,7 +390,8 @@ def _summary(health: local_data.Health) -> None:
     span = (f"{_plain(health.earliest)}～{_plain(health.latest)}" if health.latest
             else "無可用期別")
     st.table([{"項目": name, "值": value} for name, value in (
-        ("未隔離期別數", f"{health.rows:,}"),
+        ("未隔離期別數", _usable_rows(health)),
+        (YEARLY_ROWS, _yearly_rows(health)),
         (f"{segment_name(years)}內期別數", f"{health.verified_rows:,}"),
         ("開獎日期範圍", span),
         ("單一來源期別數（single_source）", f"{health.single_source_rows:,}"),
@@ -483,7 +507,7 @@ def render(app_version: str = "") -> None:
                else "瀏覽器讀取並解密資料包，伺服器驗證簽章與內容；解密內容只留在本次連線的記憶體，不落地。" if local_data.remote()
                else "只讀取本機私人資料檔並即時檢查，不寫入、不下載、不上傳。")
     if local_data.remote():
-        st.info("NAS 版本較舊時，雲端版看不到「每日來源已停止」；資料是否更新請以最新期別日期判斷。")
+        st.info("NAS 版本較舊時，雲端版看不到「每日來源已停止」；資料是否更新請看下方開獎日期（年度檔與每日待核分列）。")
     reports = {game: local_data.current_health(game) for game in GAMES}
     if any(h is None for h in reports.values()):
         return
