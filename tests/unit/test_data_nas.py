@@ -349,6 +349,101 @@ class OwnerRunTest(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertIn(label, ui)
 
+    def test_what_the_owner_has_open_is_guarded_before_anything_is_pressed(self) -> None:
+        """T-35 (L-A00 8295388183). Static: the order of the words is what is held."""
+        text = (ROOT / "deploy/owner_run.md").read_text("utf-8")
+        self.assertEqual(re.findall(".{0,6}(?<!不要)重新整理", text), [])
+        self.assertNotIn("確定捨棄", text)  # the test run goes with its window, by no button
+        self.assertNotIn("捨棄進度並解除鎖定", text)
+        step = text.split("## B2. ")[1].split("\n## ")[0]
+        for first, then in (
+                ("**新視窗**", "按一次「產生號碼」"),
+                ("「在這台裝置記住設定與紀錄」是關的", "「介面模式」選「進階」"),
+                ("「策略預設」是「原始預設」", "「介面模式」選「進階」"),
+                ("**本步整步跳過，記 NV**", "按一次「執行一批」"),
+                ("什麼都不按，記 NV", "按一次「執行一批」"),
+                ("按一次「執行一批」", "**只關掉這個新視窗**")):
+            with self.subTest(first=first, then=then):
+                self.assertLess(step.index(first), step.index(then))
+        phone = text.split("\n## C. ")[1].split("\n## ")[0]
+        ui = "".join(p.read_text("utf-8") for p in (ROOT / "src/lotto_studio/ui").glob("*.py"))
+        for label in ("產生號碼", "策略預設", "求解時間", "自動放寬", "放寬紀錄", "放寬前後對照"):
+            with self.subTest(phone=label):
+                self.assertIn(f"「{label}」", phone)
+                self.assertIn(label, ui)
+
+    def test_step_three_rests_on_the_original_preset(self) -> None:
+        """T-35. The settings of steps B2-2 and B2-3 on the real page, without any draw."""
+        import test_ui_app as page
+
+        for game in ("L", "P"):
+            with self.subTest(game=game):
+                app = page.start(game)
+                self.assertEqual(app.selectbox(key="w_preset").value, "default")  # a new session
+                app.number_input(key="w_m").set_value(1).run()
+                app.multiselect(key=f"w_{game}_tails").set_value([1, 3, 5, 7, 9]).run()
+                app.multiselect(key=f"w_{game}_include").set_value([2]).run()
+                if game == "P":
+                    app.multiselect(key="w_P_exclude2").set_value([1]).run()
+                app.radio(key="w_mode").set_value("strict").run()
+                response = page.generate(app).session_state["last_result"][1]
+                self.assertEqual((response.status.value, response.relaxation_log),
+                                 ("INFEASIBLE", []))
+                app.radio(key="w_mode").set_value("auto_relax").run()
+                response = page.generate(app).session_state["last_result"][1]
+                self.assertEqual(response.status.value, "FEASIBLE")
+                self.assertIn("S02", {e.condition for e in response.relaxation_log})
+                ticket, = response.tickets
+                self.assertTrue(all(x % 2 == 0 for x in ticket.main) and 2 in ticket.main)
+                self.assertNotEqual(ticket.second, 1)
+                shown = [m.value for m in app.markdown]
+                self.assertIn("**放寬前後對照**", shown)
+                self.assertTrue(any("放寬紀錄" in w.value for w in app.warning))
+
+                app.checkbox(key=f"w_{game}_S02_locked").set_value(True).run()
+                self.assertEqual(app.selectbox(key="w_preset").value, "custom")
+                response = page.generate(app).session_state["last_result"][1]
+                self.assertEqual((response.status.value, response.tickets), ("INFEASIBLE", []))
+                app.selectbox(key="w_preset").set_value("random").run()
+                self.assertFalse(app.session_state[f"w_{game}_S02_enabled"])
+                app.radio(key="w_mode").set_value("strict").run()
+                response = page.generate(app).session_state["last_result"][1]
+                self.assertEqual(response.status.value, "FEASIBLE")
+
+    def test_only_with_saving_off_is_a_changed_setting_kept_out_of_the_browser(self) -> None:
+        """T-35. Why B2 step 2 asks for the switch to be off, and never to switch it off."""
+        import test_ui_app as page
+        from test_ui_device_store import sent, toggle
+
+        app = page.start()
+        app.session_state["persist_loaded"] = True  # the browser had nothing stored
+        app.multiselect(key="w_L_tails").set_value([1]).run()
+        self.assertEqual(sent(app)["op"], "idle")
+        page.page(app, "設定")
+        toggle(app).set_value(True).run()
+        page.page(app, "策略選號")
+        app.multiselect(key="w_L_tails").set_value([3]).run()
+        self.assertEqual(sent(app)["op"], "write")  # saving on: a test setting replaces the copy
+        page.page(app, "設定")
+        toggle(app).set_value(False).run()
+        self.assertEqual(sent(app)["op"], "clear")  # switching off deletes it
+
+    def test_long_run_progress_is_held_by_one_session_only(self) -> None:
+        """T-35. Static: a run needs draws. B2 step 5 and the guard on open tabs rest on it."""
+        from lotto_studio.ui import backtest_view
+
+        text = (ROOT / "deploy/owner_run.md").read_text("utf-8")
+        ui = ROOT / "src/lotto_studio/ui"
+        view = (ui / "backtest_view.py").read_text("utf-8")
+        self.assertIn("st.session_state.setdefault(LONG_RUNS, {})", view)
+        for stored in ("device_store.py", "url_settings.py"):  # what outlives a session
+            self.assertNotIn("backtest", (ui / stored).read_text("utf-8"))
+        for said in ("只存在本次工作階段", "重新整理"):
+            self.assertIn(said, backtest_view.LONG_NOTE)
+        limit = backtest_view.PERIOD_LIMITS["engine"][0]
+        self.assertGreater(backtest_view.LONG_PRESET, limit)  # one batch leaves it unfinished
+        self.assertIn(f"一批最多 {limit} 期，超過 {backtest_view.TIME_BUDGET_S} 秒即停", text)
+
     def test_the_hash_comparison_names_what_both_sides_print(self) -> None:
         """T-35 (L-A00 8282715678). Static: PowerShell is not run here."""
         text = (ROOT / "deploy/owner_run.md").read_text("utf-8")
