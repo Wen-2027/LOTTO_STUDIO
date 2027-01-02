@@ -57,12 +57,12 @@ T-95 只差彙總全文：當時的視窗還在就複製貼回；不在了就算
 | 項 | 看哪裡 | 回傳 |
 |---|---|---|
 | 1 收集 | 最後一行 | `COLLECT-OK`；或「停止」加結束碼與 `INCOMPLETE` 的段名 |
-| 2 定時讀取 | `== daily_target`（收集結果已挑出；`daily_target=none` 照抄：這份紀錄沒找到目標列，**不能判定排程沒跑**；只有一天有列時，另一天寫 none 或 NV；`daily_target=NV` 或沒有這一段就填 NV） | 12-29、01-01 各自每個 `started` 列一行：`at`（UTC）／下一列的 `status` 字或「無結果列」（下一列是 `started`、`resumed` 等非本次結果也算；配不起來填 NV）／`stored`：含 `L`、不含 `L`（欄位存在，含空的 `[]`）或**無欄位** |
+| 2 定時讀取 | `== daily_log` 的 `target=` 各段（`target=… none` 或 `NV=…` 整行照抄；`none` **不能判定排程沒跑**；沒有這一段就填 NV） | 12-29、01-01 各自每個 `started` 列一行：`at`（UTC）／下一列的 `status` 字或「無結果列」（下一列是 `started`、`resumed` 等非本次結果也算；配不起來填 NV）／`stored`：含 `L`、不含 `L`（欄位存在，含空的 `stored=`）、**無欄位**，或 NV（`stored=?`） |
 | 3 待核日期 | `== status`：`games`→`L`→`awaiting_yearly` | `2026-12-29`、`2027-01-01` 各填有／沒有 |
 | 4 缺期 | 同上 `overdue` 與 `checked` | 兩個日期各填在 `overdue` 有／沒有；`checked` 的起訖日期 |
 | 5 問題代碼 | 同上 `problems` 與 `exit=` | 代碼照抄（如 `daily_mismatch_L`、`daily_skipped_L_…`、`publish_failed`、`stale_L`）；沒有寫「無」 |
 | 6 發布 | `== publish` | `ok` 是 `true` 或 `false`（不抄 `sent`）、下一行的時間（UTC）；或 `publishing=off`；或 NV |
-| 7 更新排程 | `== update_log`（只有最近四次） | `at` 為 `12-29T16:3x`、`01-01T16:3x` 的列各填有／NV 與其 `status` 字 |
+| 7 更新排程 | `== update_log` 的 `target=` 各段 | 12-29、01-01 各列的 `at`、`status`（有 `HTTP=` 一併抄）；或 `target=… none`／`NV=…` 整行 |
 | 8 DSM 監看 | `== dsm` | 上次執行時間與結果；或 `dsm=NV …` 那一行 |
 | 9 資料檔比對 | 下面的本機比對（A 第 3 項與 `== status` 的 `observations_sha256`） | `SHA L …`、`SHA P …` 兩行（相符／不符／NV） |
 

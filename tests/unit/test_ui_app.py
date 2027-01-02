@@ -135,25 +135,33 @@ class AppTestCase(unittest.TestCase):
                       media_rules(PHONE_BAR))
 
     def test_phone_action_bar_stays_low(self) -> None:
-        """T-243: the height needs a browser; this keeps the rules that give the summary the
-        whole width, under the button and the links."""
+        """T-35: heights and overlap need a browser; this keeps the rules: nothing in the bar
+        is cut or scrolls by itself, and blank room is left for the platform's controls."""
         rules = media_rules(PHONE_BAR)
-        for rule in ("padding-bottom: 16px;", "display: contents;", "order: 1; flex: 1 1 0;",
-                     "order: 2; flex: 0 0 100%;", "min-height: 44px; min-width: 44px;",
-                     "max-height: 47px; overflow-y: auto;",
-                     ':is([data-testid="stMarkdownContainer"], p) { margin-bottom: 0; }'):  # T-35: a long summary scrolls
+        for rule in ("padding-bottom: 48px;", "min-height: 44px; min-width: 44px;",
+                     '[data-testid="stMarkdownContainer"] { margin-bottom: 0; }'):
             self.assertIn(rule, rules)
+        for word in ("max-height", "overflow", "display: none"):
+            self.assertNotIn(word, rules)
 
     def test_phone_on_its_side_gets_the_low_bar(self) -> None:
-        """T-251, T-268: heights and overflow need a browser; this keeps a touch screen wider
-        than 640px (a phone on its side, a tablet) under the rules that give 44px links and the
-        low bar, whatever its height."""
-        self.assertIn(f"@media {PHONE_BAR} {{", app_module.TOUCH_STYLE)
-        rules = media_rules(PHONE_BAR)
-        for rule in ('[data-testid="stBottom"] a { display: inline-flex;',
-                     "min-height: 44px; min-width: 44px;", "padding-bottom: 16px;",
-                     "order: 2; flex: 0 0 100%;"):
-            self.assertIn(rule, rules)
+        """T-251, T-268, T-35: heights and overflow need a browser; this keeps a touch screen
+        wider than 640px (a phone on its side, a tablet) under the rules that give 44px links,
+        and a short one with the blank room beside the bar's content."""
+        self.assertIn('[data-testid="stBottom"] a { display: inline-flex;', media_rules(PHONE_BAR))
+        self.assertIn("padding-bottom: 16px; padding-right: 10rem;", media_rules(
+            "(pointer: coarse) and (orientation: landscape) and (max-height: 500px)"))
+
+    def test_the_bar_holds_no_summary_and_links_to_it(self) -> None:
+        """T-35: the whole summary is on the page; the bar says only what data keeps from
+        running, and its link lands on the summary's heading."""
+        app = generate(start("P"))
+        self.assert_clean(app)
+        bar = [m.value for m in app.get("bottom")[0].get("markdown")]
+        self.assertIn(f"(#{selection.IN_EFFECT})", bar[0])
+        self.assertEqual(bar[1:], ["缺資料本次不執行：S01、S06、S07、S13、S14"])
+        self.assertIn(selection.IN_EFFECT, [h.proto.anchor for h in app.subheader])
+        self.assertTrue(any(m.value.startswith("威力彩｜") for m in app.markdown))
 
     def test_number_cells_use_the_small_print_size(self) -> None:
         """T-244: the specification only; widths were measured in a browser. A note too wide

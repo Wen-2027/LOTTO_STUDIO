@@ -15,11 +15,12 @@ from . import local_data, records_view, results
 from .analysis import analyse
 from .attribution import attribution_line
 from .pages import research_enabled
-from .panel import build_request, summary
+from .panel import build_request, missing_note, summary
 from .records import from_result
 from .texts import GAME_NAMES, MANUAL_NAMES, condition_label
 
-RESULT, SETTINGS = "result", "settings"  # anchors used by the action bar
+# anchors used by the action bar
+RESULT, SETTINGS, IN_EFFECT = "result", "settings", "in-effect"
 _SETTING_NAMES = {"game": "彩種", "m": "注數", "mode": "模式", "h4_disjoint": "H4 跨組零重疊",
                   "h6_second_disjoint": "H6 第二區跨組不重複", "previous_draw": "上期號碼",
                   "previous_from": "上期判定",
@@ -60,15 +61,22 @@ def _run(request: dict[str, Any], plan: Any = None) -> None:
     st.session_state.pop("save_report", None)
 
 
-def _bar(request: Mapping[str, Any], gaps: Mapping[str, str],
-         plan: Any = None) -> tuple[bool, Any]:
-    """st.bottom keeps the button in reach on every screen; the links jump within the page."""
-    with st.bottom.container(horizontal=True, vertical_alignment="center", gap="small"):
-        clicked = st.button("產生號碼", type="primary", size="large", width=132)
-        status = st.container(width="stretch", gap="xxsmall")
-    with status:
-        st.markdown(summary(request, gaps) + (f"｜{plan.note}" if plan else ""))
-        return clicked, st.empty()
+def _links(state: str) -> str:
+    # en spaces: with wider ones the three links took two rows at 360px
+    return f"[{state}](#{RESULT})\u2002[回設定](#{SETTINGS})\u2002[生效設定](#{IN_EFFECT})"
+
+
+def _bar(note: str) -> tuple[bool, Any]:
+    """st.bottom keeps the button in reach on every screen; the links jump within the page.
+    T-35: it is fixed over the page, so it holds only the button, the links and `note`, what
+    missing data keeps from running; the settings in effect are read on the page."""
+    with st.bottom.container(gap="xxsmall"):
+        with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+            clicked = st.button("產生號碼", type="primary", size="large", width=132)
+            status = st.container(width="stretch").empty()
+        if note:
+            st.markdown(note)
+    return clicked, status
 
 
 def render() -> None:
@@ -80,7 +88,9 @@ def render() -> None:
         if research_enabled():
             from . import next_exclusion  # on first use: not paid for at cold start (T-96)
             plan = next_exclusion.section(request)
-    clicked, status = _bar(request, gaps, plan)
+        st.subheader("目前生效設定", anchor=IN_EFFECT)
+        st.markdown(summary(request, gaps) + (f"｜{plan.note}" if plan else ""))
+    clicked, status = _bar(missing_note(request, gaps))
     with right:
         st.header("選號結果", anchor=RESULT)
         if clicked:
@@ -108,9 +118,8 @@ def _result(request: dict[str, Any], status: Any, plan: Any = None) -> None:
                        f"已變更：{'、'.join(changes)}")
         old = "（依先前設定）" if outdated else ""
         loading = st.session_state.get("result_while_loading", False)
-        status.markdown(f"[結果：{results.status_name(response, loading)} "
-                        f"{results.count_line(response)}{old}]"
-                        f"(#{RESULT})　[回設定](#{SETTINGS})")
+        status.markdown(_links(f"結果：{results.status_name(response, loading)} "
+                               f"{results.count_line(response)}{old}"))
         if research:
             from . import next_exclusion
             next_exclusion.of_result(research)
@@ -137,4 +146,4 @@ def _result(request: dict[str, Any], status: Any, plan: Any = None) -> None:
             other = GAME_NAMES[last[0]["game"]]
             st.caption(f"{other}的上一次結果已收起，切回{other}即可再看；"
                        "在這裡按「產生號碼」會取代它。「我的紀錄」不受影響。")
-        status.markdown(f"[尚未產生結果](#{RESULT})　[回設定](#{SETTINGS})")
+        status.markdown(_links("尚未產生結果"))
